@@ -74,7 +74,7 @@ const AUTHOR = {
   // alone, since the question decides above it. The report finds the pair
   // that minimizes the cost of the user's sessions (`floors` in
   // model/fit.py). Compacting just before the cache lapses pays from about
-  // 155k on a one-hour cache and 166k on a five-minute one, counting only the
+  // 159k on a one-hour cache and 171k on a five-minute one, counting only the
   // next request, whose cache write it
   // shrinks. Claude Code's own idle compaction acts only from 200k, only on a
   // one-hour cache, and only in a session someone is attending (a terminal, VS
@@ -88,13 +88,13 @@ const AUTHOR = {
   // the cache lifetime most of their sessions did.
   WRITE: 40,
   OUTPUT: 100,
-  // The output tokens of the compaction request (N): the summary's text plus
-  // its thinking. Transcripts log the summary's text, a median 3.5k tokens at
-  // 4 characters each, but not the request that wrote it. The main-thread
-  // requests whose visible output (text, and tool input as JSON) is half to
-  // 1.5 times that log a median 1.61 times as many output tokens as they
-  // show, thinking included, which makes about 5.6k.
-  SUMMARY: 5_600,
+  // The output tokens of the compaction request (N): an analysis, which
+  // Claude Code drops, then the summary. Transcripts log the summary but not
+  // the request that wrote it, which outputs about 0.54 tokens for each of
+  // the summary's characters (SUMMARY_TOKENS in model/fit.py). In my sessions
+  // of 18-22 Nov 2026 the summary is a median 11.9k characters, which makes
+  // about 6.4k.
+  SUMMARY: 6_400,
   // The context after a compaction (K): the first request after it, plus the
   // files the next few requests read again. Across 141 compactions in my
   // sessions (7-16 Nov 2026) the first request carried a median 122k
@@ -124,9 +124,12 @@ const AUTHOR = {
   // shared across sessions, so no request after a compaction makes a cache
   // write of them.
   P: 30_000,
-  // The share of requests that find the prompt cache lapsed and make a cache
-  // write of the whole context but P (ℓ), mostly after a gap of over an hour.
-  LAPSE: 0.0056,
+  // What a token in the context costs a request, in cached reads (h): one
+  // read, or a cache write where the request found the prompt cache expired
+  // or invalidated and wrote its context again, blended over the requests. In
+  // my sessions of 18-22 Nov 2026, 0.28% of the requests but the first after
+  // a compaction found it lapsed, most of them within the hour it lives.
+  READ: 1.11,
   // The median requests in a turn.
   TURN_MEDIAN: 9,
 }
@@ -741,10 +744,10 @@ function compaction(tokens: number, { WRITE, OUTPUT, SUMMARY, K, P }: Figures) {
 }
 
 // What each request after a compaction at `tokens` saves, in cached reads: it
-// reads tokens - K less, and a token held costs h = 1 + ℓ(w - 1) reads a
-// request, counting the lapses after which it takes a cache write again.
-function saving(tokens: number, { WRITE, K, LAPSE }: Figures) {
-  return (1 + LAPSE * (WRITE - 1)) * (tokens - K)
+// reads tokens - K less, at READ for each token held, which counts the cache
+// writes after lapses.
+function saving(tokens: number, { READ, K }: Figures) {
+  return READ * (tokens - K)
 }
 
 // The floors and figures sparkjoy uses, and where each floor comes from. A
@@ -753,9 +756,10 @@ function saving(tokens: number, { WRITE, K, LAPSE }: Figures) {
 // question's sums can't use gives way to the next: a floor outside the window,
 // a cache write no dearer than a read, a context after a compaction no larger
 // than the cached system prompt and tools or at least the FLOOR the question
-// is asked from at a turn end, a lapse share outside 0 to 1, or a turn of under
-// one request. The user's floor at a turn end must also lie above the context
-// after a compaction, where a compaction can pay for itself.
+// is asked from at a turn end, a token held for less than one read or more
+// than a cache write, or a turn of under one request. The user's floor at a
+// turn end must also lie above the context after a compaction, where a
+// compaction can pay for itself.
 // Read for each question, so a report run mid-session counts from the next one;
 // a data folder (`dataDir`) or file that can't be made or read leaves every
 // figure but the user's floors at `AUTHOR`'s.
@@ -811,7 +815,7 @@ async function fitted($: EngineInterface, settings: Settings) {
   take('SUMMARY', v => v > 0)
   take('K', below(figures.FLOOR))
   take('P', v => v >= 0 && v < figures.K)
-  take('LAPSE', v => v >= 0 && v <= 1)
+  take('READ', v => v >= 1 && v <= figures.WRITE)
   take('TURN_MEDIAN', v => v >= 1)
   return { figures, from }
 }

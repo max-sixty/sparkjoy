@@ -421,7 +421,7 @@ def main():
     )
     ttl = fit.usual(s.ttl for s in C)
     c = fit.prices(a.model, ttl)
-    p = fit.measure(C, ttl)
+    p = fit.measure(C, ttl, c)
     h, c0, _ = fit.terms(p, c)
     R = [rows(s) for s in S]
     d = frame(R)
@@ -540,7 +540,7 @@ def main():
     # over the cost model's sessions resampled as docs.py resamples them.
     rng = np.random.default_rng(0)
     draws = [rng.integers(0, len(C), len(C)) for _ in range(fit.DRAWS)]
-    boot = [fit.measure([C[i] for i in d], ttl) for d in draws]
+    boot = [fit.measure([C[i] for i in d], ttl, c) for d in draws]
     figures["share"] = share(p, c, x["u other"], boot)
 
     fit.save_figures({"calibrate": figures})

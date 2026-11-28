@@ -92,6 +92,9 @@ COMPACTING = re.compile(
 # The row a typed `/compact` draws. Until 8 November 2026 sparkjoy compacted by running `/compact`,
 # which drew one too, beside its line.
 TYPED = "<command-name>/compact</command-name>"
+# The note Claude Code appends to a compaction's summary, on where the transcript is and what to do
+# next.
+SUMMARY_END = "\nIf you need specific details from before compaction"
 # How long before a compaction starts each mark of its origin may have been logged, in seconds; a
 # mark logged after it ended is another compaction's. A mark is placed by when it was logged rather
 # than where: Claude Code can log the end of the turn a compaction follows, the mark among it, after
@@ -184,11 +187,8 @@ class Session:
     said: list  # what the user typed, as (seconds since the epoch, text, whether it came mid-turn)
     compactions: list  # (seconds since the epoch, its origin (`origin`), tokens before)
     summaries: (
-        list  # the text of each compaction's summary, in tokens at 4 characters each
+        list  # the characters of each compaction's summary, as its request wrote it
     )
-    # Each request's visible output, its text and tool calls' input as JSON, in tokens at 4
-    # characters each; NaN for a request on a model other than the session's.
-    visible: np.ndarray
 
 
 @dataclass
@@ -445,7 +445,12 @@ def transcript(path, since=None, until=None):
             continue
         t = datetime.fromisoformat(e["timestamp"].replace("Z", "+00:00")).timestamp()
         if e.get("isCompactSummary"):
-            summaries.append(len(text_of((e.get("message") or {}).get("content"))) / 4)
+            # From "Summary:", which Claude Code puts before what the request wrote, to the note it
+            # appends on where the transcript is, which the summary can quote.
+            text = text_of((e.get("message") or {}).get("content"))
+            start = max(text.find("Summary:"), 0)
+            end = text.rfind(SUMMARY_END, start)
+            summaries.append((end if end >= 0 else len(text)) - start)
         if prompt and e.get("type") == "user":
             prompts.append(t)
             if text := typed(e):
@@ -494,24 +499,18 @@ def transcript(path, since=None, until=None):
             # each repeating the usage, which streaming grows.
             if m["id"] not in reqs:
                 models[m.get("model")] += 1
-            q = reqs.setdefault(
-                m["id"], [t, (0,) * 5, False, set(), t, {}, {}, m.get("model")]
-            )
+            q = reqs.setdefault(m["id"], [t, (0,) * 5, False, set(), t, {}])
             q[4] = t  # when its last block was logged
             q[1] = tuple(map(max, q[1], v))
             q[2] = q[2] or m.get("stop_reason") == "end_turn"
-            for n, b in enumerate(m.get("content") or []):
-                # Its visible characters, each block counted once however often it is logged.
-                if b.get("type") == "text":
-                    q[6][e.get("uuid"), n] = len(b.get("text") or "")
-                elif b.get("type") == "tool_use":
+            for b in m.get("content") or []:
+                if b.get("type") == "tool_use":
                     i = b.get("input") or {}
                     q[5][b.get("id")] = (
                         b.get("name"),
                         hash(json.dumps(i, sort_keys=True)),
                         i.get("file_path"),
                     )
-                    q[6][b.get("id")] = len(json.dumps(i))
                     if b.get("name") == "Read" and "file_path" in i:
                         q[3].add(i["file_path"])
         elif e.get("subtype") == "informational":
@@ -715,9 +714,6 @@ def session(reqs, comps, prompts, failed, **meta):
         calls=[list(q[5].values()) for q in reqs],
         failed=[[failed[i] for i in q[5] if i in failed] for q in reqs],
         compactions=[(ct, by, before) for ct, _, by, before in comps],
-        visible=np.array(
-            [sum(q[6].values()) / 4 if q[7] == meta["model"] else np.nan for q in reqs]
-        ),
     )
 
 
@@ -737,12 +733,14 @@ class Params:
     # of the growth after each compaction it drops.
     E: float
     P: float  # tokens of the first request read from a cache shared across sessions (system prompt, tools)
-    N: float  # output tokens of the compaction request: the summary's text plus its thinking
+    N: float  # output tokens of the compaction request: its analysis, then the summary
     rereads: float  # extra requests, of the SPAN after a compaction, that read a file it dropped
     g: float  # tokens the context gains per request
     out: float  # output tokens per request
     inp: float  # uncached input tokens per request
-    lapse: float  # share of requests that write the whole context again
+    # What a token in the context costs a request, in cached reads at the prices `measure` was given:
+    # one read, or a cache write where the request found the cache lapsed, blended over the requests.
+    h: float
     lapse_turn_end: float  # share of the cache's lapses that come at a turn end
     turn: float  # requests per turn, mean
     turn_median: float
@@ -759,7 +757,8 @@ class Params:
         return self.K - self.E
 
 
-def measure(S, ttl):
+def measure(S, ttl, c):
+    """The parameters, for a cache that lives `ttl` seconds and the prices `c` at that lifetime."""
     first = [
         (s.size[j], s.read[j])
         for s in S
@@ -772,6 +771,14 @@ def measure(S, ttl):
     gaps = cat(lambda s: np.append(s.gap[1:], 0)[s.end])
     outlived = cat(lambda s: np.isin(s.kind, (POLICY, NORMAL)) & (s.gap > ttl))
     E = excess(turns)
+    # h: a token in the context costs a request one read, or a cache write where the request found the
+    # cache lapsed (`lapsed`) and wrote its context again, blended over every request but each session's
+    # first. A lapse at the first request after a compaction adds nothing, since F0 already pays for
+    # that request's cache write. Each request counts once, since a lapsed request writes each token
+    # of its context again whatever the context's size; h pools them, though in my sessions lapses are
+    # likelier below 250k (0.35% of requests) than from it (0.21%).
+    lapses = cat(lambda s: lapsed(s, ttl) & (s.kind == NORMAL))
+    requests = cat(lambda s: s.kind != FIRST)
     return Params(
         K=float(np.median([a for a, _ in first])) + E,
         E=E,
@@ -782,11 +789,7 @@ def measure(S, ttl):
         g=float(cat(lambda s: s.grew)[normal & ~cat(lambda s: s.recent)].mean()),
         out=float(cat(lambda s: s.out).mean()),
         inp=float(cat(lambda s: s.inp).mean()),
-        lapse=float(
-            cat(lambda s: lapsed(s, ttl))[
-                cat(lambda s: np.isin(s.kind, (POLICY, NORMAL)))
-            ].mean()
-        ),
+        h=float(1 + (c.write - 1) * lapses.sum() / requests.sum()),
         lapse_turn_end=float(cat(lambda s: np.roll(s.end, 1))[outlived].mean()),
         turn=float(m.mean()),
         turn_median=float(np.median(m)),
@@ -797,24 +800,22 @@ def measure(S, ttl):
     )
 
 
+# Output tokens of the request that writes a compaction's summary, per character of the summary its
+# transcript logs. That request writes an analysis first, which Claude Code drops, and its text runs
+# about 2.5 characters a token. Measured on 13 such requests, rebuilt at the turn ends of the share
+# eval (evals/cases.json) and sent with Claude Code's summarization prompt, on Opus 5.5: their
+# output over their summaries' characters, 0.40-0.71 among them, 0.49-0.59 as a 90% interval from
+# resampling them. None of them used thinking.
+SUMMARY_TOKENS = 0.54
+
+
 def summary_output(S):
-    """N, the output tokens of the request that writes a compaction's summary. Transcripts log the
-    summary's text but not that request, so its thinking is unknown. The requests of about the
-    summary's size stand in for it: those on their session's model whose visible output is half to
-    1.5 times the median summary text. N is that median times their median ratio of output tokens,
-    thinking included, to visible output. Returns N, the text's median, the ratio, and how many
-    summaries and requests they come from."""
-    text = np.median([n for s in S for n in s.summaries])
-    vis, out = (np.concatenate([getattr(s, f) for s in S]) for f in ("visible", "out"))
-    near = (vis >= text / 2) & (vis <= 1.5 * text)
-    ratio = np.median(out[near] / vis[near])
-    return (
-        float(text * ratio),
-        float(text),
-        float(ratio),
-        sum(len(s.summaries) for s in S),
-        int(near.sum()),
-    )
+    """N, the output tokens of the request that writes a compaction's summary: the median summary,
+    in characters, at SUMMARY_TOKENS each. Transcripts log the summary but not that request. Returns
+    N, the median summary's characters, and how many summaries it comes from."""
+    chars = [n for s in S for n in s.summaries]
+    median = float(np.median(chars))
+    return SUMMARY_TOKENS * median, median, len(chars)
 
 
 def turn_list(s):
@@ -869,17 +870,18 @@ def rereads(S):
 
 def terms(p, c):
     """c(x) = h x + c0 and F(x) = x + F0, from what a request and a compaction write and read:
-    a request reads x and writes the g new tokens, or after a lapse everything but the shared
-    prefix, x - P; the requests after a compaction write the context after it but the shared
-    prefix, K - P. Returns h, c0 and F0."""
-    h = 1 + p.lapse * (c.write - 1)
+    a request reads x at h per token, the cache writes after lapses included, and writes the g new
+    tokens; the requests after a compaction write the context after it but the shared prefix,
+    K - P. A request after a lapse writes its context but P, its g new tokens among them, so c0
+    takes out the h - 1 that h charges for P + g. Returns h, c0 and F0."""
     c0 = (
         c.output * p.out
         + c.input * p.inp
-        + (c.write - 1) * ((1 - p.lapse) * p.g - p.lapse * p.P)
+        + (c.write - 1) * p.g
+        - (p.h - 1) * (p.P + p.g)
     )
     F0 = c.output * p.N + (c.write - 1) * (p.K - p.P)
-    return h, c0, F0
+    return p.h, c0, F0
 
 
 def redo(p, c):
@@ -966,19 +968,22 @@ def points(p, c):
 
 # The parameters measured in the sessions that the most efficient threshold depends on, with their symbols. The prices
 # are list prices.
-MEASURED = {"K": "K", "g": "g", "P": "P", "lapse": "ℓ", "N": "N"}
+MEASURED = {"K": "K", "g": "g", "P": "P", "h": "h", "N": "N"}
 
 
 def sensitivity(p, c, boot, beta):
     """For each of MEASURED, the steady-state most efficient threshold with the parameter halved and doubled, and at
     each end of its 90% interval over `boot`, the sessions resampled, in order; then the same for β,
-    under "β", with None for the interval, since β isn't measured."""
+    under "β", with None for the interval, since β isn't measured. h halves and doubles in what it
+    adds to one read, the cache writes after lapses, since no token costs less than its read."""
     rows = {}
     for field in MEASURED:
         v = getattr(p, field)
+        least = 1.0 if field == "h" else 0.0
         ends = np.percentile([getattr(b, field) for b in boot], [5, 95])
         half, twice, *interval = [
-            steady(replace(p, **{field: x}), c, beta) for x in (v / 2, v * 2, *ends)
+            steady(replace(p, **{field: x}), c, beta)
+            for x in (least + (v - least) / 2, least + (v - least) * 2, *ends)
         ]
         rows[field] = half, twice, sorted(interval)
     rows["β"] = steady(p, c, beta / 2), steady(p, c, 2 * beta), None

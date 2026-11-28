@@ -307,7 +307,7 @@ keep labels encode a rule, that work in progress keeps, while the cost model,
 counting cost alone with nothing lost beyond what the work reads back, finds
 compacting at a turn end cheaper once the share of the context the work reads
 back is under [s\*(x)](../docs/cost-model.md#the-share-at-a-turn-end), which is
-0 below about 250k, 18% at 300k and 40% at 400k. What a compaction
+0 below about 260k, 16% at 300k and 39% at 400k. What a compaction
 loses is very noisy and hard to judge, but as some indication, my sessions had
 about 6 more wasted requests than usual after one. The share eval below labels it part by part: of what a compaction would
 have dropped, the next work needed or was helped by 5% to 23% of the context,

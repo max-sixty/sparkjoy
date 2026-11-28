@@ -9,6 +9,21 @@ from pathlib import Path
 ROOT = Path(__file__).parents[1]
 DAY = "2026-11-02T"
 ids = count()
+PROXY = [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+]
+
+
+def isolated(tmp_path, **extra):
+    """An environment for uv that keeps out the user's settings but keeps any proxy, which a
+    sandbox may need to reach the script's dependencies."""
+    env = {name: os.environ[name] for name in PROXY if name in os.environ}
+    return {**env, "PATH": os.environ["PATH"], "TMPDIR": str(tmp_path), **extra}
 
 
 def request(time, read, write, model="claude-opus-5-5", text="Done.", output=500):
@@ -46,13 +61,23 @@ def prompt(time, text):
 
 
 def compact_summary(time):
-    """The summary Claude Code writes after a compaction: 1,000 tokens at 4 characters each."""
+    """The summary Claude Code logs after a compaction: 4,000 characters from "Summary:", between
+    its preamble and its note on where the transcript is, which the summary quotes once."""
+    note = "\nIf you need specific details from before compaction, read the full transcript"
     return {
         "type": "user",
         "timestamp": DAY + time,
         "isSidechain": False,
         "isCompactSummary": True,
-        "message": {"role": "user", "content": "x" * 4_000},
+        "message": {
+            "role": "user",
+            "content": "This session is being continued from a previous conversation.\n\n"
+            "Summary:\n"
+            + "x" * (3_991 - len(note))
+            + note
+            + note
+            + " at: session.jsonl",
+        },
     }
 
 
@@ -127,15 +152,14 @@ def report(tmp_path, entries, *args, others=(), data=None):
         ],
         capture_output=True,
         text=True,
-        env={
-            "PATH": os.environ["PATH"],
-            "TMPDIR": str(tmp_path),
+        env=isolated(
+            tmp_path,
             **(
                 {"SPARKJOY_DATA": str(tmp_path / "plugin-data")}
                 if data is None
                 else data
             ),
-        },
+        ),
         check=True,
     )
     *summary, page = run.stdout.splitlines()
@@ -152,8 +176,7 @@ def session_with_compactions():
         line("10:00:20Z", "sparkjoy: Kept at 300k tokens: the fix is half done"),
         line("10:00:30Z", "sparkjoy: hooks.json changed — reloaded"),
         prompt("10:01:00Z", "now test it"),
-        # A reply the summary's size, which prices the compaction request's thinking.
-        request("10:01:10Z", 300_000, 150_000, text="y" * 4_000, output=1_500),
+        request("10:01:10Z", 300_000, 150_000),
         line(
             "10:01:20Z", "compact-when-done: Compacting at 450k tokens: the fix landed"
         ),
@@ -197,14 +220,14 @@ def test_counts_verdicts_and_returns(tmp_path):
     summary, page = report(tmp_path, session_with_compactions())
     # The page opens on the same paragraphs, with the counts of each kind of verdict after the first.
     assert summary == [
-        "Cost $5.31 more, 90% more than these sessions would have cost without sparkjoy's compactions.",
+        "Cost $5.32 more, 89% more than these sessions would have cost without sparkjoy's compactions.",
         "7 verdicts in 1 of 1 sessions: 3 compacted, 1 would compact, 1 kept, 0 unreadable, "
         "1 no verdict, 0 dropped, 1 failed; 2 missed the prompt cache, 0 while another session lost "
         "its cache too",
         "Replayed at the list prices of each session's model, with Claude Code compacting on its own "
         "when the window fills and, in a session you had open, an idle context from 200k, these "
         "sessions cost $11 with "
-        "sparkjoy's compactions, $3.70 of it for its checks, against $5.93 without them.",
+        "sparkjoy's compactions, $3.70 of it for its checks, against $5.95 without them.",
         "Asking from 350k at turn ends and 250k in idle sessions costs least in this session's "
         "replay, of the floors it tried.",
         "None of sparkjoy's 2 compactions ended a session. Of the 2, the next request came once "
@@ -213,7 +236,7 @@ def test_counts_verdicts_and_returns(tmp_path):
         "been compacted in between (1 by /compact, 1 by sparkjoy). The other 1 wrote 230k tokens to "
         "the cache again, for $1.84.",
     ]
-    assert '<p class="lead"><b>Cost $5.31 more</b>, 90% more' in page
+    assert '<p class="lead"><b>Cost $5.32 more</b>, 89% more' in page
     assert '<span class="mark would-compact"' in page
     assert "Fix the parser" in page
     assert "hooks.json" not in page
@@ -278,7 +301,7 @@ def test_a_compaction_after_the_last_request_ends_its_session_and_costs_its_summ
         ],
     )
     assert summary[0] == (
-        "Cost $5.39 more, 91% more than these sessions would have cost without sparkjoy's "
+        "Cost $5.41 more, 91% more than these sessions would have cost without sparkjoy's "
         "compactions."
     )
     assert (
@@ -354,11 +377,11 @@ def test_a_first_run_leads_with_what_the_fitted_floors_would_have_saved(tmp_path
     )
     assert summary[:2] == [
         "Compacting at every turn end from 350k and in every idle session from 250k would have left "
-        "this session's cost at $7.58, replayed at Opus 5.5 list prices.",
+        "this session's cost at $7.60, replayed at Opus 5.5 list prices.",
         "sparkjoy logged no verdict in this session, which reached one of its default floors: 250k "
         "at a turn end, or 175k before the session sat idle.",
     ]
-    assert "<b>$7.58</b>" in page and "Verdicts" not in page
+    assert "<b>$7.60</b>" in page and "Verdicts" not in page
 
 
 def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
@@ -418,18 +441,20 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     summary, page = report(tmp_path, session_with_compactions(), "--figures")
     # K is the median first request after the three compactions, 240k, 225k and 120k, as no turn is long
     # enough to measure what they read again; P what those requests read from the cache; SUMMARY the
-    # 1k-token summary times the 1.5 output per visible token of the reply its size. Every request ends
-    # its turn, and two of the four between the first request and the user's compaction came more than
-    # an hour after the one before, past the cache's lifetime. Opus 5.5 prices that hour-long cache.
+    # 4,000-character summary at 0.54 output tokens a character. Every request ends its turn. Of the
+    # five requests after the first, the one at 12:30 came more than an hour after the one before,
+    # past the cache's lifetime, so READ is a read blended with a write to the hour-long cache, 40
+    # reads on Opus 5.5, at one request in five. The request at 15:00 also came after an hour, but as
+    # the first after a compaction, whose cache write the compaction's cost already counts.
     # The floors are the replay's cheapest pair on fit.py's grids, counting the questions each asks.
     assert json.loads(figures.read_text()) == {
         "FLOOR": 350_000,
         "IDLE_FLOOR": 250_000,
         "K": 225_002,
         "P": 30_000,
-        "SUMMARY": 1_500,
+        "SUMMARY": 2_160,
         "TURN_MEDIAN": 1,
-        "LAPSE": 0.5,
+        "READ": 1 + 39 / 5,
         "WRITE": 40,
         "OUTPUT": 100,
     }
