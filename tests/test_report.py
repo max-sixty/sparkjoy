@@ -433,11 +433,11 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     # K is the median first request after the three compactions, 240k, 225k and 120k, as no turn is long
     # enough to measure what they read again; P what those requests read from the cache; SUMMARY the
     # 1k-token summary times the 1.5 output per visible token of the reply its size. Every request ends
-    # its turn. The one at 12:30 came more than an hour after the one before, past the cache's
-    # lifetime, so it writes its 260k context again but P and the 20k it grew by. READ spreads that
-    # over the 1.3M tokens the five requests after the first read, at the 39 reads more that Opus 5.5
-    # prices a write to the hour-long cache. The request at 15:00 also came after an hour, but as the
-    # first after a compaction, whose cache write the compaction's cost already counts.
+    # its turn. Of the five requests after the first, the one at 12:30 came more than an hour after
+    # the one before, past the cache's lifetime, so READ is a read blended with a write to the
+    # hour-long cache, 40 reads on Opus 5.5, at one request in five. The request at 15:00 also came
+    # after an hour, but as the first after a compaction, whose cache write the compaction's cost
+    # already counts.
     # The floors are the replay's cheapest pair on fit.py's grids, counting the questions each asks.
     assert json.loads(figures.read_text()) == {
         "FLOOR": 350_000,
@@ -446,7 +446,7 @@ def test_saves_the_figures_the_question_uses(tmp_path):
         "P": 30_000,
         "SUMMARY": 1_500,
         "TURN_MEDIAN": 1,
-        "READ": 1 + 39 * (260_002 - 30_000 - 20_000) / 1_295_010,
+        "READ": 1 + 39 / 5,
         "WRITE": 40,
         "OUTPUT": 100,
     }

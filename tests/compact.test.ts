@@ -325,7 +325,7 @@ test('the question sizes the saving for the context it asks about', async ($, on
   await turn($, 't2')
 
   // (500k read + 100 × 5.6k output + 39 × (142k − 30k) cache write) over the
-  // 1.09 × (500k − 142k) each later request saves, rounded up.
+  // 1.11 × (500k − 142k) each later request saves, rounded up.
   expect(forks[0]).toContain('with 500k tokens of context')
   expect(forks[0]).toContain('pays for itself once the session runs 14 more requests')
   expect(forks[1]).toContain('with 250k tokens of context')
@@ -394,13 +394,13 @@ test('a report saved mid-session counts from the next question', async ($, on) =
 
 test('each figure the file lacks, or holds where the sums can’t use it, stays the author’s', async ($, on) => {
   // K at the floor, where no compaction asked about at a turn end would pay;
-  // P above the author's K; the summary as text; a token held for less than
-  // one read; the median turn kept.
+  // P above the author's K; the summary as text; a token held for more than
+  // a cache write; the median turn kept.
   const saved = JSON.stringify({
     K: 250_000,
     P: 150_000,
     SUMMARY: '8k',
-    READ: 0.5,
+    READ: 100,
     TURN_MEDIAN: 12,
   })
   const { begin, forks, turn } = engine(on, { verdict: KEEP, saved })

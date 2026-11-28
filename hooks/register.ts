@@ -125,12 +125,11 @@ const AUTHOR = {
   // write of them.
   P: 30_000,
   // What a token in the context costs a request, in cached reads (h): one
-  // read, plus the cache writes of the whole context but P that requests make
-  // after the prompt cache expired or was invalidated, spread over every token
-  // the requests read. In my sessions of 18-22 Nov 2026, 0.3% of requests
-  // found the cache lapsed, at a median 223k of context, and most of them
-  // within the hour the cache lives.
-  READ: 1.09,
+  // read, or a cache write where the request found the prompt cache expired
+  // or invalidated and wrote its context again, blended over the requests. In
+  // my sessions of 18-22 Nov 2026, 0.28% of the requests but the first after
+  // a compaction found it lapsed, most of them within the hour it lives.
+  READ: 1.11,
   // The median requests in a turn.
   TURN_MEDIAN: 9,
 }
@@ -757,9 +756,10 @@ function saving(tokens: number, { READ, K }: Figures) {
 // question's sums can't use gives way to the next: a floor outside the window,
 // a cache write no dearer than a read, a context after a compaction no larger
 // than the cached system prompt and tools or at least the FLOOR the question
-// is asked from at a turn end, a token held for less than one read, or a turn
-// of under one request. The user's floor at a turn end must also lie above the
-// context after a compaction, where a compaction can pay for itself.
+// is asked from at a turn end, a token held for less than one read or more
+// than a cache write, or a turn of under one request. The user's floor at a
+// turn end must also lie above the context after a compaction, where a
+// compaction can pay for itself.
 // Read for each question, so a report run mid-session counts from the next one;
 // a data folder (`dataDir`) or file that can't be made or read leaves every
 // figure but the user's floors at `AUTHOR`'s.
@@ -815,7 +815,7 @@ async function fitted($: EngineInterface, settings: Settings) {
   take('SUMMARY', v => v > 0)
   take('K', below(figures.FLOOR))
   take('P', v => v >= 0 && v < figures.K)
-  take('READ', v => v >= 1)
+  take('READ', v => v >= 1 && v <= figures.WRITE)
   take('TURN_MEDIAN', v => v >= 1)
   return { figures, from }
 }

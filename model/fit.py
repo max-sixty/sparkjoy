@@ -743,8 +743,7 @@ class Params:
     out: float  # output tokens per request
     inp: float  # uncached input tokens per request
     # What a token in the context costs a request, in cached reads at the prices `measure` was given:
-    # one read, plus the cache writes that requests make after the cache lapsed, spread over every token
-    # the requests read.
+    # one read, or a cache write where the request found the cache lapsed, blended over the requests.
     h: float
     lapse_turn_end: float  # share of the cache's lapses that come at a turn end
     turn: float  # requests per turn, mean
@@ -776,30 +775,24 @@ def measure(S, ttl, c):
     gaps = cat(lambda s: np.append(s.gap[1:], 0)[s.end])
     outlived = cat(lambda s: np.isin(s.kind, (POLICY, NORMAL)) & (s.gap > ttl))
     E = excess(turns)
-    P = float(np.median([b for _, b in first]))
-    # h: a request that finds the cache lapsed writes its whole context but P again, x - P where it
-    # would have written its own growth, as `replay` prices it, and that excess is spread over the
-    # context every request but each session's first read. A lapse at the first request after a
-    # compaction adds nothing, since F0 already pays for that request's cache write.
-    rewritten = cat(
-        lambda s: np.where(
-            lapsed(s, ttl) & (s.kind == NORMAL),
-            np.maximum(s.size - P - s.grew, 0),
-            0,
-        )
-    )
-    read = cat(lambda s: np.where(s.kind != FIRST, s.size, 0))
+    # h: a token in the context costs a request one read, or a cache write where the request found the
+    # cache lapsed (`lapsed`) and wrote its context again, blended over every request but each session's
+    # first. A lapse at the first request after a compaction adds nothing, since F0 already pays for
+    # that request's cache write. The chance of a lapse doesn't depend on the context's size in my
+    # sessions, so each request counts once, whatever its context.
+    lapses = cat(lambda s: lapsed(s, ttl) & (s.kind == NORMAL))
+    requests = cat(lambda s: s.kind != FIRST)
     return Params(
         K=float(np.median([a for a, _ in first])) + E,
         E=E,
-        P=P,
+        P=float(np.median([b for _, b in first])),
         N=summary_output(S)[0],
         # g leaves out the requests just after a compaction, whose extra reading E counts.
         rereads=rereads(S),
         g=float(cat(lambda s: s.grew)[normal & ~cat(lambda s: s.recent)].mean()),
         out=float(cat(lambda s: s.out).mean()),
         inp=float(cat(lambda s: s.inp).mean()),
-        h=float(1 + (c.write - 1) * rewritten.sum() / read.sum()),
+        h=float(1 + (c.write - 1) * lapses.sum() / requests.sum()),
         lapse_turn_end=float(cat(lambda s: np.roll(s.end, 1))[outlived].mean()),
         turn=float(m.mean()),
         turn_median=float(np.median(m)),
@@ -884,7 +877,8 @@ def terms(p, c):
     """c(x) = h x + c0 and F(x) = x + F0, from what a request and a compaction write and read:
     a request reads x at h per token, the cache writes after lapses included, and writes the g new
     tokens; the requests after a compaction write the context after it but the shared prefix,
-    K - P. Returns h, c0 and F0."""
+    K - P. A request after a lapse writes P + g fewer tokens than h charges it, which c0 leaves out:
+    under 3% of c0 in my sessions. Returns h, c0 and F0."""
     c0 = c.output * p.out + c.input * p.inp + (c.write - 1) * p.g
     F0 = c.output * p.N + (c.write - 1) * (p.K - p.P)
     return p.h, c0, F0
