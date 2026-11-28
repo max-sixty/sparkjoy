@@ -253,14 +253,14 @@ const FITTED = JSON.stringify({
   SUMMARY: 8_000,
   K: 120_000,
   P: 20_000,
-  LAPSE: 0.01,
+  READ: 1.24,
   TURN_MEDIAN: 12,
 })
 
 // What the question says at 500k with the author's figures.
 const AUTHORS = [
   'with 500k tokens of context. A compaction would cut it to about 142k,',
-  'and pays for itself once the session runs 13 more requests that need nothing it dropped',
+  'and pays for itself once the session runs 14 more requests that need nothing it dropped',
   'a turn runs a median of 9)',
 ]
 
@@ -324,12 +324,12 @@ test('the question sizes the saving for the context it asks about', async ($, on
   resize(250_000)
   await turn($, 't2')
 
-  // (500k read + 100 × 5.6k output + 39 × (142k − 30k) cache write) over the
-  // 1.22 × (500k − 142k) each later request saves, rounded up.
+  // (500k read + 100 × 6.4k output + 39 × (142k − 30k) cache write) over the
+  // 1.11 × (500k − 142k) each later request saves, rounded up.
   expect(forks[0]).toContain('with 500k tokens of context')
-  expect(forks[0]).toContain('pays for itself once the session runs 13 more requests')
+  expect(forks[0]).toContain('pays for itself once the session runs 14 more requests')
   expect(forks[1]).toContain('with 250k tokens of context')
-  expect(forks[1]).toContain('pays for itself once the session runs 40 more requests')
+  expect(forks[1]).toContain('pays for itself once the session runs 44 more requests')
 })
 
 test('the question states the figures the report fitted to the user’s sessions', async ($, on) => {
@@ -394,12 +394,13 @@ test('a report saved mid-session counts from the next question', async ($, on) =
 
 test('each figure the file lacks, or holds where the sums can’t use it, stays the author’s', async ($, on) => {
   // K at the floor, where no compaction asked about at a turn end would pay;
-  // P above the author's K; the summary as text; the median turn kept.
+  // P above the author's K; the summary as text; a token held for more than
+  // a cache write; the median turn kept.
   const saved = JSON.stringify({
     K: 250_000,
     P: 150_000,
     SUMMARY: '8k',
-    LAPSE: null,
+    READ: 100,
     TURN_MEDIAN: 12,
   })
   const { begin, forks, turn } = engine(on, { verdict: KEEP, saved })
