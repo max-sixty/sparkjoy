@@ -874,7 +874,12 @@ def terms(p, c):
     tokens; the requests after a compaction write the context after it but the shared prefix,
     K - P. A request after a lapse writes its context but P, its g new tokens among them, so c0
     takes out the h - 1 that h charges for P + g. Returns h, c0 and F0."""
-    c0 = c.output * p.out + c.input * p.inp + (c.write - 1) * p.g - (p.h - 1) * (p.P + p.g)
+    c0 = (
+        c.output * p.out
+        + c.input * p.inp
+        + (c.write - 1) * p.g
+        - (p.h - 1) * (p.P + p.g)
+    )
     F0 = c.output * p.N + (c.write - 1) * (p.K - p.P)
     return p.h, c0, F0
 
