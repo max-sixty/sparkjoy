@@ -74,7 +74,7 @@ const AUTHOR = {
   // alone, since the question decides above it. The report finds the pair
   // that minimizes the cost of the user's sessions (`floors` in
   // model/fit.py). Compacting just before the cache lapses pays from about
-  // 155k on a one-hour cache and 166k on a five-minute one, counting only the
+  // 159k on a one-hour cache and 171k on a five-minute one, counting only the
   // next request, whose cache write it
   // shrinks. Claude Code's own idle compaction acts only from 200k, only on a
   // one-hour cache, and only in a session someone is attending (a terminal, VS
@@ -88,13 +88,13 @@ const AUTHOR = {
   // the cache lifetime most of their sessions did.
   WRITE: 40,
   OUTPUT: 100,
-  // The output tokens of the compaction request (N): the summary's text plus
-  // its thinking. Transcripts log the summary's text, a median 3.5k tokens at
-  // 4 characters each, but not the request that wrote it. The main-thread
-  // requests whose visible output (text, and tool input as JSON) is half to
-  // 1.5 times that log a median 1.61 times as many output tokens as they
-  // show, thinking included, which makes about 5.6k.
-  SUMMARY: 5_600,
+  // The output tokens of the compaction request (N): an analysis, which
+  // Claude Code drops, then the summary. Transcripts log the summary but not
+  // the request that wrote it, which outputs about 0.54 tokens for each of
+  // the summary's characters (SUMMARY_TOKENS in model/fit.py). In my sessions
+  // of 18-22 Nov 2026 the summary is a median 11.9k characters, which makes
+  // about 6.4k.
+  SUMMARY: 6_400,
   // The context after a compaction (K): the first request after it, plus the
   // files the next few requests read again. Across 141 compactions in my
   // sessions (7-16 Nov 2026) the first request carried a median 122k

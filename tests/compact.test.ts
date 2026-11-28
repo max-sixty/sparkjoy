@@ -324,7 +324,7 @@ test('the question sizes the saving for the context it asks about', async ($, on
   resize(250_000)
   await turn($, 't2')
 
-  // (500k read + 100 × 5.6k output + 39 × (142k − 30k) cache write) over the
+  // (500k read + 100 × 6.4k output + 39 × (142k − 30k) cache write) over the
   // 1.11 × (500k − 142k) each later request saves, rounded up.
   expect(forks[0]).toContain('with 500k tokens of context')
   expect(forks[0]).toContain('pays for itself once the session runs 14 more requests')

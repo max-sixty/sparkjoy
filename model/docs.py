@@ -73,7 +73,7 @@ def interval(v, values, **kw):
 def parameters(S, p, c, boot):
     """The parameters, the terms of the cost model they give, and the steady state's closed form."""
     _, c0, F0 = fit.terms(p, c)
-    _, text, ratio, summaries, near = fit.summary_output(S)
+    _, chars, summaries = fit.summary_output(S)
     size, grew = (
         np.concatenate([getattr(s, f)[s.kind == fit.NORMAL] for s in S])
         for f in ("size", "grew")
@@ -100,12 +100,9 @@ def parameters(S, p, c, boot):
         "compactions": {
             "count": p.compactions,
             "median_seconds": p.duration,
-            # N is the summary's text times the median output over visible output of the requests
-            # whose visible output is half to 1.5 times the summary's.
-            "summary_text_median": text,
+            # N is the median summary's characters at fit.SUMMARY_TOKENS output tokens each.
+            "summary_chars_median": chars,
             "summaries": summaries,
-            "output_over_visible": ratio,
-            "requests_compared": near,
         },
         "growth_by_context": {
             f"{k(lo)}-{k(lo + 100_000)}": grew[
