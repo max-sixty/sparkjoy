@@ -48,8 +48,8 @@ and in a replay without it:
 <!-- What sparkjoy saves -->
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-dark/d67e1d150f78.svg">
-  <img alt="What 163 sessions cost, as three bars: $9,539 under Claude Code's default in a replay without its idle compaction, $8,672 in a replay with it, and $6,612 with sparkjoy as the sessions ran, 31% and 24% less." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-light/14db44b089fb.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-dark/1bab68762b60.svg">
+  <img alt="What 163 sessions cost, as three bars: $9,541 under Claude Code's default in a replay without its idle compaction, $8,056 in a replay with it, and $6,610 with sparkjoy as the sessions ran, 31% and 18% less." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-light/65c09ddcc3ad.svg">
 </picture>
 
 The replay prices the same requests without sparkjoy's compactions or its
@@ -58,19 +58,19 @@ compaction runs[^idle], also an idle context from 200k. If a request gets less
 done with a smaller context, sparkjoy saves less per unit of work than it saves
 in cost, as modeled below in [Cost and context](#cost-and-context).
 
-Resampling my sessions puts the saving between 22% and 32%, whether or not
+Resampling my sessions puts the saving between 16% and 32%, whether or not
 Claude Code's idle compaction runs.
 
 <!-- End of what sparkjoy saves. -->
 
-That range joins two 90% intervals: 29–32% without Claude Code's idle
-compaction and 22–26% with it. A single session's saving varies more: of the
-quarter of sessions that cost the most, eight in ten saved 22% to 43%, or 17%
-to 39% where Claude Code's idle compaction runs.
+That range joins two 90% intervals: 28–32% without Claude Code's idle
+compaction and 16–20% with it. A single session's saving varies more: of the
+quarter of sessions that cost the most, eight in ten saved 22% to 43%, or 4%
+to 34% where Claude Code's idle compaction runs.
 
 <!-- TODO: Work through the cost model to give sparkjoy's saving per unit of work beside its saving in cost.
-If a request at 250k gets half as much done as one at 1M (β = 0.5), sparkjoy as it ran saves 11.3% per unit
-of work without Claude Code's idle compaction and 6.5% with it, against 30.6% and 24.2% in cost; model/docs.py
+If a request at 250k gets half as much done as one at 1M (β = 0.5), sparkjoy as it ran saves 11.2% per unit
+of work without Claude Code's idle compaction and 3.1% with it, against 30.5% and 18.4% in cost; model/docs.py
 doesn't compute these yet. -->
 
 ## Costs
@@ -348,9 +348,9 @@ default without its idle compaction.
 
 | policy                                          | thresholds          | saves, at Δu = 0 | compactions mid-turn | costs as much as compacting after any request once Δu reaches |
 | ----------------------------------------------- | ------------------- | ---------------- | -------------------- | ------------------------------------------------------------- |
-| after any request                               | 390k                | 14.0%            | 312                  |                                                               |
-| only at turn ends                               | 290k                | 12.2%            | 0                    | 3%                                                            |
-| at turn ends, with a backstop after any request | 350k, backstop 400k | 14.3%            | 194                  | never: it costs less at any Δu                                |
+| after any request                               | 400k                | 15.1%            | 267                  |                                                               |
+| only at turn ends                               | 350k                | 12.8%            | 0                    | 5.5%                                                          |
+| at turn ends, with a backstop after any request | 350k, backstop 400k | 15.0%            | 181                  | 0.5%                                                          |
 
 No session of mine measures Δu: only 1 of their 478 compactions came in the
 middle of a turn, too few to measure what one costs.
@@ -431,10 +431,10 @@ compaction loses detail the work needs.
 
 | against Claude Code's default                                                     | thresholds for β = 0.25 and β = 1.25 work | without Claude Code's idle compaction | with it |
 | --------------------------------------------------------------------------------- | ----------------------------------------- | ------------------------------------- | ------- |
-| compacting at every turn end past sparkjoy's floors                               | 250k for both                             | −0.2%                                 | −4.9%   |
-| compacting where its judgment says, right 9 times in 10                           | 280k and 900k                             | 9.6%                                  | 4.9%    |
-| compacting where its judgment says, right every time                              | 260k and 900k                             | 11.9%                                 | 7.1%    |
-| compacting where its judgment says, right 9 times in 10, in stretches of 20 turns | 260k and 930k                             | 10.6%                                 | 5.6%    |
+| compacting at every turn end past sparkjoy's floors                               | 250k for both                             | −0.1%                                 | −7.4%   |
+| compacting where its judgment says, right 9 times in 10                           | 280k and 900k                             | 10.0%                                 | 2.2%    |
+| compacting where its judgment says, right every time                              | 260k and 900k                             | 12.2%                                 | 4.3%    |
+| compacting where its judgment says, right 9 times in 10, in stretches of 20 turns | 270k and 930k                             | 10.9%                                 | 3.0%    |
 
 ### Turn ends that differ in lost detail
 
@@ -590,12 +590,12 @@ asks at each of them, and its answer decides where to compact.
 
 | policy, at the base case                                                         | saved without Claude Code's idle compaction | with it |
 | -------------------------------------------------------------------------------- | ------------------------------------------- | ------- |
-| turn ends from 250k and idle sessions from 175k, sparkjoy's default floors       | 11.3%                                       | 6.1%    |
-| turn ends from 250k and idle sessions from 150k, the floors fitted by cost alone | 11.3%                                       | 6.1%    |
-| turn ends from 300k and idle sessions from 150k, the most efficient pair         | 11.8%                                       | 6.6%    |
+| turn ends from 250k and idle sessions from 175k, sparkjoy's default floors       | 11.4%                                       | 2.7%    |
+| turn ends from 250k and idle sessions from 150k, the floors fitted by cost alone | 11.4%                                       | 2.7%    |
+| turn ends from 350k and idle sessions from 150k, the most efficient pair         | 12.5%                                       | 3.9%    |
 
 Compacting idle sessions gets much of the saving of a lower turn-end threshold:
-with idle sessions from 150k, every turn-end floor from 250k to 450k comes
+with idle sessions from 150k, every turn-end floor from 300k to 550k comes
 within a point of the most efficient pair. Each saving counts the cost of a
 question at every turn end and idle session past the floors.
 
@@ -608,7 +608,7 @@ these sessions by cost alone, 250k and 150k.
 
 On the five-minute cache, where the cache lapses after half of turn ends,
 compacting at turn ends from 250k saves 18.7%, and also asking after 4 minutes
-idle from 175k saves 20.1%.
+idle from 175k saves 20.2%.
 
 ## Parameter values
 

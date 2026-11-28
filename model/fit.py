@@ -413,13 +413,13 @@ def transcript(path, since=None, until=None):
     marks, bounds = {"sparkjoy": [], "typed": [], "idle": []}, []
     titles, first, models, said, failed, summaries = {}, None, Counter(), [], {}, []
     for raw in path.open(errors="replace"):
-        prompt = (
-            '"type":"user"' in raw and '"tool_result"' not in raw
-        )  # a message that starts a turn
+        summary = '"isCompactSummary":true' in raw  # its text may quote a tool result
+        # A message that starts a turn. A compaction's summary is a user line too, which Claude Code
+        # logs as the compaction ends, but it starts no turn.
+        prompt = '"type":"user"' in raw and not ('"tool_result"' in raw or summary)
         title = raw.startswith(title_lines)
         error = '"is_error":true' in raw
         queued = '"queued_command"' in raw  # a message typed while the turn ran
-        summary = '"isCompactSummary":true' in raw  # its text may quote a tool result
         if not (
             prompt
             or title
