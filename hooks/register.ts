@@ -70,7 +70,7 @@ const AUTHOR = {
   // an idle session from IDLE_FLOOR. In docs/cost-model.md's replay of my
   // sessions of 18-22 Nov 2026 ("Floors"), the pair that costs least counting cost alone is
   // 250k and 150k; this one saves as much at the model's base case for β,
-  // 0.4 points short of the most efficient pair. The pair is fitted by cost
+  // 1.1 points short of the most efficient pair. The pair is fitted by cost
   // alone, since the question decides above it. The report finds the pair
   // that minimizes the cost of the user's sessions (`floors` in
   // model/fit.py). Compacting just before the cache lapses pays from about

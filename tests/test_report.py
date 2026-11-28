@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 from itertools import count
 from pathlib import Path
@@ -361,6 +362,36 @@ def test_names_who_made_each_compaction_by_its_mark_wherever_the_log_puts_it(tmp
         "had been compacted in between (2 by sparkjoy, 1 by another tool, 1 by /compact)."
         in summary
     )
+
+
+def test_where_sparkjoy_compacted_doesnt_change_the_session_without_it(tmp_path):
+    """A turn end at 300k that sparkjoy compacted before the user came back two hours later, once
+    at the turn end and once after the session sat idle for 55 minutes. Without sparkjoy's
+    compaction both are the same session, which Claude Code compacts on its own while it sits
+    idle. The summary Claude Code logs as a compaction ends starts no turn, so it doesn't end the
+    idle wait a minute after the turn end."""
+
+    def without(where, compacted, idle=""):
+        tmp = tmp_path / where
+        tmp.mkdir()
+        summary, _ = report(
+            tmp,
+            [
+                prompt("10:00:00Z", "fix the parser"),
+                request("10:00:10Z", 290_000, 10_000),
+                line(
+                    f"{compacted}:20Z",
+                    f"sparkjoy: Compacting at 300k tokens{idle}: the fix landed",
+                ),
+                boundary(f"{compacted}:59Z"),
+                compact_summary(f"{compacted}:59Z"),
+                prompt("12:00:00Z", "next, the lexer"),
+                request("12:00:10Z", 30_000, 20_000),
+            ],
+        )
+        return re.search(r"against (\$[\d,.]+) without them", " ".join(summary))[1]
+
+    assert without("turn-end", "10:00") == without("idle", "10:55", ", idle 55 minutes")
 
 
 def test_a_first_run_leads_with_what_the_fitted_floors_would_have_saved(tmp_path):
