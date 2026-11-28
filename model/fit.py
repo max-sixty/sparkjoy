@@ -92,6 +92,9 @@ COMPACTING = re.compile(
 # The row a typed `/compact` draws. Until 8 November 2026 sparkjoy compacted by running `/compact`,
 # which drew one too, beside its line.
 TYPED = "<command-name>/compact</command-name>"
+# The note Claude Code appends to a compaction's summary, on where the transcript is and what to do
+# next.
+SUMMARY_END = "\nIf you need specific details from before compaction"
 # How long before a compaction starts each mark of its origin may have been logged, in seconds; a
 # mark logged after it ended is another compaction's. A mark is placed by when it was logged rather
 # than where: Claude Code can log the end of the turn a compaction follows, the mark among it, after
@@ -184,11 +187,8 @@ class Session:
     said: list  # what the user typed, as (seconds since the epoch, text, whether it came mid-turn)
     compactions: list  # (seconds since the epoch, its origin (`origin`), tokens before)
     summaries: (
-        list  # the text of each compaction's summary, in tokens at 4 characters each
+        list  # the characters of each compaction's summary, as its request wrote it
     )
-    # Each request's visible output, its text and tool calls' input as JSON, in tokens at 4
-    # characters each; NaN for a request on a model other than the session's.
-    visible: np.ndarray
 
 
 @dataclass
@@ -445,7 +445,12 @@ def transcript(path, since=None, until=None):
             continue
         t = datetime.fromisoformat(e["timestamp"].replace("Z", "+00:00")).timestamp()
         if e.get("isCompactSummary"):
-            summaries.append(len(text_of((e.get("message") or {}).get("content"))) / 4)
+            # From "Summary:", which Claude Code puts before what the request wrote, to the note it
+            # appends on where the transcript is, which the summary can quote.
+            text = text_of((e.get("message") or {}).get("content"))
+            start = max(text.find("Summary:"), 0)
+            end = text.rfind(SUMMARY_END, start)
+            summaries.append((end if end >= 0 else len(text)) - start)
         if prompt and e.get("type") == "user":
             prompts.append(t)
             if text := typed(e):
@@ -494,24 +499,18 @@ def transcript(path, since=None, until=None):
             # each repeating the usage, which streaming grows.
             if m["id"] not in reqs:
                 models[m.get("model")] += 1
-            q = reqs.setdefault(
-                m["id"], [t, (0,) * 5, False, set(), t, {}, {}, m.get("model")]
-            )
+            q = reqs.setdefault(m["id"], [t, (0,) * 5, False, set(), t, {}])
             q[4] = t  # when its last block was logged
             q[1] = tuple(map(max, q[1], v))
             q[2] = q[2] or m.get("stop_reason") == "end_turn"
-            for n, b in enumerate(m.get("content") or []):
-                # Its visible characters, each block counted once however often it is logged.
-                if b.get("type") == "text":
-                    q[6][e.get("uuid"), n] = len(b.get("text") or "")
-                elif b.get("type") == "tool_use":
+            for b in m.get("content") or []:
+                if b.get("type") == "tool_use":
                     i = b.get("input") or {}
                     q[5][b.get("id")] = (
                         b.get("name"),
                         hash(json.dumps(i, sort_keys=True)),
                         i.get("file_path"),
                     )
-                    q[6][b.get("id")] = len(json.dumps(i))
                     if b.get("name") == "Read" and "file_path" in i:
                         q[3].add(i["file_path"])
         elif e.get("subtype") == "informational":
@@ -715,9 +714,6 @@ def session(reqs, comps, prompts, failed, **meta):
         calls=[list(q[5].values()) for q in reqs],
         failed=[[failed[i] for i in q[5] if i in failed] for q in reqs],
         compactions=[(ct, by, before) for ct, _, by, before in comps],
-        visible=np.array(
-            [sum(q[6].values()) / 4 if q[7] == meta["model"] else np.nan for q in reqs]
-        ),
     )
 
 
@@ -737,7 +733,7 @@ class Params:
     # of the growth after each compaction it drops.
     E: float
     P: float  # tokens of the first request read from a cache shared across sessions (system prompt, tools)
-    N: float  # output tokens of the compaction request: the summary's text plus its thinking
+    N: float  # output tokens of the compaction request: its analysis, then the summary
     rereads: float  # extra requests, of the SPAN after a compaction, that read a file it dropped
     g: float  # tokens the context gains per request
     out: float  # output tokens per request
@@ -797,24 +793,22 @@ def measure(S, ttl):
     )
 
 
+# Output tokens of the request that writes a compaction's summary, per character of the summary its
+# transcript logs. That request writes an analysis first, which Claude Code drops, and its text runs
+# about 2.5 characters a token. Measured on 13 such requests, rebuilt at the turn ends of the share
+# eval (evals/cases.json) and sent with Claude Code's summarization prompt, on Opus 5.5: their
+# output over their summaries' characters, 0.40-0.71 among them, 0.49-0.59 as a 90% interval from
+# resampling them. None of them used thinking.
+SUMMARY_TOKENS = 0.54
+
+
 def summary_output(S):
-    """N, the output tokens of the request that writes a compaction's summary. Transcripts log the
-    summary's text but not that request, so its thinking is unknown. The requests of about the
-    summary's size stand in for it: those on their session's model whose visible output is half to
-    1.5 times the median summary text. N is that median times their median ratio of output tokens,
-    thinking included, to visible output. Returns N, the text's median, the ratio, and how many
-    summaries and requests they come from."""
-    text = np.median([n for s in S for n in s.summaries])
-    vis, out = (np.concatenate([getattr(s, f) for s in S]) for f in ("visible", "out"))
-    near = (vis >= text / 2) & (vis <= 1.5 * text)
-    ratio = np.median(out[near] / vis[near])
-    return (
-        float(text * ratio),
-        float(text),
-        float(ratio),
-        sum(len(s.summaries) for s in S),
-        int(near.sum()),
-    )
+    """N, the output tokens of the request that writes a compaction's summary: the median summary,
+    in characters, at SUMMARY_TOKENS each. Transcripts log the summary but not that request. Returns
+    N, the median summary's characters, and how many summaries it comes from."""
+    chars = [n for s in S for n in s.summaries]
+    median = float(np.median(chars))
+    return SUMMARY_TOKENS * median, median, len(chars)
 
 
 def turn_list(s):
