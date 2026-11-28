@@ -774,8 +774,9 @@ def measure(S, ttl, c):
     # h: a token in the context costs a request one read, or a cache write where the request found the
     # cache lapsed (`lapsed`) and wrote its context again, blended over every request but each session's
     # first. A lapse at the first request after a compaction adds nothing, since F0 already pays for
-    # that request's cache write. The chance of a lapse doesn't depend on the context's size in my
-    # sessions, so each request counts once, whatever its context.
+    # that request's cache write. Each request counts once, since a lapsed request writes each token
+    # of its context again whatever the context's size; h pools them, though in my sessions lapses are
+    # likelier below 250k (0.35% of requests) than from it (0.21%).
     lapses = cat(lambda s: lapsed(s, ttl) & (s.kind == NORMAL))
     requests = cat(lambda s: s.kind != FIRST)
     return Params(
@@ -871,9 +872,9 @@ def terms(p, c):
     """c(x) = h x + c0 and F(x) = x + F0, from what a request and a compaction write and read:
     a request reads x at h per token, the cache writes after lapses included, and writes the g new
     tokens; the requests after a compaction write the context after it but the shared prefix,
-    K - P. A request after a lapse writes P + g fewer tokens than h charges it, which c0 leaves out:
-    under 3% of c0 in my sessions. Returns h, c0 and F0."""
-    c0 = c.output * p.out + c.input * p.inp + (c.write - 1) * p.g
+    K - P. A request after a lapse writes its context but P, its g new tokens among them, so c0
+    takes out the h - 1 that h charges for P + g. Returns h, c0 and F0."""
+    c0 = c.output * p.out + c.input * p.inp + (c.write - 1) * p.g - (p.h - 1) * (p.P + p.g)
     F0 = c.output * p.N + (c.write - 1) * (p.K - p.P)
     return p.h, c0, F0
 

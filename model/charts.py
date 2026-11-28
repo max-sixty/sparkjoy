@@ -28,6 +28,7 @@ compaction loses rather than in β (voi_lost).
 """
 
 import html
+from dataclasses import replace
 
 import matplotlib
 
@@ -414,15 +415,15 @@ def bands(ax, x, stack, cap, step, t, c):
 def inputs(out, p, c, parts):
     """What the costs are made of while the cache holds the context: a request's cost at its context
     by part, and a compaction's cost by part, on one axis. The request is one that finds the cache
-    holding its context, x + c0, which reads each token once: the cache writes after lapses are an
-    average that h carries, not a part of any one request. Parts that come from the sessions' fitted
-    parameters are named in the fit colour. Returns each part's cost in dollars, and the total, for a
-    request and a compaction at K and 700k."""
-    _, c0, F0 = fit.terms(p, c)
+    holding its context, c(x) at h = 1, which reads each token once: the cache writes after lapses
+    are an average that h carries, not a part of any one request. Parts that come from the sessions'
+    fitted parameters are named in the fit colour. Returns each part's cost in dollars, and the
+    total, for a request and a compaction at K and 700k."""
+    _, c0, F0 = fit.terms(replace(p, h=1), c)
     # Every part is linear in x, so the ends draw the same bands as any finer grid; K and 700k are
     # where the figures below are read.
     x = np.unique([1_000, p.K, 700_000, fit.AUTO])
-    # x + c0 by part, in the form of compaction_parts.
+    # c(x) at h = 1 by part, in the form of compaction_parts.
     request = [
         (
             "output and uncached input",
