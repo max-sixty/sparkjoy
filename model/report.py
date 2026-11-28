@@ -245,7 +245,7 @@ FIGURES = (
     ("P", "system prompt and tools within it", tokens),
     ("SUMMARY", "output of the request that writes the summary", tokens),
     ("TURN_MEDIAN", "median requests per turn", "{:.0f}".format),
-    ("LAPSE", "requests that find the prompt cache lapsed", "{:.2%}".format),
+    ("READ", "cached reads a token in the context costs a request", "{:.2f}".format),
     ("WRITE", "cached reads a cache write costs", "{:g}".format),
     ("OUTPUT", "cached reads an output token costs", "{:g}".format),
 )
@@ -262,7 +262,7 @@ def figures(p, c, floors=None):
         "P": p.P,
         "SUMMARY": p.N,
         "TURN_MEDIAN": p.turn_median,
-        "LAPSE": p.lapse,
+        "READ": p.h,
         "WRITE": c.write,
         "OUTPUT": c.output,
     }
@@ -917,16 +917,17 @@ def main():
     if any(((s.kind == fit.USER) | (s.kind == fit.POLICY)).any() for s in S):
         ttl = fit.usual(s.ttl for s in S)
         model = usual_model(S)
+        c = fit.prices(model, ttl)
         with (
             warnings.catch_warnings()
         ):  # a short window leaves some parameters without data
             warnings.simplefilter("ignore", RuntimeWarning)
-            p = fit.measure(S, ttl)
-        if np.isfinite([p.K, p.P, p.N, p.g, p.out, p.lapse]).all():
+            p = fit.measure(S, ttl, c)
+        if np.isfinite([p.K, p.P, p.N, p.g, p.out, p.h]).all():
             fitted = thresholds(S, p, model, ttl)
         unfit = "The window holds too few requests to fit the cost model."
         if a.figures:
-            values = figures(p, fit.prices(model, ttl), fitted and fitted["floors"])
+            values = figures(p, c, fitted and fitted["floors"])
             try:
                 a.figures.parent.mkdir(parents=True, exist_ok=True)
                 a.figures.write_text(json.dumps(values))

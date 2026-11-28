@@ -48,8 +48,8 @@ and in a replay without it:
 <!-- What sparkjoy saves -->
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-dark/d67e1d150f78.svg">
-  <img alt="What 163 sessions cost, as three bars: $9,539 under Claude Code's default in a replay without its idle compaction, $8,672 in a replay with it, and $6,612 with sparkjoy as the sessions ran, 31% and 24% less." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-light/14db44b089fb.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-dark/78012bc9ee0e.svg">
+  <img alt="What 163 sessions cost, as three bars: $9,539 under Claude Code's default in a replay without its idle compaction, $8,672 in a replay with it, and $6,609 with sparkjoy as the sessions ran, 31% and 24% less." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-light/bcc2f7886c6a.svg">
 </picture>
 
 The replay prices the same requests without sparkjoy's compactions or its
@@ -65,8 +65,8 @@ Claude Code's idle compaction runs.
 
 That range joins two 90% intervals: 29–32% without Claude Code's idle
 compaction and 22–26% with it. A single session's saving varies more: of the
-quarter of sessions that cost the most, eight in ten saved 22% to 43%, or 17%
-to 39% where Claude Code's idle compaction runs.
+quarter of sessions that cost the most, eight in ten saved 22% to 44%, or 17%
+to 40% where Claude Code's idle compaction runs.
 
 <!-- TODO: Work through the cost model to give sparkjoy's saving per unit of work beside its saving in cost.
 If a request at 250k gets half as much done as one at 1M (β = 0.5), sparkjoy as it ran saves 11.3% per unit
@@ -105,13 +105,12 @@ compaction cost, in symbols and then in my sessions' figures.
 | K      | Context after a compaction, in tokens. It is the first request's context (the system prompt and tools, instructions, the summary, and recent messages and files), plus the files the next few requests read again.                                                                                                                                                                         |
 | g      | Growth of the context per request, in tokens, from tool results, files read and the model's own output.                                                                                                                                                                                                                                                                                    |
 | P      | Size of the system prompt and tools, in tokens. Claude Code keeps this part of K in a cache shared across sessions, so it stays cached through a compaction.                                                                                                                                                                                                                               |
-| ℓ      | Share of requests that find the cache lapsed, and so make a cache write of the whole context. The cache lapses when it expires or is invalidated.                                                                                                                                                                                                                                          |
 | N      | Output of the compaction request, in tokens: the summary's text plus its thinking.                                                                                                                                                                                                                                                                                                         |
 | w      | Price of one token's cache write, in cached reads.                                                                                                                                                                                                                                                                                                                                         |
 | o      | Price of one output token, in cached reads.                                                                                                                                                                                                                                                                                                                                                |
 | β      | Growth of a request's effectiveness with its context: each doubling of the context makes a request $`2^\beta`$ times as effective.                                                                                                                                                                                                                                                         |
 | u      | Share of the context a compaction loses: the unfinished state its summary can't carry, which the work after it redoes. With t the share of the context the unfinished task has taken, f the chance the task is finished, and q the share of what continuing the task needs that a summary can carry, $`u = (1 - f)(1 - q)\,t`$. A compaction at X then costs $`F(X) + \rho\,u\,X`$ in all. |
-| h      | Cost per request of one token in the context, in cached reads. It is one read, plus the chance that the cache has lapsed times the extra cost of the token's cache write: $`h = 1 + \ell\,(w - 1)`$.                                                                                                                                                                                       |
+| h      | Cost per request of one token in the context, in cached reads. It is one read, plus the extra cost of the cache writes that requests make after the cache lapses, averaged over every token the requests read. The cache lapses when it expires or is invalidated.                                                                                                                         |
 | c₀     | Fixed cost of a request, the part that doesn't grow with its context, in cached reads. It is the request's output, its uncached input, and the cache write of its g new tokens.                                                                                                                                                                                                            |
 | F₀     | Fixed cost of a compaction, in cached reads. It is the compaction request's output, plus the extra cost of the cache write of the K − P tokens outside the shared cache: $`F_0 = oN + (w - 1)(K - P)`$.                                                                                                                                                                                    |
 | ρ      | Cost of redoing one token of the work a compaction lost, in cached reads. A request just after a compaction costs c(K) and adds g tokens: $`\rho = c(K) / g`$.                                                                                                                                                                                                                             |
@@ -129,13 +128,16 @@ by g tokens with each request until the session compacts at X. A request with
 context x costs
 
 ```math
-c(x) = h\,x + c_0, \qquad h = 1 + \ell\,(w - 1)
+c(x) = h\,x + c_0
 ```
 
-Each token in the context costs one cached read. In the share ℓ of requests
-that find the cache lapsed, the token is a cache write instead, at w cached
-reads, w − 1 more than the read. So h is what one token in the context costs a
-request on average.
+Each token in the context costs one cached read. A request that finds the cache
+lapsed writes its whole context to the cache again, all but the P tokens of
+system prompt and tools, at w cached reads a token, w − 1 more than the read.
+h is one read plus the extra cost of those cache writes, averaged over every
+token the requests read, so it is what one token in the context costs a request
+on average. A lapse at the first request after a compaction adds nothing, since
+the compaction's cost already counts that request's cache write.
 c₀ is the part that doesn't grow with the context: the request's output, its
 uncached input, and the cache write of its g new tokens.
 
@@ -152,8 +154,8 @@ F(X) = F_0 + X, \qquad F_0 = o\,N + (w - 1)(K - P)
 parameter and where it comes from.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cycles-dark/cc482660ce97.svg">
-  <img alt="Eight panels, two rows by four columns, in symbols without figures. Columns: compact early, compact at X*(0), compact late, and Claude Code's default, which compacts near the window's end. Top row, the context: a sawtooth rising from K to the column's X and dropping back to K, with many short teeth when compacting early and one long tooth under Claude Code's default. Bottom row, cost per request: the request's own cost, rising with the context, with its share of the compaction ending its cycle on top, thick when compacting early and thin when late. A line marks each column's mean cost per request, lowest at X*(0)." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cycles-light/e74ac0d257da.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cycles-dark/97a6267a19f8.svg">
+  <img alt="Eight panels, two rows by four columns, in symbols without figures. Columns: compact early, compact at X*(0), compact late, and Claude Code's default, which compacts near the window's end. Top row, the context: a sawtooth rising from K to the column's X and dropping back to K, with many short teeth when compacting early and one long tooth under Claude Code's default. Bottom row, cost per request: the request's own cost, rising with the context, with its share of the compaction ending its cycle on top, thick when compacting early and thin when late. A line marks each column's mean cost per request, lowest at X*(0)." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cycles-light/7ca5b43c996e.svg">
 </picture>
 
 ### What a request and a compaction cost
@@ -179,12 +181,12 @@ asks an idle session whether to compact before its cache lapses
 
 The larger the context, the sooner a compaction pays for itself. After a
 compaction at 700k, each later request reads 561k fewer tokens, and the
-compaction pays for itself within 8 requests; at 400k within 17, and at 200k
-within 67:
+compaction pays for itself within 9 requests; at 400k within 18, and at 200k
+within 73:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-payback-dark/f49f0f5fac25.svg">
-  <img alt="Later requests until a compaction pays for itself, against the context it compacts. The curve falls steeply from above 100 just past 139k, the context after a compaction, to 67 requests at 200k, where each later request reads 61k less, 17 at 400k, reading 261k less, and 8 at 700k, reading 561k less, then flattens toward 6 near 965k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-payback-light/0d876ee11f10.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-payback-dark/889cff39e0fa.svg">
+  <img alt="Later requests until a compaction pays for itself, against the context it compacts. The curve falls steeply from above 100 just past 139k, the context after a compaction, to 73 requests at 200k, where each later request reads 61k less, 18 at 400k, reading 261k less, and 9 at 700k, reading 561k less, then flattens toward 6 near 965k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-payback-light/c754b0ae4065.svg">
 </picture>
 
 ## Cost alone
@@ -201,19 +203,19 @@ X^*(0) = K + \sqrt{\frac{2g\,(F_0 + K)}{h}}
 ```
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-average-dark/d806052152b1.svg">
-  <img alt="Cost per request against the compaction threshold X, in symbols without figures. The average, a request's cost with its share of the compaction included, falls steeply from just above K to its minimum at X*(0), then rises slowly to Claude Code's default near the window's end, where a hollow dot marks it. The marginal cost, a straight grey line from K, rises through the minimum, where a filled dot labelled min(cost) at X*(0) marks the crossing." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-average-light/cda845baa6dd.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-average-dark/95ef115e4a61.svg">
+  <img alt="Cost per request against the compaction threshold X, in symbols without figures. The average, a request's cost with its share of the compaction included, falls steeply from just above K to its minimum at X*(0), then rises slowly to Claude Code's default near the window's end, where a hollow dot marks it. The marginal cost, a straight grey line from K, rises through the minimum, where a filled dot labelled min(cost) at X*(0) marks the crossing." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-average-light/a1d39e08c272.svg">
 </picture>
 
-For my sessions, X\*(0) is 253k, with a 90% interval of 248–257k:
+For my sessions, X\*(0) is 258k, with a 90% interval of 253–262k:
 
 ```math
 X^*(0) = 139\text{k} + \sqrt{\frac{2 \cdot 1627 \cdot (4.62\text{M} +
-139\text{k})}{1.19}} = 139\text{k} + 114\text{k} = 253\text{k}
+139\text{k})}{1.09}} = 139\text{k} + 119\text{k} = 258\text{k}
 ```
 
-Compacting there, a request costs \$0.086 on average, its share of the
-compaction included, against \$0.159 under Claude Code's default.
+Compacting there, a request costs \$0.084 on average, its share of the
+compaction included, against \$0.149 under Claude Code's default.
 
 ## Cost and context
 
@@ -270,24 +272,24 @@ compaction loses.
 ### Cost at each threshold
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cost-dark/4400b9a0d3f2.svg">
-  <img alt="Two panels against the compaction threshold from 139k to 965k, each relative to Claude Code's default, compacting at 965k. Top, a request's cost and its effectiveness, each averaged over a cycle. The cost, its share of the compaction included, is the same at any β: it falls steeply from 139k to its lowest, 54% at 253k, and rises to 100% at 965k. The effectiveness, for β of 0, 0.25, 0.5 and 1 on one blue ramp, the base case, β = 0.5, drawn thicker, is flat at 100% for β = 0, and for the others rises from 72%, 52% and 25% at 139k to 100% at 965k. The cost line drops below the lines for β of 0, 0.25 and 0.5 at 155k, 167k and 204k and stays below them to 965k, and it is above the line for β = 1 everywhere. Bottom, their ratio, cost per unit of effectiveness, for the same β. The first three fall steeply from 139k to a minimum and rise to 100% at 965k; dots mark the minima: 54.1% at 253k for β = 0, 68.3% at 287k for 0.25 and 84.7% at 363k for 0.5. β = 1 stays above 100% and falls to it at 965k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cost-light/cb22fe7342e8.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cost-dark/2b5e4260e228.svg">
+  <img alt="Two panels against the compaction threshold from 139k to 965k, each relative to Claude Code's default, compacting at 965k. Top, a request's cost and its effectiveness, each averaged over a cycle. The cost, its share of the compaction included, is the same at any β: it falls steeply from 139k to its lowest, 56% at 258k, and rises to 100% at 965k. The effectiveness, for β of 0, 0.25, 0.5 and 1 on one blue ramp, the base case, β = 0.5, drawn thicker, is flat at 100% for β = 0, and for the others rises from 72%, 52% and 25% at 139k to 100% at 965k. The cost line drops below the lines for β of 0, 0.25 and 0.5 at 157k, 170k and 214k and stays below them to 965k, and it is above the line for β = 1 everywhere. Bottom, their ratio, cost per unit of effectiveness, for the same β. The first three fall steeply from 139k to a minimum and rise to 100% at 965k; dots mark the minima: 55.9% at 258k for β = 0, 70.2% at 295k for 0.25 and 86.5% at 382k for 0.5. β = 1 stays above 100% and falls to it at 965k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cost-light/46a273a38d2f.svg">
 </picture>
 
-At β = 0.5, the most efficient threshold X\*(0.5) is 363k, with a 90% interval
-of 356–370k. Compacting there costs 15.3% less per unit of work than Claude
-Code's default, and compacting anywhere from 299k to 454k comes within a point
+At β = 0.5, the most efficient threshold X\*(0.5) is 382k, with a 90% interval
+of 375–389k. Compacting there costs 13.5% less per unit of work than Claude
+Code's default, and compacting anywhere from 312k to 481k comes within a point
 of that.
 
 ### Sensitivity
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-sensitivity-dark/8b2b8c786be9.svg">
-  <img alt="Horizontal bars at β = 0.5, one for each parameter measured in the sessions and one for β, from the most efficient threshold with the parameter halved (open dot) to the threshold with it doubled (filled dot), with a thick segment where the threshold lies across a measured parameter's 90% interval, and a vertical line at the most efficient threshold with every parameter as measured, 363k. β: 287k to 965k, where Claude Code compacts. K: 254k to 566k. g: 289k to 486k. ℓ: 379k to 337k. P: 378k to 330k. N: 358k to 374k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-sensitivity-light/1ca9e561053d.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-sensitivity-dark/387ac3b24a86.svg">
+  <img alt="Horizontal bars at β = 0.5, one for each parameter measured in the sessions and one for β, from the most efficient threshold with the parameter halved (open dot) to the threshold with it doubled (filled dot), with a thick segment where the threshold lies across a measured parameter's 90% interval, and a vertical line at the most efficient threshold with every parameter as measured, 382k. β: 295k to 965k, where Claude Code compacts. K: 276k to 585k. g: 302k to 516k. P: 396k to 350k. h, with what it adds to one read halved and doubled: 390k to 368k. N: 376k to 393k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-sensitivity-light/82ffb992b205.svg">
 </picture>
 
 Across their 90% intervals, the measured parameters move the most efficient
-threshold by 9k at most. β moves it much further. At β = 0.25 it is 287k, and at
+threshold by 9k at most. β moves it much further. At β = 0.25 it is 295k, and at
 β = 1 no threshold below Claude Code's default costs less per unit of work than
 the default.
 
@@ -296,7 +298,7 @@ most of it beyond the shared system prompt is the user's own instructions and
 skills. A published session with few of them
 ([anthropics/claude-code#87602](https://github.com/anthropics/claude-code/issues/87602))
 would have a K of roughly 60–70k on a 1M window, which puts the most efficient
-threshold near 250k. So `/sparkjoy report` fits K and the floors to each user's
+threshold near 270k. So `/sparkjoy report` fits K and the floors to each user's
 sessions.
 
 ## Idle sessions
@@ -349,7 +351,7 @@ default without its idle compaction.
 | policy                                          | thresholds          | saves, at Δu = 0 | compactions mid-turn | costs as much as compacting after any request once Δu reaches |
 | ----------------------------------------------- | ------------------- | ---------------- | -------------------- | ------------------------------------------------------------- |
 | after any request                               | 390k                | 14.2%            | 312                  |                                                               |
-| only at turn ends                               | 290k                | 12.4%            | 0                    | 3%                                                            |
+| only at turn ends                               | 290k                | 12.4%            | 0                    | 3.5%                                                          |
 | at turn ends, with a backstop after any request | 350k, backstop 400k | 14.5%            | 194                  | never: it costs less at any Δu                                |
 
 No session of mine measures Δu: only 1 of their 478 compactions came in the
@@ -401,8 +403,8 @@ about half a perfect classifier's information, and one right 99 times in 100 has
 about 90%.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-voi-dark/3500bbe5bbc8.svg">
-  <img alt="What a classifier saves against Claude Code's default, after what its questions cost, by its accuracy as a share of a perfect classifier's information, for 50% of the work at β = 1, 25% at β = 2 and 10% at β = 5, the rest at β = 0. With no information the β = 1 line starts at 1.3%, what the most efficient single threshold saves less the questions, and the other two at −1.6%, the questions' cost alone, since for them that threshold is Claude Code's own. A perfect classifier saves 15%, 23% and 26%. The β = 1 line climbs fastest at first, the β = 2 line crosses 0 at 15% of the information and then rises nearly straight, and the β = 5 line stays below 0 until about 45% of the information and reaches half its saving only at about 90%." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-voi-light/ae6d2bb8a06a.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-voi-dark/5dc12a030af2.svg">
+  <img alt="What a classifier saves against Claude Code's default, after what its questions cost, by its accuracy as a share of a perfect classifier's information, for 50% of the work at β = 1, 25% at β = 2 and 10% at β = 5, the rest at β = 0. With no information the β = 1 line starts at 0.4%, what the most efficient single threshold saves less the questions, and the other two at −1.7%, the questions' cost alone, since for them that threshold is Claude Code's own. A perfect classifier saves 14%, 22% and 25%. The β = 1 line climbs fastest at first, the β = 2 line crosses 0 at 17% of the information and then rises nearly straight, and the β = 5 line stays below 0 until about 47% of the information and reaches half its saving only at about 90%." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-voi-light/1050b9d47170.svg">
 </picture>
 
 Each line of the chart shows a mix of work with mean β 0.5, the base case, in
@@ -414,10 +416,10 @@ with one.
 
 | mix                                                                   | most efficient single threshold | it saves | a perfect classifier saves | right 9 times in 10, a classifier saves | a classifier saves more than the single threshold once right |
 | --------------------------------------------------------------------- | ------------------------------- | -------- | -------------------------- | --------------------------------------- | ------------------------------------------------------------ |
-| 50% at β = 1                                                          | 638k                            | 3.0%     | 15.1%                      | 10.6%                                   | 66% of the time                                              |
-| 25% at β = 2                                                          | Claude Code's default           | 0        | 22.9%                      | 8.9%                                    | 73%                                                          |
-| 10% at β = 5, work that stalls without its history                    | Claude Code's default           | 0        | 26.3%                      | 0.1%                                    | 90%                                                          |
-| 75% at β = 0.25 and 25% at β = 1.25, the base case where work differs | 617k                            | 3.9%     | 19.1%                      | 14.1%                                   | 64%                                                          |
+| 50% at β = 1                                                          | 677k                            | 2.2%     | 14.4%                      | 9.8%                                    | 66% of the time                                              |
+| 25% at β = 2                                                          | Claude Code's default           | 0        | 21.9%                      | 8.1%                                    | 74%                                                          |
+| 10% at β = 5, work that stalls without its history                    | Claude Code's default           | 0        | 25.2%                      | −0.2%                                   | 90%                                                          |
+| 75% at β = 0.25 and 25% at β = 1.25, the base case where work differs | 651k                            | 3.0%     | 17.8%                      | 12.9%                                   | 64%                                                          |
 
 The [replay](#a-replay-of-my-sessions) asks the classifier at turn ends, as
 sparkjoy does, on the base case where work differs. Each session's turns come in
@@ -464,10 +466,10 @@ in the middle of a task loses at that row's single threshold.
 
 | u, at a turn end in the middle of a task | most efficient single threshold | it saves | a perfect classifier saves | right 9 times in 10, a classifier saves | a classifier saves more than the single threshold once right |
 | ---------------------------------------- | ------------------------------- | -------- | -------------------------- | --------------------------------------- | ------------------------------------------------------------ |
-| 5%, \$0.68                               | 380k                            | 15.0%    | 15.9%                      | 15.5%                                   | 78% of the time                                              |
-| 10%, \$1.43                              | 396k                            | 14.8%    | 17.6%                      | 16.8%                                   | 65%                                                          |
-| 20%, \$3.07                              | 427k                            | 14.6%    | 20.9%                      | 19.3%                                   | 58%                                                          |
-| 40%, \$6.99                              | 485k                            | 14.8%    | 26.7%                      | 23.8%                                   | 55%                                                          |
+| 5%, \$0.70                               | 400k                            | 13.3%    | 14.1%                      | 13.7%                                   | 81% of the time                                              |
+| 10%, \$1.46                              | 417k                            | 13.2%    | 15.9%                      | 15.1%                                   | 67%                                                          |
+| 20%, \$3.16                              | 449k                            | 13.2%    | 19.4%                      | 17.8%                                   | 59%                                                          |
+| 40%, \$7.19                              | 511k                            | 13.8%    | 25.5%                      | 22.6%                                   | 56%                                                          |
 
 At u = 5%, a compaction loses 2.5% of its context on average, about as much as
 my sessions' compactions did ([Parameter values](#parameter-values)). A perfect
@@ -495,13 +497,13 @@ threshold there.
 ## The share at a turn end
 
 Compacting at a turn end pays when the share of the context that the work
-ahead needs is under s\*(x), which for my sessions is 13% at 230k, 25% at 300k,
-41% at 600k and 46% at 800k, where the compaction loses nothing beyond what the
+ahead needs is under s\*(x), which for my sessions is 12% at 230k, 23% at 300k,
+39% at 600k and 44% at 800k, where the compaction loses nothing beyond what the
 work reads back. A compaction that also loses u, the share of the context that
 is unfinished state its summary can't carry, pays when s + λ u < s\*(x), with λ
-from 1.3 at 230k to 1.7 at 800k. The threshold 0.25 (1 − 212k / x), which a
-proposed wording of sparkjoy's question states, is 11 to 28 points lower. It
-would be right only if u were 9% at 230k to 17% at 800k, and my sessions'
+from 1.4 at 230k to 1.7 at 800k. The threshold 0.25 (1 − 212k / x), which a
+proposed wording of sparkjoy's question states, is 10 to 26 points lower. It
+would be right only if u were 7% at 230k to 15% at 800k, and my sessions'
 compactions lost 2.3% of their context, with a 90% interval up to 7%. So by
 these prices the
 question should state s\*(x). A lower threshold needs a measured cost for the
@@ -532,7 +534,7 @@ threshold takes n's mean at x. With one n, s\*(x) is A (1 − FLOOR / x):
 A = \frac{n\,h - 1}{n\,h + w - 1}, \qquad \mathrm{FLOOR} = \frac{n\,h\,K + F_0}{n\,h - 1}
 ```
 
-At my turn ends' mean n, 72, A is 0.68, FLOOR 195k and λ 1.4. u counts only
+At my turn ends' mean n, 72, A is 0.66, FLOOR 200k and λ 1.5. u counts only
 what a compaction loses beyond the reading back that s x prices. When
 `model/calibrate.py` measures u, it counts a lookup as repeated only if the
 same lookup came since the last compaction, so reading back what a compaction
@@ -540,18 +542,18 @@ dropped is never in u.
 
 For my sessions, n is the mean over 13,270 turn ends from 200k in 767 of them,
 17 September to 15 November: 83 at 200–300k, 68 at 300–450k, 60 at 450–650k
-and 57 at 650–965k. Resampling sessions gives the threshold a 90% interval of 16–19% at
-250k, widening to 33–49% at 700k. The table takes n between the bands' means,
-and ρ as 180 cached reads, a request just after a compaction, \$0.059, over the
+and 57 at 650–965k. Resampling sessions gives the threshold a 90% interval of 14–17% at
+250k, widening to 31–47% at 700k. The table takes n between the bands' means,
+and ρ as 176 cached reads, a request just after a compaction, \$0.057, over the
 1,627 tokens it adds:
 
 | context | n   | s\*(x) | λ    | s\*(x) − λ u, at the measured 2.3% | 0.25 (1 − 212k / x) | the u it implies |
 | ------- | --- | ------ | ---- | ---------------------------------- | ------------------- | ---------------- |
-| 230k    | 83  | 13%    | 1.31 | 10%                                | 2%                  | 8.6%, \$0.71     |
-| 300k    | 77  | 25%    | 1.39 | 22%                                | 7%                  | 12.7%, \$1.38    |
-| 400k    | 66  | 33%    | 1.53 | 29%                                | 12%                 | 13.8%, \$1.99    |
-| 600k    | 59  | 41%    | 1.66 | 38%                                | 16%                 | 15.1%, \$3.27    |
-| 800k    | 57  | 46%    | 1.68 | 42%                                | 18%                 | 16.6%, \$4.78    |
+| 230k    | 83  | 12%    | 1.35 | 8%                                 | 2%                  | 7.1%, \$0.57     |
+| 300k    | 77  | 23%    | 1.44 | 20%                                | 7%                  | 11.1%, \$1.17    |
+| 400k    | 66  | 31%    | 1.58 | 27%                                | 12%                 | 12.2%, \$1.71    |
+| 600k    | 59  | 39%    | 1.71 | 35%                                | 16%                 | 13.5%, \$2.85    |
+| 800k    | 57  | 44%    | 1.73 | 40%                                | 18%                 | 15.0%, \$4.21    |
 
 Each dollar figure in the last column is what redoing that share of the context
 costs.
@@ -567,8 +569,8 @@ The replay runs my sessions again under each compaction policy. It keeps every
 logged request and moves only the compactions.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-dark/7fc25a7d7aef.svg">
-  <img alt="Most efficient threshold against β from 0 to 1, with 90% bands. The steady-state model's, compacting after any request (grey), rises from 253k at β = 0 to 363k at 0.5, crosses 400k at 0.57 and reaches 965k, where Claude Code compacts, from 0.83. The replay's most efficient turn-end threshold (black) stays lower: 210k at β = 0, 220k from 0.1 to 0.3, 270k to 280k from 0.35 to 0.5, 330k at 0.6 and 860k at 0.85 and 0.9, then 890k. A vertical line marks the base case, β = 0.5, and a horizontal one 250k, sparkjoy's default floor." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-light/2394e33d00f7.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-dark/1844e56b074d.svg">
+  <img alt="Most efficient threshold against β from 0 to 1, with 90% bands. The steady-state model's, compacting after any request (grey), rises from 258k at β = 0 to 382k at 0.5, crosses 400k at 0.53 and reaches 965k, where Claude Code compacts, from 0.81. The replay's most efficient turn-end threshold (black) stays lower: 210k at β = 0, 220k from 0.1 to 0.3, 270k to 280k from 0.35 to 0.5, 330k at 0.6 and 860k at 0.85 and 0.9, then 890k. A vertical line marks the base case, β = 0.5, and a horizontal one 250k, sparkjoy's default floor." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-light/ea4df468b173.svg">
 </picture>
 
 The table below takes the base case and compacts no idle sessions. Its savings
@@ -576,7 +578,7 @@ are against Claude Code's default without its idle compaction.
 
 | model                                          | most efficient threshold | saves |
 | ---------------------------------------------- | ------------------------ | ----- |
-| Cost and context, compacting after any request | 363k                     | 15.3% |
+| Cost and context, compacting after any request | 382k                     | 13.5% |
 | the replay, compacting only at turn ends       | 280k                     | 11.8% |
 
 The replay's threshold is lower, since during a long turn the context can grow
@@ -615,22 +617,21 @@ idle from 175k saves 20.3%.
 <details>
 <summary>My sessions' value for each parameter, and its source</summary>
 
-| parameter                                       | value                        | source                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ----------------------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| K, context after a compaction                   | 139k                         | measured[^sessions], 90% interval 135–142k: the first request after a compaction holds 128k, and the next few requests read 11k of files again                                                                                                                                                                                                                                                                                   |
-| g, growth of the context per request            | 1,627                        | measured, 1,585–1,667: the mean over the sessions' requests except the first few after a compaction, since K counts the files those read again                                                                                                                                                                                                                                                                                   |
-| P, system prompt and tools                      | 33.5k                        | measured, 33.3–33.5k                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ℓ, share of requests that find the cache lapsed | 0.48%                        | measured, 0.44–0.52%: the one-hour cache expires after an hour idle                                                                                                                                                                                                                                                                                                                                                              |
-| N, output of the compaction request             | 5.1k                         | measured, 5.0–5.3k: the summary's text is a median 3.3k tokens, and requests with about 3.3k tokens of visible output produce 1.56 times that in all, thinking included                                                                                                                                                                                                                                                          |
-| w, price of a token's cache write               | 40 cached reads              | list price, for the one-hour cache; a write to the five-minute cache costs 25                                                                                                                                                                                                                                                                                                                                                    |
-| o, price of an output token                     | 100 cached reads             | list price                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| β, growth of effectiveness with the context     | 0.5                          | assumed, since no session measures it: a request at 250k gets half as much done as one at 1M                                                                                                                                                                                                                                                                                                                                     |
-| u, share of the context a compaction loses      | 2.3%                         | measured, very noisily, over two months of my sessions to 15 November, since it needs many: after the user's and Claude Code's compactions, nearly always at a turn end or in an idle session, they had about 6 more wasted requests than usual, such as failed tool calls, repeated lookups and corrections. Those cost as much as redoing 2.3% of the 420k a compaction compacted on average, with a 90% interval of −1% to 7% |
-| n, requests from a turn end to the next reset   | 83 at 200–300k, 57 from 650k | measured over the same two months as u: the mean over the turn ends from 200k, but those a compaction ended at once; The share at a turn end gives each band                                                                                                                                                                                                                                                                     |
-| h, cost per request of a token in the context   | 1.19                         | derived                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| c₀, fixed cost of a request                     | 128k cached reads, \$0.026   | derived                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| F₀, fixed cost of a compaction                  | 4.62M cached reads, \$0.92   | derived                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ρ, cost of redoing a token                      | 180 cached reads             | derived                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| parameter                                     | value                        | source                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --------------------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| K, context after a compaction                 | 139k                         | measured[^sessions], 90% interval 135–142k: the first request after a compaction holds 128k, and the next few requests read 11k of files again                                                                                                                                                                                                                                                                                   |
+| g, growth of the context per request          | 1,627                        | measured, 1,585–1,667: the mean over the sessions' requests except the first few after a compaction, since K counts the files those read again                                                                                                                                                                                                                                                                                   |
+| P, system prompt and tools                    | 33.5k                        | measured, 33.3–33.5k                                                                                                                                                                                                                                                                                                                                                                                                             |
+| h, cost per request of a token in the context | 1.09                         | measured, 1.07–1.11: one read, plus the cache writes of the requests that found the cache lapsed, 0.3% of them, at a median 223k of context, spread over what every request read. Most lapses came within the hour the cache lives, so the cache was invalidated rather than expired                                                                                                                                             |
+| N, output of the compaction request           | 5.1k                         | measured, 5.0–5.3k: the summary's text is a median 3.3k tokens, and requests with about 3.3k tokens of visible output produce 1.56 times that in all, thinking included                                                                                                                                                                                                                                                          |
+| w, price of a token's cache write             | 40 cached reads              | list price, for the one-hour cache; a write to the five-minute cache costs 25                                                                                                                                                                                                                                                                                                                                                    |
+| o, price of an output token                   | 100 cached reads             | list price                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| β, growth of effectiveness with the context   | 0.5                          | assumed, since no session measures it: a request at 250k gets half as much done as one at 1M                                                                                                                                                                                                                                                                                                                                     |
+| u, share of the context a compaction loses    | 2.3%                         | measured, very noisily, over two months of my sessions to 15 November, since it needs many: after the user's and Claude Code's compactions, nearly always at a turn end or in an idle session, they had about 6 more wasted requests than usual, such as failed tool calls, repeated lookups and corrections. Those cost as much as redoing 2.3% of the 420k a compaction compacted on average, with a 90% interval of −1% to 7% |
+| n, requests from a turn end to the next reset | 83 at 200–300k, 57 from 650k | measured over the same two months as u: the mean over the turn ends from 200k, but those a compaction ended at once; The share at a turn end gives each band                                                                                                                                                                                                                                                                     |
+| c₀, fixed cost of a request                   | 135k cached reads, \$0.027   | derived                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| F₀, fixed cost of a compaction                | 4.62M cached reads, \$0.92   | derived                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ρ, cost of redoing a token                    | 176 cached reads             | derived                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 </details>
 
@@ -641,10 +642,10 @@ idle from 175k saves 20.3%.
 
 | model                 | a cached read, per 1M tokens | a cache write, in cached reads | an output token, in cached reads | a compaction's fixed cost | most efficient threshold, X\*(0.5) |
 | --------------------- | ---------------------------- | ------------------------------ | -------------------------------- | ------------------------- | ---------------------------------- |
-| Opus 5.5              | \$0.20                       | 40                             | 100                              | \$0.92                    | 363k                               |
-| Sonnet 5.5            | \$0.10                       | 40                             | 100                              | \$0.46                    | 363k                               |
-| Fable 5.2             | \$0.20                       | 80                             | 200                              | \$1.87                    | 485k                               |
-| Haiku 5.5, above 100k | \$0.05                       | 20                             | 50                               | \$0.11                    | 286k                               |
+| Opus 5.5              | \$0.20                       | 40                             | 100                              | \$0.92                    | 382k                               |
+| Sonnet 5.5            | \$0.10                       | 40                             | 100                              | \$0.46                    | 382k                               |
+| Fable 5.2             | \$0.20                       | 80                             | 200                              | \$1.87                    | 545k                               |
+| Haiku 5.5, above 100k | \$0.05                       | 20                             | 50                               | \$0.11                    | 291k                               |
 
 Prices for the one-hour cache. Every other section's figures are for Opus 5.5.
 
@@ -692,25 +693,25 @@ from 400k to 800k improve its next steps about as much as doubling it from 100k
 to 200k? Under the power law, both doublings improve them by the same factor.
 Under a saturating form, the later doubling improves them less. A logarithm, η =
 ln(x / 45k), gives a request at 150k the same effectiveness, relative to one at
-1M, as β = 0.5 does, and puts the most efficient threshold at 389k, saving 17.4%
-against Claude Code's default, where the power law puts it at 363k, saving
-15.3%.
+1M, as β = 0.5 does, and puts the most efficient threshold at 406k, saving 15.8%
+against Claude Code's default, where the power law puts it at 382k, saving
+13.5%.
 
 </details>
 
 <details>
 <summary>What would put the most efficient threshold near 700k?</summary>
 
-A request at 700k costs about \$0.19, against about \$0.06 at 150k, so a
-compaction there pays for its \$1.06 within 8 requests, fewer than a median
+A request at 700k costs about \$0.18, against about \$0.06 at 150k, so a
+compaction there pays for its \$1.06 within 9 requests, fewer than a median
 turn's 11. The most efficient threshold reaches 700k only if the requests after
 a compaction get much less done, and even then compacting at 700k barely beats
 Claude Code's default:
 
 | what puts the most efficient threshold at 700k                         | effectiveness right after a compaction, against 1M | effectiveness per dollar against Claude Code's default |
 | ---------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------ |
-| β = 0.76, with no detail lost                                          | 22%                                                | +0.9%                                                  |
-| β = 0.5, and each compaction loses 61% of its context, \$15.30 at 700k | 37%                                                | +1.8%                                                  |
+| β = 0.74, with no detail lost                                          | 23%                                                | +0.9%                                                  |
+| β = 0.5, and each compaction loses 53% of its context, \$13.11 at 700k | 37%                                                | +1.8%                                                  |
 
 </details>
 

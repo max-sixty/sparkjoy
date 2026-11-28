@@ -467,7 +467,7 @@ def main():
     )
     ttl = fit.usual(s.ttl for s in C)
     c = fit.prices(a.model, ttl)
-    p = fit.measure(C, ttl)
+    p = fit.measure(C, ttl, c)
     h, c0, _ = fit.terms(p, c)
     R = [rows(s) for s in S]
     d = frame(R)

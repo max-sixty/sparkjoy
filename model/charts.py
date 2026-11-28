@@ -28,7 +28,6 @@ compaction loses rather than in β (voi_lost).
 """
 
 import html
-from dataclasses import replace
 
 import matplotlib
 
@@ -415,15 +414,15 @@ def bands(ax, x, stack, cap, step, t, c):
 def inputs(out, p, c, parts):
     """What the costs are made of while the cache holds the context: a request's cost at its context
     by part, and a compaction's cost by part, on one axis. The request is one that finds the cache
-    holding its context, c(x) at ℓ = 0: the share ℓ of requests that find it lapsed is an average
-    that h carries, not a part of any one request. Parts that come from the sessions' fitted
+    holding its context, x + c0, which reads each token once: the cache writes after lapses are an
+    average that h carries, not a part of any one request. Parts that come from the sessions' fitted
     parameters are named in the fit colour. Returns each part's cost in dollars, and the total, for a
     request and a compaction at K and 700k."""
-    _, c0, F0 = fit.terms(replace(p, lapse=0), c)
+    _, c0, F0 = fit.terms(p, c)
     # Every part is linear in x, so the ends draw the same bands as any finer grid; K and 700k are
     # where the figures below are read.
     x = np.unique([1_000, p.K, 700_000, fit.AUTO])
-    # c(x) = x + c0 at ℓ = 0 by part, in the form of compaction_parts.
+    # x + c0 by part, in the form of compaction_parts.
     request = [
         (
             "output and uncached input",
@@ -892,7 +891,7 @@ def sensitivity(out, p, c, boot):
         "K": f"context after a compaction ({tokens(p.K)})",
         "g": f"growth of the context per request ({p.g / 1e3:.1f}k)",
         "P": f"size of the system prompt and tools ({p.P / 1e3:.1f}k)",
-        "lapse": f"share of requests that find the cache lapsed ({p.lapse:.2%})",
+        "h": f"cost per request of a token in the context ({p.h:.2f} cached reads; the {p.h - 1:.2f} over one read halved and doubled)",
         "N": f"output of the compaction request ({p.N / 1e3:.1f}k)",
         "β": f"growth of effectiveness with the context ({b:g}, not measured)",
     }
@@ -1154,7 +1153,7 @@ def voi(out, p, c):
         q = np.clip(q, 1e-12, 1 - 1e-12)
         return -(q * np.log2(q) + (1 - q) * np.log2(1 - q))
 
-    # On fit.steady's 100-token grid, so the most efficient threshold of the work at β = 0 is the doc's 262k.
+    # On fit.steady's 100-token grid, so the most efficient threshold of the work at β = 0 is the doc's X*(0).
     X, J0 = fit.curve(p, c, 0, step=100)
     J0q = fit.curve(p, c, 0, step=100, asks=fit.FLOOR)[1]  # with sparkjoy's questions
     lines, figures = [], {}

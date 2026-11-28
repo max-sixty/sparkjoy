@@ -124,9 +124,13 @@ const AUTHOR = {
   // shared across sessions, so no request after a compaction makes a cache
   // write of them.
   P: 30_000,
-  // The share of requests that find the prompt cache lapsed and make a cache
-  // write of the whole context but P (ℓ), mostly after a gap of over an hour.
-  LAPSE: 0.0056,
+  // What a token in the context costs a request, in cached reads (h): one
+  // read, plus the cache writes of the whole context but P that requests make
+  // after the prompt cache expired or was invalidated, spread over every token
+  // the requests read. In my sessions of 18-22 Nov 2026, 0.3% of requests
+  // found the cache lapsed, at a median 223k of context, and most of them
+  // within the hour the cache lives.
+  READ: 1.09,
   // The median requests in a turn.
   TURN_MEDIAN: 9,
 }
@@ -741,10 +745,10 @@ function compaction(tokens: number, { WRITE, OUTPUT, SUMMARY, K, P }: Figures) {
 }
 
 // What each request after a compaction at `tokens` saves, in cached reads: it
-// reads tokens - K less, and a token held costs h = 1 + ℓ(w - 1) reads a
-// request, counting the lapses after which it takes a cache write again.
-function saving(tokens: number, { WRITE, K, LAPSE }: Figures) {
-  return (1 + LAPSE * (WRITE - 1)) * (tokens - K)
+// reads tokens - K less, at READ for each token held, which counts the cache
+// writes after lapses.
+function saving(tokens: number, { READ, K }: Figures) {
+  return READ * (tokens - K)
 }
 
 // The floors and figures sparkjoy uses, and where each floor comes from. A
@@ -753,9 +757,9 @@ function saving(tokens: number, { WRITE, K, LAPSE }: Figures) {
 // question's sums can't use gives way to the next: a floor outside the window,
 // a cache write no dearer than a read, a context after a compaction no larger
 // than the cached system prompt and tools or at least the FLOOR the question
-// is asked from at a turn end, a lapse share outside 0 to 1, or a turn of under
-// one request. The user's floor at a turn end must also lie above the context
-// after a compaction, where a compaction can pay for itself.
+// is asked from at a turn end, a token held for less than one read, or a turn
+// of under one request. The user's floor at a turn end must also lie above the
+// context after a compaction, where a compaction can pay for itself.
 // Read for each question, so a report run mid-session counts from the next one;
 // a data folder (`dataDir`) or file that can't be made or read leaves every
 // figure but the user's floors at `AUTHOR`'s.
@@ -811,7 +815,7 @@ async function fitted($: EngineInterface, settings: Settings) {
   take('SUMMARY', v => v > 0)
   take('K', below(figures.FLOOR))
   take('P', v => v >= 0 && v < figures.K)
-  take('LAPSE', v => v >= 0 && v <= 1)
+  take('READ', v => v >= 1)
   take('TURN_MEDIAN', v => v >= 1)
   return { figures, from }
 }
