@@ -738,7 +738,9 @@ class Params:
     g: float  # tokens the context gains per request
     out: float  # output tokens per request
     inp: float  # uncached input tokens per request
-    lapse: float  # share of requests that write the whole context again
+    # What a token in the context costs a request, in cached reads at the prices `measure` was given:
+    # one read, or a cache write where the request found the cache lapsed, blended over the requests.
+    h: float
     lapse_turn_end: float  # share of the cache's lapses that come at a turn end
     turn: float  # requests per turn, mean
     turn_median: float
@@ -755,7 +757,8 @@ class Params:
         return self.K - self.E
 
 
-def measure(S, ttl):
+def measure(S, ttl, c):
+    """The parameters, for a cache that lives `ttl` seconds and the prices `c` at that lifetime."""
     first = [
         (s.size[j], s.read[j])
         for s in S
@@ -768,6 +771,14 @@ def measure(S, ttl):
     gaps = cat(lambda s: np.append(s.gap[1:], 0)[s.end])
     outlived = cat(lambda s: np.isin(s.kind, (POLICY, NORMAL)) & (s.gap > ttl))
     E = excess(turns)
+    # h: a token in the context costs a request one read, or a cache write where the request found the
+    # cache lapsed (`lapsed`) and wrote its context again, blended over every request but each session's
+    # first. A lapse at the first request after a compaction adds nothing, since F0 already pays for
+    # that request's cache write. Each request counts once, since a lapsed request writes each token
+    # of its context again whatever the context's size; h pools them, though in my sessions lapses are
+    # likelier below 250k (0.35% of requests) than from it (0.21%).
+    lapses = cat(lambda s: lapsed(s, ttl) & (s.kind == NORMAL))
+    requests = cat(lambda s: s.kind != FIRST)
     return Params(
         K=float(np.median([a for a, _ in first])) + E,
         E=E,
@@ -778,11 +789,7 @@ def measure(S, ttl):
         g=float(cat(lambda s: s.grew)[normal & ~cat(lambda s: s.recent)].mean()),
         out=float(cat(lambda s: s.out).mean()),
         inp=float(cat(lambda s: s.inp).mean()),
-        lapse=float(
-            cat(lambda s: lapsed(s, ttl))[
-                cat(lambda s: np.isin(s.kind, (POLICY, NORMAL)))
-            ].mean()
-        ),
+        h=float(1 + (c.write - 1) * lapses.sum() / requests.sum()),
         lapse_turn_end=float(cat(lambda s: np.roll(s.end, 1))[outlived].mean()),
         turn=float(m.mean()),
         turn_median=float(np.median(m)),
@@ -863,17 +870,18 @@ def rereads(S):
 
 def terms(p, c):
     """c(x) = h x + c0 and F(x) = x + F0, from what a request and a compaction write and read:
-    a request reads x and writes the g new tokens, or after a lapse everything but the shared
-    prefix, x - P; the requests after a compaction write the context after it but the shared
-    prefix, K - P. Returns h, c0 and F0."""
-    h = 1 + p.lapse * (c.write - 1)
+    a request reads x at h per token, the cache writes after lapses included, and writes the g new
+    tokens; the requests after a compaction write the context after it but the shared prefix,
+    K - P. A request after a lapse writes its context but P, its g new tokens among them, so c0
+    takes out the h - 1 that h charges for P + g. Returns h, c0 and F0."""
     c0 = (
         c.output * p.out
         + c.input * p.inp
-        + (c.write - 1) * ((1 - p.lapse) * p.g - p.lapse * p.P)
+        + (c.write - 1) * p.g
+        - (p.h - 1) * (p.P + p.g)
     )
     F0 = c.output * p.N + (c.write - 1) * (p.K - p.P)
-    return h, c0, F0
+    return p.h, c0, F0
 
 
 def redo(p, c):
@@ -960,19 +968,22 @@ def points(p, c):
 
 # The parameters measured in the sessions that the most efficient threshold depends on, with their symbols. The prices
 # are list prices.
-MEASURED = {"K": "K", "g": "g", "P": "P", "lapse": "ℓ", "N": "N"}
+MEASURED = {"K": "K", "g": "g", "P": "P", "h": "h", "N": "N"}
 
 
 def sensitivity(p, c, boot, beta):
     """For each of MEASURED, the steady-state most efficient threshold with the parameter halved and doubled, and at
     each end of its 90% interval over `boot`, the sessions resampled, in order; then the same for β,
-    under "β", with None for the interval, since β isn't measured."""
+    under "β", with None for the interval, since β isn't measured. h halves and doubles in what it
+    adds to one read, the cache writes after lapses, since no token costs less than its read."""
     rows = {}
     for field in MEASURED:
         v = getattr(p, field)
+        least = 1.0 if field == "h" else 0.0
         ends = np.percentile([getattr(b, field) for b in boot], [5, 95])
         half, twice, *interval = [
-            steady(replace(p, **{field: x}), c, beta) for x in (v / 2, v * 2, *ends)
+            steady(replace(p, **{field: x}), c, beta)
+            for x in (least + (v - least) / 2, least + (v - least) * 2, *ends)
         ]
         rows[field] = half, twice, sorted(interval)
     rows["β"] = steady(p, c, beta / 2), steady(p, c, 2 * beta), None
