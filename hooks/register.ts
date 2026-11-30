@@ -757,9 +757,9 @@ function saving(tokens: number, { READ, K }: Figures) {
 // a cache write no dearer than a read, a context after a compaction no larger
 // than the cached system prompt and tools or at least the FLOOR the question
 // is asked from at a turn end, a token held for less than one read or more
-// than a cache write, or a turn of under one request. The user's floor at a
-// turn end must also lie above the context after a compaction, where a
-// compaction can pay for itself.
+// than a cache write, or a turn of under one request. A floor at a turn end,
+// the report's or the user's, must also lie above the context after a
+// compaction, where a compaction can pay for itself.
 // Read for each question, so a report run mid-session counts from the next one;
 // a data folder (`dataDir`) or file that can't be made or read leaves every
 // figure but the user's floors at `AUTHOR`'s.
@@ -804,10 +804,11 @@ async function fitted($: EngineInterface, settings: Settings) {
   const below = (floor: number) => (v: number) => v > 0 && v < floor
   // The K the question states with the turn-end floor `floor`.
   const contextAfter = (floor: number) => value('K', below(floor), 'report') ?? AUTHOR.K
-  // FLOOR before K, and K before P, so each is held below the one before; the
-  // user's FLOOR is held above its K.
-  take('FLOOR', inWindow)
-  take('FLOOR', v => inWindow(v) && v > contextAfter(v), 'setting')
+  // FLOOR before K, and K before P, so each is held below the one before;
+  // each source's FLOOR is held above its K.
+  const floor = (v: number) => inWindow(v) && v > contextAfter(v)
+  take('FLOOR', floor)
+  take('FLOOR', floor, 'setting')
   take('IDLE_FLOOR', inWindow)
   take('IDLE_FLOOR', inWindow, 'setting')
   take('WRITE', v => v > 1)

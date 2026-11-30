@@ -475,6 +475,27 @@ test(
   },
 )
 
+test('a floor the report fitted at or below the context after a compaction gives way to the default', async ($, on) => {
+  // The report's K lies above its floor, so K falls back to the author's 142k,
+  // above that floor too.
+  const saved = JSON.stringify({ FLOOR: 100_000, K: 122_000 })
+  const { begin, forks, turn, resize } = engine(on, {
+    verdict: KEEP,
+    tokens: 120_000,
+    saved,
+  })
+  await begin($)
+
+  // Above the fitted floor, below the author's.
+  await turn($, 't1')
+  expect(forks).toEqual([])
+
+  // Above the author's floor, which keeps the report's K.
+  resize(260_000)
+  await turn($, 't2')
+  expect(forks[0]).toContain('A compaction would cut it to about 122k,')
+})
+
 test(
   'a floor the user set above the report’s measure of the context after a compaction keeps that measure',
   { options: { floor: 400_000 } },
