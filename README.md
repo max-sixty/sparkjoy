@@ -311,15 +311,16 @@ output tokens a question.
 /sparkjoy on         ask, and compact when the model says to (the default)
 /sparkjoy classify   ask and show each verdict, but compact nothing
 /sparkjoy off        ask nothing
-/sparkjoy            show the mode, and the floors it asks from
+/sparkjoy            show the mode, the floors it asks from, and any lean
 ```
 
-| setting        | default                     | what it sets                                                         |
-| -------------- | --------------------------- | -------------------------------------------------------------------- |
-| `mode`         | `on`                        | `on`, `classify` or `off`, as the commands above set it              |
-| `floor`        | the report's fit, else 250k | the context, in tokens, from which sparkjoy asks at a turn end       |
-| `idle_floor`   | the report's fit, else 175k | the context from which it asks in an idle session                    |
-| `instructions` | none                        | your own guidance, added to its question ([The prompt](#the-prompt)) |
+| setting        | default                     | what it sets                                                                                                                                          |
+| -------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`         | `on`                        | `on`, `classify` or `off`, as the commands above set it                                                                                               |
+| `floor`        | the report's fit, else 250k | the context, in tokens, from which sparkjoy asks at a turn end                                                                                        |
+| `idle_floor`   | the report's fit, else 175k | the context from which it asks in an idle session                                                                                                     |
+| `lean`         | 0                           | how much cheaper its question at a turn end counts a compaction: 2^lean times, so 1 halves its cost and -1 doubles it; the floors stay where they are |
+| `instructions` | none                        | your own guidance, added to its question ([The prompt](#the-prompt))                                                                                  |
 
 `/config` lists them under sparkjoy. In `~/.claude/settings.json`, they look
 like this:
@@ -332,6 +333,7 @@ like this:
         "mode": "classify",
         "floor": 300000,
         "idle_floor": 200000,
+        "lean": 1,
         "instructions": "Keep the context while a pull request awaits review."
       }
     }
