@@ -35,6 +35,7 @@ import argparse
 import re
 from collections import defaultdict
 from dataclasses import replace
+from itertools import pairwise
 
 import fit
 import numpy as np
@@ -355,6 +356,18 @@ def interval(values, q=(5, 95)):
     return np.percentile(np.array(values, float), q, axis=0)
 
 
+def empty_bins(x):
+    """The bands of BINS that no request's context `x` falls in, by name: their trouble and mean
+    context have no requests to come from."""
+    band = np.digitize(x, BINS) - 1
+    k = lambda v: f"{v / 1000:.0f}k"
+    return [
+        f"{k(lo)} to {k(hi)}" if np.isfinite(hi) else f"{k(lo)} and over"
+        for i, (lo, hi) in enumerate(pairwise(BINS))
+        if not (band == i).any()
+    ]
+
+
 def share(p, c, u, boot):
     """The share threshold at a turn end (fit.share_threshold), from the cost model's prices and
     parameters alone, at each of SIZES: with nothing lost beyond what is read back, with a 90%
@@ -409,6 +422,15 @@ def main():
     )
     a = ap.parse_args()
     S, since, until = fit.read(a)
+    R = [rows(s) for s in S]
+    d = frame(R)
+    # Trouble is measured in each band of BINS; say so now if one has no requests, rather than
+    # fail to write its figures at the end of the run.
+    if empty := empty_bins(d["x"]):
+        raise SystemExit(
+            f"no request in the window has a context of {', '.join(empty)}, so trouble has"
+            " nothing to measure there: widen the window with --since and --until"
+        )
     # Outcomes need many sessions; the cost model can come from fewer, more recent ones.
     C, costs_since, costs_until = (
         fit.read(
@@ -423,8 +445,6 @@ def main():
     c = fit.prices(a.model, ttl)
     p = fit.measure(C, ttl, c)
     h, c0, _ = fit.terms(p, c)
-    R = [rows(s) for s in S]
-    d = frame(R)
     m = means(d)
     e = coefficients(d)
     price = lambda z: h * z + c0  # a request at context z, in cached reads
