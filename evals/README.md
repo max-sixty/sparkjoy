@@ -49,7 +49,7 @@ it, so that each new image gets a look first; commit `requests.json` with the
 change that uses the request. Publishing needs push access to sparkjoy-assets;
 without it, results wait in `.tmp/sparkjoy-assets-unpublished` too.
 
-A case's first run writes its whole context to the prompt cache, $1.60 to
+A case's first run writes its whole context to the prompt cache, $1.70 to
 $6.80 at $8 per million tokens on Opus 5.5. Every run of it after that,
 whichever question it asks, reads the context from the cache for about $0.04
 to $0.18. So a batch costs little more for trying several questions or sizes
@@ -422,7 +422,7 @@ reply holding it count. Their ranges come from those labels, five points
 wider each way.
 
 A labelled case's first label run costs its context's cache write and the
-next work, $1.80 to $6.90, and its second $0.30 to $1.70; two shares cost
+next work, $1.80 to $7.40, and its second $0.30 to $1.70; two shares cost
 about $1 more. The results, from 27 November 2026, are percentages of the
 context, each the range of two runs. "Before
 the line" is the question without its sentence about leaning toward counting
