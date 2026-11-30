@@ -29,8 +29,10 @@ README.md shows from every batch's results, and for each question asked at
 several `--told` sizes, how often it compacted at each.
 
 Runs of one case go in sequence and share one cache write of its context, so
-each run after the first costs about a twentieth of it, whatever question it
-asks. Cases run `--jobs` at a time.
+each run after the first costs about a fortieth of it, whatever question it
+asks. The cache keeps a context for an hour after the last run that read it,
+and a later batch that runs the case within that hour reads it rather than
+writing it again. Cases run `--jobs` at a time.
 
 `--question-from` takes a checkout or a `register.ts` file, so a variant of the
 question can be tried from a scratch copy before it is committed.
@@ -121,28 +123,26 @@ def headers_of(request: dict, auth: dict[str, str]) -> dict[str, str]:
 
 def cost_of(used: dict, model: str) -> float:
     """What a run's requests cost, in dollars, at `model`'s list prices. A
-    run's cache writes last five minutes."""
-    i, o, w5, _, r = fit.PRICES[model]
+    run's cache writes last an hour (`body_of`)."""
+    i, o, _, w1, r = fit.PRICES[model]
     return (
         used["input_tokens"] * i
         + used["output_tokens"] * o
         + used["cache_read_input_tokens"] * r
-        + used["cache_creation_input_tokens"] * w5
+        + used["cache_creation_input_tokens"] * w1
     ) / 1e6
 
 
 def body_of(request: dict, question: str) -> dict:
     """The fork's request: the recorded one, the reply, then the question, with
-    the cache breakpoints on the system prompt and the reply."""
+    the cache breakpoints on the system prompt and the reply. Both write for an
+    hour, at twice the input price rather than 1.25 times for five minutes,
+    since batches that run the same case often start minutes to an hour apart."""
+    cache = {"cache_control": {"type": "ephemeral", "ttl": "1h"}}
     system = [*request["system"]]
-    system[-1] = system[-1] | {"cache_control": {"type": "ephemeral"}}
+    system[-1] = system[-1] | cache
     *messages, reply = request["messages"]
-    reply = reply | {
-        "content": [
-            *reply["content"][:-1],
-            reply["content"][-1] | {"cache_control": {"type": "ephemeral"}},
-        ]
-    }
+    reply = reply | {"content": [*reply["content"][:-1], reply["content"][-1] | cache]}
     params = {k: v for k, v in request["params"].items() if k != "betas"}
     return params | {
         "system": system,
