@@ -230,7 +230,7 @@ Your turn ended 55 minutes ago, and nothing has happened since. The context hold
 
 A summary drops detail: exact output, what was tried and failed, what the user objected to and why, the state of a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. Nearly every long transcript is mostly finished work, so that alone is no reason to compact.
 
-Compact unless the next turn continues work that needs that detail.
+Compact: once the cache lapses, keeping makes the next request write the whole context to the cache again, which costs more than recovering what a summary drops, even in the middle of a task.
 
 The user added these instructions for this decision:
 $CUSTOM_INSTRUCTIONS
@@ -968,6 +968,13 @@ these prices the
 question should state s\*(x). A lower threshold needs a measured cost for the
 detail a compaction loses ([What the model needs
 measured](docs/cost-model.md#what-the-model-needs-measured)).
+
+The share sparkjoy asks Claude for counts everything the work ahead might draw
+on, the instruction files and recent files Claude Code reloads after a
+compaction included, where the model charges only what the work reads back
+beyond those reloads. That is deliberate: what Claude Code reloads won't be
+exactly what the work needs, so the share stands in for the cost of reloading
+things like it.
 
 If the session keeps its context, each of the n requests until its next reset,
 its next compaction or its end reads x. If it compacts, it pays F(x), and each
