@@ -583,6 +583,55 @@ describe('pi/extension', () => {
     }
   })
 
+  test('/sparkjoy off cancels an already-armed idle timer', async () => {
+    const ctx = await setupPi({
+      replies: [
+        // Below 250k turn-end floor, above 175k idle floor, 5m cache -> arms idle timer
+        {
+          text: 'Mid-task reply.',
+          usage: {
+            input: 5_000,
+            cacheRead: 195_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 0,
+          },
+        },
+        // Should never be called once `/sparkjoy off` cancels the timer
+        {
+          text: '{"compact":true,"reason":"should not fire"}',
+          usage: { input: 200, cacheRead: 200_000 },
+        },
+      ],
+    })
+    try {
+      await ctx.session.prompt('Start work.')
+      await ctx.clock.flush()
+      expect(ctx.calls.length).toBe(1)
+      expect(ctx.clock.pendingCount()).toBe(1)
+
+      const cmd = ctx.session.extensionRunner?.getCommand('sparkjoy')
+      expect(cmd).toBeDefined()
+      await cmd!.handler('off', {
+        hasUI: false,
+        model: ctx.session.model,
+        thinkingLevel: ctx.session.thinkingLevel,
+        sessionManager: ctx.sessionManager,
+        modelRegistry: ctx.session.modelRuntime,
+        isIdle: () => true,
+        getContextUsage: () => undefined,
+        compact: () => {},
+        ui: { notify: () => {} },
+      } as never)
+
+      expect(ctx.clock.pendingCount()).toBe(0)
+      await ctx.clock.advance(4 * 60_000)
+      expect(ctx.calls.length).toBe(1)
+      expect(ctx.events.length).toBe(0)
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
   test('reports compaction error in transcript, arms idle retry, and ignores errored turns', async () => {
     // 1. Single-turn compaction fails with "Nothing to compact", must still emit
     //    the error entry (own `session_before_compact` must not bump `changes`)

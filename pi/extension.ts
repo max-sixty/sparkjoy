@@ -450,6 +450,7 @@ export function createSparkjoyExtension(
     ) => {
       watch.idleTimer = undefined
       const isUntouched = () =>
+        isActive(ctx) &&
         watch.changes === changes &&
         ctx.isIdle() &&
         ctx.getContextUsage()?.tokens === tokens
@@ -561,6 +562,9 @@ export function createSparkjoyExtension(
         if (word === 'on' || word === 'classify' || word === 'off') {
           settings = { ...settings, mode: word as Mode }
           writeSettingsFile(dataDir, settings)
+          // Cancel a pending idle question and drop any verdict still in
+          // flight, so the new mode governs the next ask.
+          bump()
           notify(MODES[settings.mode].set)
           return
         }

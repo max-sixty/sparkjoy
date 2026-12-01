@@ -65,15 +65,15 @@ DRAWS = 200  # bootstrap resamples of sessions
 FLOOR, IDLE_FLOOR = (
     250_000,
     175_000,
-)  # where sparkjoy asks, at a turn end and in an idle session (hooks/register.ts)
+)  # where sparkjoy asks, at a turn end and in an idle session (core/decision.ts)
 ASKS = (FLOOR, IDLE_FLOOR)  # as the arms that model sparkjoy pass to `replay`
 IDLE = {
     3600: 55 * 60,
     300: 4 * 60,
-}  # seconds idle before sparkjoy asks, by cache lifetime (IDLE_MS, hooks/register.ts)
+}  # seconds idle before sparkjoy asks, by cache lifetime (IDLE_MS, core/decision.ts)
 # The line sparkjoy writes in the transcript for each verdict (`judge` in hooks/register.ts),
 # under its current name and the one it had before it was published. A question that missed the
-# prompt cache (MISSED there) says how much of its input it read from it, then may say more.
+# prompt cache (MISSED in core/decision.ts) says how much of its input it read from it, then may say more.
 VERDICT = re.compile(
     r"(?P<plugin>sparkjoy|compact-when-done): (?:(?P<kind>Compacting|Would compact|Kept|Unreadable verdict|"
     r"No verdict|Dropped the verdict) at (?P<tokens>\d+)k tokens(?:, idle (?P<idle>\d+) minutes)?"

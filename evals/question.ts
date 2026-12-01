@@ -3,14 +3,15 @@
 //
 //   bun evals/question.ts <checkout>/hooks/register.ts <tokens> [--idle <minutes>] [--instructions <text>] < reply
 //
-// `question()` isn't exported, so this imports a copy of register.ts that
-// exports it, written beside the original so that the copy's imports of the
-// files next to it resolve, and removed once imported. It passes each
-// parameter by name: `reply`, `tokens` (the context's size), `idleMinutes`,
-// `figures`, `instructions` and `lean`, so a checkout whose question takes
-// fewer of them is called with just those. `figures` and `lean` are left out,
-// so the question states the figures in `AUTHOR`, which come from my sessions,
-// as the cases do, with no lean.
+// Current checkouts export `question()` from core/decision.ts, while older
+// checkouts define it unexported inside hooks/register.ts. To handle both
+// uniformly, this imports a copy of register.ts that re-exports `question()`,
+// written beside the original so relative imports resolve, and removed once
+// imported. It passes each parameter by name: `reply`, `tokens` (the context's
+// size), `idleMinutes`, `figures`, `instructions` and `lean`, so a checkout
+// whose question takes fewer of them is called with just those. `figures` and
+// `lean` are left out, so the question states the figures in `AUTHOR`, which
+// come from my sessions, as the cases do, with no lean.
 
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'

@@ -135,7 +135,7 @@ def misses(found, verdicts):
 def cramped(s):
     """Claude Code compacted the session on its own before its context reached SMALL, as it does in
     a 200k context window, and sparkjoy gave no verdict in it. sparkjoy acts only in a 1M window
-    (WINDOW in hooks/register.ts), and the replay, which lets the context grow to fit.AUTO, doesn't
+    (WINDOW in core/decision.ts), and the replay, which lets the context grow to fit.AUTO, doesn't
     hold for a smaller one."""
     return (
         not s.verdicts
@@ -236,7 +236,7 @@ def model_name(model):
     return f"{family.title()} {'.'.join(version)}"
 
 
-# The figures sparkjoy's question uses, by the names of their constants in hooks/register.ts,
+# The figures sparkjoy's question uses, by the names of their constants in core/decision.ts,
 # each with how the page and the summary name and show it.
 FIGURES = (
     ("FLOOR", "floor at turn ends", tokens),
@@ -253,7 +253,7 @@ FIGURES = (
 
 def figures(p, c, floors=None):
     """The figures sparkjoy's question uses, fitted to these sessions at the prices `c`, by
-    the names of their constants in hooks/register.ts. Any the window couldn't measure is left
+    the names of their constants in core/decision.ts. Any the window couldn't measure is left
     out, and the question uses the one in `AUTHOR` instead. `floors` is the pair sparkjoy
     asks from, at turn ends and in idle sessions, where the report fitted one."""
     fitted = {
