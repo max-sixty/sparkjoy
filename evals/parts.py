@@ -1,5 +1,5 @@
 """Cuts a case's request into parts and scores them by what the work after the
-turn end used, for `share.py`.
+case used, for `share.py`.
 
 A part is one block of the request (the system prompt, the tool definitions,
 a text, a tool call, a tool's result, a thinking block), or one section of a
@@ -269,7 +269,7 @@ def page_events(content) -> list[dict]:
 
 
 def next_work(entries: Iterable[dict]) -> list[dict]:
-    """What the session did after a turn end, from the entries of its
+    """What the session did after a case, from the entries of its
     transcript after it that `share.py` takes: one record for each thing the
     user typed, at the prompt or while the work ran, each event of theirs on
     a Leaf page, each message another agent sent and each task's
