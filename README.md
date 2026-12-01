@@ -117,8 +117,8 @@ To preview sparkjoy's verdicts without compacting anything, run
 
 - **`/sparkjoy bug`** drafts a bug report from the session transcript, your
   sparkjoy settings, and what you say went wrong, then files an issue here once
-  you approve it. Whenever sparkjoy prints an error in the transcript (such as a
-  failed check), the next line suggests running `/sparkjoy bug`.
+  you approve it. Whenever a sparkjoy line reports a bug (such as a failed
+  check), the next line suggests running `/sparkjoy bug`.
 
 ## Surprising facts about compactions
 
@@ -494,9 +494,9 @@ and gives it both costs at the current context size.
 Claude Code leaves auto-update disabled for plugins installed from GitHub. You
 can ask Claude to turn it on for sparkjoy, or open `/plugin`, select sparkjoy in
 the Marketplaces tab, and enable it there. Until you do, sparkjoy checks GitHub
-once a day, and when a newer release has been out for at least a day, it prints
-a notice in the transcript with the update command. It skips this check if
-Claude Code's updates or nonessential traffic are disabled.
+once a day, and when a newer commit has been out for at least a day, it prints a
+notice in the transcript with the update command. It skips this check if Claude
+Code's updates or nonessential traffic are disabled.
 
 </details>
 
