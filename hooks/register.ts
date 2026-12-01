@@ -23,12 +23,12 @@
 // no script pays for a judge or finds its conversation changed.
 //
 // The user's settings (`userConfig` in .claude-plugin/plugin.json) set the mod's
-// mode, the floors it asks from, and instructions of their own for the
-// question. In the mode `classify` the mod asks as it does when on and shows
-// each verdict, but compacts nothing, so a user can watch what it would do
-// before letting it act. `/sparkjoy` shows the settings, sets the mode, runs
-// the report, and drafts a bug report, which the line after any bug the mod
-// logs suggests.
+// mode, the floors it asks from, how far it leans toward compacting, and
+// instructions of their own for the question. In the mode `classify` the mod
+// asks as it does when on and shows each verdict, but compacts nothing, so a
+// user can watch what it would do before letting it act. `/sparkjoy` shows the
+// settings, sets the mode, runs the report, and drafts a bug report, which the
+// line after any bug the mod logs suggests.
 //
 // A compaction the mod announces still happens if the process ends before it
 // finishes. Claude Code's background daemon restarts a session's process when
@@ -70,11 +70,11 @@ const AUTHOR = {
   // an idle session from IDLE_FLOOR. In docs/cost-model.md's replay of my
   // sessions of 18-22 Nov 2026 ("Floors"), the pair that costs least counting cost alone is
   // 250k and 150k; this one saves as much at the model's base case for β,
-  // 0.4 points short of the most efficient pair. The pair is fitted by cost
+  // 1.1 points short of the most efficient pair. The pair is fitted by cost
   // alone, since the question decides above it. The report finds the pair
   // that minimizes the cost of the user's sessions (`floors` in
   // model/fit.py). Compacting just before the cache lapses pays from about
-  // 155k on a one-hour cache and 166k on a five-minute one, counting only the
+  // 159k on a one-hour cache and 171k on a five-minute one, counting only the
   // next request, whose cache write it
   // shrinks. Claude Code's own idle compaction acts only from 200k, only on a
   // one-hour cache, and only in a session someone is attending (a terminal, VS
@@ -88,13 +88,13 @@ const AUTHOR = {
   // the cache lifetime most of their sessions did.
   WRITE: 40,
   OUTPUT: 100,
-  // The output tokens of the compaction request (N): the summary's text plus
-  // its thinking. Transcripts log the summary's text, a median 3.5k tokens at
-  // 4 characters each, but not the request that wrote it. The main-thread
-  // requests whose visible output (text, and tool input as JSON) is half to
-  // 1.5 times that log a median 1.61 times as many output tokens as they
-  // show, thinking included, which makes about 5.6k.
-  SUMMARY: 5_600,
+  // The output tokens of the compaction request (N): an analysis, which
+  // Claude Code drops, then the summary. Transcripts log the summary but not
+  // the request that wrote it, which outputs about 0.54 tokens for each of
+  // the summary's characters (SUMMARY_TOKENS in model/fit.py). In my sessions
+  // of 18-22 Nov 2026 the summary is a median 11.9k characters, which makes
+  // about 6.4k.
+  SUMMARY: 6_400,
   // The context after a compaction (K): the first request after it, plus the
   // files the next few requests read again. Across 141 compactions in my
   // sessions (7-16 Nov 2026) the first request carried a median 122k
@@ -124,9 +124,12 @@ const AUTHOR = {
   // shared across sessions, so no request after a compaction makes a cache
   // write of them.
   P: 30_000,
-  // The share of requests that find the prompt cache lapsed and make a cache
-  // write of the whole context but P (ℓ), mostly after a gap of over an hour.
-  LAPSE: 0.0056,
+  // What a token in the context costs a request, in cached reads (h): one
+  // read, or a cache write where the request found the prompt cache expired
+  // or invalidated and wrote its context again, blended over the requests. In
+  // my sessions of 18-22 Nov 2026, 0.28% of the requests but the first after
+  // a compaction found it lapsed, most of them within the hour it lives.
+  READ: 1.11,
   // The median requests in a turn.
   TURN_MEDIAN: 9,
 }
@@ -189,12 +192,20 @@ function record($: EngineInterface, facts: Facts) {
 
 // The user's settings, from the fields `userConfig` declares in
 // .claude-plugin/plugin.json. Off, the mod asks nothing and compacts nothing,
-// and `/sparkjoy` still answers, so it can turn the mod back on. Claude Code
-// passes a number or text field left unset as "", which reads here as no floor
-// and no instructions, and a mode outside the field's options as unset, which
-// reads here as on.
+// and `/sparkjoy` still answers, so it can turn the mod back on. `lean` counts
+// each compaction 2^lean times cheaper wherever the mod prices one
+// (`compaction`), so 1 halves its cost and -1 doubles it. Claude Code passes a
+// number or text field left unset as "", which reads here as no floor, a lean
+// of 0 and no instructions, and a mode outside the field's options as unset,
+// which reads here as on.
 type Mode = 'on' | 'classify' | 'off'
-type Settings = { mode: Mode; floor?: number; idleFloor?: number; instructions: string }
+type Settings = {
+  mode: Mode
+  floor?: number
+  idleFloor?: number
+  lean: number
+  instructions: string
+}
 
 function settingsOf(options: PluginOptions): Settings {
   const number = (value: unknown) => (typeof value === 'number' ? value : undefined)
@@ -202,6 +213,7 @@ function settingsOf(options: PluginOptions): Settings {
     mode: options.mode === 'classify' || options.mode === 'off' ? options.mode : 'on',
     floor: number(options.floor),
     idleFloor: number(options.idle_floor),
+    lean: number(options.lean) ?? 0,
     instructions:
       typeof options.instructions === 'string' ? options.instructions.trim() : '',
   }
@@ -400,7 +412,13 @@ async function afterTurn(
     }
     if (tokens < figures.FLOOR) return
     const ask: Ask = { at: `${thousands(tokens)} tokens`, tokens, figures }
-    const prompt = question(tokens, undefined, figures, settings.instructions)
+    const prompt = question(
+      tokens,
+      undefined,
+      figures,
+      settings.instructions,
+      settings.lean,
+    )
     // A turn that wrote to the cache left it seconds old, so a question that
     // misses it had a prompt that differed from the turn's, which is a bug. A
     // turn that wrote nothing left nothing to read.
@@ -432,7 +450,13 @@ async function idle(
     const { figures } = await fitted($, settings)
     const at = `${thousands(tokens)} tokens, idle ${minutes} minutes`
     const ask: Ask = { at, tokens, idleMinutes: minutes, figures }
-    const prompt = question(tokens, minutes, figures, settings.instructions)
+    const prompt = question(
+      tokens,
+      minutes,
+      figures,
+      settings.instructions,
+      settings.lean,
+    )
     await judge($, settings, say, isUntouched, ask, prompt, 'idle')
   } catch (error) {
     fail($, say, error)
@@ -445,7 +469,7 @@ async function idle(
 // of the prompt cache.
 async function judge(
   $: EngineInterface,
-  { mode }: Settings,
+  { mode, lean }: Settings,
   say: (text: string) => void,
   stands: () => Promise<boolean>,
   ask: Ask,
@@ -461,8 +485,8 @@ async function judge(
   // missed cache, if any, and after a colon the reason, which is the model's
   // alone, as model/fit.py's VERDICT parses it. When the line reports a bug, or
   // the question's miss is one, the line saying how to report it follows. Each
-  // line is also recorded in the log (LOG), with what the question's fork
-  // answered and read.
+  // line is also recorded in the log (LOG), with the user's lean and what the
+  // question's fork answered and read.
   const line = (kind: string, reason: string, isBug = false) => {
     const text = `${kind} at ${ask.at}${missed}: ${reason}`
     if (isBug || (missed !== '' && miss === 'bug')) sayBug(say, text)
@@ -474,6 +498,7 @@ async function judge(
       tokens: ask.tokens,
       idle_minutes: ask.idleMinutes,
       figures: ask.figures,
+      lean,
       usage,
       missed: missed !== '',
       // The whole answer, `next` and `needs_detail` with what the mod reads.
@@ -665,10 +690,12 @@ function hash(text: string) {
 // the middle of a task. An idle line that said to compact unless the next turn
 // continued work needing the detail kept at three of the six mid-task idle
 // cases in evals/README.md, in 8 of 18 runs. README.md shows both
-// versions with the figures in `AUTHOR`, for a 500k context, and
+// versions with the figures in `AUTHOR`, for a 500k context with no lean, and
 // `$CUSTOM_INSTRUCTIONS` where the user's `instructions` add a paragraph of
 // their own. They change nothing else, so the question keeps its figures and
-// the format the hook parses whatever they say.
+// the format the hook parses whatever they say. The user's `lean` changes only
+// what a compaction costs (`compaction`), and so the requests it takes to pay
+// for itself; the idle question states no cost of a compaction.
 //
 // An earlier question stated every figure behind the sum, and the cost of each
 // side in its own list. Asked as the fork asks it, at the turn ends in the
@@ -687,6 +714,7 @@ function question(
   idleMinutes?: number,
   figures: Figures = AUTHOR,
   instructions = '',
+  lean = 0,
 ) {
   const { K, P, TURN_MEDIAN } = figures
   const now = thousands(tokens)
@@ -694,7 +722,7 @@ function question(
   const goal = isIdle
     ? 'Decide whether to compact this session now, before its prompt cache lapses.'
     : 'Decide whether to compact this session now.'
-  const requests = payback(tokens, figures)
+  const requests = payback(tokens, figures, lean)
   const situation = isIdle
     ? `Your turn ended ${idleMinutes} minutes ago, and nothing has happened since. The context holds ${now} tokens, and the prompt cache holding it lapses within a few minutes, so the next request will write all but ${thousands(P)} of it to the cache again, against about ${thousands(K - P)} after a compaction.`
     : `Your turn just ended, with ${now} tokens of context. A compaction would cut it to about ${thousands(K)}, and pays for itself once the session runs ${requests} more requests that need nothing it dropped (a turn runs a median of ${Math.round(TURN_MEDIAN)}). Keeping only puts the compaction off: Claude Code compacts on its own, in the middle of a turn, once the context nears its limit.`
@@ -729,25 +757,39 @@ Answer with nothing but one JSON object that matches this schema, filling its fi
 \`\`\``
 }
 
-// How many later requests a compaction at `tokens` takes to pay for itself:
-// its cost over what each later request saves.
-function payback(tokens: number, figures: Figures) {
-  return Math.ceil(compaction(tokens, figures) / saving(tokens, figures))
+// How many later requests a compaction at `tokens` takes to pay for itself,
+// at the user's `lean`: its cost over what each later request saves.
+function payback(tokens: number, figures: Figures, lean: number) {
+  return Math.ceil(compaction(tokens, figures, lean) / saving(tokens, figures))
 }
 
-// What a compaction at `tokens` costs, in cached reads, F(x) = x + F0: the
-// compaction request reads the context and outputs the summary, then the
-// requests after it make a cache write of K but P. A cache write costs
-// WRITE - 1 more than the read it stands in for.
-function compaction(tokens: number, { WRITE, OUTPUT, SUMMARY, K, P }: Figures) {
-  return tokens + OUTPUT * SUMMARY + (WRITE - 1) * (K - P)
+// What a compaction at `tokens` costs, in cached reads, F(x) = x + F0, counted
+// at the share of it the user's `lean` sets (`leaned`): the compaction request
+// reads the context and outputs the summary, then the requests after it make a
+// cache write of K but P. A cache write costs WRITE - 1 more than the read it
+// stands in for. The question at a turn end takes it from here (`payback`),
+// and so does any later sum that prices a compaction, so the lean reaches
+// each. The floors stay where they are, since they come from `AUTHOR` or the
+// report's fit (`fitted`), and no sum here works them out.
+function compaction(
+  tokens: number,
+  { WRITE, OUTPUT, SUMMARY, K, P }: Figures,
+  lean: number,
+) {
+  return (tokens + OUTPUT * SUMMARY + (WRITE - 1) * (K - P)) * leaned(lean)
+}
+
+// The share of its cost a compaction counts at under a lean: 2^-lean, so a
+// lean of 1 counts it at half its cost and -1 at twice it.
+function leaned(lean: number) {
+  return 2 ** -lean
 }
 
 // What each request after a compaction at `tokens` saves, in cached reads: it
-// reads tokens - K less, and a token held costs h = 1 + ℓ(w - 1) reads a
-// request, counting the lapses after which it takes a cache write again.
-function saving(tokens: number, { WRITE, K, LAPSE }: Figures) {
-  return (1 + LAPSE * (WRITE - 1)) * (tokens - K)
+// reads tokens - K less, at READ for each token held, which counts the cache
+// writes after lapses.
+function saving(tokens: number, { READ, K }: Figures) {
+  return READ * (tokens - K)
 }
 
 // The floors and figures sparkjoy uses, and where each floor comes from. A
@@ -756,9 +798,10 @@ function saving(tokens: number, { WRITE, K, LAPSE }: Figures) {
 // question's sums can't use gives way to the next: a floor outside the window,
 // a cache write no dearer than a read, a context after a compaction no larger
 // than the cached system prompt and tools or at least the FLOOR the question
-// is asked from at a turn end, a lapse share outside 0 to 1, or a turn of under
-// one request. The user's floor at a turn end must also lie above the context
-// after a compaction, where a compaction can pay for itself.
+// is asked from at a turn end, a token held for less than one read or more
+// than a cache write, or a turn of under one request. The user's floor at a
+// turn end must also lie above the context after a compaction, where a
+// compaction can pay for itself.
 // Read for each question, so a report run mid-session counts from the next one;
 // a data folder (`dataDir`) or file that can't be made or read leaves every
 // figure but the user's floors at `AUTHOR`'s.
@@ -814,7 +857,7 @@ async function fitted($: EngineInterface, settings: Settings) {
   take('SUMMARY', v => v > 0)
   take('K', below(figures.FLOOR))
   take('P', v => v >= 0 && v < figures.K)
-  take('LAPSE', v => v >= 0 && v <= 1)
+  take('READ', v => v >= 1 && v <= figures.WRITE)
   take('TURN_MEDIAN', v => v >= 1)
   return { figures, from }
 }
@@ -865,7 +908,8 @@ async function command(
 }
 
 // What `/sparkjoy` says of the mod's settings, a line each: its mode and the
-// floors it asks from, with where each comes from, whether this session's window
+// floors it asks from, with where each comes from, the share of its cost a
+// compaction counts at when the user set a lean, whether this session's window
 // leaves it nothing to ask, and whether the question carries the user's
 // instructions, quoting their start or, `isWhole`, all of them. Bare,
 // `/sparkjoy` adds HOW. A user whose sessions run on a smaller window would
@@ -887,7 +931,15 @@ async function status($: EngineInterface, settings: Settings, isWhole = false) {
     return `${thousands(figures[name])} (${SOURCES[from[name]]}${ignored})`
   }
   const floors = `at a turn end from ${floor('FLOOR', settings.floor)} and in an idle session from ${floor('IDLE_FLOOR', settings.idleFloor)}`
-  const { mode, instructions } = settings
+  const { mode, lean, instructions } = settings
+  // To two significant figures: 50% at a lean of 1, 71% at 0.5, 200% at -1.
+  const share = `${Number((100 * leaned(lean)).toPrecision(2))}%`
+  const leanLine =
+    lean === 0
+      ? []
+      : [
+          `Its question at a turn end counts a compaction at ${share} of its cost, as your lean of ${lean} sets.`,
+        ]
   // The first 60 characters, cut at a space.
   const excerpt =
     !isWhole && instructions.length > 60
@@ -895,6 +947,7 @@ async function status($: EngineInterface, settings: Settings, isWhole = false) {
       : instructions
   return [
     MODES[mode].status(floors),
+    ...leanLine,
     ...windowLine,
     instructions
       ? `Its question carries your instructions: "${excerpt}"`
@@ -904,7 +957,7 @@ async function status($: EngineInterface, settings: Settings, isWhole = false) {
 
 // How to change the settings, the last line of what `/sparkjoy` says bare.
 const HOW =
-  '/sparkjoy on compacts when the model says to, /sparkjoy classify only shows its verdicts, and /sparkjoy off asks nothing. /config sets the floors and instructions.'
+  '/sparkjoy on compacts when the model says to, /sparkjoy classify only shows its verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.'
 
 function parse(text: string): Verdict | undefined {
   try {

@@ -72,8 +72,8 @@ def interval(v, values, **kw):
 
 def parameters(S, p, c, boot):
     """The parameters, the terms of the cost model they give, and the steady state's closed form."""
-    h, c0, F0 = fit.terms(p, c)
-    _, text, ratio, summaries, near = fit.summary_output(S)
+    _, c0, F0 = fit.terms(p, c)
+    _, chars, summaries = fit.summary_output(S)
     size, grew = (
         np.concatenate([getattr(s, f)[s.kind == fit.NORMAL] for s in S])
         for f in ("size", "grew")
@@ -90,7 +90,7 @@ def parameters(S, p, c, boot):
                 "rereads",
                 "g",
                 "out",
-                "lapse",
+                "h",
                 "turn",
                 "turn_median",
                 "turn_growth",
@@ -100,12 +100,9 @@ def parameters(S, p, c, boot):
         "compactions": {
             "count": p.compactions,
             "median_seconds": p.duration,
-            # N is the summary's text times the median output over visible output of the requests
-            # whose visible output is half to 1.5 times the summary's.
-            "summary_text_median": text,
+            # N is the median summary's characters at fit.SUMMARY_TOKENS output tokens each.
+            "summary_chars_median": chars,
             "summaries": summaries,
-            "output_over_visible": ratio,
-            "requests_compared": near,
         },
         "growth_by_context": {
             f"{k(lo)}-{k(lo + 100_000)}": grew[
@@ -114,7 +111,6 @@ def parameters(S, p, c, boot):
             for lo in range(100_000, 800_000, 100_000)
         },
         "terms": {
-            "h": h,
             "c0": c0,
             "F0": F0,
             "F0_usd": F0 * c.read,
@@ -166,7 +162,6 @@ def steady_state(p, c, boot, BX):
         "threshold": interval(X0, BX[:, ib]),
         "saved": 1 - J0(X0),
         "within_a_point": [min(near), max(near)],
-        "threshold_without_lapses": fit.steady(replace(p, lapse=0), c, BASE),
         "threshold_with_twice_the_summary": fit.steady(replace(p, N=2 * p.N), c, BASE),
         # As for a user with few instructions.
         "threshold_with_K": {
@@ -477,7 +472,6 @@ def models(S):
     gaps = np.concatenate(
         [np.append(s.gap[1:], 0)[s.end] for s in S]
     )  # from each turn end to the next request
-    measured = {t: fit.measure(S, t) for t in (3600, 300)}
     out = {}
     for model in (
         "claude-opus-5-5",
@@ -487,7 +481,8 @@ def models(S):
     ):
         out[model] = {}
         for t in (3600, 300):
-            q, cq = measured[t], fit.prices(model, t)
+            cq = fit.prices(model, t)
+            q = fit.measure(S, t, cq)
             gc, ge = fit.grid(S, q, cq, t, betas=(BASE,))
             (tt,), (sv,) = fit.best(gc, ge)
             never = gc[:, -1].sum() / ge[:, -1, 0].sum()
@@ -497,11 +492,10 @@ def models(S):
                     S, q, cq, t, (FLOOR,), (None, IDLE_FLOOR)
                 ).items()
             }
-            h, _, F0 = fit.terms(q, cq)
+            _, _, F0 = fit.terms(q, cq)
             out[model][f"{t // 60}m"] = {
-                "lapse": q.lapse,
                 "lapse_turn_end": q.lapse_turn_end,
-                "h": h,
+                "h": q.h,
                 "F0_usd": F0 * cq.read,
                 "idle_break_even": fit.idle_break_even(q, cq),
                 "idle_turns": q.idle_turns,
@@ -522,10 +516,10 @@ def main():
     )
     ttl = fit.usual(s.ttl for s in S)
     c = fit.prices(fit.MODEL, ttl)
-    p = fit.measure(S, ttl)
+    p = fit.measure(S, ttl, c)
     rng = np.random.default_rng(0)
     draws = [rng.integers(0, len(S), len(S)) for _ in range(fit.DRAWS)]
-    boot = [fit.measure([S[i] for i in d], ttl) for d in draws]
+    boot = [fit.measure([S[i] for i in d], ttl, c) for d in draws]
     BX = np.array([[fit.steady(b, c, beta) for beta in CHART_BETAS] for b in boot])
     cost, effectiveness = fit.grid(S, p, c, ttl)
     cost_r, work_r = fit.grid(S, p, c, ttl, betas=(BASE,), every=True)
