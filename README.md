@@ -232,7 +232,7 @@ Your turn ended 55 minutes ago, and nothing has happened since. The context hold
 
 A summary drops detail: exact output, what was tried and failed, what the user objected to and why, the state of a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. Nearly every long transcript is mostly finished work, so that alone is no reason to compact.
 
-Compact unless the next turn continues work that needs that detail.
+Compact: once the cache lapses, keeping makes the next request write the whole context to the cache again, which costs more than recovering what a summary drops, even in the middle of a task.
 
 The user added these instructions for this decision:
 $CUSTOM_INSTRUCTIONS
@@ -263,34 +263,33 @@ Parameters are fitted to your own sessions by running `/sparkjoy report`.
 ### Evals
 
 <details>
-<summary>The question's verdicts at 14 turn ends from my sessions</summary>
+<summary>The question's verdicts at turn ends from my sessions</summary>
 
 Each turn end's label is chosen from what the session did next, and each run
 sends the request the plugin's fork would have sent there, rebuilt from the
-session's own records, on 25 and 26 November 2026, with the question
-above[^evals]:
+session's own records, with the questions above: at the end of a turn on 25
+and 26 November 2026, and idle on 30 November[^evals]:
 
-| turn ends                                                           | context   | label   | runs that matched it |
-| ------------------------------------------------------------------- | --------- | ------- | -------------------- |
-| five that finished a piece of work                                  | 479k–742k | compact | 20 of 20             |
-| one idle for 55 minutes after everything landed                     | 290k      | compact | 4 of 4               |
-| four in the middle of a task                                        | 519k–681k | keep    | 22 of 24             |
-| one in the middle of a task, 112k short of Claude Code's compaction | 853k      | compact | 0 of 2               |
-| one that stops to ask, where the ask holds all the next turn needed | 479k      | compact | 4 of 4               |
-| two natural breaks, but small                                       | 210k–296k | keep    | 0 of 8               |
+| turn ends                                                                                   | context   | label   | runs that matched it |
+| ------------------------------------------------------------------------------------------- | --------- | ------- | -------------------- |
+| six that finished a piece of work                                                           | 294k–739k | compact | 24 of 24             |
+| one that stops to ask, where the ask holds all the next turn needed                         | 479k      | compact | 4 of 4               |
+| three in the middle of a task                                                               | 519k–569k | keep    | 16 of 18             |
+| one in the middle of a task, 112k short of Claude Code's compaction                         | 853k      | compact | 0 of 2               |
+| seven idle for 55 minutes: the six turn ends labelled keep, and one after everything landed | 210k–569k | compact | 21 of 21             |
 
-At the two small natural breaks the question compacts, though sparkjoy asks
-only from 250k, so it would never ask at the 210k one. Some labels are
+sparkjoy asks at the end of a turn only from 250k, so the table leaves out a
+natural break at 210k labelled keep. Two keeps added on 30 November, at 360k
+and 366k, have no runs of the turn-end question yet. Some labels are
 uncertain, since each records what the session did next rather than what it
 needed ([Where this leaves them](evals/README.md#where-this-leaves-them)).
 
 In the middle of a task, an earlier question that listed each figure behind
-the costs compacted in all 32 runs, though in most it answered that the next
-turns would need the detail. Without that list the model keeps there, and its
-verdict follows its answer about the detail whatever the question says of the
-context's size. Telling it the context held 300k, 500k, 700k or 900k moved no
-turn end's verdict in step with the size under any of three wordings, and five
-wordings kept in all 16 runs at real turn ends at 853k and 928k
+the costs compacted in all 12 runs. Without that list the model keeps there,
+and its verdict follows its answer about the detail whatever the question says
+of the context's size. Telling it the context held 300k, 500k, 700k or 900k
+moved no turn end's verdict in step with the size under any of three wordings,
+and five wordings kept in all 16 runs at real turn ends at 853k and 928k
 ([Size](evals/README.md#size)).
 
 The hook reads only `compact` and `reason`, yet the question asks for `next` and
@@ -311,15 +310,16 @@ output tokens a question.
 /sparkjoy on         ask, and compact when the model says to (the default)
 /sparkjoy classify   ask and show each verdict, but compact nothing
 /sparkjoy off        ask nothing
-/sparkjoy            show the mode, and the floors it asks from
+/sparkjoy            show the mode, the floors it asks from, and any lean
 ```
 
-| setting        | default                     | what it sets                                                         |
-| -------------- | --------------------------- | -------------------------------------------------------------------- |
-| `mode`         | `on`                        | `on`, `classify` or `off`, as the commands above set it              |
-| `floor`        | the report's fit, else 250k | the context, in tokens, from which sparkjoy asks at a turn end       |
-| `idle_floor`   | the report's fit, else 175k | the context from which it asks in an idle session                    |
-| `instructions` | none                        | your own guidance, added to its question ([The prompt](#the-prompt)) |
+| setting        | default                     | what it sets                                                                                                                                          |
+| -------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`         | `on`                        | `on`, `classify` or `off`, as the commands above set it                                                                                               |
+| `floor`        | the report's fit, else 250k | the context, in tokens, from which sparkjoy asks at a turn end                                                                                        |
+| `idle_floor`   | the report's fit, else 175k | the context from which it asks in an idle session                                                                                                     |
+| `lean`         | 0                           | how much cheaper its question at a turn end counts a compaction: 2^lean times, so 1 halves its cost and -1 doubles it; the floors stay where they are |
+| `instructions` | none                        | your own guidance, added to its question ([The prompt](#the-prompt))                                                                                  |
 
 `/config` lists them under sparkjoy. In `~/.claude/settings.json`, they look
 like this:
@@ -332,6 +332,7 @@ like this:
         "mode": "classify",
         "floor": 300000,
         "idle_floor": 200000,
+        "lean": 1,
         "instructions": "Keep the context while a pull request awaits review."
       }
     }
@@ -969,6 +970,13 @@ ahead needs and reads back after a compaction, is under s\*(x). Counting cost
 alone, with nothing lost beyond what the work reads back, s\*(x) for my sessions
 is 16% at 300k, 39% at 400k, 52% at 500k, 60% at 600k, 66% at 700k and 71% at
 800k. Below 259k, X\*(0), keeping pays whatever the share.
+
+The share `evals/share.py` asks Claude for counts everything the work ahead
+might draw on, the instruction files and recent files Claude Code reloads
+after a compaction included, where the model charges only what the work reads
+back beyond those reloads. That is deliberate: what Claude Code reloads won't
+be exactly what the work needs, so the share stands in for the cost of
+reloading things like it.
 
 s\*(x) takes compacting at x to mean compacting there every time. A session that
 compacts whenever its context reaches X restarts at K + s X and regrows g tokens

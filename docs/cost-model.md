@@ -507,6 +507,13 @@ alone, with nothing lost beyond what the work reads back, s\*(x) for my sessions
 is 16% at 300k, 39% at 400k, 52% at 500k, 60% at 600k, 66% at 700k and 71% at
 800k. Below 259k, X\*(0), keeping pays whatever the share.
 
+The share `evals/share.py` asks Claude for counts everything the work ahead
+might draw on, the instruction files and recent files Claude Code reloads
+after a compaction included, where the model charges only what the work reads
+back beyond those reloads. That is deliberate: what Claude Code reloads won't
+be exactly what the work needs, so the share stands in for the cost of
+reloading things like it.
+
 s\*(x) takes compacting at x to mean compacting there every time. A session that
 compacts whenever its context reaches X restarts at K + s X and regrows g tokens
 a request, so a cycle runs ((1 − s) X − K) / g requests. Its compaction costs
