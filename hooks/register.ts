@@ -62,7 +62,7 @@ import {
   settingsOf,
   thousands,
   WINDOW,
-} from '../core/decision'
+} from './decision'
 import { checkForUpdate, installOf } from './update'
 
 // Set while this process compacts. `$.state` outlives a reload of the mod but
@@ -71,7 +71,7 @@ import { checkForUpdate, installOf } from './update'
 const COMPACTING = { plugin: 'sparkjoy', key: 'compacting' } as const
 
 // The floors sparkjoy asks from and the figures the question's sums use live
-// in `AUTHOR` (core/decision.ts), measured on my sessions of 7-15 Nov 2026
+// in `AUTHOR` (hooks/decision.ts), measured on my sessions of 7-15 Nov 2026
 // (docs/cost-model.md). `/sparkjoy report` fits the same figures to the user's
 // own sessions and saves them (`FIGURES`), and sparkjoy uses those instead
 // (`fitted`), falling back figure by figure. A floor the user set in their

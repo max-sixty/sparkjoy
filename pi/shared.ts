@@ -18,7 +18,7 @@ import {
   type Figures,
   IDLE_MS,
   WINDOW,
-} from '../core/decision'
+} from '../hooks/decision'
 
 // Default context-size ratios: 25% for turn-end and 17.5% for idle match
 // AUTHOR's 250k / 175k on a 1M window while scaling cleanly to smaller Pi

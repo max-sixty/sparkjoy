@@ -1,6 +1,6 @@
 """Writes the README's copies of what other files own: docs/cost-model.md, collapsed in the Cost model
 section, so the model reads both on its own page and in the README; the doc's account of what sparkjoy
-saves in Cost saving; and in The prompt, the question `question()` in core/decision.ts asks at a turn end
+saves in Cost saving; and in The prompt, the question `question()` in hooks/decision.ts asks at a turn end
 and in an idle session, rendered by evals/question.ts with bun. Edit the owning file, then run
 `python3 docs/embed.py`; `--check` exits 1 when the README's copies are out of date."""
 
@@ -50,9 +50,9 @@ SAVES_START = "<!-- Generated from docs/cost-model.md's Results by docs/embed.py
 # for the arguments evals/question.ts takes after the context's size. `$CUSTOM_INSTRUCTIONS` stands
 # where a user's `instructions` go.
 QUESTIONS = {
-    "<!-- Generated from question() in core/decision.ts, at a turn end, by docs/embed.py; edit that"
+    "<!-- Generated from question() in hooks/decision.ts, at a turn end, by docs/embed.py; edit that"
     " function. -->": ["500000"],
-    "<!-- Generated from question() in core/decision.ts, in an idle session, by docs/embed.py; edit"
+    "<!-- Generated from question() in hooks/decision.ts, in an idle session, by docs/embed.py; edit"
     " that function. -->": ["500000", "--idle", "55"],
 }
 QUESTION_END = "<!-- End of the generated question. -->"

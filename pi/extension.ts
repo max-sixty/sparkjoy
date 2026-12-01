@@ -42,7 +42,7 @@ import {
   type Settings,
   settingsOf,
   thousands,
-} from '../core/decision'
+} from '../hooks/decision'
 import {
   cacheUsageOf,
   contextTokensOf,

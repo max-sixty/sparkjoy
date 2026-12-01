@@ -322,8 +322,8 @@ def label(source: Path, told: int | None = None) -> str:
 
     commit = f"{git('rev-parse', '--abbrev-ref', 'HEAD').stdout.strip()}@{git('rev-parse', '--short', 'HEAD').stdout.strip()}"
     watched = ["hooks/register.ts"]
-    if (source / "core/decision.ts").exists():
-        watched.append("core/decision.ts")
+    if (source / "hooks/decision.ts").exists():
+        watched.append("hooks/decision.ts")
     if git("diff", "--quiet", "HEAD", "--", *watched).returncode:
         h = hashlib.sha256()
         for rel in watched:

@@ -3,7 +3,7 @@
 //
 //   bun evals/question.ts <checkout>/hooks/register.ts <tokens> [--idle <minutes>] [--instructions <text>] < reply
 //
-// Current checkouts export `question()` from core/decision.ts, while older
+// Current checkouts export `question()` from hooks/decision.ts, while older
 // checkouts define it unexported inside hooks/register.ts. To handle both
 // uniformly, this imports a copy of register.ts that re-exports `question()`,
 // written beside the original so relative imports resolve, and removed once
@@ -29,7 +29,7 @@ const {
   },
 })
 const source = readFileSync(registerPath, 'utf8')
-// A checkout from before the plugin's figures has no AUTHOR; newer ones import it from core/decision.ts.
+// A checkout from before the plugin's figures has no AUTHOR; newer ones import it from hooks/decision.ts.
 const has = (name: string) =>
   new RegExp(`^const ${name}\\b|\\b${name}\\b(?=[^}]*} from)`, 'm').test(source)
 const copy = resolve(dirname(registerPath), `.question-${process.pid}.ts`)

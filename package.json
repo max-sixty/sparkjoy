@@ -14,7 +14,6 @@
   "repository": "https://github.com/max-sixty/sparkjoy",
   "type": "module",
   "exports": {
-    "./core": "./core/decision.ts",
     "./pi": "./pi/extension.ts",
     "./durable": "./pi/durable.ts"
   },

@@ -53,8 +53,6 @@ compactions.
 
 ## Install
 
-### Claude Code
-
 At the Claude Code prompt:
 
 ```
@@ -70,7 +68,10 @@ claude plugin install sparkjoy --marketplace max-sixty/sparkjoy
 To preview sparkjoy's verdicts without compacting anything, run
 `/sparkjoy classify`. Turn compaction back on anytime with `/sparkjoy on`.
 
-### Pi (`@earendil-works/pi-coding-agent`)
+<details>
+<summary>Pi and Pi Durable</summary>
+
+#### Pi (`@earendil-works/pi-coding-agent`)
 
 ```bash
 pi install git:github.com/max-sixty/sparkjoy
@@ -84,7 +85,7 @@ pi -e git:github.com/max-sixty/sparkjoy
 
 Use `/sparkjoy` inside Pi to view or change settings (`on`, `classify`, `off`, `floor`, `idle-floor`, `lean`, `instructions`). Settings and logs are stored in `~/.pi/agent/sparkjoy/`.
 
-### Pi Durable (`@earendil-works/pi-durable`)
+#### Pi Durable (`@earendil-works/pi-durable`)
 
 ```ts
 import { createSparkjoyDurableExtension } from 'sparkjoy/durable'
@@ -97,6 +98,8 @@ registry.install(
 ```
 
 Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`, and idle checks run as background durable tasks so `waitForIdle()` stays unblocked.
+
+</details>
 
 ## What it does
 
@@ -234,7 +237,7 @@ current context size.
 <details>
 <summary>At the end of a turn, for a 500k context, with default params</summary>
 
-<!-- Generated from question() in core/decision.ts, at a turn end, by docs/embed.py; edit that function. -->
+<!-- Generated from question() in hooks/decision.ts, at a turn end, by docs/embed.py; edit that function. -->
 
 ````
 Decide whether to compact this session now. This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
@@ -272,7 +275,7 @@ Answer with nothing but one JSON object that matches this schema, filling its fi
 <details>
 <summary>In a session idle for 55 minutes, for a 500k context</summary>
 
-<!-- Generated from question() in core/decision.ts, in an idle session, by docs/embed.py; edit that function. -->
+<!-- Generated from question() in hooks/decision.ts, in an idle session, by docs/embed.py; edit that function. -->
 
 ````
 Decide whether to compact this session now, before its prompt cache lapses. This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
