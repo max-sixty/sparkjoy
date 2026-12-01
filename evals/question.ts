@@ -28,8 +28,9 @@ const {
   },
 })
 const source = readFileSync(registerPath, 'utf8')
-// A checkout from before the plugin's figures has no AUTHOR.
-const has = (name: string) => new RegExp(`^const ${name}\\b`, 'm').test(source)
+// A checkout from before the plugin's figures has no AUTHOR; newer ones import it from core/decision.ts.
+const has = (name: string) =>
+  new RegExp(`^const ${name}\\b|\\b${name}\\b(?=[^}]*} from)`, 'm').test(source)
 const copy = resolve(dirname(registerPath), `.question-${process.pid}.ts`)
 writeFileSync(
   copy,
@@ -60,6 +61,7 @@ const values: Record<string, unknown> = {
   figures: undefined,
   instructions,
   lean: undefined,
+  harness: undefined,
 }
 const unknown = names.filter(name => !(name in values))
 if (unknown.length > 0)

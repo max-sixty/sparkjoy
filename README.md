@@ -43,6 +43,8 @@ model whether to compact; the larger dots mark the times the session compacted.
 
 ## Install
 
+### Claude Code
+
 At the Claude Code prompt:
 
 ```
@@ -57,6 +59,34 @@ claude plugin install sparkjoy --marketplace max-sixty/sparkjoy
 
 To see its verdicts without compacting anything, run
 `/sparkjoy classify`; then later turn on compaction with `/sparkjoy on`.
+
+### Pi (`@earendil-works/pi-coding-agent`)
+
+```bash
+pi install git:github.com/max-sixty/sparkjoy
+```
+
+Or try it for one session:
+
+```bash
+pi -e git:github.com/max-sixty/sparkjoy
+```
+
+Use `/sparkjoy` inside Pi to view or change settings (`on`, `classify`, `off`, `floor`, `idle-floor`, `lean`, `instructions`). Settings and logs are stored in `~/.pi/agent/sparkjoy/`.
+
+### Pi Durable (`@earendil-works/pi-durable`)
+
+```ts
+import { createSparkjoyDurableExtension } from 'sparkjoy/durable'
+
+registry.install(
+  createSparkjoyDurableExtension({
+    mode: 'on', // 'on' | 'classify' | 'off'
+  }),
+)
+```
+
+Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`, and idle checks run as background durable tasks so `waitForIdle()` stays unblocked.
 
 ## What it does
 

@@ -28,6 +28,14 @@ jobs:
       - run: npm install --global @anthropic-ai/claude-code@${{ matrix.channel }}
       - run: claude --version && claude plugin validate . && claude plugin test
 
+  pi:
+    name: pi (Pi & Pi Durable)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile && bun test pi/
+
   lint:
     runs-on: ubuntu-latest
     steps:
