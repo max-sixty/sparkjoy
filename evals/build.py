@@ -10,7 +10,7 @@ Claude Code transcripts, for publishing.
 
 Claude Code records each request a session sends in the session's transcript
 (the `api-request`, `api-request-shape` and `api-request-blob` lines). A
-case's turn end is the line of its reply in one of my sessions (`cases.json`).
+case is the line of its reply in one of my sessions (`cases.json`).
 `fork_request` rebuilds the request that reply answered: its parameters,
 system prompt and tools as recorded, and its messages as
 `fit.request_messages` rebuilds them, each checked against the hash the record

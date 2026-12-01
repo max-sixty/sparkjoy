@@ -698,7 +698,7 @@ function hash(text: string) {
 // for itself; the idle question states no cost of a compaction.
 //
 // An earlier question stated every figure behind the sum, and the cost of each
-// side in its own list. Asked as the fork asks it, at the turn ends in the
+// side in its own list. Asked as the fork asks it, at the eval cases in the
 // middle of a task it compacted in all 12 runs. This one keeps there in 16 of
 // 18, and its verdict follows its answer about the detail whatever it says of
 // the context's size (evals/README.md, "Size"), so a long task whose next

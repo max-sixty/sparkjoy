@@ -466,7 +466,7 @@ def test_the_next_work_runs_through_compactions_until_its_context_would_pass_the
         prompt("09:00:00", "start"),
         request("09:00:10", 860_000, 860_000, "Started."),
         prompt("10:00:00", "build it"),
-        request("10:00:10", 900_000, 40_000, "Built."),  # the turn end, at 900k
+        request("10:00:10", 900_000, 40_000, "Built."),  # the case, at 900k
         prompt("10:05:00", "now test it"),
         request("10:05:10", 930_000, 30_000, "Tested."),  # 930k
         prompt("10:06:00", "/compact", "plugin"),

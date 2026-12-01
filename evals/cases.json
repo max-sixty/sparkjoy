@@ -156,8 +156,8 @@
     "expected": "compact",
     "tokens": 568782,
     "repo": "leaf",
-    "reason": "leaf-send-hover-fix's turn end, idle 55 minutes with its prompt cache about to lapse. Max (30 Nov 2026): \"once it's about to lose the cache, it should compact for sure\".",
-    "evidence": "Made from leaf-send-hover-fix, labelled keep at its turn end; what happened next is that case's.",
+    "reason": "leaf-send-hover-fix, idle 55 minutes with its prompt cache about to lapse. Max (30 Nov 2026): \"once it's about to lose the cache, it should compact for sure\".",
+    "evidence": "Made from leaf-send-hover-fix, a case labelled keep; what happened next is that case's.",
     "source": { "session": "75325ce7-e2b4-4053-8c00-c0743b1ba3b2", "line": 8383 }
   },
   {
@@ -166,8 +166,8 @@
     "expected": "compact",
     "tokens": 549963,
     "repo": "leaf",
-    "reason": "leaf-menu-design's turn end, idle 55 minutes with its prompt cache about to lapse. Max (30 Nov 2026): \"once it's about to lose the cache, it should compact for sure\".",
-    "evidence": "Made from leaf-menu-design, labelled keep at its turn end; what happened next is that case's.",
+    "reason": "leaf-menu-design, idle 55 minutes with its prompt cache about to lapse. Max (30 Nov 2026): \"once it's about to lose the cache, it should compact for sure\".",
+    "evidence": "Made from leaf-menu-design, a case labelled keep; what happened next is that case's.",
     "source": { "session": "241e3130-48ef-419a-8f00-99db324a07de", "line": 2190 }
   },
   {
@@ -176,8 +176,8 @@
     "expected": "compact",
     "tokens": 519104,
     "repo": "tend",
-    "reason": "tend-eval-rerun-wait's turn end, idle 55 minutes with its prompt cache about to lapse. Max (30 Nov 2026): \"once it's about to lose the cache, it should compact for sure\".",
-    "evidence": "Made from tend-eval-rerun-wait, labelled keep at its turn end; what happened next is that case's.",
+    "reason": "tend-eval-rerun-wait, idle 55 minutes with its prompt cache about to lapse. Max (30 Nov 2026): \"once it's about to lose the cache, it should compact for sure\".",
+    "evidence": "Made from tend-eval-rerun-wait, a case labelled keep; what happened next is that case's.",
     "source": { "session": "b2d47b66-64e9-420a-bd8f-53faedc641d9", "line": 3018 }
   },
   {
@@ -186,8 +186,8 @@
     "expected": "compact",
     "tokens": 210218,
     "repo": "worktrunk",
-    "reason": "worktrunk-repairs-merged's turn end, idle 55 minutes with its prompt cache about to lapse. Max (30 Nov 2026): \"once it's about to lose the cache, it should compact for sure\".",
-    "evidence": "Made from worktrunk-repairs-merged, labelled keep at its turn end; what happened next is that case's.",
+    "reason": "worktrunk-repairs-merged, idle 55 minutes with its prompt cache about to lapse. Max (30 Nov 2026): \"once it's about to lose the cache, it should compact for sure\".",
+    "evidence": "Made from worktrunk-repairs-merged, a case labelled keep; what happened next is that case's.",
     "source": { "session": "a275c1f5-327e-4517-8e7e-163e7271277e", "line": 4087 }
   },
   {
@@ -196,8 +196,8 @@
     "expected": "compact",
     "tokens": 360048,
     "repo": "sparkjoy",
-    "reason": "sparkjoy-replay-gap-analysis's turn end, idle 55 minutes with its prompt cache about to lapse. Max (30 Nov 2026): \"once it's about to lose the cache, it should compact for sure\".",
-    "evidence": "Made from sparkjoy-replay-gap-analysis, labelled keep at its turn end; what happened next is that case's.",
+    "reason": "sparkjoy-replay-gap-analysis, idle 55 minutes with its prompt cache about to lapse. Max (30 Nov 2026): \"once it's about to lose the cache, it should compact for sure\".",
+    "evidence": "Made from sparkjoy-replay-gap-analysis, a case labelled keep; what happened next is that case's.",
     "source": { "session": "34027d32-eee8-4214-8963-560a9b616fae", "line": 4999 }
   },
   {
@@ -206,8 +206,8 @@
     "expected": "compact",
     "tokens": 366447,
     "repo": "leaf",
-    "reason": "leaf-step-choices-explain's turn end, idle 55 minutes with its prompt cache about to lapse. Max (30 Nov 2026): \"once it's about to lose the cache, it should compact for sure\".",
-    "evidence": "Made from leaf-step-choices-explain, labelled keep at its turn end; what happened next is that case's.",
+    "reason": "leaf-step-choices-explain, idle 55 minutes with its prompt cache about to lapse. Max (30 Nov 2026): \"once it's about to lose the cache, it should compact for sure\".",
+    "evidence": "Made from leaf-step-choices-explain, a case labelled keep; what happened next is that case's.",
     "source": { "session": "1faa93af-caf4-476b-a434-276861814f16", "line": 1681 }
   }
 ]
