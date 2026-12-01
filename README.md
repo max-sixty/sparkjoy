@@ -66,7 +66,7 @@ claude plugin install sparkjoy --marketplace max-sixty/sparkjoy
 ```
 
 To preview sparkjoy's verdicts without compacting anything, run
-`/sparkjoy classify`. When you're ready to let it compact, run `/sparkjoy on`.
+`/sparkjoy classify`. Turn compaction back on anytime with `/sparkjoy on`.
 
 ## What it does
 
@@ -74,8 +74,7 @@ To preview sparkjoy's verdicts without compacting anything, run
   says yes. It checks at the end of a turn, and when a session sits idle just
   before its prompt cache expires (after 55 minutes on the 1-hour cache, or 4
   minutes on the 5-minute cache). Claude Code keeps the session marked `Working`
-  until compaction finishes, so the session is ready for your next prompt when
-  you return.
+  until compaction finishes, so the session is ready for the next prompt.
 - **Prints each verdict** in the transcript as a dim line with its reason. In
   the session plotted above, sparkjoy kept the context while a README move was
   half done:
@@ -100,10 +99,9 @@ To preview sparkjoy's verdicts without compacting anything, run
 
 - **`/sparkjoy report`** opens a local page for your sessions over the last 14
   days, showing every verdict and what sparkjoy's compactions saved. It also
-  fits the [cost model](#cost-model) to your sessions and saves those parameters
-  for future checks. Everything runs on your machine via
-  [uv](https://docs.astral.sh/uv/), and your transcripts are never sent
-  anywhere.
+  fits the [cost model](#cost-model) to those sessions and saves the parameters
+  for future checks. Everything runs locally via
+  [uv](https://docs.astral.sh/uv/), and transcripts never leave the machine.
 
 <details>
 <summary>Sample report</summary>
@@ -115,9 +113,9 @@ To preview sparkjoy's verdicts without compacting anything, run
 
 </details>
 
-- **`/sparkjoy bug`** drafts a bug report from the session transcript, your
-  sparkjoy settings, and what you say went wrong, then files an issue here once
-  you approve it. Whenever a sparkjoy line reports a bug (such as a failed
+- **`/sparkjoy bug`** drafts a bug report from the session transcript,
+  sparkjoy's settings, and a description of what went wrong, then files an issue
+  here once approved. Whenever a sparkjoy line reports a bug (such as a failed
   check), the next line suggests running `/sparkjoy bug`.
 
 ## Surprising facts about compactions
@@ -140,7 +138,7 @@ costs that surprised me[^prices]:
   request to write everything after the earliest dropped result back to the
   cache. Once that rewritten tail reaches about 130k tokens, it costs as much as
   a full compaction.
-- When you compact makes a large enough difference in long sessions that asking
+- Compaction timing makes a large enough difference in long sessions that asking
   the model with the full context easily pays for itself. Across my sessions,
   the checks cost \$43, and sparkjoy saved \$2,893 after paying for them.
 - Recent cache-read price cuts made this cost shape much sharper: Fable 5.2 and
@@ -193,7 +191,7 @@ earlier details in the context are most likely no longer needed.
 To check, sparkjoy forks the conversation for a single request. Because the
 conversation is already in the prompt cache, the fork reads it cheaply and gets
 back a verdict and a one-line reason in about 100 tokens. Claude Code sends the
-fork to the same model running your session, so your conversation never goes to
+fork to the same model running the session, so the conversation never goes to
 another model or external service.
 
 The prompt asks whether the next turns are likely to need details a summary
@@ -343,8 +341,7 @@ output tokens per check.
 | `lean`         | `0`                         | Divides the compaction cost used in the turn-end prompt by 2^lean (so `1` halves it and `-1` doubles it), without changing floors |
 | `instructions` | none                        | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                |
 
-You can edit these under sparkjoy in `/config`, or directly in
-`~/.claude/settings.json`:
+These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 
 ```json
 {
@@ -421,7 +418,7 @@ Because Claude Code doesn't tell plugins which account a session is using,
 sparkjoy can't tell those two causes apart, so the verdict ends with
 `/sparkjoy report lists the misses`. The report's misses table shows how many
 other active sessions lost their cache at the same time, which makes account
-switches easy to spot. If you see recurring idle misses you can't explain, run
+switches easy to spot. For recurring unexplained idle misses, run
 `/sparkjoy bug idle questions keep missing the cache` in an affected session.
 
 </details>
@@ -432,16 +429,16 @@ switches easy to spot. If you see recurring idle misses you can't explain, run
 It is, though a very small one. Most of a compaction's cost is the cache write
 on the request that follows it: at 500k tokens, that accounts for \$0.82 of the
 \$1.05 total ([What a request and a compaction
-cost](docs/cost-model.md#what-a-request-and-a-compaction-cost)). If you close
-the session right afterward, you never pay that \$0.82. The compaction itself
-costs just \$0.23: \$0.10 to read the cached context (cheap because sparkjoy
-only compacts while the cache is warm) and \$0.13 to generate the summary.
+cost](docs/cost-model.md#what-a-request-and-a-compaction-cost)). Closing the
+session right afterward avoids that \$0.82. The compaction itself costs just
+\$0.23: \$0.10 to read the cached context (cheap because sparkjoy only compacts
+while the cache is warm) and \$0.13 to generate the summary.
 
-If you do return to the session after its cache expires, the first request has
-to write the entire uncompacted context back to the cache. At 500k tokens, that
-costs \$3.73, which is \$2.89 more than the first request after a compaction.
-Compacting at the end of a task therefore comes out ahead if you resume even 1
-session in 12.
+Continuing the session after its cache expires forces the first request to write
+the entire uncompacted context back to the cache. At 500k tokens, that costs
+\$3.73, which is \$2.89 more than the first request after a compaction.
+Compacting at the end of a task therefore comes out ahead if even 1 session in
+12 continues later.
 
 Across my sessions from November 18 to 22, 7 of sparkjoy's 470 compactions had
 no further requests after them, while 131 were followed by a request after the
@@ -455,7 +452,7 @@ cache had expired. `/sparkjoy report` tracks both numbers for your own sessions.
 Press Esc twice, select the last prompt before the compaction, and choose
 Restore conversation. Because Claude Code doesn't create a rewind point at the
 compaction itself, this steps one turn further back and drops Claude's reply to
-that prompt. You can follow
+that prompt. Follow
 [anthropics/claude-code#112303](https://github.com/anthropics/claude-code/issues/112303)
 for a rewind point at compaction.
 
@@ -470,13 +467,13 @@ To keep sparkjoy from compacting in similar situations, add guidance to its
 Two other plugins also compact before the context window fills and avoid
 interrupting mid-turn:
 
-- [Compactly](https://github.com/swapnildahiphale/compactly) asks Sonnet, on
-  every prompt you send past 150k tokens, whether the work has reached a natural
-  break, and compacts before sending your prompt if so. After a turn that
+- [Compactly](https://github.com/swapnildahiphale/compactly) asks Sonnet on
+  every user prompt past 150k tokens whether the work has reached a natural
+  break, and compacts before sending the prompt if so. After a turn that
   commits, pushes, or opens a pull request, it also compacts if no new prompt
   arrives within 55 minutes.
 - [claude-smart-compact](https://github.com/mdseyam-as/claude-smart-compact)
-  compacts at every turn end past 180k tokens unless you send another message
+  compacts at every turn end past 180k tokens unless another message arrives
   first. It asks Haiku whether the task is finished to pick the wait time (60
   seconds or up to 8 minutes), and compacts immediately at turn ends once the
   context reaches 350k.
@@ -491,12 +488,12 @@ and gives it both costs at the current context size.
 <details>
 <summary>How do I keep sparkjoy up to date?</summary>
 
-Claude Code leaves auto-update disabled for plugins installed from GitHub. You
-can ask Claude to turn it on for sparkjoy, or open `/plugin`, select sparkjoy in
-the Marketplaces tab, and enable it there. Until you do, sparkjoy checks GitHub
-once a day, and when a newer commit has been out for at least a day, it prints a
-notice in the transcript with the update command. It skips this check if Claude
-Code's updates or nonessential traffic are disabled.
+Claude Code leaves auto-update disabled for plugins installed from GitHub. Ask
+Claude to turn it on for sparkjoy, or open `/plugin`, select sparkjoy in the
+Marketplaces tab, and enable it there. Until then, sparkjoy checks GitHub once a
+day, and when a newer commit has been out for at least a day, it prints a notice
+in the transcript with the update command. It skips this check if Claude Code's
+updates or nonessential traffic are disabled.
 
 </details>
 
