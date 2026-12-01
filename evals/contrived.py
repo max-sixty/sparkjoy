@@ -1,4 +1,4 @@
-"""Turn ends made up for `share.py`, whose share of the context the work ahead
+"""Cases made up for `share.py`, whose share of the context the work ahead
 needs is known by construction. Each keeps a real case's system prompt, tools
 and settings (`BASE`'s) and replaces its messages:
 
@@ -52,7 +52,7 @@ SLACK = 5
 
 
 def labels(case: str, cut: list[dict]) -> dict:
-    """What the work ahead needs and is helped by at each made-up turn end,
+    """What the work ahead needs and is helped by at each made-up case,
     as `share.py`'s labeller would mark it, by part id (`parts.parts_of`):
 
     - skills-start: everything, since the page is drafted from the skill and
