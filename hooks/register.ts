@@ -686,7 +686,10 @@ function hash(text: string) {
 // keeping only puts the compaction off; then what a summary drops, and which
 // work needs that; then asks the model to weigh the two. Asked of an idle
 // session, it says the prompt cache is about to lapse instead, so keeping
-// costs the cache write that follows. README.md shows both
+// costs the cache write that follows, and tells the model to compact even in
+// the middle of a task. An idle line that said to compact unless the next turn
+// continued work needing the detail kept at three of the six `-idle` cases
+// in evals/README.md, in 8 of 18 runs. README.md shows both
 // versions with the figures in `AUTHOR`, for a 500k context with no lean, and
 // `$CUSTOM_INSTRUCTIONS` where the user's `instructions` add a paragraph of
 // their own. They change nothing else, so the question keeps its figures and
@@ -696,11 +699,10 @@ function hash(text: string) {
 //
 // An earlier question stated every figure behind the sum, and the cost of each
 // side in its own list. Asked as the fork asks it, at the turn ends in the
-// middle of a task it compacted in all 16 runs, though in 12 it answered that
-// the next turns would need the detail. This one keeps there in 22 of 24, and
-// its verdict follows that answer whatever it says of the context's size
-// (evals/README.md, "Size"), so a long task whose next turns need the detail
-// can keep it until Claude Code compacts on its own.
+// middle of a task it compacted in all 12 runs. This one keeps there in 16 of
+// 18, and its verdict follows its answer about the detail whatever it says of
+// the context's size (evals/README.md, "Size"), so a long task whose next
+// turns need the detail can keep it until Claude Code compacts on its own.
 // The fork sends the turn's last request with the turn's reply after it, so
 // the question needn't quote the reply. The answer gives what most likely
 // comes next and whether that needs the transcript's detail before `compact`,
@@ -724,7 +726,7 @@ function question(
     ? `Your turn ended ${idleMinutes} minutes ago, and nothing has happened since. The context holds ${now} tokens, and the prompt cache holding it lapses within a few minutes, so the next request will write all but ${thousands(P)} of it to the cache again, against about ${thousands(K - P)} after a compaction.`
     : `Your turn just ended, with ${now} tokens of context. A compaction would cut it to about ${thousands(K)}, and pays for itself once the session runs ${requests} more requests that need nothing it dropped (a turn runs a median of ${Math.round(TURN_MEDIAN)}). Keeping only puts the compaction off: Claude Code compacts on its own, in the middle of a turn, once the context nears its limit.`
   const decide = isIdle
-    ? 'Compact unless the next turn continues work that needs that detail.'
+    ? 'Compact: once the cache lapses, keeping makes the next request write the whole context to the cache again, which costs more than recovering what a summary drops, even in the middle of a task.'
     : 'Weigh the saving against what losing that detail would cost the next turns.'
   const added = instructions
     ? `\n\nThe user added these instructions for this decision:\n${instructions}`
