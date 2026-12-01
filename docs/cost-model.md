@@ -512,12 +512,12 @@ question should state s\*(x). A lower threshold needs a measured cost for the
 detail a compaction loses ([What the model needs
 measured](#what-the-model-needs-measured)).
 
-The share sparkjoy asks Claude for counts everything the work ahead might draw
-on, the instruction files and recent files Claude Code reloads after a
-compaction included, where the model charges only what the work reads back
-beyond those reloads. That is deliberate: what Claude Code reloads won't be
-exactly what the work needs, so the share stands in for the cost of reloading
-things like it.
+The share `evals/share.py` asks Claude for counts everything the work ahead
+might draw on, the instruction files and recent files Claude Code reloads
+after a compaction included, where the model charges only what the work reads
+back beyond those reloads. That is deliberate: what Claude Code reloads won't
+be exactly what the work needs, so the share stands in for the cost of
+reloading things like it.
 
 If the session keeps its context, each of the n requests until its next reset,
 its next compaction or its end reads x. If it compacts, it pays F(x), and each
