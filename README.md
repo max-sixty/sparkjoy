@@ -129,9 +129,9 @@ costs that surprised me[^prices]:
   965k tokens, a warm compaction costs \$1.14.
 - Missing the cache is very expensive. Once the cache lapses, that same 965k
   compaction jumps to \$8.41.
-- Writing the summary is a small part of the cost. The summary is about 5k
-  tokens, so the compaction request's output (including the analysis it writes
-  first, which Claude Code drops) accounts for \$0.13 of the \$1.14.
+- Generating the summary is a small part of the cost. The summary is about 5k
+  tokens, so the compaction request's output (including the analysis the model
+  produces first, which Claude Code drops) accounts for \$0.13 of the \$1.14.
 - Most of the cost (\$0.82) is the cache write on the next request after
   compaction, mostly reloading files, skills, instructions, and memory.
 - Because that cache write dominates, other ways to shrink the context, like
@@ -435,7 +435,7 @@ on the request that follows it: at 500k tokens, that accounts for \$0.82 of the
 cost](docs/cost-model.md#what-a-request-and-a-compaction-cost)). If you close
 the session right afterward, you never pay that \$0.82. The compaction itself
 costs just \$0.23: \$0.10 to read the cached context (cheap because sparkjoy
-only compacts while the cache is warm) and \$0.13 to write the summary.
+only compacts while the cache is warm) and \$0.13 to generate the summary.
 
 If you do return to the session after its cache expires, the first request has
 to write the entire uncompacted context back to the cache. At 500k tokens, that
@@ -1119,7 +1119,7 @@ minutes from 175k raises that to 20.2%.
 | g, context growth per request                 | 1,627                        | Measured (1,585–1,667): mean growth across requests, excluding the first few after compaction (since K already counts the files those re-read).                                                                                                                                                                                                                                                                   |
 | P, system prompt and tools                    | 33.5k                        | Measured (33.3–33.5k).                                                                                                                                                                                                                                                                                                                                                                                            |
 | h, average per-request cost per context token | 1.11                         | Measured (1.09–1.12): cache reads blended with cache-lapse rewrites across requests, excluding lapses on the first request after compaction. Most lapses happened within the 1-hour cache lifetime, meaning the cache was invalidated rather than expired.                                                                                                                                                        |
-| N, output of the compaction request           | 6.4k                         | Measured (6.3–6.6k from resampling sessions): summaries are a median 11.9k characters at 0.54 output tokens per character, because the request first writes an analysis that Claude Code drops and the text runs about 2.5 characters per token. Across 13 compaction requests rebuilt at the eval cases, that ratio had a 90% interval of 0.49–0.59 (putting N at 5.8–7.0k); none of them used thinking.         |
+| N, output of the compaction request           | 6.4k                         | Measured (6.3–6.6k from resampling sessions): summaries are a median 11.9k characters at 0.54 output tokens per character, because the request first generates an analysis that Claude Code drops and the text runs about 2.5 characters per token. Across 13 compaction requests rebuilt at the eval cases, that ratio had a 90% interval of 0.49–0.59 (putting N at 5.8–7.0k); none of them used thinking.      |
 | w, price of a cache write                     | 40 cached reads              | List price for the 1-hour cache; a 5-minute cache write costs 25 cached reads.                                                                                                                                                                                                                                                                                                                                    |
 | o, price of an output token                   | 100 cached reads             | List price.                                                                                                                                                                                                                                                                                                                                                                                                       |
 | β, context-effectiveness exponent             | 0.5                          | Assumed, since no session measures it: a request at 250k is half as effective as one at 1M.                                                                                                                                                                                                                                                                                                                       |
