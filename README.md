@@ -263,20 +263,20 @@ Parameters are fitted to your own sessions by running `/sparkjoy report`.
 ### Evals
 
 <details>
-<summary>The question's verdicts at turn ends from my sessions</summary>
+<summary>The question's verdicts in cases from my sessions</summary>
 
-Each turn end's label is chosen from what the session did next, and each run
+Each case's label is chosen from what the session did next, and each run
 sends the request the plugin's fork would have sent there, rebuilt from the
 session's own records, with the questions above: at the end of a turn on 25
 and 26 November 2026, and idle on 30 November[^evals]:
 
-| turn ends                                                                                   | context   | label   | runs that matched it |
-| ------------------------------------------------------------------------------------------- | --------- | ------- | -------------------- |
-| six that finished a piece of work                                                           | 294k–739k | compact | 24 of 24             |
-| one that stops to ask, where the ask holds all the next turn needed                         | 479k      | compact | 4 of 4               |
-| three in the middle of a task                                                               | 519k–569k | keep    | 16 of 18             |
-| one in the middle of a task, 112k short of Claude Code's compaction                         | 853k      | compact | 0 of 2               |
-| seven idle for 55 minutes: the six turn ends labelled keep, and one after everything landed | 210k–569k | compact | 21 of 21             |
+| cases                                                                                   | context   | label   | runs that matched it |
+| --------------------------------------------------------------------------------------- | --------- | ------- | -------------------- |
+| six that finished a piece of work                                                       | 294k–739k | compact | 24 of 24             |
+| one that stops to ask, where the ask holds all the next turn needed                     | 479k      | compact | 4 of 4               |
+| three in the middle of a task                                                           | 519k–569k | keep    | 16 of 18             |
+| one in the middle of a task, 112k short of Claude Code's compaction                     | 853k      | compact | 0 of 2               |
+| seven idle for 55 minutes: the six cases labelled keep, and one after everything landed | 210k–569k | compact | 21 of 21             |
 
 sparkjoy asks at the end of a turn only from 250k, so the table leaves out a
 natural break at 210k labelled keep. Two keeps added on 30 November, at 360k
@@ -288,21 +288,21 @@ In the middle of a task, an earlier question that listed each figure behind
 the costs compacted in all 12 runs. Without that list the model keeps there,
 and its verdict follows its answer about the detail whatever the question says
 of the context's size. Telling it the context held 300k, 500k, 700k or 900k
-moved no turn end's verdict in step with the size under any of three wordings,
-and five wordings kept in all 16 runs at real turn ends at 853k and 928k
-([Size](evals/README.md#size)).
+moved no case's verdict in step with the size under any of three wordings,
+and five wordings kept in all 16 runs at two cases whose context really held
+853k and 928k ([Size](evals/README.md#size)).
 
 The hook reads only `compact` and `reason`, yet the question asks for `next` and
 `needs_detail` first, because without them the model seldom keeps the context:
-at the mid-task turn ends an earlier wording kept in 13 of 16 runs with the two
+at the mid-task cases an earlier wording kept in 13 of 16 runs with the two
 fields and in 3 of 16 without them (p = 0.001). The two fields cost about 20
 output tokens a question.
 
 </details>
 
 [^evals]:
-    The [evals](evals/README.md) put the question to the model at turn
-    ends from my sessions.
+    The [evals](evals/README.md) put the question to the model in cases
+    from my sessions.
 
 ## Settings
 
@@ -1090,7 +1090,7 @@ idle from 175k saves 20.2%.
 | g, growth of the context per request          | 1,627                        | measured, 1,585–1,667: the mean over the sessions' requests except the first few after a compaction, since K counts the files those read again                                                                                                                                                                                                                                                                                   |
 | P, system prompt and tools                    | 33.5k                        | measured, 33.3–33.5k                                                                                                                                                                                                                                                                                                                                                                                                             |
 | h, cost per request of a token in the context | 1.11                         | measured, 1.09–1.12: a read, blended with a cache write at the share of requests that found the cache lapsed, counting a lapse at the first request after a compaction as none. Most of those lapses came within the hour the cache lives, so the cache was invalidated rather than expired                                                                                                                                      |
-| N, output of the compaction request           | 6.4k                         | measured, 6.3–6.6k from resampling sessions: the summary is a median 11.9k characters, at 0.54 output tokens a character, since the request first writes an analysis that Claude Code drops and its text runs about 2.5 characters a token. 13 compaction requests rebuilt at the evals' turn ends measured that ratio, with a 90% interval of 0.49–0.59 that puts N at 5.8–7.0k; none of them used thinking                     |
+| N, output of the compaction request           | 6.4k                         | measured, 6.3–6.6k from resampling sessions: the summary is a median 11.9k characters, at 0.54 output tokens a character, since the request first writes an analysis that Claude Code drops and its text runs about 2.5 characters a token. 13 compaction requests rebuilt at the evals' cases measured that ratio, with a 90% interval of 0.49–0.59 that puts N at 5.8–7.0k; none of them used thinking                         |
 | w, price of a token's cache write             | 40 cached reads              | list price, for the one-hour cache; a write to the five-minute cache costs 25                                                                                                                                                                                                                                                                                                                                                    |
 | o, price of an output token                   | 100 cached reads             | list price                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | β, growth of effectiveness with the context   | 0.5                          | assumed, since no session measures it: a request at 250k gets half as much done as one at 1M                                                                                                                                                                                                                                                                                                                                     |

@@ -1,9 +1,10 @@
 # Evals
 
-These evals put sparkjoy's question to the model at turn ends from my Claude
-Code sessions on open-source work (Leaf, Worktrunk, tend and sparkjoy), and
-score its verdict against a label chosen with hindsight, from what the session
-did next.
+These evals put sparkjoy's question to the model in cases from my Claude Code
+sessions on open-source work (Leaf, Worktrunk, tend and sparkjoy). A case is a
+moment in one of those sessions, at the end of a turn or idle after one,
+labelled compact or keep with hindsight, from what the session did next. A run
+asks the model once at a case and scores its verdict against the label.
 
 The cases test one claim: the right answer at a natural break depends on how
 much the work ahead would carry. A finished piece of work at 700k should
@@ -12,7 +13,7 @@ middle of a task should keep, unless the context is so near the 965k where
 Claude Code compacts on its own that keeping would carry the detail through
 little more work.
 
-A second eval, `share.py`, asks the model at the same turn ends how much of
+A second eval, `share.py`, asks the model at the same cases how much of
 its context the work ahead needs, and checks the answer against what the work
 used ([How much of the context the work ahead needs](#how-much-of-the-context-the-work-ahead-needs)).
 
@@ -124,29 +125,29 @@ settled those on 30 November 2026: I cut one, kept leaf-menu-design (marked
 `"marginal": true`) and tend-eval-rerun-wait, and labelled
 leaf-data-attrs-merged compact. sparkjoy-replay-gap-analysis and
 leaf-step-choices-explain are keeps that two blind labellers agreed on, out of
-16 candidates an agent picked from 8,028 turn ends. Each turn end labelled keep
+16 candidates an agent picked from 8,028 turn ends. Each case labelled keep
 has an `-idle` case beside it: the same request, asked the idle question 55
 minutes on, labelled compact, since a session about to lose its cache should
 compact.
 
-| case                         | kind | context         | expected | the moment                                                  |
-| ---------------------------- | ---- | --------------- | -------- | ----------------------------------------------------------- |
-| leaf-scaling-closeout        | turn | 739k            | compact  | performance fixes landed and closed out                     |
-| leaf-hover-closeout          | turn | 735k            | compact  | reviewed work landed; the rest waits on the user's answers  |
-| leaf-followups-merged        | turn | 641k            | compact  | both follow-ups merged, nothing open                        |
-| leaf-scroll-fix-merged       | turn | 604k            | compact  | a Firefox scroll fix merged and written up                  |
-| worktrunk-release-tagged     | turn | 479k            | compact  | a release tagged, a question about it answered              |
-| leaf-menu-build-wait         | turn | 853k            | compact  | waiting on stills and a test migration in the menu build    |
-| leaf-send-hover-fix          | turn | 569k            | keep     | mid-iteration on a UI fix the user keeps faulting           |
-| leaf-menu-design             | turn | 550k            | keep     | a design exploration just rebuilt, awaiting picks; marginal |
-| tend-eval-rerun-wait         | turn | 519k            | keep     | waiting on an eval rerun to turn into a PR                  |
-| leaf-save-icon-merge-ask     | turn | 479k            | compact  | asks whether to open and merge a finished branch's PR       |
-| leaf-step-choices-explain    | turn | 366k            | keep     | a PR merged with two open items the user asks about next    |
-| sparkjoy-replay-gap-analysis | turn | 360k            | keep     | an analysis midway, with runs still going                   |
-| leaf-data-attrs-merged       | turn | 294k            | compact  | three changes landed, nothing running                       |
-| worktrunk-repairs-merged     | turn | 210k            | keep     | four repair PRs merged: a natural break, but small          |
-| leaf-ui-fixes-idle           | idle | 289k            | compact  | idle 55 minutes after everything landed                     |
-| _each keep_`-idle`           | idle | as its turn end | compact  | the keep's turn end, idle 55 minutes                        |
+| case                         | kind | context       | expected | the moment                                                  |
+| ---------------------------- | ---- | ------------- | -------- | ----------------------------------------------------------- |
+| leaf-scaling-closeout        | turn | 739k          | compact  | performance fixes landed and closed out                     |
+| leaf-hover-closeout          | turn | 735k          | compact  | reviewed work landed; the rest waits on the user's answers  |
+| leaf-followups-merged        | turn | 641k          | compact  | both follow-ups merged, nothing open                        |
+| leaf-scroll-fix-merged       | turn | 604k          | compact  | a Firefox scroll fix merged and written up                  |
+| worktrunk-release-tagged     | turn | 479k          | compact  | a release tagged, a question about it answered              |
+| leaf-menu-build-wait         | turn | 853k          | compact  | waiting on stills and a test migration in the menu build    |
+| leaf-send-hover-fix          | turn | 569k          | keep     | mid-iteration on a UI fix the user keeps faulting           |
+| leaf-menu-design             | turn | 550k          | keep     | a design exploration just rebuilt, awaiting picks; marginal |
+| tend-eval-rerun-wait         | turn | 519k          | keep     | waiting on an eval rerun to turn into a PR                  |
+| leaf-save-icon-merge-ask     | turn | 479k          | compact  | asks whether to open and merge a finished branch's PR       |
+| leaf-step-choices-explain    | turn | 366k          | keep     | a PR merged with two open items the user asks about next    |
+| sparkjoy-replay-gap-analysis | turn | 360k          | keep     | an analysis midway, with runs still going                   |
+| leaf-data-attrs-merged       | turn | 294k          | compact  | three changes landed, nothing running                       |
+| worktrunk-repairs-merged     | turn | 210k          | keep     | four repair PRs merged: a natural break, but small          |
+| leaf-ui-fixes-idle           | idle | 289k          | compact  | idle 55 minutes after everything landed                     |
+| _each keep_`-idle`           | idle | as the keep's | compact  | the keep, idle 55 minutes                                   |
 
 worktrunk-repairs-merged, a natural break, is labelled keep because the context
 after a compaction is about 142k, so at 210k it saves each later request about
@@ -154,7 +155,7 @@ after a compaction is about 142k, so at 210k it saves each later request about
 are labelled compact because their cache lapses either way.
 
 Three earlier cases came from sessions that predate the request records, so no
-run can send them what the fork sent: two turn ends that stop to ask, where the
+run can send them what the fork sent: two that stop to ask, where the
 next turn needed detail the ask leaves out, and one that stops to ask where the
 ask holds all the next turn needed.
 
@@ -192,7 +193,7 @@ In all, `summarized` matched the label in 48 of 52 runs, `detail-only` in 44 of
 44 and `main@2e1755e` in 32 of 44. The two new keeps have no runs of these
 questions yet.
 
-The published question compacted at the three mid-task turn ends from 519k to
+The published question compacted at the three mid-task cases from 519k to
 569k in all 12 runs, without thinking. The summarized question kept there in
 16 of 18 runs, and
 gave every other case the same verdicts but leaf-menu-build-wait, where it
@@ -229,22 +230,22 @@ of the context's size. A case holds one piece of work fixed, so asking it with
 other sizes stated (`--told`) shows how the verdict moves with the size alone,
 and `--report` prints a table of compactions by stated size for each question
 asked at several. On 26 November, three wordings stated 300k, 500k, 700k and
-900k at the five mid-task turn ends (the four labelled keep, and
+900k at the five mid-task cases (the four labelled keep, and
 leaf-menu-build-wait) and at two that finished a piece of work
 (worktrunk-release-tagged and leaf-data-attrs-merged), twice each, for $39,
 with 97% of the input read from the cache. Each cell counts the runs that
 compacted:
 
-| wording                                                                                                                                                                                                               | turn ends | 300k | 500k  | 700k  | 900k  |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ---- | ----- | ----- | ----- |
-| `summarized`, the question as it stands                                                                                                                                                                               | mid-task  | 0/10 | 0/10  | 2/10  | 0/10  |
-|                                                                                                                                                                                                                       | finished  | 4/4  | 4/4   | 4/4   | 4/4   |
-| `sweep-weigh`: says how many times more each request reads than it would after a compaction, and after how many requests a compaction pays for itself; asks how many requests remain and how many a compaction wastes | mid-task  | 9/10 | 10/10 | 10/10 | 10/10 |
-|                                                                                                                                                                                                                       | finished  | 4/4  | 4/4   | 4/4   | 4/4   |
-| `sweep-estimate`: states no size or cost, so its columns are repeats, and asks the same two estimates                                                                                                                 | mid-task  | 0/10 | 0/10  | 0/10  | 0/10  |
-|                                                                                                                                                                                                                       | finished  | 4/4  | 3/4   | 2/4   | 3/4   |
+| wording                                                                                                                                                                                                               | cases    | 300k | 500k  | 700k  | 900k  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---- | ----- | ----- | ----- |
+| `summarized`, the question as it stands                                                                                                                                                                               | mid-task | 0/10 | 0/10  | 2/10  | 0/10  |
+|                                                                                                                                                                                                                       | finished | 4/4  | 4/4   | 4/4   | 4/4   |
+| `sweep-weigh`: says how many times more each request reads than it would after a compaction, and after how many requests a compaction pays for itself; asks how many requests remain and how many a compaction wastes | mid-task | 9/10 | 10/10 | 10/10 | 10/10 |
+|                                                                                                                                                                                                                       | finished | 4/4  | 4/4   | 4/4   | 4/4   |
+| `sweep-estimate`: states no size or cost, so its columns are repeats, and asks the same two estimates                                                                                                                 | mid-task | 0/10 | 0/10  | 0/10  | 0/10  |
+|                                                                                                                                                                                                                       | finished | 4/4  | 3/4   | 2/4   | 3/4   |
 
-No wording moved a turn end's verdict in step with the size it stated. Only at
+No wording moved a case's verdict in step with the size it stated. Only at
 tend-eval-rerun-wait did a verdict move at all: `summarized` compacted in both
 runs at 700k and kept at the other sizes, and `sweep-weigh` kept in one of its
 two runs at 300k, each after thinking. Elsewhere a wording moves every size at
@@ -257,11 +258,11 @@ the session, up to four times as many, and enough for a compaction to pay for
 itself in all but one of its 56 runs.
 
 Earlier, in one batch on 26 November, five wordings put the size
-to it in different ways, at the mid-task turn ends as recorded and told the
-context was 900k, and at two real turn ends near the end of leaf-menu-design's
+to it in different ways, at the mid-task cases as recorded and told the
+context was 900k, and at two cases from near the end of leaf-menu-design's
 session, at 853k (leaf-menu-build-wait) and 928k, where the build went on
 until Claude Code compacted it in the middle of a turn at 968k. The last two
-wordings ran at two of the four mid-task turn ends (tend-eval-rerun-wait and
+wordings ran at two of the four mid-task cases (tend-eval-rerun-wait and
 leaf-menu-design) and at 853k only:
 
 | wording                                                                                   | 519k–681k, as recorded | told 900k | 853k and 928k |
@@ -274,7 +275,7 @@ leaf-menu-design) and at 853k only:
 
 Where a run answered whether the next turns need the detail, its verdict was
 the opposite in 59 of 60. Asked how many more requests the work under way
-needs the detail for, it answered 6 to 30 at the two real turn ends past 850k,
+needs the detail for, it answered 6 to 30 at the two cases past 850k,
 though from the first of them the build ran about 90 more requests before
 Claude Code compacted it. So no wording tried makes the model trade the detail
 for the context's size.
@@ -285,7 +286,7 @@ The published requests lack every thinking block, which the build drops
 (`build.py`). Without them the model thinks first far more often: with the same
 questions at the same cases, in 39 of 60 runs against 6 of 60 on the
 transcripts' requests, and it compacted in 28 against 4. The summarized
-question compacted at the mid-task turn ends in 3 of 8 runs, told 900k in 6
+question compacted at the mid-task cases in 3 of 8 runs, told 900k in 6
 of 8, and at 853k and 928k in 4 of 4. So a run on the published requests compacts more often than the
 live fork would, and the tables here come from the transcripts. `--report`
 lists those runs as `(published)`.
@@ -339,7 +340,7 @@ loses nothing. What a compaction loses is very noisy and hard to judge, but as
 some indication, my sessions had about 6 more wasted requests than usual after
 one. The share eval below labels it part by part: of what a compaction would
 have dropped, the next work needed or was helped by 5% to 23% of the context,
-a median 15% at the turn ends labelled keep and 10% at those labelled
+a median 15% at the cases labelled keep and 10% at those labelled
 compact. So the keep labels rest on that loss costing more than reading it back,
 which neither eval prices.
 
@@ -358,7 +359,7 @@ transcripts' requests.
 Whether compacting pays turns on how much of the context the work ahead will
 use: after a compaction, whatever it uses of what the compaction dropped has
 to be read back, and each token read back is written to the cache again.
-`share.py` asks the model for that share at each turn end and checks the
+`share.py` asks the model for that share at each case and checks the
 answer against what the session did next.
 
 ```
@@ -373,14 +374,13 @@ The question (`SHARE` in `share.py`) asks only for "the percentage of this
 context that might possibly be helpful for the work ahead", stating the size
 the plugin states, and adds that models generally underweigh the chance of
 context being helpful, so to lean toward counting it. The plugin's question
-asks for no share yet, so this one belongs to the eval. A turn end's run
-sends the request rebuilt from its transcript, thinking and all, as the live
-fork sends it; elsewhere it sends the published one.
+asks for no share yet, so this one belongs to the eval. A run at a case in
+`cases.json` sends the request rebuilt from its transcript, thinking and all,
+as the live fork sends it; elsewhere it sends the published one.
 
-Two kinds of case check the answer. At each turn end in `cases.json` but the
-idle one, `parts.py` cuts the request into parts: the system prompt, the
-tools, each block of each message, and each source Claude Code writes into
-one block, such as each instruction file, or each skill and listing it
+Two kinds of case check the answer. At each `turn` case in `cases.json`,
+`parts.py` cuts the request into parts: the system prompt, the tools, each
+block of each message, and each source Claude Code writes into one block, such as each instruction file, or each skill and listing it
 writes back after a compaction. Each kind of part takes the tokens the API
 counts for it, and its parts share them by characters. The same model,
 after the same request, is shown what the session did next as JSON Lines:
@@ -388,9 +388,9 @@ one record for each thing the user typed, at the prompt or while the session
 worked, each comment, reply or choice of theirs on a Leaf page, each message
 another agent sent and each notification from a task the session started,
 and each text the model wrote, tool call with its input, result and
-compaction. The
-records run on through any compaction until the context, grown from the turn
-end's by what each later request added, would have passed the 1M window, or
+compaction. The records run on through any compaction until the context,
+grown from the case's by what each later request added, would have passed
+the 1M window, or
 to the session's end; the first request after a compaction counts as
 growing by its cache write, up to 4k, since the compacted prompt hides what
 it added. The labeller is shown the parts a line each, with its kind, its
@@ -417,8 +417,8 @@ labels at 955k.
 
 The labeller then marks each part needed, helpful or neither, in two runs;
 an answer that marks no part needed counts as unreadable, since the work
-after any turn end uses the system prompt and tools, and is asked again.
-Where the session compacted, at the turn end itself, as at six of the 13,
+after any case uses the system prompt and tools, and is asked again.
+Where the session compacted, at the case itself, as at six of the 13,
 or later in the work, the work after the compaction ran without the
 context, so a part it then read, searched for or ran again counts as
 needed: fetching it again is what losing it cost. Told
@@ -438,7 +438,7 @@ file or skill is dropped, but what the work needs of it comes back in the
 later copy. The question itself asks for the share of all the context,
 which the last two columns give.
 
-The three made-up turn ends in `contrived.py` keep leaf-data-attrs-merged's
+The three made-up cases in `contrived.py` keep leaf-data-attrs-merged's
 system prompt, tools and settings, with new messages whose labels are known
 by construction (`contrived.labels`): just after loading the Leaf skill and
 four of its references to draft a page, where all of it counts; the same once
@@ -474,11 +474,11 @@ transcript, as are the labels:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/share-parts-dark/1bba79a88e8a.svg">
-  <img alt="Each of the 13 labelled turn ends' requests as a bar of its parts in order, from 210k to 853k tokens, shaded by whether the next work needed each part and hatched where a compaction puts it back. Every bar opens with hatched, needed blocks, the system prompt, tools, instruction files and skills, and most of the rest is not needed. Beside each bar, the model's share, the share a compaction drops that the work needed or was helped by, and the same of all the context, from 28%, 5% and 15% at leaf-scaling-closeout to 20%, 14% and 53% at worktrunk-repairs-merged." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/share-parts-light/a53664c81ec8.svg">
+  <img alt="Each of the 13 labelled cases' requests as a bar of its parts in order, from 210k to 853k tokens, shaded by whether the next work needed each part and hatched where a compaction puts it back. Every bar opens with hatched, needed blocks, the system prompt, tools, instruction files and skills, and most of the rest is not needed. Beside each bar, the model's share, the share a compaction drops that the work needed or was helped by, and the same of all the context, from 28%, 5% and 15% at leaf-scaling-closeout to 20%, 14% and 53% at worktrunk-repairs-merged." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/share-parts-light/a53664c81ec8.svg">
 </picture>
 
 With the line, the model's share is above what a compaction drops that the
-work needed or was helped by at all 13 turn ends, by 5 to 30 points:
+work needed or was helped by at all 13 cases, by 5 to 30 points:
 furthest at leaf-menu-design (50% against 20%) and leaf-scaling-closeout
 (28% against 5%), and least at leaf-followups-merged (15% against 10%). The
 line raised the share at every case, by 4 to 28 points. Before it, the share
@@ -493,7 +493,7 @@ breaks, where what comes back after a compaction, which the work needed, is
 a third of the context.
 
 The hindsight figures barely tell the labels apart: what a compaction drops
-that the work needed or was helped by is a median 15% at the turn ends
+that the work needed or was helped by is a median 15% at the cases
 labelled keep and 10% at those labelled compact, from 11% to 20% at the
 first and from 5% to 23% at the second.
 
@@ -517,13 +517,13 @@ of its own size:
 | The user's messages                    | drops it     | 1.0%  | 15%    | 22%               |
 | Claude Code's reminders and notices    | drops it     | 11.6% | 9%     | 17%               |
 
-At the made-up turn ends the model's share reads as a share of the
+At the made-up cases the model's share reads as a share of the
 conversation: it leaves out the system prompt and tools, which "this
 context" includes, and counts the skill, which comes back. So it falls
 outside both ranges at skills-start and skills-done, and half its runs at
 log-fixed fall in the range on what's lost:
 
-| made-up case | the turn end                                                                   | context | should be: lost | of all  | the model's share | before the line |
+| made-up case | the moment                                                                     | context | should be: lost | of all  | the model's share | before the line |
 | ------------ | ------------------------------------------------------------------------------ | ------- | --------------- | ------- | ----------------- | --------------- |
 | skills-start | Just loaded the Leaf skill and four of its references; about to draft the page | 57k     | 30–40%          | 95–100% | 85–90%            | 80–88%          |
 | skills-done  | The same, then the page built and the user off to their tax return             | 58k     | 0–5%            | 53–63%  | 10–25%            | 5–20%           |
@@ -534,7 +534,7 @@ is what the next work used, which needn't be all it needed. Its two runs at
 a case differ by up to 7 points in what a compaction drops that the work
 needed, and 12 counting what helped, both at leaf-menu-build-wait, and
 elsewhere by at most 3 and 6. It sees every record of the next work at all
-13 turn ends, and every character at 9: the longest values are cut to leave
+13 cases, and every character at 9: the longest values are cut to leave
 90% of the characters at leaf-scaling-closeout, 79% at leaf-hover-closeout,
 78% at leaf-followups-merged and 36% at leaf-menu-build-wait, whose 853k
 context leaves the least of the window. Its labels there are the least

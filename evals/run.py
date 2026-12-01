@@ -3,8 +3,8 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy>=2.1"]
 # ///
-"""Asks a checkout's question at each case's turn end, as the plugin's fork
-asks it, and scores the verdicts.
+"""Asks a checkout's question at each case, as the plugin's fork asks it,
+and scores the verdicts.
 
     uv run --script evals/run.py [--question-from CHECKOUT ...] [--case ID ...] [--repeat N] [--told TOKENS] [--published]
     uv run --script evals/run.py --report
@@ -279,7 +279,7 @@ def bounds(source: Path) -> dict:
 
 
 def asks(case: dict, stated: int, bound: dict) -> bool:
-    """Whether the plugin asks at the case's turn end with `stated` tokens:
+    """Whether the plugin asks at the case with `stated` tokens:
     from its floor, which is lower for an idle session."""
     floor = bound["idleFloor" if case["kind"] == "idle" else "floor"] or 0
     return floor <= stated

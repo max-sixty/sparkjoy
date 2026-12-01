@@ -802,8 +802,8 @@ def measure(S, ttl, c):
 
 # Output tokens of the request that writes a compaction's summary, per character of the summary its
 # transcript logs. That request writes an analysis first, which Claude Code drops, and its text runs
-# about 2.5 characters a token. Measured on 13 such requests, rebuilt at the turn ends of the share
-# eval (evals/cases.json) and sent with Claude Code's summarization prompt, on Opus 5.5: their
+# about 2.5 characters a token. Measured on 13 such requests, rebuilt at the cases of the share eval
+# (evals/cases.json) and sent with Claude Code's summarization prompt, on Opus 5.5: their
 # output over their summaries' characters, 0.40-0.71 among them, 0.49-0.59 as a 90% interval from
 # resampling them. None of them used thinking.
 SUMMARY_TOKENS = 0.54
