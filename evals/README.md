@@ -259,7 +259,7 @@ itself in all but one of its 56 runs.
 
 Earlier, in one batch on 26 November, five wordings put the size
 to it in different ways, at the mid-task cases as recorded and told the
-context was 900k, and at two cases from near the end of leaf-menu-design's
+context was 900k, and at two moments near the end of leaf-menu-design's
 session, at 853k (leaf-menu-build-wait) and 928k, where the build went on
 until Claude Code compacted it in the middle of a turn at 968k. The last two
 wordings ran at two of the four mid-task cases (tend-eval-rerun-wait and
@@ -275,7 +275,7 @@ leaf-menu-design) and at 853k only:
 
 Where a run answered whether the next turns need the detail, its verdict was
 the opposite in 59 of 60. Asked how many more requests the work under way
-needs the detail for, it answered 6 to 30 at the two cases past 850k,
+needs the detail for, it answered 6 to 30 at the two moments past 850k,
 though from the first of them the build ran about 90 more requests before
 Claude Code compacted it. So no wording tried makes the model trade the detail
 for the context's size.

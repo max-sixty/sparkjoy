@@ -289,7 +289,7 @@ the costs compacted in all 12 runs. Without that list the model keeps there,
 and its verdict follows its answer about the detail whatever the question says
 of the context's size. Telling it the context held 300k, 500k, 700k or 900k
 moved no case's verdict in step with the size under any of three wordings,
-and five wordings kept in all 16 runs at two cases whose context really held
+and five wordings kept in all 16 runs at two moments whose context really held
 853k and 928k ([Size](evals/README.md#size)).
 
 The hook reads only `compact` and `reason`, yet the question asks for `next` and
