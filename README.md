@@ -171,8 +171,8 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
 <summary>Sample report</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-dark/c46d29cf95e5.png">
-  <img alt="A sparkjoy report for 18 November to 2 December, under the sparkjoy logo: cost $746 more, 5% more than the sessions would have cost without its compactions, replayed with Claude Code compacting after any request from 367k, where the latest compactions show it compacting; 1,681 verdicts, 1,201 compacted and 441 kept; the floors that cost least for these sessions; then a table of sessions, each with its context per request with and without sparkjoy's compactions, its verdicts and its cost." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-light/45bd4a2e6fd9.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-dark/1c7b750cd3af.png">
+  <img alt="A sparkjoy report for 18 November to 2 December, under the sparkjoy logo: saved $7,326, 33% of what the sessions would have cost keeping the full window without its compactions, and cost $682 (5%) more than at Claude Code's 400K default; 1,685 verdicts, 1,199 compacted and 446 kept; the floors that cost least for these sessions; then a table of sessions, each with its context per request with and without sparkjoy's compactions, its verdicts and its cost." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-light/0f00fa2edf11.png">
 </picture>
 
 </details>
@@ -248,8 +248,8 @@ middle of a turn loses 2% to 5% more of the context than one at a turn end
 
 <!-- End of what sparkjoy saves. -->
 
-`/sparkjoy report` replays your own sessions the same way, at the window your
-latest compactions show.
+`/sparkjoy report` replays your own sessions the same way, against both
+windows.
 
 ## How it decides
 

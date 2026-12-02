@@ -167,7 +167,7 @@ class Session:
     lines: list  # every line in `LINE`, as (seconds since the epoch, text)
     t: np.ndarray  # when each request started, in seconds since the epoch
     done: np.ndarray  # when the last block of each request's reply was logged
-    sparkjoy: np.ndarray  # the request is the first after a compaction sparkjoy made
+    made: np.ndarray  # who made the compaction just before the request (`origin`), or "" where none did
     kind: np.ndarray  # one of the request kinds above
     size: np.ndarray  # prompt tokens: uncached input + cache read + cache write
     read: np.ndarray  # cache-read tokens
@@ -681,12 +681,12 @@ def session(reqs, comps, prompts, failed, **meta):
     size = inp + read + write
     kind = np.full(n, NORMAL)
     kind[0] = FIRST
-    sparkjoy = np.zeros(n, bool)
+    made = np.full(n, "", dtype=object)
     for ct, _, by, _ in comps:
         j = np.searchsorted(t, ct)  # the first request after the compaction
         if 0 < j < n:
             kind[j] = POLICY if by in DECIDED else USER
-            sparkjoy[j] = by == "sparkjoy"
+            made[j] = by
     grew = np.maximum(np.diff(size, prepend=0), 0)
     grew[kind != NORMAL] = 0
     grew[kind == POLICY] = np.minimum(write[kind == POLICY], NEW_MESSAGE)
@@ -698,7 +698,7 @@ def session(reqs, comps, prompts, failed, **meta):
         **meta,
         t=t,
         done=np.array([q[4] for q in reqs]),
-        sparkjoy=sparkjoy,
+        made=made,
         kind=kind,
         size=size,
         read=read,
@@ -1247,15 +1247,21 @@ def check(v, c):
     return question(size, c, read)
 
 
+# The compactions a replay of a session as it ran keeps where the log has them, as the user's and
+# the rest's (USER): sparkjoy's, and Claude Code's on reaching its threshold, wherever sparkjoy held
+# those off or didn't. Claude Code's idle compactions every arm models alike (`as_run`).
+LOGGED = ("sparkjoy", "auto")
+
+
 def as_logged(s):
-    """The session with sparkjoy's compactions kept where the log has them, as compactions the user
-    typed, and the threshold `replay` takes to keep them: one after the session's last request has no
-    request after it to mark, so a threshold of 0 after that request stands in for it, and the replay
-    prices its summary."""
+    """The session as it ran, with the LOGGED compactions kept where the log has them, as compactions
+    the user typed, and the threshold `replay` takes to keep them: one after the session's last
+    request has no request after it to mark, so a threshold of 0 after that request stands in for it,
+    and the replay prices its summary."""
     last = np.full(len(s.size), np.inf)
-    if any(by == "sparkjoy" and t > s.t[-1] for t, by, _ in s.compactions):
+    if any(by in LOGGED and t > s.t[-1] for t, by, _ in s.compactions):
         last[-1] = 0
-    return replace(s, kind=np.where(s.sparkjoy, USER, s.kind)), last
+    return replace(s, kind=np.where(np.isin(s.made, LOGGED), USER, s.kind)), last
 
 
 def claude_code(window):
@@ -1265,49 +1271,49 @@ def claude_code(window):
     return (window, True) if window < AUTO else (np.inf, False)
 
 
-def window(S, recent=5):
-    """Where Claude Code compacts on its own in these sessions: the median context of the `recent`
-    latest compactions it made outside an idle session, at most AUTO, or AUTO where it made none."""
-    made = sorted(
-        (t, before)
-        for s in S
-        for t, by, before in s.compactions
-        if by == "auto" and before
-    )
-    return min(float(np.median([b for _, b in made[-recent:]])), AUTO) if made else AUTO
+def mid_turn(s, made):
+    """Of the requests `made` marks as the first after a compaction, those whose compaction came in
+    the middle of a turn: the request before it ended no turn."""
+    return made & np.append(False, ~s.end[:-1])
 
 
-def mid_turns(s, compacted):
-    """Of the compactions `replay` reports in `compacted`, those made in the middle of a turn: how many,
-    and the context they compacted."""
-    during = compacted[1:][~s.end[:-1]]
-    return int((during > 0).sum()), float(during.sum())
+@dataclass
+class Run:
+    """A session replayed under one arm of `as_run`."""
+
+    usd: float | None  # its cost in dollars, None for a model with no price here
+    trace: np.ndarray  # the context each request carried
+    # The context each compaction Claude Code made compacted, at the request after it.
+    compacted: np.ndarray
 
 
-def as_run(s, p, opened=None, model=None, window=AUTO):
-    """The session's cost in dollars with sparkjoy's compactions where it made them, its questions
-    included, and without them, at its model's list prices, or `model`'s (None for a model with no
-    price here), and the context each request carried in each. Without them Claude Code compacts on its
-    own at `window` (`claude_code`); with them, near the full window, as sparkjoy then does itself. In
-    both, on a one-hour cache in a session someone has open, Claude Code also compacts an idle context
-    from CC_IDLE; `opened` says whether the session was open, and by default it is where it ran in the
-    foreground."""
+def as_run(s, p, opened=None, model=None, windows=(AUTO, DEFAULT)):
+    """The session replayed as it ran, with sparkjoy's compactions and its questions (`as_logged`), and
+    then without them, with Claude Code compacting on its own at each of `windows` (`claude_code`), at
+    the list prices of its model, or of `model`. In every arm, on a one-hour cache in a session
+    someone has open, Claude Code compacts an idle context from CC_IDLE; `opened` says whether the
+    session was open, and by default it is where it ran in the foreground. Returns the questions'
+    cost in dollars, the Run as it ran, its questions included, and a Run for each of `windows`."""
     model = model or s.model
     priced = model in PRICES
     c = prices(model if priced else "claude-opus-5-5", s.ttl)
+    usd = lambda cost: cost * c.read if priced else None
     opened = not s.background if opened is None else opened
     idle = CC_IDLE if opened and s.ttl == 3600 else None
-    logged, last = as_logged(s)
-    ran, ran_trace, _, _ = replay(logged, p, c, last, s.ttl, idle=idle)
-    threshold, every = claude_code(window)
-    without, without_trace, _, _ = replay(
-        s, p, c, threshold, s.ttl, every=every, idle=idle
-    )
     checks = sum(check(v, c) for v in s.verdicts if v.tokens)
-    dollars = (
-        ((ran + checks) * c.read, without * c.read, checks * c.read) if priced else None
-    )
-    return dollars, ran_trace, without_trace
+    logged, last = as_logged(s)
+    cost, trace, _, compacted = replay(logged, p, c, last, s.ttl, idle=idle)
+    # Claude Code's compactions the replay keeps, each of the context the request before it carried.
+    compacted = compacted + np.where(s.made == "auto", np.append(0, trace[:-1]), 0)
+    ran = Run(usd(cost + checks), trace, compacted)
+    without = []
+    for window in windows:
+        threshold, every = claude_code(window)
+        cost, trace, _, compacted = replay(
+            s, p, c, threshold, s.ttl, every=every, idle=idle
+        )
+        without.append(Run(usd(cost), trace, compacted))
+    return usd(checks), ran, without
 
 
 # The policies `moments` compares, as (turn-end threshold, any-request threshold), inf for none:
@@ -1335,10 +1341,9 @@ def moments(S, p, c, ttl, betas, policies=MOMENTS):
             spent, trace, _, at = replay(
                 s, p, c, threshold, ttl, every=True, idle=IDLE_FLOOR
             )
-            # A compaction before request j falls mid-turn where request j - 1 ended no turn.
-            during = at[1:][~s.end[:-1]]
-            cost, mid = cost + spent, mid + (during > 0).sum()
-            compacted += during.sum()
+            during = mid_turn(s, at > 0)
+            cost, mid = cost + spent, mid + during.sum()
+            compacted += at[during].sum()
             effectiveness += [eta(trace, b).sum() for b in betas]
         out[turn, anywhere] = cost, mid, compacted, effectiveness
     return out

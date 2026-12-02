@@ -157,21 +157,21 @@ def savings_chart(bars, t, path):
 
 def draw(out, S, runs, session):
     """Draw the charts into `out` and return their figures, from the sessions S and `runs`, docs.py's
-    `windows` for the sessions as they ran: for each of its arms, each session's dollars, context per
-    request and the context each compaction of the arm's compacted (fit.replay's). `session` is a
-    prefix of the id of the session the session chart shows."""
-    usd = {arm: sum(r[0] for r in v) for arm, v in runs.items()}
-    mid = {
-        arm: sum(fit.mid_turns(s, r[2])[0] for s, r in zip(S, v, strict=True))
+    `windows` for the sessions as they ran: for each of its arms, each session's fit.Run. `session`
+    is a prefix of the id of the session the session chart shows."""
+    usd = {arm: sum(r.usd for r in v) for arm, v in runs.items()}
+    during = {
+        arm: [fit.mid_turn(s, r.compacted > 0) for s, r in zip(S, v, strict=True)]
         for arm, v in runs.items()
     }
+    mid = {arm: int(sum(m.sum() for m in v)) for arm, v in during.items()}
     i, one = next((i, s) for i, s in enumerate(S) if s.path.name.startswith(session))
-    traces = {"with": runs["sparkjoy"][i][1]} | {
-        base: runs[base][i][1] for base, _ in BASELINES
+    traces = {"with": runs["sparkjoy"][i].trace} | {
+        base: runs[base][i].trace for base, _ in BASELINES
     }
-    # The request after which Claude Code compacted, and those in the middle of a turn.
-    made = {base: runs[base][i][2] > 0 for base, _ in BASELINES}
-    cuts = {base: np.flatnonzero(m[1:] & ~one.end[:-1]) for base, m in made.items()}
+    # The requests after which Claude Code compacted, and those in the middle of a turn.
+    made = {base: np.flatnonzero(runs[base][i].compacted > 0) - 1 for base, _ in BASELINES}
+    cuts = {base: np.flatnonzero(during[base][i]) - 1 for base, _ in BASELINES}
     asked = [v for v in one.verdicts if v.kind in ("compacted", "kept")]
     checks = [
         (int(np.searchsorted(one.t, v.t)) - 1, v.kind == "compacted") for v in asked
@@ -210,7 +210,7 @@ def draw(out, S, runs, session):
         "session": {
             "requests": len(one.t),
             "days": (one.t[-1] - one.t[0]) / 86_400,
-            "usd": {arm: v[i][0] for arm, v in runs.items()},
+            "usd": {arm: v[i].usd for arm, v in runs.items()},
             "asked_at_turn_ends": sum(v.idle is None for v in asked),
             "asked_idle": sum(v.idle is not None for v in asked),
             "kept_going": sum(not c for _, c in checks),
@@ -224,11 +224,11 @@ def draw(out, S, runs, session):
             "claude_code": {
                 base: {
                     "peak": traces[base].max(),
-                    "compactions": int(made[base].sum()),
+                    "compactions": len(made[base]),
                     "mid_turn": len(cuts[base]),
                 }
                 for base, _ in BASELINES
             },
-            "mid_turn_with": fit.mid_turns(one, runs["sparkjoy"][i][2])[0],
+            "mid_turn_with": int(during["sparkjoy"][i].sum()),
         },
     }

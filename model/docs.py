@@ -101,6 +101,8 @@ def parameters(S, p, c, boot):
         },
         "compactions": {
             "count": p.compactions,
+            # Of them, those that came in the middle of a turn.
+            "mid_turn": int(sum(fit.mid_turn(s, s.made != "").sum() for s in S)),
             "median_seconds": p.duration,
             # N is the median summary's characters at fit.SUMMARY_TOKENS output tokens each.
             "summary_chars_median": chars,
@@ -304,12 +306,13 @@ def windows(S, p, draws):
     """The README's Cost saving: what the sessions cost at Claude Code's full window, at its 400K
     default, and with sparkjoy's compactions as they ran, its questions included, with each session as
     it ran and as if every session were in the background or open. Against each window: sparkjoy's
-    saving, with its 90% interval over the sessions resampled, and how much each of the costliest
-    quarter saved; how much more work per dollar sparkjoy gets at β = 0 and the base case; and the
-    share Δu of its context a mid-turn compaction must lose beyond one at a turn end, at a cost of
-    ρ Δu x (fit.redo), for sparkjoy to get as much work per dollar. With them, each arm's compactions
-    in the middle of a turn and share of requests from 400k. Returns those figures and, for the
-    README's charts, each arm's cost, context per request and compactions in each session as it ran."""
+    saving, with its 90% interval over the sessions resampled, and how much each of the quarter of
+    sessions that cost most with sparkjoy saved; how much more work per dollar sparkjoy gets at β = 0
+    and the base case; and the share Δu of its context a mid-turn compaction must lose beyond one at a
+    turn end, at a cost of ρ Δu x (fit.redo), for sparkjoy to get as much work per dollar. With them,
+    each arm's compactions, those of them in the middle of a turn, and its share of requests from
+    400k. Returns those figures and, for the README's charts, each arm's fit.Run in each session as it
+    ran."""
     betas = (0.0, BASE)
     rho = fit.redo(p, fit.prices(fit.MODEL, fit.usual(s.ttl for s in S)))
     out, charted = {}, None
@@ -318,42 +321,35 @@ def windows(S, p, draws):
         # compacted in dollars at a cached read a token, and how many they were.
         rows = {arm: [] for arm in WINDOWS}
         runs = {arm: [] for arm in WINDOWS}
+        made = dict.fromkeys(WINDOWS, 0)  # each arm's compactions
         questions = []
         for s in S:
-            c = fit.prices(fit.MODEL, s.ttl)
-            on = not s.background if opened is None else opened
-            idle = CC_IDLE if on and s.ttl == 3600 else None
-            logged, last = fit.as_logged(s)
-            checks = sum(fit.check(v, c) for v in s.verdicts if v.tokens)
-            questions.append(checks * c.read)
-            for arm, (session, (threshold, every), extra) in {
-                "full_window": (s, fit.claude_code(AUTO), 0.0),
-                "default": (s, fit.claude_code(DEFAULT), 0.0),
-                "sparkjoy": (logged, (last, False), checks),
-            }.items():
-                cost, trace, _, compacted = fit.replay(
-                    session, p, c, threshold, s.ttl, every=every, idle=idle
-                )
-                n, x = fit.mid_turns(s, compacted)
+            read = fit.prices(fit.MODEL, s.ttl).read
+            checks, ran, (full, default) = fit.as_run(s, p, opened, fit.MODEL)
+            questions.append(checks)
+            for arm, run in (("full_window", full), ("default", default), ("sparkjoy", ran)):
+                during = fit.mid_turn(s, run.compacted > 0)
                 rows[arm].append(
                     [
-                        (cost + extra) * c.read,
-                        *(fit.eta(trace, b).sum() for b in betas),
-                        x * c.read,
-                        n,
+                        run.usd,
+                        *(fit.eta(run.trace, b).sum() for b in betas),
+                        run.compacted[during].sum() * read,
+                        during.sum(),
                     ]
                 )
-                runs[arm].append(((cost + extra) * c.read, trace, compacted))
+                runs[arm].append(run)
+                made[arm] += int((run.compacted > 0).sum())
         a = {arm: np.array(v) for arm, v in rows.items()}
         ran = a["sparkjoy"][:, 0]
         entry = {
             "with_usd": ran.sum(),
             "questions_usd": sum(questions),
             "questions_share": sum(questions) / ran.sum(),
+            "compactions": made,
             "mid_turn_compactions": {arm: int(a[arm][:, -1].sum()) for arm in WINDOWS},
             "share_from_400k": {
                 arm: float(
-                    (np.concatenate([r[1] for r in runs[arm]]) >= 400_000).mean()
+                    (np.concatenate([r.trace for r in runs[arm]]) >= 400_000).mean()
                 )
                 for arm in WINDOWS
             },
@@ -364,9 +360,10 @@ def windows(S, p, draws):
             v = a[arm].sum(0)
             return (v[0] + rho * du * v[-2]) / v[1 + i]
 
+        # The quarter of sessions that cost most with sparkjoy, one set against both windows.
+        costly = ran > np.percentile(ran, 75)
         for base in ("full_window", "default"):
             without = a[base][:, 0]
-            costly = without > np.percentile(without, 75)
             each = 1 - ran[costly] / without[costly]
             # The Δu, to a twentieth of a point, from which sparkjoy gets as much work per dollar.
             even = {
@@ -514,9 +511,11 @@ def mixed_work(S, p, c, ttl):
         )
         entry = {"stretch": stretch, "right": right, "pair": list(pair)}
         for where, claude in (("background", None), ("open", CC_IDLE)):
-            full = fit.shared(*fit.mixed(S, p, c, ttl, draws, np.inf, idle=claude))
-            default = fit.shared(
-                *fit.mixed(S, p, c, ttl, draws, DEFAULT, every=True, idle=claude)
+            full, default = (
+                fit.shared(
+                    *fit.mixed(S, p, c, ttl, draws, threshold, every=every, idle=claude)
+                )
+                for threshold, every in map(fit.claude_code, (AUTO, DEFAULT))
             )
             Jj = fit.shared(
                 *fit.mixed(
