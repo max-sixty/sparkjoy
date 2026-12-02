@@ -90,6 +90,7 @@ def parameters(S, p, c, boot):
                 "rereads",
                 "g",
                 "out",
+                "inp",
                 "h",
                 "turn",
                 "turn_median",

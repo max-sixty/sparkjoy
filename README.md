@@ -1159,7 +1159,8 @@ falls:
 | 900k    | 49  | 0.44 |
 
 Below about 385k, the chance below which compacting pays stays under half a
-point even with nothing read back, and the question states `relevant_share < 0`. `bar` and `rule` in `hooks/decision.ts` compute the rule
+point even with nothing read back, and the question states
+`relevant_share < 0`. `bar` and `rule` in `hooks/decision.ts` compute the rule
 from the figures sparkjoy uses, the user's own once `/sparkjoy report` has
 fitted them, and the user's `lean` counts each compaction, its mistake included,
 at 2^−lean of its cost.

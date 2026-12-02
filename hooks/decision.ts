@@ -83,8 +83,9 @@ export const AUTHOR = {
   // requests after a compaction, whose extra reading K counts.
   G: 1_627,
   // The tokens a request outputs, and those it reads uncached, a mean over
-  // every request of my sessions of 18-22 Nov 2026. With the prices they give
-  // what a request costs beside the context it holds (`bar`).
+  // every request of my sessions of 18-22 Nov 2026 (`out` and `inp` in
+  // model/fit.py's `measure`). With the prices they give what a request costs
+  // beside the context it holds (`bar`).
   OUT: 713,
   IN: 2,
   // What a substantive mistake costs, in cached reads (L): a compaction that
