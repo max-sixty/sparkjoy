@@ -110,6 +110,7 @@ async function setupPi({
   promptCache,
   api = 'anthropic-messages',
   keepRecentTokens = 100,
+  reserveTokens,
 }: {
   replies: ScriptReply[]
   sparkjoy?: SparkjoyPiOptions
@@ -117,6 +118,8 @@ async function setupPi({
   promptCache?: { short?: number; long?: number }
   api?: Api
   keepRecentTokens?: number
+  // Turns Pi's own compaction on, reserving this many tokens of the window.
+  reserveTokens?: number
 }) {
   const dir = mkdtempSync(join(tmpdir(), 'sparkjoy-pi-'))
   const dataDir = join(dir, 'data')
@@ -199,7 +202,11 @@ async function setupPi({
 
   const sessionManager = SessionManager.inMemory()
   const settingsManager = SettingsManager.inMemory({
-    compaction: { enabled: false, keepRecentTokens },
+    compaction: {
+      enabled: reserveTokens !== undefined,
+      keepRecentTokens,
+      ...(reserveTokens !== undefined && { reserveTokens }),
+    },
     cacheWarming: 'off',
   })
 
@@ -352,7 +359,10 @@ describe('pi/extension', () => {
       )
       const lastJudgeMsg = judgeCall.context.messages.at(-1)!
       expect(lastJudgeMsg.role).toBe('user')
-      expect(String(lastJudgeMsg.content)).toContain('Pi compacts on its own')
+      // Pi's own compaction is off here.
+      expect(String(lastJudgeMsg.content)).toContain(
+        "Pi's automatic compaction is off, so once the context fills the window, the session stops until it is compacted.",
+      )
 
       // Compaction landed in session tree and verdict was logged outside LLM context
       const branch = ctx.sessionManager.getBranch()
@@ -374,6 +384,34 @@ describe('pi/extension', () => {
       expect(files.length).toBe(1)
       const lines = readFileSync(join(logDir, files[0]!), 'utf8').trim().split('\n')
       expect(lines.length).toBe(3) // verdict + compaction start + compaction end
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
+  test('the question states where Pi compacts on its own: the window less what its settings reserve', async () => {
+    const ctx = await setupPi({
+      sparkjoy: { settings: { mode: 'classify' } },
+      reserveTokens: 50_000,
+      replies: [
+        {
+          text: 'Done.',
+          usage: { input: 5_000, cacheRead: 295_000, cacheWrite: 0 },
+        },
+        {
+          text: '{"compact":false,"reason":"mid-task"}',
+          usage: { input: 200, cacheRead: 298_000 },
+        },
+      ],
+    })
+    try {
+      await ctx.session.prompt('Run work.')
+      await ctx.clock.flush()
+
+      const judge = ctx.calls[1]!.context.messages.at(-1)!
+      expect(String(judge.content)).toContain(
+        'Pi compacts on its own at 950k, about 399 requests from now,',
+      )
     } finally {
       ctx.cleanup()
     }

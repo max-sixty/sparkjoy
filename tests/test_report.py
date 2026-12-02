@@ -537,6 +537,7 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     # reads on Opus 5.5, at one request in five. The request at 15:00 also came after an hour, but as
     # the first after a compaction, whose cache write the compaction's cost already counts.
     # The floors are the replay's cheapest pair on fit.py's grids, counting the questions each asks.
+    # G is the 150k the context grew from 300k to 450k, the one request the fit counts growth at.
     assert json.loads(figures.read_text()) == {
         "FLOOR": 350_000,
         "IDLE_FLOOR": 250_000,
@@ -544,6 +545,7 @@ def test_saves_the_figures_the_question_uses(tmp_path):
         "P": 30_000,
         "SUMMARY": 2_160,
         "TURN_MEDIAN": 1,
+        "G": 150_000,
         "READ": 1 + 39 / 5,
         "WRITE": 40,
         "OUTPUT": 100,
