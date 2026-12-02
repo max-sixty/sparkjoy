@@ -44,8 +44,8 @@ or when a session sits idle, whether or not the context is still useful:
 | Claude Code, with sparkjoy on | near the full window, if no turn end has compacted first                   |
 
 Context length across a real session, as it ran with sparkjoy deciding up to the
-full window, against replays of the same requests at the full window and at the
-400K default:
+full window, against replays of the same requests: the context each would have
+carried had Claude Code compacted at the full window, or at the 400K default:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/session-dark/f6a576543aa1.svg">
@@ -65,13 +65,12 @@ instead.
 
 [^window]:
     Claude Code 2.1.334 set the auto-compact window of most 1M-context models to
-    about 400K tokens, and is rolling the change out across accounts. `/config`
-    shows it as Auto-compact window.
+    about 400K tokens, which it compacts at about 370k, and is rolling the change
+    out across accounts. `/config` shows it as Auto-compact window.
 
 [^owns]:
-    Except where Claude Code doesn't let plugins stop its compactions, as on Team
-    and Enterprise plans: there it still compacts at about 370k
-    ([Limits](#limits)).
+    Except on Team and Enterprise plans, where Claude Code doesn't let plugins
+    stop its compactions ([Install](#install)).
 
 ## Install
 
@@ -93,8 +92,10 @@ To preview sparkjoy's verdicts without compacting anything, run
 While sparkjoy is on, it owns compaction in the main conversation: Claude Code
 no longer compacts it at 370k, and compacts it only near the full window, if the
 work never reaches a turn end where sparkjoy does. A window you set yourself
-with `/autocompact` still applies, and so does Claude Code's 370k where it
-doesn't let plugins stop its compactions ([Limits](#limits)). `/sparkjoy off`
+with `/autocompact` still applies. On Team and Enterprise plans, Claude Code
+doesn't let plugins stop its compactions, so it still compacts at about 370k;
+sparkjoy still asks at each turn end from 250k, and can compact there first
+([Limits](#limits)). `/sparkjoy off`
 hands compaction back to Claude Code. Subagents keep Claude Code's own
 compaction ([FAQ](#faq)).
 
@@ -237,13 +238,13 @@ costs 18% less than the full window and 11% more than the 400K default.
 sparkjoy gets more work done per dollar when work differs in how much it gains
 from a large context. In the cost model's [base case where work
 differs](docs/cost-model.md#work-that-differs-in-β), a quarter of turns gain a lot from it
-(β = 1.25) and the rest little (β = 0.25). If sparkjoy names the kind of the
-next turn right every time, it gets 15% to 20% more work done per dollar than
-the 400K default, which compacts both kinds at 370k. If every request gains from
-context alike (β = 0.5), sparkjoy gets 1% to 3% less work done per dollar, and
-more than the default once a compaction in the middle of a turn loses 2% to 5%
-more of the context than one at a turn end ([Mid-turn or at a turn
-end](docs/cost-model.md#mid-turn-or-at-a-turn-end)).
+and the rest little. If sparkjoy names the kind of the next turn right every
+time, it gets 15% to 20% more work done per dollar than the 400K default, which
+compacts both kinds at 370k. If instead every request gains alike, as when a
+request at 250k gets half as much done as one at 1M, sparkjoy gets 1% to 3% less
+work done per dollar. It gets more than the default once a compaction in the
+middle of a turn loses 2% to 5% more of the context than one at a turn end
+([Mid-turn or at a turn end](docs/cost-model.md#mid-turn-or-at-a-turn-end)).
 
 <!-- End of what sparkjoy saves. -->
 
@@ -661,13 +662,13 @@ costs 18% less than the full window and 11% more than the 400K default.
 sparkjoy gets more work done per dollar when work differs in how much it gains
 from a large context. In the cost model's [base case where work
 differs](docs/cost-model.md#work-that-differs-in-β), a quarter of turns gain a lot from it
-(β = 1.25) and the rest little (β = 0.25). If sparkjoy names the kind of the
-next turn right every time, it gets 15% to 20% more work done per dollar than
-the 400K default, which compacts both kinds at 370k. If every request gains from
-context alike (β = 0.5), sparkjoy gets 1% to 3% less work done per dollar, and
-more than the default once a compaction in the middle of a turn loses 2% to 5%
-more of the context than one at a turn end ([Mid-turn or at a turn
-end](docs/cost-model.md#mid-turn-or-at-a-turn-end)).
+and the rest little. If sparkjoy names the kind of the next turn right every
+time, it gets 15% to 20% more work done per dollar than the 400K default, which
+compacts both kinds at 370k. If instead every request gains alike, as when a
+request at 250k gets half as much done as one at 1M, sparkjoy gets 1% to 3% less
+work done per dollar. It gets more than the default once a compaction in the
+middle of a turn loses 2% to 5% more of the context than one at a turn end
+([Mid-turn or at a turn end](docs/cost-model.md#mid-turn-or-at-a-turn-end)).
 
 <!-- End of what sparkjoy saves. -->
 
@@ -1106,12 +1107,12 @@ threshold).
 
 ### What the model needs measured
 
-| Model input                                | Status in measured sessions                                                                                                                                                                                                                  |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| How widely β varies across work            | Not measured. Continuing the same task once from a compaction and once from the full context, then comparing pairs, would measure it.                                                                                                        |
-| Share of mid-task turn ends, and u at each | My sessions' compactions lost 2.3% of context on average, but nothing separates mid-task turn ends from finished ones. The same paired runs would measure u for each.                                                                        |
+| Model input                                | Status in measured sessions                                                                                                                                           |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| How widely β varies across work            | Not measured. Continuing the same task once from a compaction and once from the full context, then comparing pairs, would measure it.                                 |
+| Share of mid-task turn ends, and u at each | My sessions' compactions lost 2.3% of context on average, but nothing separates mid-task turn ends from finished ones. The same paired runs would measure u for each. |
 | Extra loss of a mid-turn compaction (Δu)   | Not measured: only 1 of my sessions' 478 compactions happened mid-turn. At β = 0.5, sparkjoy gets more work per dollar than the 400K default once Δu passes 2% to 5%. |
-| How often the classifier is right          | Not measured. Grading sparkjoy's verdicts against what happened next (such as whether post-compaction turns re-read dropped files) would measure it.                                                                                         |
+| How often the classifier is right          | Not measured. Grading sparkjoy's verdicts against what happened next (such as whether post-compaction turns re-read dropped files) would measure it.                  |
 
 ## The share at a turn end
 
