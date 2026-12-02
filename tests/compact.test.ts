@@ -900,6 +900,23 @@ test('once a compaction has reached sparkjoy, the question states where it lets 
   )
 })
 
+test('a compaction sparkjoy or the person starts leaves the question at Claude Code’s threshold', async ($, on) => {
+  const { begin, forks, turn, resize } = engine(on, {
+    ...EXPERIMENT,
+    tokens: 300_000,
+    verdict: KEEP,
+  })
+  await begin($)
+
+  const messages = [said('m0')]
+  await $.session.compact({ trigger: 'plugin', messages })
+  await $.session.compact({ trigger: 'manual', messages })
+  resize(300_000)
+  await turn($, 't1')
+
+  expect(forks[0]).toContain('compacts on its own at 367k,')
+})
+
 test(
   'classifying, the question states Claude Code’s own threshold',
   { options: { mode: 'classify' } },

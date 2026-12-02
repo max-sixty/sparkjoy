@@ -88,13 +88,13 @@ const COMPACTING = { plugin: 'sparkjoy', key: 'compacting' } as const
 // stands.
 const IMPOSED: ReadonlySet<ContextWindowSource> = new Set(['clientdata', 'experiment'])
 
-// Set in `$.store`, which outlives the session, once a compaction reaches the
-// mod's `session.compact` hook. Where cc-plugin-sec-default@builtin is seated,
+// Set in `$.store`, which outlives the session, once one of Claude Code's own
+// compactions reaches the mod's `session.compact` hook. Where cc-plugin-sec-default@builtin is seated,
 // for organization accounts such as Team and Enterprise plans and on machines
 // whose managed settings seat it, Claude Code passes that event by every user
 // plugin. There the mod can't hold Claude Code's compaction off, and the
-// question states Claude Code's own threshold. Only a compaction reaching the
-// hook tells the mod which case it is in, so until one does, such as Claude
+// question states Claude Code's own threshold. Only such a compaction reaching
+// the hook tells the mod which case it is in, so until one does, such as Claude
 // Code's first at its threshold, the question states that threshold too. The
 // flag stands for every account on the machine, since Claude Code tells a
 // user's plugin nothing of the account (`$.session.identity`), so a switch to
@@ -241,15 +241,15 @@ export const register: Register = (on, options) => {
   // there the mod also holds off the rare compaction Claude Code needs: the one
   // auto mode asks for when its classifier's transcript outgrows the
   // classifier's window, or one where Claude Code counts a context past what
-  // the window holds while its estimate (`tokens`) stays below the limit. Any
-  // compaction that reaches this hook shows that Claude Code lets the mod hold
-  // it off (HEARS).
+  // the window holds while its estimate (`tokens`) stays below the limit. Any of
+  // these that reaches this hook shows that Claude Code lets the mod hold it off
+  // (HEARS).
   on('session.compact', async ($, e, next) => {
-    if (!watch.hears) {
+    const isClaudeCodes = e.trigger === 'auto' || e.trigger === 'precompute'
+    if (isClaudeCodes && !watch.hears) {
       watch.hears = true
       await $.store.set(HEARS, true)
     }
-    const isClaudeCodes = e.trigger === 'auto' || e.trigger === 'precompute'
     const isAsking = watch.isActive && settings.mode === 'on' && e.agentId === undefined
     if (!isClaudeCodes || !isAsking) return next(e)
     const { tokens, window, threshold, limit } = await autoCompaction($)
