@@ -495,6 +495,27 @@ To keep sparkjoy from compacting in similar situations, add guidance to its
 </details>
 
 <details>
+<summary>Does sparkjoy work in subagents?</summary>
+
+No. sparkjoy asks and compacts only in the main conversation, so a subagent
+compacts when its context reaches Claude Code's auto-compact window, as it would
+without sparkjoy.
+
+Claude Code tells plugins when a subagent's turn ends. But the three plugin
+calls sparkjoy is built on reach only the main conversation, so it has no way to
+measure, ask about, or compact a subagent's context. To work in subagents,
+sparkjoy needs Claude Code to let each of those calls name a subagent:
+
+- `$.session.usage()`, to read the subagent's context size;
+- `$.model.fork`, to fork the subagent's conversation for the question;
+- `$.session.compact`, to compact the subagent's conversation.
+
+Until then, a subagent type you define can compact earlier: `autoCompactWindow`
+in its definition (100k tokens or more) lowers the window for that type.
+
+</details>
+
+<details>
 <summary>How does sparkjoy differ from other compaction plugins?</summary>
 
 Two other plugins also compact before the context window fills and avoid
