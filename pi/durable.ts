@@ -212,23 +212,31 @@ function effectiveSettings(
   })
 }
 
-async function resolveCompactionKeepRecent<
+// The conversation's compaction policy, as pi-durable resolves it field by
+// field: the conversation's override for its model, the harness's, the
+// conversation's own field, then the harness's. A conversation that turns
+// compaction off has it off whatever the harness's override for the model says.
+async function resolveCompactionPolicy<
   I,
   S extends { phase: string },
   R,
   H extends object,
->(runtime: TaskRuntime<I, S, R, H>, context: Context): Promise<number> {
+>(runtime: TaskRuntime<I, S, R, H>, context: Context) {
   const agent = await runtime.agent(context)
   const ref = agent.model
   const key = ref ? `${ref.provider}/${ref.modelId}` : undefined
   const conv = agent.compaction
-  const harness = runtime.settings.compaction
-  return (
-    (key ? conv?.modelOverrides?.[key]?.keepRecentTokens : undefined) ??
-    (key ? harness.modelOverrides?.[key]?.keepRecentTokens : undefined) ??
-    conv?.keepRecentTokens ??
-    harness.keepRecentTokens
-  )
+  const { modelOverrides, ...harness } = runtime.settings.compaction
+  const convModel = key ? conv?.modelOverrides?.[key] : undefined
+  const layers = [convModel, key ? modelOverrides?.[key] : undefined, conv]
+  const field = <F extends keyof typeof harness>(name: F) =>
+    layers.find(layer => layer?.[name] !== undefined)?.[name] ?? harness[name]
+  return {
+    enabled: convModel?.enabled ?? (conv?.enabled === false ? false : field('enabled')),
+    reserveTokens: field('reserveTokens'),
+    keepRecentTokens: field('keepRecentTokens'),
+    backgroundTokens: field('backgroundTokens'),
+  }
 }
 
 // Performs the read-only snapshot and cache-warm judge call without committing,
@@ -246,17 +254,21 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
   const agent = await runtime.agent(context)
   const ref = agent.model!
   const model = runtime.models.getModel(ref.provider, ref.modelId)!
-  const keepRecent = await resolveCompactionKeepRecent(runtime, context)
-  const defaults = modelFigures(model, keepRecent)
-  const { figures } = resolveFigures(
-    undefined,
-    settings,
-    defaults,
-    effectiveWindow(model),
-  )
+  const policy = await resolveCompactionPolicy(runtime, context)
+  const defaults = modelFigures(model, policy.keepRecentTokens)
+  const window = effectiveWindow(model)
+  const { figures } = resolveFigures(undefined, settings, defaults, window)
+  // Where the conversation compacts on its own: where its background
+  // compaction starts, `backgroundTokens` below where generation blocks to
+  // compact (the window less what the policy reserves), and nowhere with
+  // compaction off.
+  const compactsAt = policy.enabled
+    ? window - policy.reserveTokens - policy.backgroundTokens
+    : undefined
 
   const prompt = question(
     tokens,
+    compactsAt,
     idleMinutes,
     figures,
     settings.instructions,
@@ -590,8 +602,8 @@ export function createSparkjoyDurableExtension(
         }
 
         const anchorEntryId = tailEntryId
-        const keepRecent = await resolveCompactionKeepRecent(runtime, context)
-        const defaults = modelFigures(model, keepRecent)
+        const { keepRecentTokens } = await resolveCompactionPolicy(runtime, context)
+        const defaults = modelFigures(model, keepRecentTokens)
         const { figures } = resolveFigures(
           undefined,
           settings,
