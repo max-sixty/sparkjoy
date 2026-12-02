@@ -150,8 +150,8 @@ compact.
 | _each keep_`-idle`           | idle | as the keep's | compact  | the keep, idle 55 minutes                                   |
 
 worktrunk-repairs-merged, a natural break, is labelled keep because the context
-after a compaction is about 142k, so at 210k it saves each later request about
-68k while making a cache write of about 110k and losing detail. The idle cases
+after a compaction is about 139k, so at 210k it saves each later request about
+71k while making a cache write of about 105k and losing detail. The idle cases
 are labelled compact because their cache lapses either way.
 
 Three earlier cases came from sessions that predate the request records, so no
@@ -343,7 +343,9 @@ one. The share eval below labels it part by part: of what a compaction would
 have dropped, the next work needed or was helped by 5% to 23% of the context,
 a median 15% at the cases labelled keep and 10% at those labelled
 compact. So the keep labels rest on that loss costing more than reading it back,
-which neither eval prices.
+which neither eval prices. The question's rule prices it through what a mistake
+costs, fitted to these labels
+([The rule at a turn end](../docs/cost-model.md#the-rule-at-a-turn-end)).
 
 Some labels are themselves uncertain. Each records what the session did next,
 which needn't be what it needed: at most of the mid-task cases the next work

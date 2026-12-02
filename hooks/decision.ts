@@ -32,9 +32,10 @@ export const AUTHOR = {
   FLOOR: 250_000,
   IDLE_FLOOR: 175_000,
   // What a token costs, in cached reads: on Opus and Sonnet 5.5 a read is
-  // 0.05x the input price, a one-hour cache write 2x (w) and an output token
-  // 5x (o). The report prices the model most of the user's requests used, at
-  // the cache lifetime most of their sessions did.
+  // 0.05x the input price (i), a one-hour cache write 2x (w) and an output
+  // token 5x (o). The report prices the model most of the user's requests
+  // used, at the cache lifetime most of their sessions did.
+  INPUT: 20,
   WRITE: 40,
   OUTPUT: 100,
   // The output tokens of the compaction request (N): an analysis, which
@@ -81,11 +82,11 @@ export const AUTHOR = {
   // The tokens the context gains per request (g), leaving out the first few
   // requests after a compaction, whose extra reading K counts.
   G: 1_627,
-  // What a request costs beside the context it holds, in cached reads (c0):
-  // its output, its uncached input and the cache write of the g tokens it
-  // adds, less what READ already charges for P and those g after a lapse
-  // (`terms()` in model/fit.py).
-  C0: 131_047,
+  // The tokens a request outputs, and those it reads uncached, a mean over
+  // every request of my sessions of 18-22 Nov 2026. With the prices they give
+  // what a request costs beside the context it holds (`bar`).
+  OUT: 713,
+  IN: 2,
   // What a substantive mistake costs, in cached reads (L): a compaction that
   // makes the work ahead go wrong with chance p costs p times this more. It is
   // fitted to the evals' labels (docs/cost-model.md, "The rule at a turn
@@ -236,9 +237,7 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // the share of the context it might draw on (relevant_share). It states the
 // cost model's rule at the context's size as an inequality in the two
 // (`rule`), names two reasons to deviate from it, and leaves the decision to
-// the model, whose `compact` the hook follows. Asked 11 times at each of the
-// 13 cases in evals/cases.json from the floor up, its majority verdict matched
-// the label at 12; asking for either estimate alone matched at 9 or 10.
+// the model, whose `compact` the hook follows.
 //
 // relevant_share counts everything the work might draw on, the instruction
 // files and recent files Claude Code reloads after a compaction included,
@@ -354,18 +353,24 @@ Answer with nothing but one JSON object that matches this schema:
 // cost. Below the harness's own compaction, a threshold past it changes no
 // decision, so the rule needs no bound there.
 export function bar(tokens: number, share: number, figures: Figures, lean: number) {
-  const { K, P, READ, WRITE, OUTPUT, SUMMARY, G, C0, MISTAKE } = figures
+  const { K, P, READ, INPUT, WRITE, OUTPUT, SUMMARY, G, OUT, IN, MISTAKE } = figures
   const x = tokens
   const k = K + share * (x - K)
-  // J_k counts each compaction's cost g times, and the lean a share of that.
+  // c0, what a request costs beside the context it holds: its output, its
+  // uncached input and the cache write of the g tokens it adds, less what READ
+  // already charges for P and those g after a lapse (`terms()` in
+  // model/fit.py).
+  const c0 = OUTPUT * OUT + INPUT * IN + (WRITE - 1) * G - (READ - 1) * (P + G)
+  // J_k multiplies each compaction's cost by g, and the lean scales that by
+  // 2^-lean.
   const g = G * leaned(lean)
   // F0 + (w - 1)(k - K): what a compaction costs beside the context it reads.
   const fixed = OUTPUT * SUMMARY + (WRITE - 1) * (k - P)
   // ∫ₖˣ c(t) dt.
-  const held = (READ * (x ** 2 - k ** 2)) / 2 + C0 * (x - k)
+  const held = (READ * (x ** 2 - k ** 2)) / 2 + c0 * (x - k)
   // ∫ₖˣ η(t) dt / η(x).
   const effectiveness = (x ** 1.5 - k ** 1.5) / (1.5 * x ** 0.5)
-  const mistake = ((g + READ * x + C0) * effectiveness - held) / g - x - fixed
+  const mistake = ((g + READ * x + c0) * effectiveness - held) / g - x - fixed
   return Math.min(1, Math.max(0, mistake / MISTAKE))
 }
 
@@ -426,10 +431,10 @@ export function leaned(lean: number) {
 // a cache write no dearer than a read, a context after a compaction no larger
 // than the cached system prompt and tools or at least the FLOOR the question
 // is asked from at a turn end, a token held for less than one read or more
-// than a cache write, a context that doesn't grow, or a request that costs
-// less than nothing beside its context. The user's floor at a turn end must
-// also lie above the context after a compaction, where a compaction can pay
-// for itself.
+// than a cache write, a free uncached input token, a context that doesn't
+// grow, or a negative count of a request's output or uncached input tokens.
+// The user's floor at a turn end must also lie above the context after a
+// compaction, where a compaction can pay for itself.
 export function resolveFigures(
   saved: Record<string, unknown> | undefined,
   settings: Settings,
@@ -482,8 +487,10 @@ export function resolveFigures(
   take('K', below(figures.FLOOR))
   take('P', v => v >= 0 && v < figures.K)
   take('READ', v => v >= 1 && v <= figures.WRITE)
+  take('INPUT', v => v > 0)
   take('G', v => v > 0)
-  take('C0', v => v >= 0)
+  take('OUT', v => v >= 0)
+  take('IN', v => v >= 0)
   return { figures, from }
 }
 

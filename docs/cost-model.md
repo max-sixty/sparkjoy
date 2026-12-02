@@ -599,10 +599,10 @@ threshold X that minimizes that cycle's cost per unit of effectiveness at
 J_k(X) = \frac{g\,\big(F(X) + (w - 1)(k - K) + p\,L\big) + \int_k^X c(t)\,dt}{\int_k^X \eta(t)\,dt}
 ```
 
-That threshold rises with p, so compacting pays while p is below the chance at
-which x is the threshold, where, as in [Cost and context](#cost-and-context),
-$`(c(x) + g)/\eta(x) = J_k(x)`$. With nothing read back and no chance of a
-mistake, the rule compacts from X\*(0.5) = 380k, as the cost model does. The
+That threshold rises with p, so compacting pays while p is below the chance
+that makes x the threshold, where $`(c(x) + g)/\eta(x) = J_k(x)`$, as in
+[Cost and context](#cost-and-context). With nothing read back and no chance of
+a mistake, the rule compacts from X\*(0.5) = 380k, as the cost model does. The
 share s\*(x) above compacts from about 200k in the same case, since it counts
 only the requests to the session's next reset, at β = 0.
 
@@ -626,8 +626,8 @@ falls:
 | 800k    | 45  | 0.56 |
 | 900k    | 49  | 0.44 |
 
-Below 385k, compacting doesn't pay at any estimates, and the question states
-`relevant_share < 0`. `bar` and `rule` in `hooks/decision.ts` compute the rule
+Below about 385k, the chance below which compacting pays stays under half a
+point even with nothing read back, and the question states `relevant_share < 0`. `bar` and `rule` in `hooks/decision.ts` compute the rule
 from the figures sparkjoy uses, the user's own once `/sparkjoy report` has
 fitted them, and the user's `lean` counts each compaction, its mistake included,
 at 2^−lean of its cost.

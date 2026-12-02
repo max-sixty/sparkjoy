@@ -247,7 +247,7 @@ function engine(
 
 // Figures the report fitted to a user on a five-minute cache, whose
 // context after a compaction is smaller, whose summary is longer, and whose
-// context grows faster, than the author's.
+// requests add more and output less, than the author's.
 const FITTED = JSON.stringify({
   WRITE: 25,
   OUTPUT: 100,
@@ -256,16 +256,16 @@ const FITTED = JSON.stringify({
   P: 20_000,
   READ: 1.24,
   G: 2_000,
-  C0: 90_000,
+  OUT: 500,
 })
 
 // The rule the question states at 500k with the author's figures, and with
-// FITTED's. With FITTED's but the author's G and C0 it would be
-// `relevant_share + 1.62 * mistake_probability < 39`.
+// FITTED's. With FITTED's but the author's G and OUT it would be
+// `relevant_share + 1.5 * mistake_probability < 40`.
 const AUTHORS =
   'our cost model says to compact when `relevant_share + 1.57 * mistake_probability < 23`'
 const FITTEDS =
-  'our cost model says to compact when `relevant_share + 1.68 * mistake_probability < 36`'
+  'our cost model says to compact when `relevant_share + 1.66 * mistake_probability < 36`'
 
 test('a finished turn compacts with no instructions and no /compact row', async ($, on) => {
   const { begin, forks, compactions, commands, logs, turn } = engine(on)
@@ -359,11 +359,14 @@ test('the question states the rule the report’s figures give', async ($, on) =
 // The rule at 500k at each lean, with the author's figures. A lean counts each
 // compaction, its chance of a mistake included, at 2^-lean of its cost, so a
 // positive lean raises the share below which compacting pays and weighs a
-// mistake less. An unset lean (Claude Code's "") states the author's rule.
+// mistake less. At a lean of 20 compacting pays whatever the chance of a
+// mistake, unless the work needs all of the context. An unset lean (Claude
+// Code's "") states the author's rule.
 for (const [lean, stated] of [
   [1, 'relevant_share + 1.02 * mistake_probability < 39'],
   [0.5, 'relevant_share + 1.3 * mistake_probability < 31'],
   [-1, 'relevant_share + 2.26 * mistake_probability < 5'],
+  [20, 'relevant_share < 100'],
   ['', 'relevant_share + 1.57 * mistake_probability < 23'],
 ] as const) {
   test(
@@ -439,15 +442,15 @@ test('a report saved mid-session counts from the next question', async ($, on) =
 test('each figure the file lacks, or holds where the rule can’t use it, stays the author’s', async ($, on) => {
   // K at the floor, where no compaction asked about at a turn end would pay;
   // P above the author's K; the summary as text; a token held for more than
-  // a cache write; a request that costs less than nothing beside its
-  // context; the growth per request kept, which alone moves the author's
-  // rule at 500k to this one.
+  // a cache write; a negative count of a request's output tokens; the growth
+  // per request kept, which alone moves the author's rule at 500k to this
+  // one.
   const saved = JSON.stringify({
     K: 250_000,
     P: 150_000,
     SUMMARY: '8k',
     READ: 100,
-    C0: -1,
+    OUT: -1,
     G: 3_000,
   })
   const { begin, forks, turn } = engine(on, { verdict: KEEP, saved })
@@ -456,7 +459,7 @@ test('each figure the file lacks, or holds where the rule can’t use it, stays 
   await turn($, 't1')
 
   expect(forks[0]).toContain(
-    'our cost model says to compact when `relevant_share + 2.29 * mistake_probability < 7`',
+    'our cost model says to compact when `relevant_share + 4.76 * mistake_probability < 3`',
   )
 })
 

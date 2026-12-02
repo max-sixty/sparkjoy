@@ -246,7 +246,9 @@ FIGURES = (
     ("SUMMARY", "output of the request that writes the summary", tokens),
     ("READ", "cached reads a token in the context costs a request", "{:.2f}".format),
     ("G", "context added per request", "{:,.0f}".format),
-    ("C0", "cached reads a request costs beside its context", tokens),
+    ("OUT", "output per request", "{:,.0f}".format),
+    ("IN", "uncached input per request", "{:,.0f}".format),
+    ("INPUT", "cached reads an uncached input token costs", "{:g}".format),
     ("WRITE", "cached reads a cache write costs", "{:g}".format),
     ("OUTPUT", "cached reads an output token costs", "{:g}".format),
 )
@@ -264,7 +266,9 @@ def figures(p, c, floors=None):
         "SUMMARY": p.N,
         "READ": p.h,
         "G": p.g,
-        "C0": fit.terms(p, c)[1],
+        "OUT": p.out,
+        "IN": p.inp,
+        "INPUT": c.input,
         "WRITE": c.write,
         "OUTPUT": c.output,
     }

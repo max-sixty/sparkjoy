@@ -60,11 +60,13 @@ export function modelFigures(
   const write =
     cacheRead > 0 && writePrice > cacheRead ? writePrice / cacheRead : AUTHOR.WRITE
   const outputRatio = cacheRead > 0 && output > 0 ? output / cacheRead : AUTHOR.OUTPUT
+  const inputRatio = cacheRead > 0 && input > 0 ? input / cacheRead : AUTHOR.INPUT
 
   return {
     ...AUTHOR,
     FLOOR: floor,
     IDLE_FLOOR: idleFloor,
+    INPUT: inputRatio,
     WRITE: write,
     OUTPUT: outputRatio,
     K: k,
