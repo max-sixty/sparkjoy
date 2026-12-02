@@ -648,13 +648,18 @@ describe('pi/extension', () => {
       await cmd!.handler('lean', fakeCmdCtx) // bare `/sparkjoy lean` must not reset to 0
       await cmd!.handler('instructions Keep while PR is open', fakeCmdCtx)
 
-      const saved = JSON.parse(readFileSync(join(ctx.dataDir, 'settings.json'), 'utf8'))
-      expect(saved).toEqual({
+      const saved = () =>
+        JSON.parse(readFileSync(join(ctx.dataDir, 'settings.json'), 'utf8'))
+      expect(saved()).toEqual({
         mode: 'classify',
         floor: 300000,
         lean: 1,
         instructions: 'Keep while PR is open',
       })
+
+      // A lean past 20 is held at 20, as `settingsOf` reads one.
+      await cmd!.handler('lean 60', fakeCmdCtx)
+      expect(saved().lean).toBe(20)
     } finally {
       ctx.cleanup()
     }

@@ -602,9 +602,11 @@ export function createSparkjoyExtension(
             notify('Usage: /sparkjoy lean <number>')
             return
           }
-          settings = { ...settings, lean: parsed }
+          // Held within the bounds `settingsOf` reads a lean with.
+          const { lean } = settingsOf({ lean: parsed })
+          settings = { ...settings, lean }
           writeSettingsFile(dataDir, settings)
-          notify(`Set lean to ${parsed}.`)
+          notify(`Set lean to ${lean}.`)
           return
         }
         if (word === 'instructions') {
