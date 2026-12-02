@@ -610,10 +610,10 @@ No session measures L, so it is fitted to the labels of the cases in
 [the evals](../evals/README.md): given three sets of the model's estimates at
 13 cases, the rule matched 33 of the 39 labels for any L from \$7.73 to \$13.06
 at Opus 5.5's prices. sparkjoy uses their geometric mean, \$10.05. The 13 labels
-were those before 30 November, which dropped one of the cases, relabelled the
-294k natural break compact and added two keeps. L is priced in cached reads, as
-every cost here is, so on a model with cheaper reads a mistake costs fewer
-dollars, as does the rework it stands for.
+are those from before 30 November. That day one case was dropped, the 294k
+natural break was relabelled compact, and two keeps were added. L is priced in
+cached reads, as every cost here is, so on a model with cheaper reads a mistake
+costs fewer dollars, as does the rework it stands for.
 
 At one context size, the chance below which compacting pays falls nearly in a
 straight line as s rises, so the question states that line, fitted at the turn

@@ -50,7 +50,9 @@ print(json.dumps({"c0": c0, "F0": F0, "thresholds": thresholds}))
 
 def test_the_rule_restates_the_cost_model():
     ts = json.loads(
-        subprocess.run(["bun", "-e", TS], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        subprocess.run(
+            ["bun", "-e", TS], cwd=ROOT, capture_output=True, text=True, check=True
+        ).stdout
     )
     py = json.loads(
         subprocess.run(
@@ -65,5 +67,5 @@ def test_the_rule_restates_the_cost_model():
     assert abs(ts["terms"]["c0"] - py["c0"]) < 1e-6 * py["c0"]
     assert abs(ts["terms"]["F0"] - py["F0"]) < 1e-6 * py["F0"]
     # Each point's bar is a chance of a mistake that puts the cheapest threshold at that point's size.
-    for (x, _), threshold in zip(POINTS, py["thresholds"]):
+    for (x, _), threshold in zip(POINTS, py["thresholds"], strict=True):
         assert abs(threshold - x) <= 20
