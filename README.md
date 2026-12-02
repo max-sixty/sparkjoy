@@ -242,7 +242,7 @@ current context size.
 ````
 Decide whether to compact this session now. This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
 
-Your turn just ended, with 500k tokens of context. A compaction would cut it to about 142k, and pays for itself once the session runs 14 more requests that need nothing it dropped (a turn runs a median of 9). Keeping only puts the compaction off: Claude Code compacts on its own, in the middle of a turn, once the context nears its limit.
+Your turn just ended, with 500k tokens of context. A compaction would cut it to about 142k, and pays for itself once the session runs 14 more requests that need nothing it dropped (a turn runs a median of 9). Keeping only puts the compaction off: Claude Code compacts on its own at 967k, about 287 requests from now, in the middle of a turn.
 
 A summary drops detail: exact output, what was tried and failed, what the user objected to and why, the state of a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. Nearly every long transcript is mostly finished work, so that alone is no reason to compact.
 
@@ -403,10 +403,21 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   sessions hold less after compaction, lower floors will save more. Run
   `/sparkjoy report` to fit the floors to your own usage, or set them manually
   in [Settings](#settings).
-- Claude Code's built-in compaction stays enabled, so a long turn that fills the
-  window still compacts normally. Where Claude Code's idle compaction is
-  active[^idle], it also compacts idle sessions at 200k tokens or above before
-  sparkjoy checks them.
+- While on, sparkjoy holds off Claude Code's idle compaction[^idle] in a session
+  it checks when idle itself, so the model decides before the cache lapses. On
+  accounts where Claude Code compacts a 1M session from 367k, sparkjoy also
+  holds off its compactions within a turn until 967k, where Claude Code compacts
+  a whole 1M window, so the model decides at turn ends. From there Claude Code
+  still compacts, mid-turn if a turn fills the window. A threshold you set with
+  `/autocompact` stands, and subagents compact as they would without sparkjoy.
+- Claude Code doesn't tell plugins why it compacts, so on those accounts, below
+  967k, sparkjoy also holds off the rare compaction Claude Code needs within a
+  turn, such as the one auto mode asks for when the transcript outgrows its
+  safety check. If tool calls are refused for that check, or Claude Code says
+  the context limit is reached, run `/compact`.
+- On organization accounts such as Team and Enterprise plans, and on some
+  machines with managed settings, Claude Code doesn't let plugins hold off its
+  compaction, so it compacts as it would without sparkjoy.
 - I run sparkjoy without `/autocompact`. If you enable it, keep its threshold
   above sparkjoy's turn-end floor; at or below the floor, Claude Code compacts
   mid-turn whenever the context hits that limit, so the context is always below
@@ -491,6 +502,27 @@ for a rewind point at compaction.
 
 To keep sparkjoy from compacting in similar situations, add guidance to its
 [`instructions`](#settings) setting.
+
+</details>
+
+<details>
+<summary>Does sparkjoy work in subagents?</summary>
+
+No. sparkjoy asks and compacts only in the main conversation, so a subagent
+compacts when its context reaches Claude Code's auto-compact window, as it would
+without sparkjoy.
+
+Claude Code tells plugins when a subagent's turn ends. But the three plugin
+calls sparkjoy is built on reach only the main conversation, so it has no way to
+measure, ask about, or compact a subagent's context. To work in subagents,
+sparkjoy needs Claude Code to let each of those calls name a subagent:
+
+- `$.session.usage()`, to read the subagent's context size;
+- `$.model.fork`, to fork the subagent's conversation for the question;
+- `$.session.compact`, to compact the subagent's conversation.
+
+Until then, a subagent type you define can compact earlier: `autoCompactWindow`
+in its definition (100k tokens or more) lowers the window for that type.
 
 </details>
 

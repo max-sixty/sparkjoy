@@ -21,6 +21,7 @@ import type {
 } from '@earendil-works/pi-ai'
 import {
   convertToLlm,
+  DEFAULT_COMPACTION_SETTINGS,
   type ExtensionAPI,
   type ExtensionContext,
   type ExtensionFactory,
@@ -253,22 +254,31 @@ export function createSparkjoyExtension(
       }
     }
 
+    // The figures for `model`, and where Pi compacts on its own
+    // (`compactsAt`, absent where its automatic compaction is off), by its
+    // compaction settings as Pi resolves them: the model's override, then the
+    // general setting, then Pi's default.
     const resolveFor = (model: Model<Api> | undefined) => {
       const compaction = pi.getSettings().compaction
       const key = model ? `${model.provider}/${model.id}` : undefined
+      const override = key ? compaction?.modelOverrides?.[key] : undefined
       const keepRecent =
-        (key ? compaction?.modelOverrides?.[key]?.keepRecentTokens : undefined) ??
+        override?.keepRecentTokens ??
         compaction?.keepRecentTokens ??
-        20_000
+        DEFAULT_COMPACTION_SETTINGS.keepRecentTokens
+      const reserve =
+        override?.reserveTokens ??
+        compaction?.reserveTokens ??
+        DEFAULT_COMPACTION_SETTINGS.reserveTokens
+      const isAuto = compaction?.enabled ?? DEFAULT_COMPACTION_SETTINGS.enabled
       const defaults: Figures | undefined = model
         ? modelFigures(model, keepRecent)
         : undefined
-      return resolveFigures(
-        readSavedFigures(dataDir),
-        settings,
-        defaults,
-        effectiveWindow(model),
-      )
+      const window = effectiveWindow(model)
+      return {
+        ...resolveFigures(readSavedFigures(dataDir), settings, defaults, window),
+        compactsAt: isAuto ? window - reserve : undefined,
+      }
     }
 
     pi.registerEntryRenderer<{ text?: string }>(ENTRY_TYPE, (entry, _opts, theme) => {
@@ -455,15 +465,17 @@ export function createSparkjoyExtension(
         ctx.isIdle() &&
         ctx.getContextUsage()?.tokens === tokens
       if (now() > due + LATE_MS || !isUntouched()) return
-      const { figures } = resolveFor(model)
+      const { figures, compactsAt } = resolveFor(model)
       const ask: Ask = {
         at: `${thousands(tokens)} tokens, idle ${minutes} minutes`,
         tokens,
+        compactsAt,
         idleMinutes: minutes,
         figures,
       }
       const prompt = question(
         tokens,
+        compactsAt,
         minutes,
         figures,
         settings.instructions,
@@ -486,14 +498,20 @@ export function createSparkjoyExtension(
       const tokens = ctx.getContextUsage()?.tokens ?? contextTokensOf(usage)
       if (tokens == null || tokens <= 0) return
 
-      const { figures } = resolveFor(model)
+      const { figures, compactsAt } = resolveFor(model)
       const wait = idleWaitMs(usage, model, streamBaseOptions())
       let compacted = false
 
       if (tokens >= figures.FLOOR) {
-        const ask: Ask = { at: `${thousands(tokens)} tokens`, tokens, figures }
+        const ask: Ask = {
+          at: `${thousands(tokens)} tokens`,
+          tokens,
+          compactsAt,
+          figures,
+        }
         const prompt = question(
           tokens,
+          compactsAt,
           undefined,
           figures,
           settings.instructions,

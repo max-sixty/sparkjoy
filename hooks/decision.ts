@@ -78,6 +78,11 @@ export const AUTHOR = {
   // my sessions of 18-22 Nov 2026, 0.28% of the requests but the first after
   // a compaction found it lapsed, most of them within the hour it lives.
   READ: 1.11,
+  // The tokens the context gains per request (g), leaving out the first few
+  // requests after a compaction, whose extra reading K counts. The question at
+  // a turn end divides the room left before the harness compacts on its own by
+  // it.
+  G: 1_627,
   // The median requests in a turn.
   TURN_MEDIAN: 9,
 }
@@ -171,6 +176,9 @@ export type Verdict = {
 export type Ask = {
   at: string
   tokens: number
+  // Where the question said the session compacts on its own; absent where its
+  // automatic compaction is off.
+  compactsAt?: number
   idleMinutes?: number
   figures: Figures
 }
@@ -213,14 +221,17 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 
 // The question gives the context's size and what a compaction would save,
 // summed into one figure, the requests it takes to pay for itself, and says
-// keeping only puts the compaction off; then what a summary drops, and which
-// work needs that; then asks the model to weigh the two. Asked of an idle
+// keeping only puts the compaction off, since the harness compacts on its own
+// at `compactsAt`, and about how many requests from now (`own`); then what a
+// summary drops, and which work needs that; then asks the model to weigh the
+// two. Asked of an idle
 // session, it says the prompt cache is about to lapse instead, so keeping
 // costs the cache write that follows, and tells the model to compact even in
 // the middle of a task. An idle line that said to compact unless the next turn
 // continued work needing the detail kept at three of the six `-idle` cases
 // in evals/README.md, in 8 of 18 runs. README.md shows both
-// versions with the figures in `AUTHOR`, for a 500k context with no lean, and
+// versions with the figures in `AUTHOR`, for a 500k context with no lean,
+// Claude Code compacting on its own at 967k, and
 // `$CUSTOM_INSTRUCTIONS` where the user's `instructions` add a paragraph of
 // their own. They change nothing else, so the question keeps its figures and
 // the format the hook parses whatever they say. The user's `lean` changes only
@@ -231,8 +242,10 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // side in its own list. Asked as the fork asks it, at the eval cases in the
 // middle of a task it compacted in all 12 runs. This one keeps there in 16 of
 // 18, and its verdict follows its answer about the detail whatever it says of
-// the context's size (evals/README.md, "Size"), so a long task whose next
-// turns need the detail can keep it until the harness compacts on its own.
+// the context's size, until the harness's own compaction is a few requests
+// away (evals/README.md, "Size"). So a long task whose next turns need the
+// detail keeps it until the harness compacts on its own, and compacts at the
+// turn end before that compaction rather than in the middle of a turn.
 // The fork sends the turn's last request with the turn's reply after it, so
 // the question needn't quote the reply. The answer gives what most likely
 // comes next and whether that needs the transcript's detail before `compact`,
@@ -240,13 +253,14 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // the hook doesn't read").
 export function question(
   tokens: number,
+  compactsAt: number | undefined,
   idleMinutes?: number,
   figures: Figures = AUTHOR,
   instructions = '',
   lean = 0,
   harness = 'Claude Code',
 ) {
-  const { K, P, TURN_MEDIAN } = figures
+  const { K, P, TURN_MEDIAN, G } = figures
   const now = thousands(tokens)
   const isIdle = idleMinutes !== undefined
   const goal = isIdle
@@ -255,7 +269,7 @@ export function question(
   const requests = payback(tokens, figures, lean)
   const situation = isIdle
     ? `Your turn ended ${idleMinutes} minutes ago, and nothing has happened since. The context holds ${now} tokens, and the prompt cache holding it lapses within a few minutes, so the next request will write all but ${thousands(P)} of it to the cache again, against about ${thousands(K - P)} after a compaction.`
-    : `Your turn just ended, with ${now} tokens of context. A compaction would cut it to about ${thousands(K)}, and pays for itself once the session runs ${requests} more requests that need nothing it dropped (a turn runs a median of ${Math.round(TURN_MEDIAN)}). Keeping only puts the compaction off: ${harness} compacts on its own, in the middle of a turn, once the context nears its limit.`
+    : `Your turn just ended, with ${now} tokens of context. A compaction would cut it to about ${thousands(K)}, and pays for itself once the session runs ${requests} more requests that need nothing it dropped (a turn runs a median of ${Math.round(TURN_MEDIAN)}). ${own(tokens, compactsAt, G, harness)}`
   const decide = isIdle
     ? 'Compact: once the cache lapses, keeping makes the next request write the whole context to the cache again, which costs more than recovering what a summary drops, even in the middle of a task.'
     : 'Weigh the saving against what losing that detail would cost the next turns.'
@@ -329,9 +343,10 @@ export function saving(tokens: number, { READ, K }: Figures) {
 // a cache write no dearer than a read, a context after a compaction no larger
 // than the cached system prompt and tools or at least the FLOOR the question
 // is asked from at a turn end, a token held for less than one read or more
-// than a cache write, or a turn of under one request. A floor at a turn end,
-// the report's or the user's, must also lie above the context after a
-// compaction, where a compaction can pay for itself.
+// than a cache write, a turn of under one request, or a request that adds
+// nothing to the context. A floor at a turn end, the report's or the user's,
+// must also lie above the context after a compaction, where a compaction can
+// pay for itself.
 export function resolveFigures(
   saved: Record<string, unknown> | undefined,
   settings: Settings,
@@ -386,7 +401,26 @@ export function resolveFigures(
   take('P', v => v >= 0 && v < figures.K)
   take('READ', v => v >= 1 && v <= figures.WRITE)
   take('TURN_MEDIAN', v => v >= 1)
+  take('G', v => v > 0)
   return { figures, from }
+}
+
+// That keeping only puts the compaction off, since the harness compacts on its
+// own at `compactsAt`, about how many requests from now at G tokens a request;
+// or, where its automatic compaction is off (`compactsAt` undefined), that the
+// session stops once the context fills.
+function own(
+  tokens: number,
+  compactsAt: number | undefined,
+  G: number,
+  harness: string,
+) {
+  if (compactsAt === undefined)
+    return `${harness}'s automatic compaction is off, so once the context fills the window, the session stops until it is compacted.`
+  // Past `compactsAt`, the harness compacts before the next request.
+  const runway = Math.round((compactsAt - tokens) / G)
+  const when = runway > 1 ? `about ${runway} requests from now` : 'at its next request'
+  return `Keeping only puts the compaction off: ${harness} compacts on its own at ${thousands(compactsAt)}, ${when}, in the middle of a turn.`
 }
 
 // Clause added to a verdict line when the judge missed the prompt cache, or "".
@@ -486,7 +520,7 @@ export function formatStatusLines(
   settings: Settings,
   figures: Figures,
   from: Record<'FLOOR' | 'IDLE_FLOOR', Source>,
-  windowLines: string[] = [],
+  sessionLines: string[] = [],
   isWhole = false,
 ): string[] {
   const floor = (name: 'FLOOR' | 'IDLE_FLOOR', set: number | undefined) => {
@@ -514,7 +548,7 @@ export function formatStatusLines(
   return [
     MODES[mode].status(floors),
     ...leanLine,
-    ...windowLines,
+    ...sessionLines,
     instructions
       ? `Its question carries your instructions: "${excerpt}"`
       : 'Its question carries no instructions of yours.',
