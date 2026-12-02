@@ -26,6 +26,12 @@
       "title": "Floor in idle sessions",
       "description": "The context, in tokens, from which sparkjoy asks before an idle session's prompt cache lapses: below 1000000. Unset, it is the floor /sparkjoy report fitted, or 175000."
     },
+    "lean": {
+      "type": "number",
+      "title": "Lean toward compacting",
+      "description": "sparkjoy counts a compaction 2^lean times cheaper in its question at a turn end: 1 counts it at half its cost, -1 at twice its cost, and 0 at its cost. Fractions work too. The floors stay as they are.",
+      "default": 0
+    },
     "instructions": {
       "type": "string",
       "title": "Instructions",

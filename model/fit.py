@@ -65,15 +65,15 @@ DRAWS = 200  # bootstrap resamples of sessions
 FLOOR, IDLE_FLOOR = (
     250_000,
     175_000,
-)  # where sparkjoy asks, at a turn end and in an idle session (hooks/register.ts)
+)  # where sparkjoy asks, at a turn end and in an idle session (hooks/decision.ts)
 ASKS = (FLOOR, IDLE_FLOOR)  # as the arms that model sparkjoy pass to `replay`
 IDLE = {
     3600: 55 * 60,
     300: 4 * 60,
-}  # seconds idle before sparkjoy asks, by cache lifetime (IDLE_MS, hooks/register.ts)
+}  # seconds idle before sparkjoy asks, by cache lifetime (IDLE_MS, hooks/decision.ts)
 # The line sparkjoy writes in the transcript for each verdict (`judge` in hooks/register.ts),
 # under its current name and the one it had before it was published. A question that missed the
-# prompt cache (MISSED there) says how much of its input it read from it, then may say more.
+# prompt cache (MISSED in hooks/decision.ts) says how much of its input it read from it, then may say more.
 VERDICT = re.compile(
     r"(?P<plugin>sparkjoy|compact-when-done): (?:(?P<kind>Compacting|Would compact|Kept|Unreadable verdict|"
     r"No verdict|Dropped the verdict) at (?P<tokens>\d+)k tokens(?:, idle (?P<idle>\d+) minutes)?"
@@ -802,8 +802,8 @@ def measure(S, ttl, c):
 
 # Output tokens of the request that writes a compaction's summary, per character of the summary its
 # transcript logs. That request writes an analysis first, which Claude Code drops, and its text runs
-# about 2.5 characters a token. Measured on 13 such requests, rebuilt at the turn ends of the share
-# eval (evals/cases.json) and sent with Claude Code's summarization prompt, on Opus 5.5: their
+# about 2.5 characters a token. Measured on 13 such requests, rebuilt at the cases of the share eval
+# (evals/cases.json) and sent with Claude Code's summarization prompt, on Opus 5.5: their
 # output over their summaries' characters, 0.40-0.71 among them, 0.49-0.59 as a 90% interval from
 # resampling them. None of them used thinking.
 SUMMARY_TOKENS = 0.54

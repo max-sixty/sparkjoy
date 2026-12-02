@@ -1,0 +1,139 @@
+// Shared Pi-ecosystem helpers built on `@earendil-works/pi-ai`, used by both
+// the `pi-coding-agent` extension (`pi/extension.ts`) and the `pi-durable`
+// extension (`pi/durable.ts`).
+
+import {
+  type Api,
+  type AssistantMessage,
+  getCacheWarmingDelayMs,
+  getPromptCacheTtlMs,
+  type Model,
+  type ModelThinkingLevel,
+  type SimpleStreamOptions,
+  type Usage,
+} from '@earendil-works/pi-ai'
+import {
+  AUTHOR,
+  type CacheUsage,
+  type Figures,
+  IDLE_MS,
+  WINDOW,
+} from '../hooks/decision'
+
+// Default context-size ratios: 25% for turn-end and 17.5% for idle match
+// AUTHOR's 250k / 175k on a 1M window while scaling cleanly to smaller Pi
+// models (e.g. 272k or 500k windows).
+const FLOOR_SHARE = AUTHOR.FLOOR / WINDOW
+const IDLE_FLOOR_SHARE = AUTHOR.IDLE_FLOOR / WINDOW
+
+// Effective context window for a Pi model, falling back to `WINDOW` when the
+// catalog omits or zeroes `contextWindow` so user floors are not rejected.
+export function effectiveWindow(model: Model<Api> | undefined): number {
+  return model && model.contextWindow > 0 ? model.contextWindow : WINDOW
+}
+
+// Derives default cost-model figures for a Pi `Model` from its context window,
+// catalog prices, and configured `keepRecentTokens`. User-configured floors
+// override these through `resolveFigures()`.
+export function modelFigures(
+  model: Model<Api>,
+  keepRecentTokens = 20_000,
+  systemTokens = 4_000,
+): Figures {
+  const window = effectiveWindow(model)
+  const floor =
+    window >= WINDOW ? AUTHOR.FLOOR : Math.max(1, Math.round(window * FLOOR_SHARE))
+  const idleFloor =
+    window >= WINDOW
+      ? AUTHOR.IDLE_FLOOR
+      : Math.max(1, Math.round(window * IDLE_FLOOR_SHARE))
+
+  // Pi keeps a compact system prompt + `keepRecentTokens` verbatim after
+  // compaction; clamp K and P strictly below floor so payback() stays valid.
+  const rawK = Math.min(AUTHOR.K, keepRecentTokens + systemTokens + AUTHOR.SUMMARY)
+  const k = Math.max(1, Math.min(rawK, Math.floor(floor * 0.75)))
+  const p = Math.max(0, Math.min(systemTokens, Math.floor(k * 0.5)))
+
+  const { input, output, cacheRead, cacheWrite } = model.cost
+  const writePrice = cacheWrite > 0 ? cacheWrite : input
+  const write =
+    cacheRead > 0 && writePrice > cacheRead ? writePrice / cacheRead : AUTHOR.WRITE
+  const outputRatio = cacheRead > 0 && output > 0 ? output / cacheRead : AUTHOR.OUTPUT
+
+  return {
+    ...AUTHOR,
+    FLOOR: floor,
+    IDLE_FLOOR: idleFloor,
+    WRITE: write,
+    OUTPUT: outputRatio,
+    K: k,
+    P: p,
+    READ: Math.min(AUTHOR.READ, write),
+  }
+}
+
+// How long to wait before asking an idle session to compact, just before its
+// prompt cache lapses. Prefers Anthropic's explicit 1h/5m cache-write split
+// when present, then falls back to `pi-ai`'s model prompt-cache TTL catalog.
+export function idleWaitMs(
+  usage: Usage | undefined,
+  model: Model<Api>,
+  streamOptions?: SimpleStreamOptions,
+): number | undefined {
+  if (usage) {
+    const write = usage.cacheWrite
+    const hour = usage.cacheWrite1h ?? 0
+    if (write > 0) {
+      if (hour > 0 && hour === write) return IDLE_MS['1h']
+      if (hour === 0 && model.api === 'anthropic-messages') return IDLE_MS['5m']
+      if (hour > 0 && hour < write) return undefined
+    } else if (model.api === 'anthropic-messages' && usage.cacheRead === 0) {
+      // Nothing was written to or read from Anthropic's prompt cache on this
+      // turn, so there is no cache entry about to lapse.
+      return undefined
+    }
+  }
+  const ttlMs = getPromptCacheTtlMs(model, streamOptions)
+  if (ttlMs === undefined || ttlMs < 60_000) return undefined
+  return getCacheWarmingDelayMs(ttlMs)
+}
+
+export function contextTokensOf(usage: Usage | undefined): number | undefined {
+  if (!usage) return undefined
+  const total = usage.input + usage.cacheRead + usage.cacheWrite
+  return total > 0 ? total : undefined
+}
+
+export function cacheUsageOf(usage: Usage): CacheUsage {
+  return {
+    input: usage.input,
+    cacheRead: usage.cacheRead,
+    cacheWrite: usage.cacheWrite,
+  }
+}
+
+export function extractText(message: AssistantMessage): string {
+  return message.content
+    .filter((block): block is { type: 'text'; text: string } => block.type === 'text')
+    .map(block => block.text)
+    .join('')
+}
+
+// Options for a cache-warm side query on the active conversation: preserves
+// the session's `sessionId` (prompt_cache_key / thread routing) and cache
+// retention while setting `disableContinuation: true` so server-side thread
+// state is never overwritten by the judge request.
+export function judgeStreamOptions(
+  base: SimpleStreamOptions | undefined,
+  sessionId: string | undefined,
+  thinkingLevel: ModelThinkingLevel | 'off' | undefined,
+  signal?: AbortSignal,
+): SimpleStreamOptions {
+  return {
+    ...base,
+    ...(sessionId !== undefined ? { sessionId } : {}),
+    disableContinuation: true,
+    ...(signal !== undefined ? { signal } : {}),
+    ...(thinkingLevel && thinkingLevel !== 'off' ? { reasoning: thinkingLevel } : {}),
+  }
+}

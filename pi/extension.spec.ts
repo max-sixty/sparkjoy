@@ -1,0 +1,705 @@
+import { describe, expect, test } from 'bun:test'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type {
+  Api,
+  AssistantMessage,
+  Model,
+  SimpleStreamOptions,
+  TranscriptContext,
+  Usage,
+} from '@earendil-works/pi-ai'
+import { createProvider } from '@earendil-works/pi-ai/models'
+import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
+import {
+  createAgentSession,
+  DefaultResourceLoader,
+  ModelRuntime,
+  SessionManager,
+  SettingsManager,
+} from '@earendil-works/pi-coding-agent'
+import {
+  createSparkjoyExtension,
+  type SparkjoyPiOptions,
+  type SparkjoyPiVerdict,
+} from './extension'
+import { idleWaitMs, modelFigures } from './shared'
+
+type RecordedCall = {
+  context: TranscriptContext
+  options: SimpleStreamOptions | undefined
+}
+
+type ScriptReply = {
+  text: string
+  usage: Partial<Usage>
+  stopReason?: AssistantMessage['stopReason']
+  errorMessage?: string
+}
+
+function makeUsage(partial: Partial<Usage>): Usage {
+  const input = partial.input ?? 0
+  const output = partial.output ?? 20
+  const cacheRead = partial.cacheRead ?? 0
+  const cacheWrite = partial.cacheWrite ?? 0
+  return {
+    input,
+    output,
+    cacheRead,
+    cacheWrite,
+    ...(partial.cacheWrite1h !== undefined
+      ? { cacheWrite1h: partial.cacheWrite1h }
+      : {}),
+    totalTokens: input + output + cacheRead + cacheWrite,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  }
+}
+
+function fakeClock() {
+  let time = 1_700_000_000_000
+  let nextId = 1
+  const pending = new Map<number, { due: number; fn: () => void }>()
+
+  return {
+    now: () => time,
+    setTimer: (fn: () => void, ms: number) => {
+      const id = nextId++
+      pending.set(id, { due: time + ms, fn })
+      return id as unknown as ReturnType<typeof setTimeout>
+    },
+    clearTimer: (id: ReturnType<typeof setTimeout>) => {
+      pending.delete(id as unknown as number)
+    },
+    pendingCount: () => pending.size,
+    async advance(ms: number) {
+      time += ms
+      await this.flush()
+    },
+    async jump(ms: number) {
+      time += ms
+      for (const [id, entry] of Array.from(pending.entries())) {
+        if (entry.due <= time) {
+          pending.delete(id)
+          entry.fn()
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 25))
+    },
+    async flush() {
+      for (let round = 0; round < 10; round++) {
+        let fired = false
+        for (const [id, entry] of Array.from(pending.entries())) {
+          if (entry.due <= time) {
+            pending.delete(id)
+            fired = true
+            entry.fn()
+          }
+        }
+        await new Promise(resolve => setTimeout(resolve, 15))
+        if (!fired) break
+      }
+    },
+  }
+}
+
+async function setupPi({
+  replies,
+  sparkjoy = {},
+  contextWindow = 1_000_000,
+  promptCache,
+  api = 'anthropic-messages',
+  keepRecentTokens = 100,
+}: {
+  replies: ScriptReply[]
+  sparkjoy?: SparkjoyPiOptions
+  contextWindow?: number
+  promptCache?: { short?: number; long?: number }
+  api?: Api
+  keepRecentTokens?: number
+}) {
+  const dir = mkdtempSync(join(tmpdir(), 'sparkjoy-pi-'))
+  const dataDir = join(dir, 'data')
+  const agentDir = join(dir, 'agent')
+  const calls: RecordedCall[] = []
+  const events: SparkjoyPiVerdict[] = []
+  const clock = fakeClock()
+  let replyIndex = 0
+
+  const model: Model<Api> = {
+    id: 'test-model',
+    name: 'Test Model',
+    api,
+    provider: 'test-provider',
+    baseUrl: 'https://example.invalid',
+    reasoning: false,
+    input: ['text'],
+    cost: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8 },
+    contextWindow,
+    maxTokens: 16_000,
+    ...(promptCache ? { promptCache } : {}),
+  }
+
+  const streamFn = (
+    m: Model<Api>,
+    context: TranscriptContext,
+    options?: SimpleStreamOptions,
+  ) => {
+    calls.push({ context, options })
+    const reply = replies[replyIndex++] ?? {
+      text: 'Summary of prior conversation.',
+      usage: { input: 500, output: 50 },
+    }
+    const stream = createAssistantMessageEventStream()
+    const message: AssistantMessage = {
+      role: 'assistant',
+      content: reply.text ? [{ type: 'text', text: reply.text }] : [],
+      api: m.api,
+      provider: m.provider,
+      model: m.id,
+      usage: makeUsage(reply.usage),
+      stopReason: reply.stopReason ?? 'stop',
+      ...(reply.errorMessage ? { errorMessage: reply.errorMessage } : {}),
+      timestamp: clock.now(),
+    }
+    queueMicrotask(() => {
+      if (message.stopReason === 'error' || message.stopReason === 'aborted') {
+        stream.push({ type: 'error', reason: message.stopReason, error: message })
+      } else {
+        stream.push({ type: 'done', reason: 'stop', message })
+      }
+      stream.end()
+    })
+    return stream
+  }
+
+  const provider = createProvider({
+    id: 'test-provider',
+    name: 'Test Provider',
+    baseUrl: 'https://example.invalid',
+    auth: {
+      apiKey: { name: 'test', resolve: async () => ({ auth: { apiKey: 'test' } }) },
+    },
+    models: [model],
+    // Reject raw `stream()` so tests catch any regression back to `complete()`,
+    // which ignores provider-neutral `reasoning` and breaks prompt caching.
+    api: {
+      stream: () => {
+        throw new Error('Expected streamSimple(), not raw stream()')
+      },
+      streamSimple: streamFn,
+    },
+  })
+
+  const modelRuntime = await ModelRuntime.create({
+    modelsPath: null,
+    refreshOnCreate: false,
+  })
+  modelRuntime.registerNativeProvider(provider)
+
+  const sessionManager = SessionManager.inMemory()
+  const settingsManager = SettingsManager.inMemory({
+    compaction: { enabled: false, keepRecentTokens },
+    cacheWarming: 'off',
+  })
+
+  const extension = createSparkjoyExtension({
+    dataDir,
+    allowHeadless: true,
+    now: clock.now,
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer,
+    onEvent: e => events.push(e),
+    ...sparkjoy,
+  })
+
+  const resourceLoader = new DefaultResourceLoader({
+    cwd: dir,
+    agentDir,
+    settingsManager,
+    noExtensions: true,
+    noSkills: true,
+    noPromptTemplates: true,
+    noThemes: true,
+    extensionFactories: [extension],
+  })
+  await resourceLoader.reload()
+
+  const { session } = await createAgentSession({
+    cwd: dir,
+    agentDir,
+    model,
+    thinkingLevel: 'off',
+    modelRuntime,
+    sessionManager,
+    settingsManager,
+    resourceLoader,
+  })
+
+  const cleanup = () => {
+    session.dispose()
+    rmSync(dir, { recursive: true, force: true })
+  }
+
+  return { session, sessionManager, calls, events, clock, dataDir, cleanup }
+}
+
+describe('pi/shared', () => {
+  test('modelFigures scales defaults for smaller windows and derives model cost ratios', () => {
+    const luna: Model<Api> = {
+      id: 'gpt-6-luna',
+      name: 'GPT-6 Luna',
+      api: 'openai-codex-responses',
+      provider: 'openai-codex',
+      baseUrl: 'https://chatgpt.com/backend-api',
+      reasoning: true,
+      input: ['text'],
+      cost: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+      contextWindow: 272_000,
+      maxTokens: 128_000,
+    }
+    const figs = modelFigures(luna, 20_000)
+    expect(figs.FLOOR).toBe(68_000)
+    expect(figs.IDLE_FLOOR).toBe(47_600)
+    expect(figs.WRITE).toBeCloseTo(12.5)
+    expect(figs.OUTPUT).toBeCloseTo(50)
+    expect(figs.K).toBeLessThan(figs.FLOOR)
+    expect(figs.P).toBeLessThan(figs.K)
+  })
+
+  test('idleWaitMs detects Anthropic 1h/5m cache writes and falls back to model TTL', () => {
+    const claude: Model<Api> = {
+      id: 'claude-opus-5-5',
+      name: 'Claude Opus 5.5',
+      api: 'anthropic-messages',
+      provider: 'anthropic',
+      baseUrl: 'https://api.anthropic.com',
+      reasoning: true,
+      input: ['text'],
+      cost: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8 },
+      contextWindow: 1_000_000,
+      maxTokens: 16_000,
+      promptCache: { short: 300, long: 3600 },
+    }
+    expect(
+      idleWaitMs(makeUsage({ cacheWrite: 3_000, cacheWrite1h: 3_000 }), claude),
+    ).toBe(55 * 60_000)
+    expect(idleWaitMs(makeUsage({ cacheWrite: 3_000, cacheWrite1h: 0 }), claude)).toBe(
+      4 * 60_000,
+    )
+    expect(
+      idleWaitMs(makeUsage({ cacheWrite: 3_000, cacheWrite1h: 1_000 }), claude),
+    ).toBeUndefined()
+    // Uncached Anthropic turn (0 write, 0 read) arms no idle timer
+    expect(
+      idleWaitMs(makeUsage({ input: 200_000, cacheWrite: 0, cacheRead: 0 }), claude),
+    ).toBeUndefined()
+  })
+})
+
+describe('pi/extension', () => {
+  test('asks over the cached session projection with sessionId + disableContinuation and compacts', async () => {
+    const ctx = await setupPi({
+      replies: [
+        // Turn 1: below floor (builds prior history before cut point)
+        {
+          text: 'Initial exploration complete with details about module layout and tests.',
+          usage: { input: 5_000, cacheRead: 95_000, cacheWrite: 0 },
+        },
+        // Turn 2: crosses floor -> triggers judge
+        {
+          text: 'Merged the PR and verified all checks are green.',
+          usage: {
+            input: 5_000,
+            cacheRead: 295_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 3_000,
+          },
+        },
+        // Judge call
+        {
+          text: '{"next":"new task","needs_detail":false,"compact":true,"reason":"PR merged"}',
+          usage: { input: 200, cacheRead: 300_000 },
+        },
+        // Compaction summary call
+        {
+          text: '## Goal\nMerged PR.',
+          usage: { input: 10_000, output: 100 },
+        },
+      ],
+    })
+    try {
+      await ctx.session.prompt(
+        'Explore the codebase and summarize the existing architecture. '.repeat(20),
+      )
+      await ctx.clock.flush()
+      await ctx.session.prompt(
+        'Now merge the PR and confirm everything passed cleanly. '.repeat(5),
+      )
+      await ctx.clock.flush()
+
+      // Call 0 = Turn 1, Call 1 = Turn 2, Call 2 = Judge, Call 3 = Compaction summary
+      expect(ctx.calls.length).toBe(4)
+      const turnCall = ctx.calls[1]!
+      const judgeCall = ctx.calls[2]!
+
+      // Judge preserves the exact sessionId, sets disableContinuation, and carries the SystemMessage
+      expect(judgeCall.options?.sessionId).toBe(ctx.sessionManager.getSessionId())
+      expect(judgeCall.options?.disableContinuation).toBe(true)
+      expect(judgeCall.context.messages[0]?.role).toBe('system')
+      expect(judgeCall.context.messages.length).toBeGreaterThan(
+        turnCall.context.messages.length,
+      )
+      const lastJudgeMsg = judgeCall.context.messages.at(-1)!
+      expect(lastJudgeMsg.role).toBe('user')
+      expect(String(lastJudgeMsg.content)).toContain('Pi compacts on its own')
+
+      // Compaction landed in session tree and verdict was logged outside LLM context
+      const branch = ctx.sessionManager.getBranch()
+      expect(branch.some(e => e.type === 'compaction')).toBe(true)
+      expect(branch.some(e => e.type === 'custom' && e.customType === 'sparkjoy')).toBe(
+        true,
+      )
+
+      const verdict = ctx.events.find(e => e.event === 'verdict')
+      expect(verdict?.kind).toBe('Compacting')
+      expect(verdict?.missed).toBe(false)
+      expect(ctx.events.some(e => e.event === 'compaction' && e.phase === 'end')).toBe(
+        true,
+      )
+
+      // JSONL log written to dataDir/log/<sessionId>/
+      const logDir = join(ctx.dataDir, 'log', ctx.sessionManager.getSessionId())
+      const files = readdirSync(logDir)
+      expect(files.length).toBe(1)
+      const lines = readFileSync(join(logDir, files[0]!), 'utf8').trim().split('\n')
+      expect(lines.length).toBe(3) // verdict + compaction start + compaction end
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
+  test('classify mode records verdicts without compacting', async () => {
+    const ctx = await setupPi({
+      sparkjoy: { settings: { mode: 'classify' } },
+      replies: [
+        {
+          text: 'Done.',
+          usage: { input: 5_000, cacheRead: 295_000, cacheWrite: 0 },
+        },
+        {
+          text: '{"compact":true,"reason":"finished"}',
+          usage: { input: 200, cacheRead: 298_000 },
+        },
+      ],
+    })
+    try {
+      await ctx.session.prompt('Run work.')
+      await ctx.clock.flush()
+
+      expect(ctx.calls.length).toBe(2)
+      expect(ctx.sessionManager.getBranch().some(e => e.type === 'compaction')).toBe(
+        false,
+      )
+      expect(ctx.events[0]?.kind).toBe('Would compact')
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
+  test('keeps at turn end, then asks again before cache lapses and compacts', async () => {
+    const ctx = await setupPi({
+      replies: [
+        // Turn 1: below floor
+        {
+          text: 'Initial context gathered.',
+          usage: { input: 5_000, cacheRead: 95_000, cacheWrite: 0 },
+        },
+        // Turn 2: 1h cache write, above floor
+        {
+          text: 'Working on design.',
+          usage: {
+            input: 5_000,
+            cacheRead: 295_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 3_000,
+          },
+        },
+        // Turn-end judge: keep
+        {
+          text: '{"compact":false,"reason":"mid-design"}',
+          usage: { input: 200, cacheRead: 300_000 },
+        },
+        // Idle judge at 55 minutes: compact
+        {
+          text: '{"compact":true,"reason":"cache expiring"}',
+          usage: { input: 200, cacheRead: 300_000 },
+        },
+        // Compaction summary
+        {
+          text: '## Goal\nIdle summary.',
+          usage: { input: 5_000, output: 80 },
+        },
+      ],
+    })
+    try {
+      await ctx.session.prompt('Gather requirements and list every module. '.repeat(30))
+      await ctx.clock.flush()
+      await ctx.session.prompt(
+        'Design discussion covering API boundaries and persistence layout. '.repeat(15),
+      )
+      await ctx.clock.flush()
+
+      expect(ctx.events.map(e => e.kind)).toEqual(['Kept'])
+      expect(ctx.sessionManager.getBranch().some(e => e.type === 'compaction')).toBe(
+        false,
+      )
+
+      // Advance 55 minutes -> idle judge fires and compacts
+      await ctx.clock.advance(55 * 60_000)
+      const verdicts = ctx.events.filter(e => e.event === 'verdict')
+      expect(verdicts.length).toBe(2)
+      expect(verdicts[1]?.kind).toBe('Compacting')
+      expect(verdicts[1]?.idle_minutes).toBe(55)
+      expect(ctx.sessionManager.getBranch().some(e => e.type === 'compaction')).toBe(
+        true,
+      )
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
+  test('flags a prompt-cache miss on turn-end judge call', async () => {
+    const ctx = await setupPi({
+      replies: [
+        {
+          text: 'Reply.',
+          usage: {
+            input: 5_000,
+            cacheRead: 295_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 3_000,
+          },
+        },
+        {
+          text: '{"compact":false,"reason":"keep"}',
+          usage: { input: 270_000, cacheRead: 30_000 },
+        },
+      ],
+    })
+    try {
+      await ctx.session.prompt('Work.')
+      await ctx.clock.flush()
+
+      expect(ctx.events[0]?.missed).toBe(true)
+      expect(ctx.events[0]?.line).toContain(
+        'after missing the prompt cache the turn had just written to',
+      )
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
+  test('off mode asks nothing and late idle wake skips cleanly', async () => {
+    const offCtx = await setupPi({
+      sparkjoy: { settings: { mode: 'off' } },
+      replies: [
+        {
+          text: 'Done.',
+          usage: { input: 5_000, cacheRead: 300_000, cacheWrite: 3_000 },
+        },
+      ],
+    })
+    try {
+      await offCtx.session.prompt('Work.')
+      await offCtx.clock.flush()
+      expect(offCtx.calls.length).toBe(1)
+      expect(offCtx.events.length).toBe(0)
+    } finally {
+      offCtx.cleanup()
+    }
+
+    // Late wake (machine slept past due + LATE_MS) skips idle judge
+    const sleepCtx = await setupPi({
+      replies: [
+        // Below 250k turn-end floor, above 175k idle floor, 5m cache
+        {
+          text: 'Done.',
+          usage: {
+            input: 5_000,
+            cacheRead: 195_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 0,
+          },
+        },
+      ],
+    })
+    try {
+      await sleepCtx.session.prompt('Work.')
+      await sleepCtx.clock.flush()
+      expect(sleepCtx.calls.length).toBe(1)
+
+      // Jump 10 minutes at once (> 4m + 1m LATE_MS)
+      await sleepCtx.clock.jump(10 * 60_000)
+      expect(sleepCtx.calls.length).toBe(1)
+      expect(sleepCtx.events.length).toBe(0)
+    } finally {
+      sleepCtx.cleanup()
+    }
+  })
+
+  test('/sparkjoy command persists mode, floor, lean, and instructions', async () => {
+    const ctx = await setupPi({ replies: [] })
+    try {
+      const cmd = ctx.session.extensionRunner?.getCommand('sparkjoy')
+      expect(cmd).toBeDefined()
+      const fakeCmdCtx = {
+        hasUI: false,
+        model: ctx.session.model,
+        thinkingLevel: ctx.session.thinkingLevel,
+        sessionManager: ctx.sessionManager,
+        modelRegistry: ctx.session.modelRuntime,
+        isIdle: () => true,
+        getContextUsage: () => undefined,
+        compact: () => {},
+        ui: { notify: () => {} },
+      } as never
+
+      await cmd!.handler('classify', fakeCmdCtx)
+      await cmd!.handler('floor 300000', fakeCmdCtx)
+      await cmd!.handler('lean 1', fakeCmdCtx)
+      await cmd!.handler('lean', fakeCmdCtx) // bare `/sparkjoy lean` must not reset to 0
+      await cmd!.handler('instructions Keep while PR is open', fakeCmdCtx)
+
+      const saved = JSON.parse(readFileSync(join(ctx.dataDir, 'settings.json'), 'utf8'))
+      expect(saved).toEqual({
+        mode: 'classify',
+        floor: 300000,
+        lean: 1,
+        instructions: 'Keep while PR is open',
+      })
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
+  test('/sparkjoy off cancels an already-armed idle timer', async () => {
+    const ctx = await setupPi({
+      replies: [
+        // Below 250k turn-end floor, above 175k idle floor, 5m cache -> arms idle timer
+        {
+          text: 'Mid-task reply.',
+          usage: {
+            input: 5_000,
+            cacheRead: 195_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 0,
+          },
+        },
+        // Should never be called once `/sparkjoy off` cancels the timer
+        {
+          text: '{"compact":true,"reason":"should not fire"}',
+          usage: { input: 200, cacheRead: 200_000 },
+        },
+      ],
+    })
+    try {
+      await ctx.session.prompt('Start work.')
+      await ctx.clock.flush()
+      expect(ctx.calls.length).toBe(1)
+      expect(ctx.clock.pendingCount()).toBe(1)
+
+      const cmd = ctx.session.extensionRunner?.getCommand('sparkjoy')
+      expect(cmd).toBeDefined()
+      await cmd!.handler('off', {
+        hasUI: false,
+        model: ctx.session.model,
+        thinkingLevel: ctx.session.thinkingLevel,
+        sessionManager: ctx.sessionManager,
+        modelRegistry: ctx.session.modelRuntime,
+        isIdle: () => true,
+        getContextUsage: () => undefined,
+        compact: () => {},
+        ui: { notify: () => {} },
+      } as never)
+
+      expect(ctx.clock.pendingCount()).toBe(0)
+      await ctx.clock.advance(4 * 60_000)
+      expect(ctx.calls.length).toBe(1)
+      expect(ctx.events.length).toBe(0)
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
+  test('reports compaction error in transcript, arms idle retry, and ignores errored turns', async () => {
+    // 1. Single-turn compaction fails with "Nothing to compact", must still emit
+    //    the error entry (own `session_before_compact` must not bump `changes`)
+    //    and schedule the idle timer.
+    const errCompactCtx = await setupPi({
+      keepRecentTokens: 20_000,
+      replies: [
+        {
+          text: 'Only turn.',
+          usage: {
+            input: 5_000,
+            cacheRead: 295_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 3_000,
+          },
+        },
+        {
+          text: '{"compact":true,"reason":"done"}',
+          usage: { input: 200, cacheRead: 300_000 },
+        },
+        {
+          text: '{"compact":false,"reason":"keep on idle"}',
+          usage: { input: 200, cacheRead: 300_000 },
+        },
+      ],
+    })
+    try {
+      await errCompactCtx.session.prompt('Short turn.')
+      await errCompactCtx.clock.flush()
+
+      const customEntries = errCompactCtx.sessionManager
+        .getBranch()
+        .filter(e => e.type === 'custom' && e.customType === 'sparkjoy')
+      expect(
+        customEntries.some(
+          e =>
+            e.type === 'custom' &&
+            String((e.data as { text?: string })?.text).includes("Didn't compact"),
+        ),
+      ).toBe(true)
+
+      // Idle timer must still be armed after failed compaction
+      await errCompactCtx.clock.advance(55 * 60_000)
+      const verdicts = errCompactCtx.events.filter(e => e.event === 'verdict')
+      expect(verdicts.length).toBe(2)
+      expect(verdicts[1]?.idle_minutes).toBe(55)
+    } finally {
+      errCompactCtx.cleanup()
+    }
+
+    // 2. Turn ending in `stopReason: 'error'` must not trigger a judge call.
+    const failedTurnCtx = await setupPi({
+      replies: [
+        {
+          text: '',
+          stopReason: 'error',
+          errorMessage: 'invalid_request_error: bad input',
+          usage: { input: 5_000, cacheRead: 295_000 },
+        },
+      ],
+    })
+    try {
+      await failedTurnCtx.session.prompt('Trigger error.')
+      await failedTurnCtx.clock.flush()
+      expect(failedTurnCtx.calls.length).toBe(1)
+      expect(failedTurnCtx.events.length).toBe(0)
+    } finally {
+      failedTurnCtx.cleanup()
+    }
+  })
+})
