@@ -318,7 +318,7 @@ describe('pi/extension', () => {
         },
         // Judge call
         {
-          text: '{"next":"new task","needs_detail":false,"compact":true,"reason":"PR merged"}',
+          text: '{"next":"new task","mistake_probability":5,"relevant_share":10,"compact":true,"reason":"PR merged"}',
           usage: { input: 200, cacheRead: 300_000 },
         },
         // Compaction summary call
@@ -352,7 +352,12 @@ describe('pi/extension', () => {
       )
       const lastJudgeMsg = judgeCall.context.messages.at(-1)!
       expect(lastJudgeMsg.role).toBe('user')
-      expect(String(lastJudgeMsg.content)).toContain('Pi compacts on its own')
+      // The question states the rule, and leaves out what only Claude Code
+      // reloads after a compaction.
+      expect(String(lastJudgeMsg.content)).toContain(
+        'our cost model says to compact when `relevant_share + ',
+      )
+      expect(String(lastJudgeMsg.content)).not.toContain('reloads')
 
       // Compaction landed in session tree and verdict was logged outside LLM context
       const branch = ctx.sessionManager.getBranch()
@@ -374,6 +379,13 @@ describe('pi/extension', () => {
       expect(files.length).toBe(1)
       const lines = readFileSync(join(logDir, files[0]!), 'utf8').trim().split('\n')
       expect(lines.length).toBe(3) // verdict + compaction start + compaction end
+      // The verdict's record keeps both estimates and the rule the question stated.
+      const logged = JSON.parse(lines[0]!)
+      expect(logged.answer).toMatchObject({
+        mistake_probability: 5,
+        relevant_share: 10,
+      })
+      expect(logged.rule).toEqual({ C: expect.any(Number), D: expect.any(Number) })
     } finally {
       ctx.cleanup()
     }

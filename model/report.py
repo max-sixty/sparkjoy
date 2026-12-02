@@ -244,8 +244,9 @@ FIGURES = (
     ("K", "context after a compaction", tokens),
     ("P", "system prompt and tools within it", tokens),
     ("SUMMARY", "output of the request that writes the summary", tokens),
-    ("TURN_MEDIAN", "median requests per turn", "{:.0f}".format),
     ("READ", "cached reads a token in the context costs a request", "{:.2f}".format),
+    ("G", "context added per request", "{:,.0f}".format),
+    ("C0", "cached reads a request costs beside its context", tokens),
     ("WRITE", "cached reads a cache write costs", "{:g}".format),
     ("OUTPUT", "cached reads an output token costs", "{:g}".format),
 )
@@ -261,8 +262,9 @@ def figures(p, c, floors=None):
         "K": p.K,
         "P": p.P,
         "SUMMARY": p.N,
-        "TURN_MEDIAN": p.turn_median,
         "READ": p.h,
+        "G": p.g,
+        "C0": fit.terms(p, c)[1],
         "WRITE": c.write,
         "OUTPUT": c.output,
     }

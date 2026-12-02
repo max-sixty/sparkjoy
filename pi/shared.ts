@@ -49,7 +49,8 @@ export function modelFigures(
       : Math.max(1, Math.round(window * IDLE_FLOOR_SHARE))
 
   // Pi keeps a compact system prompt + `keepRecentTokens` verbatim after
-  // compaction; clamp K and P strictly below floor so payback() stays valid.
+  // compaction; clamp K and P strictly below floor, so every context the
+  // question is asked at lies above K.
   const rawK = Math.min(AUTHOR.K, keepRecentTokens + systemTokens + AUTHOR.SUMMARY)
   const k = Math.max(1, Math.min(rawK, Math.floor(floor * 0.75)))
   const p = Math.max(0, Math.min(systemTokens, Math.floor(k * 0.5)))

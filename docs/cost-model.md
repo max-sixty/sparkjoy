@@ -36,6 +36,10 @@ models, adding detail the earlier ones leave out:
   turn end based on the share of context the upcoming work will need to read
   back after compaction, giving the break-even share below which compacting
   pays off.
+- **[The rule at a turn end](#the-rule-at-a-turn-end).** Evaluates a single
+  turn end from two estimates, the share of context the upcoming work will read
+  back and the chance that compacting leads it into a mistake, giving the rule
+  sparkjoy's question states.
 - **[A replay of my sessions](#a-replay-of-my-sessions).** Keeps every logged
   request and moves only the compactions, capturing what the analytical models
   leave out: uneven growth, long turns, cache lapses, and sessions that end.
@@ -575,6 +579,62 @@ right after compaction), which s also counts; removing E from K would raise
 s\*(x) by E / x (4 percentage points at 300k and 2 at 600k). Second, n is
 measured under the reset frequency of these sessions, so a policy that compacts
 more often reduces n and lowers the threshold.
+
+## The rule at a turn end
+
+sparkjoy's question at a turn end asks the model for two estimates about the
+upcoming work: s, the share of the context it might draw on, and p, the chance
+that, compacted now, it makes a substantive mistake because the summary dropped
+something it needed. The question then states the rule below for the turn end's
+context x, and the model decides.
+
+Compacting restarts the session's cycle at k = K + s (x − K): K, plus the share
+s of the rest, read back and written to the cache once. Each compaction in that
+cycle costs F(X), the cache write of the k − K read back, and p L, where L is
+what a substantive mistake costs. Compacting now pays when x lies past the
+threshold X that minimizes that cycle's cost per unit of effectiveness at
+β = 0.5:
+
+```math
+J_k(X) = \frac{g\,\big(F(X) + (w - 1)(k - K) + p\,L\big) + \int_k^X c(t)\,dt}{\int_k^X \eta(t)\,dt}
+```
+
+That threshold rises with p, so compacting pays while p is below the chance at
+which x is the threshold, where, as in [Cost and context](#cost-and-context),
+$`(c(x) + g)/\eta(x) = J_k(x)`$. With nothing read back and no chance of a
+mistake, the rule compacts from X\*(0.5) = 380k, as the cost model does. The
+share s\*(x) above compacts from about 200k in the same case, since it counts
+only the requests to the session's next reset, at β = 0.
+
+No session measures L, so it is fitted to the labels of the cases in
+[the evals](../evals/README.md): given the estimates the model gave at each case
+in three eval runs, the rule matched 33 of the 39 labels for any L from \$7.73
+to \$13.06 at Opus 5.5's prices. sparkjoy uses their geometric mean, \$10.05.
+
+At one context size, the chance below which compacting pays falls nearly in a
+straight line as s rises, so the question states that line, fitted at the turn
+end's size, as `relevant_share + D * mistake_probability < C`, both estimates in
+percentage points. C rises with the context, and D, the weight of a mistake,
+falls:
+
+| Context | C   | D    |
+| ------- | --- | ---- |
+| 400k    | 5   | 2.64 |
+| 500k    | 23  | 1.57 |
+| 600k    | 33  | 1.04 |
+| 700k    | 40  | 0.75 |
+| 800k    | 45  | 0.56 |
+| 900k    | 49  | 0.44 |
+
+Below 385k, compacting doesn't pay at any estimates, and the question states
+`relevant_share < 0`. `bar` and `rule` in `hooks/decision.ts` compute the rule
+from the figures sparkjoy uses, the user's own once `/sparkjoy report` has
+fitted them, and the user's `lean` counts each compaction, its mistake included,
+at 2^−lean of its cost.
+
+As with the share above, relevant_share counts everything the work might draw
+on, the files Claude Code reloads after a compaction included, though the rule
+charges only what is read back beyond those reloads.
 
 ## A replay of my sessions
 

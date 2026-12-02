@@ -15,10 +15,10 @@
 //
 // The judge is the session's model over the whole transcript rather than a
 // small model over the last reply: which parts the work ahead still needs
-// depends on the work, and the fork reads it from cache. The question gives
-// the judge what a compaction would save at the context it holds and what a
-// summary drops, and never names the floor. Its figures are the user's own
-// once `/sparkjoy report` has fitted them. The mod runs only where a person is
+// depends on the work, and the fork reads it from cache. The question asks the
+// judge for two estimates about the work ahead, states the cost model's rule
+// in them at the context it holds, and never names the floor. Its figures are
+// the user's own once `/sparkjoy report` has fitted them. The mod runs only where a person is
 // at the prompt: a `-p` run or an SDK host keeps the engine's own compaction, so
 // no script pays for a judge or finds its conversation changed.
 //
@@ -58,6 +58,7 @@ import {
   MODES,
   question,
   resolveFigures,
+  rule,
   type Settings,
   settingsOf,
   thousands,
@@ -70,9 +71,9 @@ import { checkForUpdate, installOf } from './update'
 // the copy already making it.
 const COMPACTING = { plugin: 'sparkjoy', key: 'compacting' } as const
 
-// The floors sparkjoy asks from and the figures the question's sums use live
-// in `AUTHOR` (hooks/decision.ts), measured on my sessions of 7-15 Nov 2026
-// (docs/cost-model.md). `/sparkjoy report` fits the same figures to the user's
+// The floors sparkjoy asks from and the figures the question's rule takes live
+// in `AUTHOR` (hooks/decision.ts), which says where each comes from.
+// `/sparkjoy report` fits the same figures to the user's
 // own sessions and saves them (`FIGURES`), and sparkjoy uses those instead
 // (`fitted`), falling back figure by figure. A floor the user set in their
 // settings wins over both. Each key is the name model/report.py saves its
@@ -84,8 +85,9 @@ const FIGURES = 'figures.json'
 // compaction the mod starts and ends, in a file a session and a day,
 // `<LOG>/<session>/<day>.jsonl`, the day in UTC. The transcript's line says
 // what a person reads; the record keeps what model/fit.py and the report read
-// back, which that line drops: the context in tokens, the figures the question
-// stated, the model's whole answer and what its fork read. A record's `kind`
+// back, which that line drops: the context in tokens, the figures and the rule
+// the question stated, the model's whole answer with its estimates, and what
+// its fork read. A record's `kind`
 // is the line's word for the verdict, and a verdict without `usage` was
 // reached with no request. `$.fs` writes only whole files, so each record
 // reads its file and writes it back a line longer, one record at a time; a
@@ -244,7 +246,12 @@ async function afterTurn(
       )
     }
     if (tokens < figures.FLOOR) return
-    const ask: Ask = { at: `${thousands(tokens)} tokens`, tokens, figures }
+    const ask: Ask = {
+      at: `${thousands(tokens)} tokens`,
+      tokens,
+      figures,
+      rule: rule(tokens, figures, settings.lean),
+    }
     const prompt = question(
       tokens,
       undefined,
@@ -336,10 +343,13 @@ async function judge(
       tokens: ask.tokens,
       idle_minutes: ask.idleMinutes,
       figures: ask.figures,
+      rule: ask.rule,
       lean,
       usage,
       missed: missed !== '',
-      // The whole answer, `next` and `needs_detail` with what the mod reads.
+      // The whole answer: at a turn end its mistake_probability and
+      // relevant_share, in an idle session `needs_detail`, with `next` and what
+      // the mod reads.
       answer: outcome.verdict,
     })
   }

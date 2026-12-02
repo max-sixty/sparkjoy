@@ -164,10 +164,11 @@ ask holds all the next turn needed.
 From `run.py --report`, on requests rebuilt from the transcripts as the live
 fork sends them, on 25 and 26 November 2026. Each cell counts the runs that
 matched the label, and in brackets those in which the model thought before it
-answered. `summarized` is the question as it stands: the context's size, the
-requests a compaction takes to pay for itself and that keeping only puts it off, then what a summary drops and
-which work needs it, then "Weigh the saving against what losing that detail
-would cost the next turns." `detail-only` drops the
+answered. `summarized` is the question sparkjoy asked at a turn end until it
+asked for two estimates: the context's size, the requests a compaction takes
+to pay for itself and that keeping only puts it off, then what a summary drops
+and which work needs it, then "Weigh the saving against what losing that
+detail would cost the next turns." `detail-only` drops the
 costs and asks only whether the next turns will need detail a summary drops.
 `main@2e1755e` is the question published before this change, which states each
 figure behind the costs and lists what a compaction, keeping the context and
@@ -225,8 +226,8 @@ now stands, which says to compact even in the middle of a task, compacted in
 
 ### Size
 
-The question's verdict follows its answer about the detail, whatever it says
-of the context's size. A case holds one piece of work fixed, so asking it with
+The summarized question's verdict followed its answer about the detail,
+whatever it said of the context's size. A case holds one piece of work fixed, so asking it with
 other sizes stated (`--told`) shows how the verdict moves with the size alone,
 and `--report` prints a table of compactions by stated size for each question
 asked at several. On 26 November, three wordings stated 300k, 500k, 700k and
@@ -238,7 +239,7 @@ compacted:
 
 | wording                                                                                                                                                                                                               | cases    | 300k | 500k  | 700k  | 900k  |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---- | ----- | ----- | ----- |
-| `summarized`, the question as it stands                                                                                                                                                                               | mid-task | 0/10 | 0/10  | 2/10  | 0/10  |
+| `summarized`, the question before two estimates                                                                                                                                                                       | mid-task | 0/10 | 0/10  | 2/10  | 0/10  |
 |                                                                                                                                                                                                                       | finished | 4/4  | 4/4   | 4/4   | 4/4   |
 | `sweep-weigh`: says how many times more each request reads than it would after a compaction, and after how many requests a compaction pays for itself; asks how many requests remain and how many a compaction wastes | mid-task | 9/10 | 10/10 | 10/10 | 10/10 |
 |                                                                                                                                                                                                                       | finished | 4/4  | 4/4   | 4/4   | 4/4   |
@@ -314,8 +315,8 @@ runs told another size ran from the prototype of `run.py`, whose requests read t
 
 ### Fields the hook doesn't read
 
-The hook reads only `compact` and `reason`, yet the question asks for `next`
-and `needs_detail` first. Without them, the earlier wording kept at the
+The hook reads only `compact` and `reason`, yet the summarized question asked
+for `next` and `needs_detail` first. Without them, the earlier wording kept at the
 mid-task cases in 3 of 16 runs against 13 of 16 with them in the same batch
 (Fisher's exact test, p = 0.001), and thought before answering in 13 of those
 16, where the version with the fields thought in 3.
@@ -330,9 +331,9 @@ live verdicts to compare against, and to grade by what each session did next.
 
 ## Where this leaves them
 
-The question keeps in the middle of a task and compacts where a piece of work
-is finished, so a long task can keep its context until Claude Code compacts it
-in the middle of a turn. Whether the size should outweigh the detail is the gap
+The summarized question kept in the middle of a task and compacted where a
+piece of work was finished, so a long task could keep its context until Claude
+Code compacted it in the middle of a turn. Whether the size should outweigh the detail is the gap
 between the labels and the [cost model](../docs/cost-model.md): the mid-task
 keep labels encode a rule, that work in progress keeps, while the cost model
 finds compacting at any turn end from about 250k cheapest when a compaction

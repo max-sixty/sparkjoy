@@ -8,7 +8,8 @@ const USAGE = {
   cache_creation_input_tokens: 0,
   cache_read_input_tokens: 0,
 }
-const COMPACT = '{"compact": true, "reason": "the PR merged"}'
+const COMPACT =
+  '{"mistake_probability": 5, "relevant_share": 10, "compact": true, "reason": "the PR merged"}'
 const KEEP = '{"compact": false, "reason": "mid-debug"}'
 const said = (text: string) => ({ role: 'user' as const, text, toolUses: [] })
 const SUMMARY = { messages: [said('summary')] }
@@ -245,8 +246,8 @@ function engine(
 }
 
 // Figures the report fitted to a user on a five-minute cache, whose
-// context after a compaction is smaller, and whose summary longer, than the
-// author's.
+// context after a compaction is smaller, whose summary is longer, and whose
+// context grows faster, than the author's.
 const FITTED = JSON.stringify({
   WRITE: 25,
   OUTPUT: 100,
@@ -254,15 +255,17 @@ const FITTED = JSON.stringify({
   K: 120_000,
   P: 20_000,
   READ: 1.24,
-  TURN_MEDIAN: 12,
+  G: 2_000,
+  C0: 90_000,
 })
 
-// What the question says at 500k with the author's figures.
-const AUTHORS = [
-  'with 500k tokens of context. A compaction would cut it to about 142k,',
-  'and pays for itself once the session runs 14 more requests that need nothing it dropped',
-  'a turn runs a median of 9)',
-]
+// The rule the question states at 500k with the author's figures, and with
+// FITTED's. With FITTED's but the author's G and C0 it would be
+// `relevant_share + 1.62 * mistake_probability < 39`.
+const AUTHORS =
+  'our cost model says to compact when `relevant_share + 1.57 * mistake_probability < 23`'
+const FITTEDS =
+  'our cost model says to compact when `relevant_share + 1.68 * mistake_probability < 36`'
 
 test('a finished turn compacts with no instructions and no /compact row', async ($, on) => {
   const { begin, forks, compactions, commands, logs, turn } = engine(on)
@@ -296,11 +299,17 @@ test('each verdict and compaction is logged outside the transcript, with what it
     kind: 'Compacting',
     reason: 'the PR merged',
     tokens: 500_000,
-    figures: expect.objectContaining({ FLOOR: 250_000, K: 142_000 }),
+    figures: expect.objectContaining({ FLOOR: 250_000, K: 138_730 }),
+    rule: { C: 23, D: 1.57 },
     lean: 0,
     usage: { ...USAGE, cache_read_input_tokens: 500_000 },
     missed: false,
-    answer: { compact: true, reason: 'the PR merged' },
+    answer: {
+      mistake_probability: 5,
+      relevant_share: 10,
+      compact: true,
+      reason: 'the PR merged',
+    },
   })
   expect(start).toEqual(
     expect.objectContaining({
@@ -317,59 +326,56 @@ test('each verdict and compaction is logged outside the transcript, with what it
   )
 })
 
-test('the question sizes the saving for the context it asks about', async ($, on) => {
+// The rule at each size is the one the evals asked with: at 604,049 tokens,
+// the size of the case leaf-scroll-fix-merged, it is the draft's 34 and 1.05.
+// At 250k compacting never pays, whatever the estimates.
+test('the question states the cost model’s rule at the context it asks about', async ($, on) => {
   const { begin, forks, turn, resize } = engine(on, { verdict: KEEP })
   await begin($)
 
   await turn($, 't1')
-  resize(250_000)
+  resize(604_049)
   await turn($, 't2')
+  resize(250_000)
+  await turn($, 't3')
 
-  // (500k read + 100 × 6.4k output + 39 × (142k − 30k) cache write) over the
-  // 1.11 × (500k − 142k) each later request saves, rounded up.
-  expect(forks[0]).toContain('with 500k tokens of context')
-  expect(forks[0]).toContain('pays for itself once the session runs 14 more requests')
-  expect(forks[1]).toContain('with 250k tokens of context')
-  expect(forks[1]).toContain('pays for itself once the session runs 44 more requests')
+  expect(forks[0]).toContain(`At 500k, for a session that is average`)
+  expect(forks[0]).toContain(AUTHORS)
+  expect(forks[1]).toContain(
+    'At 604k, for a session that is average apart from these two estimates, our cost model says to compact when `relevant_share + 1.05 * mistake_probability < 34`, and to keep otherwise.',
+  )
+  expect(forks[2]).toContain('our cost model says to compact when `relevant_share < 0`')
 })
 
-test('the question states the figures the report fitted to the user’s sessions', async ($, on) => {
+test('the question states the rule the report’s figures give', async ($, on) => {
   const { begin, forks, turn } = engine(on, { verdict: KEEP, saved: FITTED })
   await begin($)
 
   await turn($, 't1')
 
-  expect(forks[0]).toContain('A compaction would cut it to about 120k,')
-  // (500k read + 100 × 8k output + 24 × (120k − 20k) cache write) over the
-  // 1.24 × (500k − 120k) each later request saves, rounded up.
-  expect(forks[0]).toContain('pays for itself once the session runs 8 more requests')
-  expect(forks[0]).toContain('a turn runs a median of 12)')
+  expect(forks[0]).toContain(FITTEDS)
 })
 
-// The requests a compaction at 300k takes to pay for itself at each lean, with
-// the author's figures: (300k read + 100 × 6.4k output + 39 × (142k − 30k)
-// cache write) × 2^-lean over the 1.11 × (300k − 142k) each later request
-// saves, rounded up. That is 31 at its whole cost, as an unset lean (Claude
-// Code's "") leaves it, and 61 at a lean of -1, which counts it at twice its
-// cost, where doubling the rounded 31 would give 62.
-for (const [lean, requests] of [
-  [1, 16],
-  [0.5, 22],
-  [-1, 61],
-  ['', 31],
+// The rule at 500k at each lean, with the author's figures. A lean counts each
+// compaction, its chance of a mistake included, at 2^-lean of its cost, so a
+// positive lean raises the share below which compacting pays and weighs a
+// mistake less. An unset lean (Claude Code's "") states the author's rule.
+for (const [lean, stated] of [
+  [1, 'relevant_share + 1.02 * mistake_probability < 39'],
+  [0.5, 'relevant_share + 1.3 * mistake_probability < 31'],
+  [-1, 'relevant_share + 2.26 * mistake_probability < 5'],
+  ['', 'relevant_share + 1.57 * mistake_probability < 23'],
 ] as const) {
   test(
-    `${lean === '' ? 'an unset lean' : `a lean of ${lean}`} has a compaction at 300k pay for itself in ${requests} requests`,
+    `${lean === '' ? 'an unset lean' : `a lean of ${lean}`} states \`${stated}\` at 500k`,
     { options: { lean } },
     async ($, on) => {
-      const { begin, forks, turn } = engine(on, { verdict: KEEP, tokens: 300_000 })
+      const { begin, forks, turn } = engine(on, { verdict: KEEP })
       await begin($)
 
       await turn($, 't1')
 
-      expect(forks[0]).toContain(
-        `pays for itself once the session runs ${requests} more requests`,
-      )
+      expect(forks[0]).toContain(`our cost model says to compact when \`${stated}\``)
     },
   )
 }
@@ -426,28 +432,32 @@ test('a report saved mid-session counts from the next question', async ($, on) =
   save(FITTED)
   await turn($, 't2')
 
-  for (const text of AUTHORS) expect(forks[0]).toContain(text)
-  expect(forks[1]).toContain('pays for itself once the session runs 8 more requests')
+  expect(forks[0]).toContain(AUTHORS)
+  expect(forks[1]).toContain(FITTEDS)
 })
 
-test('each figure the file lacks, or holds where the sums can’t use it, stays the author’s', async ($, on) => {
+test('each figure the file lacks, or holds where the rule can’t use it, stays the author’s', async ($, on) => {
   // K at the floor, where no compaction asked about at a turn end would pay;
   // P above the author's K; the summary as text; a token held for more than
-  // a cache write; the median turn kept.
+  // a cache write; a request that costs less than nothing beside its
+  // context; the growth per request kept, which alone moves the author's
+  // rule at 500k to this one.
   const saved = JSON.stringify({
     K: 250_000,
     P: 150_000,
     SUMMARY: '8k',
     READ: 100,
-    TURN_MEDIAN: 12,
+    C0: -1,
+    G: 3_000,
   })
   const { begin, forks, turn } = engine(on, { verdict: KEEP, saved })
   await begin($)
 
   await turn($, 't1')
 
-  for (const text of AUTHORS.slice(0, 2)) expect(forks[0]).toContain(text)
-  expect(forks[0]).toContain('a turn runs a median of 12)')
+  expect(forks[0]).toContain(
+    'our cost model says to compact when `relevant_share + 2.29 * mistake_probability < 7`',
+  )
 })
 
 for (const [name, options] of [
@@ -461,7 +471,7 @@ for (const [name, options] of [
 
     await turn($, 't1')
 
-    for (const text of AUTHORS) expect(forks[0]).toContain(text)
+    expect(forks[0]).toContain(AUTHORS)
   })
 }
 
@@ -497,18 +507,18 @@ test(
 
 test(
   'a floor the user set at or below the context after a compaction gives way to the default',
-  { options: { floor: 140_000 } },
+  { options: { floor: 130_000 } },
   async ($, on) => {
     const { begin, forks, turn, type } = engine(on, { verdict: KEEP, tokens: 200_000 })
     await begin($)
 
-    // Below the author's 250k, above the 140k set, which is below the author's
-    // 142k after a compaction.
+    // Below the author's 250k, above the 130k set, which is below the author's
+    // 139k after a compaction.
     await turn($, 't1')
     expect(forks).toEqual([])
     const { text } = await type($, 'sparkjoy')
     expect(text).toContain(
-      'at a turn end from 250k (the default, as your 140k is out of range)',
+      'at a turn end from 250k (the default, as your 130k is out of range)',
     )
   },
 )
@@ -519,12 +529,15 @@ test(
   async ($, on) => {
     // A report that measured K, above the default floor, but fitted no floors.
     const saved = JSON.stringify({ K: 300_000, P: 30_000 })
-    const { begin, forks, turn } = engine(on, { verdict: KEEP, saved })
+    const { begin, forks, turn, records } = engine(on, { verdict: KEEP, saved })
     await begin($)
 
     await turn($, 't1')
 
-    expect(forks[0]).toContain('A compaction would cut it to about 300k,')
+    expect(forks.length).toBe(1)
+    expect(records('1970-01-01')[0].figures).toEqual(
+      expect.objectContaining({ FLOOR: 400_000, K: 300_000 }),
+    )
   },
 )
 
@@ -566,7 +579,9 @@ for (const [name, options] of [
 
       await turn($, 't1')
 
-      expect(forks[0]).toContain('cost the next turns.\n\nAnswer with')
+      expect(forks[0]).toContain(
+        'Then decide, weighing anything else that bears on it.\n\nAnswer with',
+      )
     },
   )
 }
@@ -974,9 +989,9 @@ test('a session left idle is asked again before its prompt cache lapses', async 
   await clock.settle()
   expect(forks.length).toBe(1)
   expect(forks[0]).toContain(
-    'the next request will write all but 30k of it to the cache again, against about 112k after a compaction',
+    'the next request will write all but 33k of it to the cache again, against about 105k after a compaction',
   )
-  expect(forks[0]).not.toContain('pays for itself')
+  expect(forks[0]).not.toContain('mistake_probability')
   expect(compactions).toEqual([''])
   expect(logs).toEqual(['Compacting at 200k tokens, idle 55 minutes: the PR merged'])
 })

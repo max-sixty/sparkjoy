@@ -227,10 +227,14 @@ back a verdict and a one-line reason in about 100 tokens. Claude Code sends the
 fork to the same model running the session, so the conversation never goes to
 another model or external service.
 
-The prompt asks whether the next turns are likely to need details a summary
-would drop (such as failed attempts or a design still taking shape), and tells
-the model how many requests a compaction will take to pay for itself at the
-current context size.
+At a turn end, the prompt asks the model for two estimates about the next work:
+the share of the context it might draw on, and the chance that, after a
+compaction, it makes a substantive mistake because the summary dropped something
+it needed (such as failed attempts or a design still taking shape). It states
+the [cost model's rule](docs/cost-model.md#the-rule-at-a-turn-end) for those
+estimates at the current context size, and leaves the decision to the model,
+which can depart from the rule when, for example, the user is waiting or the
+task is about to finish.
 
 ### The prompt
 
@@ -240,29 +244,44 @@ current context size.
 <!-- Generated from question() in hooks/decision.ts, at a turn end, by docs/embed.py; edit that function. -->
 
 ````
-Decide whether to compact this session now. This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
+This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
+Your turn just ended, with 500k tokens of context.
 
-Your turn just ended, with 500k tokens of context. A compaction would cut it to about 142k, and pays for itself once the session runs 14 more requests that need nothing it dropped (a turn runs a median of 9). Keeping only puts the compaction off: Claude Code compacts on its own, in the middle of a turn, once the context nears its limit.
+The goal of this request is to make the right decision on whether to compact the session now.
+Compacting replaces the conversation with a model-generated summary of about 5k tokens.
+It also keeps your last reply, with the few messages before it, word for word, so a next step written there survives.
+The system prompt and tools stay cached. On top of the summary, Claude Code reloads the instruction files, the skills used so far and up to five recently read or edited files, all written to the cache again.
 
-A summary drops detail: exact output, what was tried and failed, what the user objected to and why, the state of a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. Nearly every long transcript is mostly finished work, so that alone is no reason to compact.
+**The two most important estimates are about the work ahead:**
 
-Weigh the saving against what losing that detail would cost the next turns.
+- **mistake_probability**: the probability, as a percentage, that, compacted now, the work makes a substantive mistake because the summary dropped something it needed: a wrong edit or result, a missed decision or constraint, or heading in the wrong direction, beyond simply re-reading a file or checking git. The more complicated the work, the more the summary loses: exact output, what was tried and failed, what the user objected to and why, a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. So it runs higher midway through complicated work, and lower when the work is near its end or has just reached a clean break.
+- **relevant_share**: the percentage of this context that might possibly be helpful for the work ahead: the instructions, files, output and conversation it could draw on. After compacting, later requests stop reading the parts of this context that the work ahead won't use, but whatever it does use, such as files, skills or what was said earlier in the transcript, has to be read back once and written to the cache again. Generally models underweigh the chance of context being helpful, so lean toward counting it as helpful if there's a foreseeable case where it could be.
+
+At 500k, for a session that is average apart from these two estimates, our cost model says to compact when `relevant_share + 1.57 * mistake_probability < 23`, and to keep otherwise.
+
+Here are some other qualitative factors to weigh, which could cause you to deviate from that threshold:
+
+- *Against compacting: it takes about a minute.* Weigh that if the user is waiting on the next turn.
+- *Against compacting: if the current task is about to finish, wait.* Compacting once it finishes means the summary only has to cover finished work.
+
+Then decide, weighing anything else that bears on it.
 
 The user added these instructions for this decision:
 $CUSTOM_INSTRUCTIONS
 
-Answer with nothing but one JSON object that matches this schema, filling its fields in the order listed:
+Answer with nothing but one JSON object that matches this schema:
 
 ```json
 {
   "type": "object",
   "properties": {
     "next": {"type": "string", "description": "what most likely comes next, in a few words"},
-    "needs_detail": {"type": "boolean", "description": "whether the next turns will need detail a summary drops"},
+    "mistake_probability": {"type": "integer", "minimum": 0, "maximum": 100, "description": "the probability of such a mistake, as a percentage"},
+    "relevant_share": {"type": "integer", "minimum": 0, "maximum": 100, "description": "the percentage of this context that might possibly be helpful for the work ahead"},
     "compact": {"type": "boolean", "description": "whether to compact now"},
     "reason": {"type": "string", "description": "one short line saying why"}
   },
-  "required": ["next", "needs_detail", "compact", "reason"],
+  "required": ["next", "mistake_probability", "relevant_share", "compact", "reason"],
   "additionalProperties": false
 }
 ```
@@ -280,7 +299,7 @@ Answer with nothing but one JSON object that matches this schema, filling its fi
 ````
 Decide whether to compact this session now, before its prompt cache lapses. This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
 
-Your turn ended 55 minutes ago, and nothing has happened since. The context holds 500k tokens, and the prompt cache holding it lapses within a few minutes, so the next request will write all but 30k of it to the cache again, against about 112k after a compaction.
+Your turn ended 55 minutes ago, and nothing has happened since. The context holds 500k tokens, and the prompt cache holding it lapses within a few minutes, so the next request will write all but 33k of it to the cache again, against about 105k after a compaction.
 
 A summary drops detail: exact output, what was tried and failed, what the user objected to and why, the state of a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. Nearly every long transcript is mostly finished work, so that alone is no reason to compact.
 
@@ -319,8 +338,10 @@ Running `/sparkjoy report` fits these parameters to your own sessions.
 
 Each case is labeled from what the session did next. Every eval run rebuilds
 the exact forked request sparkjoy would have sent at that point from the
-session's records, using the prompts above (turn-end runs from November 25–26,
-2026; idle runs from November 30)[^evals]:
+session's records. The idle runs, from November 30, used the idle prompt above;
+the turn-end runs, from November 25–26, 2026, used the turn-end prompt before
+the one above, which stated the requests a compaction takes to pay for
+itself[^evals]:
 
 | Cases                                                                                | Context   | Label   | Matching runs |
 | ------------------------------------------------------------------------------------ | --------- | ------- | ------------- |
@@ -337,19 +358,19 @@ since they record what the session did next rather than what it needed
 ([Where this leaves them](evals/README.md#where-this-leaves-them)).
 
 An earlier prompt version that itemized every figure behind the costs compacted
-in all 12 mid-task runs. Dropping that breakdown gets the model to keep context
-mid-task, though its verdict then tracks its judgment about needed detail
+in all 12 mid-task runs. Dropping that breakdown got the model to keep context
+mid-task, though its verdict then tracked its judgment about needed detail
 regardless of the stated context size. Across three prompt wordings, telling the
 model the context was 300k, 500k, 700k, or 900k never shifted a case's verdict
 in step with size, and across five wordings the model kept context in all 16
 runs at two moments whose context really held 853k and 928k tokens
 ([Size](evals/README.md#size)).
 
-Although the hook only reads `compact` and `reason`, the schema asks for `next`
-and `needs_detail` first because without them the model rarely keeps context. On
-mid-task cases, an earlier wording kept context in 13 of 16 runs with those two
-fields versus 3 of 16 without them (p = 0.001). Adding them costs about 20
-output tokens per check.
+Although the hook only reads `compact` and `reason`, that prompt's schema asked
+for `next` and `needs_detail` first because without them the model rarely kept
+context. On mid-task cases, an earlier wording kept context in 13 of 16 runs
+with those two fields versus 3 of 16 without them (p = 0.001). Adding them cost
+about 20 output tokens per check.
 
 </details>
 
@@ -575,6 +596,10 @@ models, adding detail the earlier ones leave out:
   turn end based on the share of context the upcoming work will need to read
   back after compaction, giving the break-even share below which compacting
   pays off.
+- **[The rule at a turn end](docs/cost-model.md#the-rule-at-a-turn-end).** Evaluates a single
+  turn end from two estimates, the share of context the upcoming work will read
+  back and the chance that compacting leads it into a mistake, giving the rule
+  sparkjoy's question states.
 - **[A replay of my sessions](docs/cost-model.md#a-replay-of-my-sessions).** Keeps every logged
   request and moves only the compactions, capturing what the analytical models
   leave out: uneven growth, long turns, cache lapses, and sessions that end.
@@ -1088,6 +1113,60 @@ right after compaction), which s also counts; removing E from K would raise
 s\*(x) by E / x (4 percentage points at 300k and 2 at 600k). Second, n is
 measured under the reset frequency of these sessions, so a policy that compacts
 more often reduces n and lowers the threshold.
+
+## The rule at a turn end
+
+sparkjoy's question at a turn end asks the model for two estimates about the
+upcoming work: s, the share of the context it might draw on, and p, the chance
+that, compacted now, it makes a substantive mistake because the summary dropped
+something it needed. The question then states the rule below for the turn end's
+context x, and the model decides.
+
+Compacting restarts the session's cycle at k = K + s (x − K): K, plus the share
+s of the rest, read back and written to the cache once. Each compaction in that
+cycle costs F(X), the cache write of the k − K read back, and p L, where L is
+what a substantive mistake costs. Compacting now pays when x lies past the
+threshold X that minimizes that cycle's cost per unit of effectiveness at
+β = 0.5:
+
+$`\displaystyle J_k(X) = \frac{g\,\big(F(X) + (w - 1)(k - K) + p\,L\big) + \int_k^X c(t)\,dt}{\int_k^X \eta(t)\,dt}`$
+
+That threshold rises with p, so compacting pays while p is below the chance at
+which x is the threshold, where, as in [Cost and context](docs/cost-model.md#cost-and-context),
+$`(c(x) + g)/\eta(x) = J_k(x)`$. With nothing read back and no chance of a
+mistake, the rule compacts from X\*(0.5) = 380k, as the cost model does. The
+share s\*(x) above compacts from about 200k in the same case, since it counts
+only the requests to the session's next reset, at β = 0.
+
+No session measures L, so it is fitted to the labels of the cases in
+[the evals](evals/README.md): given the estimates the model gave at each case
+in three eval runs, the rule matched 33 of the 39 labels for any L from \$7.73
+to \$13.06 at Opus 5.5's prices. sparkjoy uses their geometric mean, \$10.05.
+
+At one context size, the chance below which compacting pays falls nearly in a
+straight line as s rises, so the question states that line, fitted at the turn
+end's size, as `relevant_share + D * mistake_probability < C`, both estimates in
+percentage points. C rises with the context, and D, the weight of a mistake,
+falls:
+
+| Context | C   | D    |
+| ------- | --- | ---- |
+| 400k    | 5   | 2.64 |
+| 500k    | 23  | 1.57 |
+| 600k    | 33  | 1.04 |
+| 700k    | 40  | 0.75 |
+| 800k    | 45  | 0.56 |
+| 900k    | 49  | 0.44 |
+
+Below 385k, compacting doesn't pay at any estimates, and the question states
+`relevant_share < 0`. `bar` and `rule` in `hooks/decision.ts` compute the rule
+from the figures sparkjoy uses, the user's own once `/sparkjoy report` has
+fitted them, and the user's `lean` counts each compaction, its mistake included,
+at 2^−lean of its cost.
+
+As with the share above, relevant_share counts everything the work might draw
+on, the files Claude Code reloads after a compaction included, though the rule
+charges only what is read back beyond those reloads.
 
 ## A replay of my sessions
 

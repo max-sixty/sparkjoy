@@ -39,6 +39,7 @@ import {
   resolveFigures,
   type Settings,
   settingsOf,
+  type Verdict,
 } from '../hooks/decision'
 import {
   cacheUsageOf,
@@ -63,6 +64,8 @@ export type SparkjoyVerdictRecord = {
   cacheWrite?: number
   input?: number
   output?: number
+  // The model's whole answer, with its estimates at a turn end.
+  answer?: Verdict
 }
 
 export type SparkjoyDocState = {
@@ -134,6 +137,7 @@ type EvaluatedJudge = {
   missed: boolean
   usage?: Usage
   modelKey?: string
+  answer?: Verdict
 }
 
 async function scheduleCompaction(
@@ -324,6 +328,7 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
     missed: missedClause !== '',
     usage,
     modelKey: `${answer.provider}/${answer.model}`,
+    answer: outcome.verdict,
   }
 }
 
@@ -358,6 +363,7 @@ function buildVerdictRecord(
           output: usage.output,
         }
       : {}),
+    ...(evaluated.answer ? { answer: evaluated.answer } : {}),
   }
 }
 

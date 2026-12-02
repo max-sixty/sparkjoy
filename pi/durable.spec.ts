@@ -220,7 +220,7 @@ describe('pi/durable', () => {
         },
         // Judge call
         {
-          text: '{"next":"start new feature","needs_detail":false,"compact":true,"reason":"migration finished"}',
+          text: '{"next":"start new feature","mistake_probability":5,"relevant_share":10,"compact":true,"reason":"migration finished"}',
           usage: { input: 200, cacheRead: 300_000 },
         },
         // Compaction summary
@@ -265,6 +265,10 @@ describe('pi/durable', () => {
       const doc = await harness.snapshot(SparkjoyDoc, root.id, BACKGROUND_CONTEXT)
       expect(doc?.verdicts.length).toBe(1)
       expect(doc?.verdicts[0]?.compactionTaskId).toBeDefined()
+      expect(doc?.verdicts[0]?.answer).toMatchObject({
+        mistake_probability: 5,
+        relevant_share: 10,
+      })
 
       // Judge usage is recorded in the conversation's UsageDoc (`pi.usage`)
       const usageDoc = await harness.snapshot(UsageDoc, root.id, BACKGROUND_CONTEXT)

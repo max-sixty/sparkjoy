@@ -39,6 +39,7 @@ import {
   MODES,
   question,
   resolveFigures,
+  rule,
   type Settings,
   settingsOf,
   thousands,
@@ -380,6 +381,7 @@ export function createSparkjoyExtension(
           tokens: ask.tokens,
           idle_minutes: ask.idleMinutes,
           figures: ask.figures,
+          rule: ask.rule,
           lean: settings.lean,
           usage,
           missed: missed !== '',
@@ -491,7 +493,12 @@ export function createSparkjoyExtension(
       let compacted = false
 
       if (tokens >= figures.FLOOR) {
-        const ask: Ask = { at: `${thousands(tokens)} tokens`, tokens, figures }
+        const ask: Ask = {
+          at: `${thousands(tokens)} tokens`,
+          tokens,
+          figures,
+          rule: rule(tokens, figures, settings.lean),
+        }
         const prompt = question(
           tokens,
           undefined,
