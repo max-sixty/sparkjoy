@@ -172,12 +172,11 @@ export const LATE_MS = 60_000
 // The turn's reply and the question come after it, and are never cached.
 export const MISSED = 0.1
 
-// The model's answer. Before `compact` it gives what most likely comes next
-// and, at a turn end, its two estimates (`question`), or in an idle session
-// whether the next turns need the detail a summary drops. The hook acts on
-// `compact` alone, and the log keeps the whole answer.
 export type Verdict = {
   next?: string
+  // At a turn end the model's two estimates (`question`), and in an idle
+  // session whether the next turns need the detail a summary drops. The hook
+  // acts on `compact` alone, and the log keeps the whole answer.
   mistake_probability?: number
   relevant_share?: number
   needs_detail?: boolean
