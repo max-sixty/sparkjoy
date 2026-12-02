@@ -18,6 +18,7 @@ import type {
   Model,
   SimpleStreamOptions,
   Transport,
+  Usage,
 } from '@earendil-works/pi-ai'
 import {
   convertToLlm,
@@ -38,11 +39,13 @@ import {
   type Mode,
   MODES,
   question,
+  questionAndRule,
   resolveFigures,
-  rule,
+  type Rule,
   type Settings,
   settingsOf,
   thousands,
+  type Verdict,
 } from '../hooks/decision'
 import {
   cacheUsageOf,
@@ -66,6 +69,9 @@ export interface SparkjoyPiVerdict {
   phase?: 'start' | 'end'
   error?: string
   line?: string
+  // At a turn end, the rule the question stated; and the model's whole answer.
+  rule?: Rule
+  answer?: Verdict
 }
 
 export interface SparkjoyPiOptions {
@@ -254,7 +260,9 @@ export function createSparkjoyExtension(
       }
     }
 
-    const resolveFor = (model: Model<Api> | undefined) => {
+    // The figures for `model`, priced for a request like the turn's that
+    // reported `usage`, where there is one.
+    const resolveFor = (model: Model<Api> | undefined, usage?: Usage) => {
       const compaction = pi.getSettings().compaction
       const key = model ? `${model.provider}/${model.id}` : undefined
       const keepRecent =
@@ -262,7 +270,7 @@ export function createSparkjoyExtension(
         compaction?.keepRecentTokens ??
         20_000
       const defaults: Figures | undefined = model
-        ? modelFigures(model, keepRecent)
+        ? modelFigures(model, keepRecent, usage)
         : undefined
       return resolveFigures(
         readSavedFigures(dataDir),
@@ -488,18 +496,12 @@ export function createSparkjoyExtension(
       const tokens = ctx.getContextUsage()?.tokens ?? contextTokensOf(usage)
       if (tokens == null || tokens <= 0) return
 
-      const { figures } = resolveFor(model)
+      const { figures } = resolveFor(model, usage)
       const wait = idleWaitMs(usage, model, streamBaseOptions())
       let compacted = false
 
       if (tokens >= figures.FLOOR) {
-        const ask: Ask = {
-          at: `${thousands(tokens)} tokens`,
-          tokens,
-          figures,
-          rule: rule(tokens, figures, settings.lean),
-        }
-        const prompt = question(
+        const { prompt, rule } = questionAndRule(
           tokens,
           undefined,
           figures,
@@ -507,6 +509,7 @@ export function createSparkjoyExtension(
           settings.lean,
           'Pi',
         )
+        const ask: Ask = { at: `${thousands(tokens)} tokens`, tokens, figures, rule }
         const miss: Miss = usage.cacheWrite > 0 ? 'bug' : 'plain'
         compacted = await askJudge(ctx, model, isCurrent, ask, prompt, miss)
       }

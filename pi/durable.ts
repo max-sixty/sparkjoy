@@ -35,8 +35,9 @@ import {
   LATE_MS,
   type Miss,
   missing,
-  question,
+  questionAndRule,
   resolveFigures,
+  type Rule,
   type Settings,
   settingsOf,
   type Verdict,
@@ -64,7 +65,9 @@ export type SparkjoyVerdictRecord = {
   cacheWrite?: number
   input?: number
   output?: number
-  // The model's whole answer, with its estimates at a turn end.
+  // At a turn end, the rule the question stated; and the model's whole
+  // answer, with its estimates there.
+  rule?: Rule
   answer?: Verdict
 }
 
@@ -137,6 +140,7 @@ type EvaluatedJudge = {
   missed: boolean
   usage?: Usage
   modelKey?: string
+  rule?: Rule
   answer?: Verdict
 }
 
@@ -245,13 +249,14 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
   tokens: number,
   idleMinutes: number | undefined,
   miss: Miss,
+  turnUsage?: Usage,
 ): Promise<EvaluatedJudge> {
   const { conversationId } = runtime
   const agent = await runtime.agent(context)
   const ref = agent.model!
   const model = runtime.models.getModel(ref.provider, ref.modelId)!
   const keepRecent = await resolveCompactionKeepRecent(runtime, context)
-  const defaults = modelFigures(model, keepRecent)
+  const defaults = modelFigures(model, keepRecent, turnUsage)
   const { figures } = resolveFigures(
     undefined,
     settings,
@@ -259,7 +264,7 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
     effectiveWindow(model),
   )
 
-  const prompt = question(
+  const { prompt, rule } = questionAndRule(
     tokens,
     idleMinutes,
     figures,
@@ -328,6 +333,7 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
     missed: missedClause !== '',
     usage,
     modelKey: `${answer.provider}/${answer.model}`,
+    rule,
     answer: outcome.verdict,
   }
 }
@@ -363,6 +369,7 @@ function buildVerdictRecord(
           output: usage.output,
         }
       : {}),
+    ...(evaluated.rule ? { rule: evaluated.rule } : {}),
     ...(evaluated.answer ? { answer: evaluated.answer } : {}),
   }
 }
@@ -597,7 +604,7 @@ export function createSparkjoyDurableExtension(
 
         const anchorEntryId = tailEntryId
         const keepRecent = await resolveCompactionKeepRecent(runtime, context)
-        const defaults = modelFigures(model, keepRecent)
+        const defaults = modelFigures(model, keepRecent, usage)
         const { figures } = resolveFigures(
           undefined,
           settings,
@@ -616,6 +623,7 @@ export function createSparkjoyDurableExtension(
             tokens,
             undefined,
             miss,
+            usage,
           )
         }
 

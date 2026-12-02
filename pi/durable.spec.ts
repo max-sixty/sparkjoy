@@ -269,6 +269,10 @@ describe('pi/durable', () => {
         mistake_probability: 5,
         relevant_share: 10,
       })
+      expect(doc?.verdicts[0]?.rule).toEqual({
+        C: expect.any(Number),
+        D: expect.any(Number),
+      })
 
       // Judge usage is recorded in the conversation's UsageDoc (`pi.usage`)
       const usageDoc = await harness.snapshot(UsageDoc, root.id, BACKGROUND_CONTEXT)

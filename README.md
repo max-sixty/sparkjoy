@@ -338,39 +338,30 @@ Running `/sparkjoy report` fits these parameters to your own sessions.
 
 Each case is labeled from what the session did next. Every eval run rebuilds
 the exact forked request sparkjoy would have sent at that point from the
-session's records. The idle runs, from November 30, used the idle prompt above
-with earlier figures (30k and 112k in place of 33k and 105k); the turn-end runs,
-from November 25–26, 2026, used the turn-end prompt before the one above, which
-stated the requests a compaction takes to pay for itself[^evals]:
+session's records, using the prompts above (runs from December 2,
+2026)[^evals]:
 
 | Cases                                                                                | Context   | Label   | Matching runs |
 | ------------------------------------------------------------------------------------ | --------- | ------- | ------------- |
-| Six that finished a piece of work                                                    | 294k–739k | compact | 24 of 24      |
-| One that paused to ask a question containing everything the next turn needed         | 479k      | compact | 4 of 4        |
-| Three in the middle of a task                                                        | 519k–569k | keep    | 16 of 18      |
-| One in the middle of a task, 112k short of Claude Code's compaction limit            | 853k      | compact | 0 of 2        |
+| Six that finished a piece of work                                                    | 294k–739k | compact | 14 of 18      |
+| One that paused to ask a question containing everything the next turn needed         | 479k      | compact | 3 of 3        |
+| Three in the middle of a task                                                        | 519k–569k | keep    | 9 of 9        |
+| Two close calls, one mid-investigation and one just after a merge                    | 360k–366k | keep    | 6 of 6        |
+| One in the middle of a task, 112k short of Claude Code's compaction limit            | 853k      | compact | 3 of 3        |
 | Seven idle for 55 minutes (the six cases labeled keep, plus one after a task landed) | 210k–569k | compact | 21 of 21      |
 
 Because sparkjoy only checks turn ends starting at 250k tokens, the table leaves
-out a natural break at 210k labeled keep. Two keep cases added on November 30
-(at 360k and 366k) don't have turn-end runs yet. Some labels are also uncertain,
-since they record what the session did next rather than what it needed
+out a natural break at 210k labeled keep. At the one at 294k, the rule says
+compacting doesn't pay at any estimates, so the model keeps against its label.
+Some labels are also uncertain, since they record what the session did next
+rather than what it needed
 ([Where this leaves them](evals/README.md#where-this-leaves-them)).
 
-An earlier prompt version that itemized every figure behind the costs compacted
-in all 12 mid-task runs. Dropping that breakdown got the model to keep context
-mid-task, though its verdict then tracked its judgment about needed detail
-regardless of the stated context size. Across three prompt wordings, telling the
-model the context was 300k, 500k, 700k, or 900k never shifted a case's verdict
-in step with size, and across five wordings the model kept context in all 16
-runs at two moments whose context really held 853k and 928k tokens
-([Size](evals/README.md#size)).
-
-Although the hook only reads `compact` and `reason`, that prompt's schema asked
-for `next` and `needs_detail` first because without them the model rarely kept
-context. On mid-task cases, an earlier wording kept context in 13 of 16 runs
-with those two fields versus 3 of 16 without them (p = 0.001). Adding them cost
-about 20 output tokens per check.
+Earlier prompts, which stated what a compaction costs, left the verdict to the
+model's sense of whether the next turns needed the detail: telling the model the
+context was 300k, 500k, 700k or 900k never shifted a case's verdict in step with
+size, and it kept at 853k ([Size](evals/README.md#size)). Stating the rule for
+the model's own estimates, the prompt above compacts there.
 
 </details>
 
@@ -1139,9 +1130,13 @@ share s\*(x) above compacts from about 200k in the same case, since it counts
 only the requests to the session's next reset, at β = 0.
 
 No session measures L, so it is fitted to the labels of the cases in
-[the evals](evals/README.md): given the estimates the model gave at each case
-in three eval runs, the rule matched 33 of the 39 labels for any L from \$7.73
-to \$13.06 at Opus 5.5's prices. sparkjoy uses their geometric mean, \$10.05.
+[the evals](evals/README.md): given three sets of the model's estimates at
+13 cases, the rule matched 33 of the 39 labels for any L from \$7.73 to \$13.06
+at Opus 5.5's prices. sparkjoy uses their geometric mean, \$10.05. The 13 labels
+were those before 30 November, which dropped one of the cases, relabelled the
+294k natural break compact and added two keeps. L is priced in cached reads, as
+every cost here is, so on a model with cheaper reads a mistake costs fewer
+dollars, as does the rework it stands for.
 
 At one context size, the chance below which compacting pays falls nearly in a
 straight line as s rises, so the question states that line, fitted at the turn

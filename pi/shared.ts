@@ -5,6 +5,7 @@
 import {
   type Api,
   type AssistantMessage,
+  calculateCost,
   getCacheWarmingDelayMs,
   getPromptCacheTtlMs,
   type Model,
@@ -33,11 +34,13 @@ export function effectiveWindow(model: Model<Api> | undefined): number {
 }
 
 // Derives default cost-model figures for a Pi `Model` from its context window,
-// catalog prices, and configured `keepRecentTokens`. User-configured floors
-// override these through `resolveFigures()`.
+// its prices for a request like the turn's that reported `usage` (`prices`),
+// and configured `keepRecentTokens`. User-configured floors override these
+// through `resolveFigures()`.
 export function modelFigures(
   model: Model<Api>,
   keepRecentTokens = 20_000,
+  usage?: Usage,
   systemTokens = 4_000,
 ): Figures {
   const window = effectiveWindow(model)
@@ -55,23 +58,47 @@ export function modelFigures(
   const k = Math.max(1, Math.min(rawK, Math.floor(floor * 0.75)))
   const p = Math.max(0, Math.min(systemTokens, Math.floor(k * 0.5)))
 
-  const { input, output, cacheRead, cacheWrite } = model.cost
-  const writePrice = cacheWrite > 0 ? cacheWrite : input
-  const write =
-    cacheRead > 0 && writePrice > cacheRead ? writePrice / cacheRead : AUTHOR.WRITE
-  const outputRatio = cacheRead > 0 && output > 0 ? output / cacheRead : AUTHOR.OUTPUT
-  const inputRatio = cacheRead > 0 && input > 0 ? input / cacheRead : AUTHOR.INPUT
-
+  const priced = prices(model, usage)
   return {
     ...AUTHOR,
+    ...priced,
     FLOOR: floor,
     IDLE_FLOOR: idleFloor,
-    INPUT: inputRatio,
-    WRITE: write,
-    OUTPUT: outputRatio,
     K: k,
     P: p,
-    READ: Math.min(AUTHOR.READ, write),
+    READ: Math.min(AUTHOR.READ, priced?.WRITE ?? AUTHOR.WRITE),
+  }
+}
+
+// What an uncached input token, a cache write and an output token cost in
+// cached reads, as pi-ai's `calculateCost` prices them for a request the size
+// of the turn's that reported `usage`: at the model's price tier for that
+// size, and a write at the hour's price where the turn's writes lasted an
+// hour. A model that prices no cache write is charged its input price for one,
+// as pi-ai's cache warming does. A model that prices no cache read, or no
+// usage, leaves the author's prices.
+function prices(model: Model<Api>, usage: Usage | undefined) {
+  const tokens = contextTokensOf(usage)
+  if (tokens === undefined) return undefined
+  // A thousand of each kind but cached reads, which make up the rest of the
+  // request's size, so `calculateCost` picks the tier for that size.
+  const each = 1_000
+  const cacheRead = Math.max(each, tokens - 2 * each)
+  const cost = calculateCost(model, {
+    input: each,
+    output: each,
+    cacheRead,
+    cacheWrite: each,
+    cacheWrite1h: (usage?.cacheWrite1h ?? 0) > 0 ? each : 0,
+    totalTokens: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  })
+  const read = cost.cacheRead / cacheRead
+  if (!(read > 0)) return undefined
+  return {
+    INPUT: cost.input / each / read,
+    WRITE: (cost.cacheWrite > 0 ? cost.cacheWrite : cost.input) / each / read,
+    OUTPUT: cost.output / each / read,
   }
 }
 

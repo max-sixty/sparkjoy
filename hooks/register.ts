@@ -58,8 +58,8 @@ import {
   missing as missingCache,
   MODES,
   question,
+  questionAndRule,
   resolveFigures,
-  rule,
   type Settings,
   settingsOf,
   thousands,
@@ -247,19 +247,14 @@ async function afterTurn(
       )
     }
     if (tokens < figures.FLOOR) return
-    const ask: Ask = {
-      at: `${thousands(tokens)} tokens`,
-      tokens,
-      figures,
-      rule: rule(tokens, figures, settings.lean),
-    }
-    const prompt = question(
+    const { prompt, rule } = questionAndRule(
       tokens,
       undefined,
       figures,
       settings.instructions,
       settings.lean,
     )
+    const ask: Ask = { at: `${thousands(tokens)} tokens`, tokens, figures, rule }
     // A turn that wrote to the cache left it seconds old, so a question that
     // misses it had a prompt that differed from the turn's, which is a bug. A
     // turn that wrote nothing left nothing to read.

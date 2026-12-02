@@ -607,9 +607,13 @@ share s\*(x) above compacts from about 200k in the same case, since it counts
 only the requests to the session's next reset, at β = 0.
 
 No session measures L, so it is fitted to the labels of the cases in
-[the evals](../evals/README.md): given the estimates the model gave at each case
-in three eval runs, the rule matched 33 of the 39 labels for any L from \$7.73
-to \$13.06 at Opus 5.5's prices. sparkjoy uses their geometric mean, \$10.05.
+[the evals](../evals/README.md): given three sets of the model's estimates at
+13 cases, the rule matched 33 of the 39 labels for any L from \$7.73 to \$13.06
+at Opus 5.5's prices. sparkjoy uses their geometric mean, \$10.05. The 13 labels
+were those before 30 November, which dropped one of the cases, relabelled the
+294k natural break compact and added two keeps. L is priced in cached reads, as
+every cost here is, so on a model with cheaper reads a mistake costs fewer
+dollars, as does the rework it stands for.
 
 At one context size, the chance below which compacting pays falls nearly in a
 straight line as s rises, so the question states that line, fitted at the turn

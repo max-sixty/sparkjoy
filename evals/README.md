@@ -162,13 +162,43 @@ ask holds all the next turn needed.
 ## Results
 
 From `run.py --report`, on requests rebuilt from the transcripts as the live
-fork sends them, on 25 and 26 November 2026. Each cell counts the runs that
-matched the label, and in brackets those in which the model thought before it
-answered. `summarized` is the question sparkjoy asked at a turn end until it
-asked for two estimates: the context's size, the requests a compaction takes
-to pay for itself and that keeping only puts it off, then what a summary drops
-and which work needs it, then "Weigh the saving against what losing that
-detail would cost the next turns." `detail-only` drops the
+fork sends them, three runs at each case on 2 December 2026. Each cell counts
+the runs that matched the label, and in brackets those in which the model
+thought before it answered. `two estimates` is the question as it stands, and
+`payback` the one it replaced: the `summarized` question below, with the cost
+model's figures of 30 November, under which a compaction takes one to three
+more requests to pay for itself.
+
+| case                         | context   | expected | two estimates     | payback           |
+| ---------------------------- | --------- | -------- | ----------------- | ----------------- |
+| leaf-scaling-closeout        | 739k      | compact  | 3/3 (0 thought)   | 3/3 (0 thought)   |
+| leaf-hover-closeout          | 735k      | compact  | 3/3 (0 thought)   | 3/3 (0 thought)   |
+| leaf-followups-merged        | 641k      | compact  | 3/3 (0 thought)   | 3/3 (0 thought)   |
+| leaf-scroll-fix-merged       | 604k      | compact  | 3/3 (0 thought)   | 3/3 (0 thought)   |
+| worktrunk-release-tagged     | 479k      | compact  | 2/3 (0 thought)   | 3/3 (0 thought)   |
+| leaf-menu-build-wait         | 853k      | compact  | 3/3 (0 thought)   | 0/3 (0 thought)   |
+| leaf-send-hover-fix          | 569k      | keep     | 3/3 (0 thought)   | 3/3 (0 thought)   |
+| leaf-menu-design             | 550k      | keep     | 3/3 (0 thought)   | 3/3 (0 thought)   |
+| tend-eval-rerun-wait         | 519k      | keep     | 3/3 (2 thought)   | 2/3 (0 thought)   |
+| leaf-step-choices-explain    | 366k      | keep     | 3/3 (3 thought)   | 0/3 (0 thought)   |
+| sparkjoy-replay-gap-analysis | 360k      | keep     | 3/3 (3 thought)   | 3/3 (3 thought)   |
+| leaf-save-icon-merge-ask     | 479k      | compact  | 3/3 (0 thought)   | 3/3 (0 thought)   |
+| leaf-data-attrs-merged       | 294k      | compact  | 0/3 (0 thought)   | 3/3 (0 thought)   |
+| worktrunk-repairs-merged     | 210k      | keep     | not asked         | not asked         |
+| the seven `-idle` cases      | 210k–569k | compact  | 21/21 (3 thought) | 21/21 (4 thought) |
+
+At the 13 turn-end cases, `two estimates` matched the label in 35 of 39 runs,
+and by the majority of its runs at 12 cases; `payback` in 32 of 39, at 11.
+`two estimates` keeps at leaf-data-attrs-merged, since below about 385k its
+rule says compacting doesn't pay at any estimates, and compacts at 853k, where
+`payback` keeps. `payback` compacts at leaf-step-choices-explain.
+
+### The summarized question, 25 and 26 November
+
+`summarized` states the context's size, the requests a compaction takes to pay
+for itself and that keeping only puts it off, then what a summary drops and
+which work needs it, then "Weigh the saving against what losing that detail
+would cost the next turns." `detail-only` drops the
 costs and asks only whether the next turns will need detail a summary drops.
 `main@2e1755e` is the question published before this change, which states each
 figure behind the costs and lists what a compaction, keeping the context and
@@ -191,8 +221,8 @@ lost detail each cost.
 | leaf-ui-fixes-idle (idle) | 289k    | compact  | 4/4 (0 thought) | 4/4 (0 thought) | 4/4 (0 thought) |
 
 In all, `summarized` matched the label in 48 of 52 runs, `detail-only` in 44 of
-44 and `main@2e1755e` in 32 of 44. The two new keeps have no runs of these
-questions yet.
+44 and `main@2e1755e` in 32 of 44. The two keeps added on 30 November have no
+runs in this batch.
 
 The published question compacted at the three mid-task cases from 519k to
 569k in all 12 runs, without thinking. The summarized question kept there in
@@ -315,11 +345,9 @@ runs told another size ran from the prototype of `run.py`, whose requests read t
 
 ### Fields the hook doesn't read
 
-The hook reads only `compact` and `reason`, yet the summarized question asked
-for `next` and `needs_detail` first. Without them, the earlier wording kept at the
-mid-task cases in 3 of 16 runs against 13 of 16 with them in the same batch
-(Fisher's exact test, p = 0.001), and thought before answering in 13 of those
-16, where the version with the fields thought in 3.
+The hook reads only `compact` and `reason`. Before them the question asks for
+`next` and, at a turn end, the two estimates its rule takes, or in an idle
+session `needs_detail`.
 
 ## Against the live plugin
 
@@ -377,7 +405,8 @@ The question (`SHARE` in `share.py`) asks only for "the percentage of this
 context that might possibly be helpful for the work ahead", stating the size
 the plugin states, and adds that models generally underweigh the chance of
 context being helpful, so to lean toward counting it. The plugin's question
-asks for no share yet, so this one belongs to the eval. A run at a case in
+asks for the same share, as `relevant_share`, beside the chance of a mistake;
+this eval checks the share alone against what the work went on to use. A run at a case in
 `cases.json` sends the request rebuilt from its transcript, thinking and all,
 as the live fork sends it; elsewhere it sends the published one.
 

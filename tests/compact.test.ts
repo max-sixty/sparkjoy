@@ -347,6 +347,26 @@ test('the question states the cost model’s rule at the context it asks about',
   expect(forks[2]).toContain('our cost model says to compact when `relevant_share < 0`')
 })
 
+// The rule's ends with the author's figures. Compacting first pays at some
+// estimates between 385,000 and 385,100 tokens; the draft's search over
+// thresholds 100 tokens apart put that at 385,001. Just short of Claude Code's
+// own compaction at 965k the rule is the model's line, where the draft's
+// search ran out of thresholds and stated `relevant_share < 0`.
+for (const [tokens, stated] of [
+  [385_000, 'relevant_share < 0'],
+  [385_100, 'relevant_share + 4.95 * mistake_probability < 3'],
+  [964_950, 'relevant_share + 0.39 * mistake_probability < 51'],
+] as const) {
+  test(`at ${tokens} tokens the question states \`${stated}\``, async ($, on) => {
+    const { begin, forks, turn } = engine(on, { verdict: KEEP, tokens })
+    await begin($)
+
+    await turn($, 't1')
+
+    expect(forks[0]).toContain(`our cost model says to compact when \`${stated}\``)
+  })
+}
+
 test('the question states the rule the report’s figures give', async ($, on) => {
   const { begin, forks, turn } = engine(on, { verdict: KEEP, saved: FITTED })
   await begin($)

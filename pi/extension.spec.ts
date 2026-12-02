@@ -258,13 +258,52 @@ describe('pi/shared', () => {
       contextWindow: 272_000,
       maxTokens: 128_000,
     }
-    const figs = modelFigures(luna, 20_000)
+    // A turn at 150k that wrote to the cache for five minutes.
+    const turn = (tokens: number, cacheWrite1h = 0) => ({
+      input: 0,
+      output: 0,
+      cacheRead: tokens - 1_000,
+      cacheWrite: 1_000,
+      cacheWrite1h,
+      totalTokens: tokens,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    })
+    const figs = modelFigures(luna, 20_000, turn(150_000))
     expect(figs.FLOOR).toBe(68_000)
     expect(figs.IDLE_FLOOR).toBe(47_600)
+    expect(figs.INPUT).toBeCloseTo(10)
     expect(figs.WRITE).toBeCloseTo(12.5)
     expect(figs.OUTPUT).toBeCloseTo(50)
     expect(figs.K).toBeLessThan(figs.FLOOR)
     expect(figs.P).toBeLessThan(figs.K)
+
+    // pi-ai's own prices: a one-hour write at twice the input price, and the
+    // tier for the request's size.
+    const sonnet: Model<Api> = {
+      ...luna,
+      id: 'claude-sonnet-4-5',
+      api: 'anthropic-messages',
+      provider: 'anthropic',
+      cost: {
+        input: 3,
+        output: 15,
+        cacheRead: 0.3,
+        cacheWrite: 3.75,
+        tiers: [
+          {
+            inputTokensAbove: 200_000,
+            input: 6,
+            output: 22.5,
+            cacheRead: 0.6,
+            cacheWrite: 7.5,
+          },
+        ],
+      },
+      contextWindow: 1_000_000,
+    }
+    expect(modelFigures(sonnet, 20_000, turn(180_000, 1_000)).WRITE).toBeCloseTo(20)
+    expect(modelFigures(sonnet, 20_000, turn(180_000)).WRITE).toBeCloseTo(12.5)
+    expect(modelFigures(sonnet, 20_000, turn(300_000)).OUTPUT).toBeCloseTo(37.5)
   })
 
   test('idleWaitMs detects Anthropic 1h/5m cache writes and falls back to model TTL', () => {
@@ -368,6 +407,7 @@ describe('pi/extension', () => {
 
       const verdict = ctx.events.find(e => e.event === 'verdict')
       expect(verdict?.kind).toBe('Compacting')
+      expect(verdict?.rule).toEqual({ C: expect.any(Number), D: expect.any(Number) })
       expect(verdict?.missed).toBe(false)
       expect(ctx.events.some(e => e.event === 'compaction' && e.phase === 'end')).toBe(
         true,

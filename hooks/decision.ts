@@ -269,13 +269,27 @@ export function question(
   lean = 0,
   harness = 'Claude Code',
 ) {
+  return questionAndRule(tokens, idleMinutes, figures, instructions, lean, harness)
+    .prompt
+}
+
+// The question, and at a turn end the rule it states, which the harnesses
+// record with the verdict.
+export function questionAndRule(
+  tokens: number,
+  idleMinutes: number | undefined,
+  figures: Figures,
+  instructions: string,
+  lean: number,
+  harness = 'Claude Code',
+): { prompt: string; rule?: Rule } {
   const now = thousands(tokens)
   const added = instructions
     ? `\n\nThe user added these instructions for this decision:\n${instructions}`
     : ''
   if (idleMinutes !== undefined) {
     const { K, P } = figures
-    return `Decide whether to compact this session now, before its prompt cache lapses. This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
+    const prompt = `Decide whether to compact this session now, before its prompt cache lapses. This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
 
 Your turn ended ${idleMinutes} minutes ago, and nothing has happened since. The context holds ${now} tokens, and the prompt cache holding it lapses within a few minutes, so the next request will write all but ${thousands(P)} of it to the cache again, against about ${thousands(K - P)} after a compaction.
 
@@ -298,12 +312,14 @@ Answer with nothing but one JSON object that matches this schema, filling its fi
   "additionalProperties": false
 }
 \`\`\``
+    return { prompt }
   }
+  const stated = rule(tokens, figures, lean)
   const reloads =
     harness === 'Claude Code'
       ? ' On top of the summary, Claude Code reloads the instruction files, the skills used so far and up to five recently read or edited files, all written to the cache again.'
       : ''
-  return `This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
+  const prompt = `This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
 Your turn just ended, with ${now} tokens of context.
 
 The goal of this request is to make the right decision on whether to compact the session now.
@@ -316,7 +332,7 @@ The system prompt and tools stay cached.${reloads}
 - **mistake_probability**: the probability, as a percentage, that, compacted now, the work makes a substantive mistake because the summary dropped something it needed: a wrong edit or result, a missed decision or constraint, or heading in the wrong direction, beyond simply re-reading a file or checking git. The more complicated the work, the more the summary loses: exact output, what was tried and failed, what the user objected to and why, a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. So it runs higher midway through complicated work, and lower when the work is near its end or has just reached a clean break.
 - **relevant_share**: the percentage of this context that might possibly be helpful for the work ahead: the instructions, files, output and conversation it could draw on. After compacting, later requests stop reading the parts of this context that the work ahead won't use, but whatever it does use, such as files, skills or what was said earlier in the transcript, has to be read back once and written to the cache again. Generally models underweigh the chance of context being helpful, so lean toward counting it as helpful if there's a foreseeable case where it could be.
 
-At ${now}, for a session that is average apart from these two estimates, our cost model says to compact when \`${formula(rule(tokens, figures, lean))}\`, and to keep otherwise.
+At ${now}, for a session that is average apart from these two estimates, our cost model says to compact when \`${formula(stated)}\`, and to keep otherwise.
 
 Here are some other qualitative factors to weigh, which could cause you to deviate from that threshold:
 
@@ -341,6 +357,7 @@ Answer with nothing but one JSON object that matches this schema:
   "additionalProperties": false
 }
 \`\`\``
+  return { prompt, rule: stated }
 }
 
 // The chance of a mistake, as a share, below which compacting at `tokens`
@@ -354,25 +371,45 @@ Answer with nothing but one JSON object that matches this schema:
 // cost. Below the harness's own compaction, a threshold past it changes no
 // decision, so the rule needs no bound there.
 export function bar(tokens: number, share: number, figures: Figures, lean: number) {
-  const { K, P, READ, INPUT, WRITE, OUTPUT, SUMMARY, G, OUT, IN, MISTAKE } = figures
+  const { K, READ, WRITE, G, MISTAKE } = figures
+  const { c0, F0 } = terms(figures)
   const x = tokens
   const k = K + share * (x - K)
-  // c0, what a request costs beside the context it holds: its output, its
-  // uncached input and the cache write of the g tokens it adds, less what READ
-  // already charges for P and those g after a lapse (`terms()` in
-  // model/fit.py).
-  const c0 = OUTPUT * OUT + INPUT * IN + (WRITE - 1) * G - (READ - 1) * (P + G)
   // J_k multiplies each compaction's cost by g, and the lean scales that by
   // 2^-lean.
   const g = G * leaned(lean)
-  // F0 + (w - 1)(k - K): what a compaction costs beside the context it reads.
-  const fixed = OUTPUT * SUMMARY + (WRITE - 1) * (k - P)
+  // What a compaction costs beside the context it reads.
+  const fixed = F0 + (WRITE - 1) * (k - K)
   // ∫ₖˣ c(t) dt.
   const held = (READ * (x ** 2 - k ** 2)) / 2 + c0 * (x - k)
   // ∫ₖˣ η(t) dt / η(x).
   const effectiveness = (x ** 1.5 - k ** 1.5) / (1.5 * x ** 0.5)
   const mistake = ((g + READ * x + c0) * effectiveness - held) / g - x - fixed
   return Math.min(1, Math.max(0, mistake / MISTAKE))
+}
+
+// c0, what a request costs beside the context it holds: its output, its
+// uncached input and the cache write of the g tokens it adds, less what READ
+// already charges for P and those g after a lapse. F0, what a compaction costs
+// beside the context it reads: its output, and the requests after it writing
+// K but P to the cache. Both in cached reads, as `terms()` in model/fit.py
+// works them out, which tests/test_decision.py checks.
+export function terms({
+  K,
+  P,
+  READ,
+  INPUT,
+  WRITE,
+  OUTPUT,
+  SUMMARY,
+  G,
+  OUT,
+  IN,
+}: Figures) {
+  return {
+    c0: OUTPUT * OUT + INPUT * IN + (WRITE - 1) * G - (READ - 1) * (P + G),
+    F0: OUTPUT * SUMMARY + (WRITE - 1) * (K - P),
+  }
 }
 
 // The rule the question states at `tokens`: compact when relevant_share + D *
@@ -383,25 +420,38 @@ export function bar(tokens: number, share: number, figures: Figures, lean: numbe
 // the line at the turn end's size. It is fitted by least squares to the bar at
 // relevant_share from 0 to 100 in steps of 2.5, where the bar lies between 0.5
 // and 99.5 points, and at the first share where it falls to 0.5 or below, then
-// turned round, with C rounded to the point and D to two places.
+// turned round, with C rounded to the point and D to two places. The bar is
+// zero by relevant_share 100, where compacting would restart the cycle at the
+// context it compacts, and where it is 0.5 or below from relevant_share 0 on,
+// compacting never pays and the rule is relevant_share < 0.
 //
-// The bar is zero at relevant_share 100, where compacting would restart the
-// cycle at the context it compacts. Where it is 0.5 or below from
-// relevant_share 0 on, compacting never pays, and the rule is relevant_share <
-// 0. Where it stays at 99.5 or above until it falls to zero, compacting pays
-// whatever the chance of a mistake, and the rule is relevant_share < the share
-// at which it falls.
+// A strong lean can hold the bar at 100 until it falls to zero within a step
+// or two, and a line through the one or two steps inside that fall would cross
+// 100 far below the shares where compacting pays whatever the chance. So where
+// the bar reaches 99.5 and fewer than two steps fall between 0.5 and 99.5, the
+// fit samples the fall in 40 steps from the last share at 99.5 or above to the
+// first at 0.5 or below, both ends included.
 export type Rule = { C: number; D: number }
 
 export function rule(tokens: number, figures: Figures, lean = 0): Rule {
-  const points = Array.from({ length: 41 }, (_, i) => {
-    const s = 2.5 * i
-    return { s, b: 100 * bar(tokens, s / 100, figures, lean) }
-  })
-  // Found by relevant_share 100 at the latest.
-  const zero = points.find(p => p.b <= 0.5)!
-  const fit = points.filter(p => (p.b > 0.5 && p.b < 99.5) || p === zero)
-  if (fit.length < 2) return { C: zero.s, D: 0 }
+  const at = (s: number) => ({ s, b: 100 * bar(tokens, s / 100, figures, lean) })
+  const steps = (from: number, to: number) =>
+    Array.from({ length: 41 }, (_, i) => at(from + ((to - from) * i) / 40))
+  const inside = (p: { b: number }) => p.b > 0.5 && p.b < 99.5
+  const ends = (points: { s: number; b: number }[]) => {
+    // Found by relevant_share 100 at the latest.
+    const zero = points.find(p => p.b <= 0.5)!
+    return { zero, top: points.findLast(p => p.b >= 99.5 && p.s < zero.s) }
+  }
+  const grid = steps(0, 100)
+  const { zero, top } = ends(grid)
+  let fit = grid.filter(p => inside(p) || p === zero)
+  if (top && fit.length < 3) {
+    const fall = steps(top.s, zero.s)
+    const end = ends(fall)
+    fit = fall.filter(p => inside(p) || p === end.zero || p === end.top)
+  }
+  if (fit.length < 2) return { C: 0, D: 0 }
   const mean = (f: (p: { s: number; b: number }) => number) =>
     fit.reduce((sum, p) => sum + f(p), 0) / fit.length
   const s = mean(p => p.s)

@@ -15,9 +15,9 @@ SPARKJOY_DATA="${CLAUDE_PLUGIN_DATA}" uv run --script --locked "${CLAUDE_PLUGIN_
 ```
 
 With `--figures` it also saves the floors sparkjoy asks from and the figures its
-question states, such as the context after a compaction and the requests in a
-turn, fitted to the same sessions, to `figures.json` in sparkjoy's data folder,
-where it also reads sparkjoy's log. From the next turn end, the plugin uses them
+question's rule takes, such as the context after a compaction and the tokens a
+request adds, fitted to the same sessions, to `figures.json` in sparkjoy's data
+folder, where it also reads sparkjoy's log. From the next turn end, the plugin uses them
 in place of its defaults, except for a floor the user set in sparkjoy's
 settings.
 
