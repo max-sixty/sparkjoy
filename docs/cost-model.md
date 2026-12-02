@@ -534,7 +534,7 @@ threshold).
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | How widely β varies across work            | Not measured. Continuing the same task once from a compaction and once from the full context, then comparing pairs, would measure it.                                                                                                        |
 | Share of mid-task turn ends, and u at each | My sessions' compactions lost 2.3% of context on average, but nothing separates mid-task turn ends from finished ones. The same paired runs would measure u for each.                                                                        |
-| Extra loss of a mid-turn compaction (Δu)   | Not measured: only 1 of my sessions' 478 compactions happened mid-turn, and no paired runs compare one with a compaction at the next turn end. At β = 0.5, sparkjoy gets more work per dollar than the 400K default once Δu passes 2% to 5%. |
+| Extra loss of a mid-turn compaction (Δu)   | Not measured: only 1 of my sessions' 478 compactions happened mid-turn. At β = 0.5, sparkjoy gets more work per dollar than the 400K default once Δu passes 2% to 5%. |
 | How often the classifier is right          | Not measured. Grading sparkjoy's verdicts against what happened next (such as whether post-compaction turns re-read dropped files) would measure it.                                                                                         |
 
 ## The share at a turn end
