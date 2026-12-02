@@ -380,13 +380,14 @@ test('the question states the rule the report’s figures give', async ($, on) =
 // compaction, its chance of a mistake included, at 2^-lean of its cost, so a
 // positive lean raises the share below which compacting pays and weighs a
 // mistake less. At a lean of 20 compacting pays whatever the chance of a
-// mistake, unless the work needs all of the context. An unset lean (Claude
-// Code's "") states the author's rule.
+// mistake, unless the work needs all of the context, and a lean past 20 counts
+// as 20. An unset lean (Claude Code's "") states the author's rule.
 for (const [lean, stated] of [
   [1, 'relevant_share + 1.02 * mistake_probability < 39'],
   [0.5, 'relevant_share + 1.3 * mistake_probability < 31'],
   [-1, 'relevant_share + 2.26 * mistake_probability < 5'],
   [20, 'relevant_share < 100'],
+  [60, 'relevant_share < 100'],
   ['', 'relevant_share + 1.57 * mistake_probability < 23'],
 ] as const) {
   test(

@@ -378,13 +378,13 @@ the model's own estimates, the prompt above compacts there.
 /sparkjoy            show the current mode, floors, and any lean
 ```
 
-| Setting        | Default                     | What it controls                                                                                                                  |
-| -------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `mode`         | `on`                        | `on`, `classify`, or `off`, matching the commands above                                                                           |
-| `floor`        | fitted by report, else 250k | Minimum context (in tokens) before sparkjoy checks at a turn end                                                                  |
-| `idle_floor`   | fitted by report, else 175k | Minimum context (in tokens) before sparkjoy checks an idle session                                                                |
-| `lean`         | `0`                         | Divides the compaction cost used in the turn-end prompt by 2^lean (so `1` halves it and `-1` doubles it), without changing floors |
-| `instructions` | none                        | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                |
+| Setting        | Default                     | What it controls                                                                                                                                  |
+| -------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`         | `on`                        | `on`, `classify`, or `off`, matching the commands above                                                                                           |
+| `floor`        | fitted by report, else 250k | Minimum context (in tokens) before sparkjoy checks at a turn end                                                                                  |
+| `idle_floor`   | fitted by report, else 175k | Minimum context (in tokens) before sparkjoy checks an idle session                                                                                |
+| `lean`         | `0`                         | Divides the compaction cost used in the turn-end prompt by 2^lean (so `1` halves it and `-1` doubles it), from -20 to 20, without changing floors |
+| `instructions` | none                        | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                                |
 
 These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 

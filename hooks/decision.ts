@@ -219,6 +219,11 @@ export type CacheUsage = {
   cacheWrite: number
 }
 
+// A lean is held within LEAN either way. At 20 a compaction counts at a
+// millionth of its cost, and the rule already says to compact unless the work
+// needs all of the context; far past it the rule's sums lose their precision.
+export const LEAN = 20
+
 export function settingsOf(options: Record<string, unknown> = {}): Settings {
   const number = (value: unknown) =>
     typeof value === 'number' && Number.isFinite(value) ? value : undefined
@@ -226,7 +231,7 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
     mode: options.mode === 'classify' || options.mode === 'off' ? options.mode : 'on',
     floor: number(options.floor),
     idleFloor: number(options.idle_floor ?? options.idleFloor),
-    lean: number(options.lean) ?? 0,
+    lean: Math.min(LEAN, Math.max(-LEAN, number(options.lean) ?? 0)),
     instructions:
       typeof options.instructions === 'string' ? options.instructions.trim() : '',
   }
@@ -425,8 +430,8 @@ export function terms({
 // context it compacts, and where it is 0.5 or below from relevant_share 0 on,
 // compacting never pays and the rule is relevant_share < 0.
 //
-// Where the bar is 99.5 or above at relevant_share 0, as a strong lean or a
-// context near 965k makes it, the steps would place its fall coarsely, and a
+// Where the bar is 99.5 or above at relevant_share 0, as a strong lean, or a
+// context from about 870k, makes it, the steps would place its fall coarsely, and a
 // line through one or two of them can cross 100 far below the shares where
 // compacting pays whatever the chance; a step entering or leaving the fit as
 // the context grows by a token can also reverse the rule. There the line is
