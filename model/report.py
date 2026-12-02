@@ -135,8 +135,8 @@ def misses(found, verdicts):
 def cramped(s):
     """Claude Code compacted the session on its own before its context reached SMALL, as it does in
     a 200k context window, and sparkjoy gave no verdict in it. sparkjoy acts only in a 1M window
-    (WINDOW in hooks/decision.ts), and the replay, which lets the context grow to fit.AUTO, doesn't
-    hold for a smaller one."""
+    (WINDOW in hooks/decision.ts), and the replay, which lets the context grow to the full window
+    with sparkjoy's compactions, doesn't hold for a smaller one."""
     return (
         not s.verdicts
         and s.size.max() < SMALL
@@ -433,11 +433,14 @@ td.wrap { white-space: normal; min-width: 160px; }
 CSS += f".more:not([open]) + .scroll tbody tr:nth-child(n+{ROWS + 1}) {{ display: none; }}\n"
 
 
-def summary(found, S, verdicts, saving, unpriced, rows, fitted, saved, projects):
+def summary(
+    found, S, verdicts, saving, unpriced, rows, fitted, saved, projects, window=fit.AUTO
+):
     """The paragraphs that open the page and make up the summary the script prints, with what
     reads in bold between **. The first states the result: what sparkjoy's compactions saved; or,
     where it made none, what compacting from the fitted floors would have saved; or why it had
-    nothing to do."""
+    nothing to do. `window` is where the replay without sparkjoy's compactions has Claude Code
+    compact on its own (fit.window)."""
     if not found:
         return [
             f"**No sessions to report.** No interactive Claude Code session of more than one "
@@ -468,8 +471,14 @@ def summary(found, S, verdicts, saving, unpriced, rows, fitted, saved, projects)
             + " without sparkjoy's compactions."
         )
         out.append(
-            f"Replayed at the list prices of each session's model, with Claude Code compacting on its own "
-            f"when the window fills and, in a session you had open, an idle context from "
+            "Replayed at the list prices of each session's model, with Claude Code compacting on its own "
+            + (
+                "when the window fills"
+                if window >= fit.AUTO
+                else f"after any request from {tokens(window)}, where your latest compactions show it "
+                "compacting"
+            )
+            + f" and, in a session you had open, an idle context from "
             f"{tokens(fit.CC_IDLE)}, these sessions cost {usd(ran)} with "
             f"sparkjoy's compactions, "
             f"{usd(checks)} of it for its checks, against {usd(without)} without them.{left}"
@@ -936,10 +945,12 @@ def main():
                 OSError
             ) as e:  # such as a sandbox that keeps writes to the working directory
                 kept = f"saving them failed: {e}"
-    # The replay prices each compaction from K, P and N.
+    # The replay prices each compaction from K, P and N. Without sparkjoy's compactions, Claude Code
+    # compacts where the user's own compactions show it does now.
     replays = p is not None and np.isfinite([p.K, p.P, p.N]).all()
+    window = fit.window(S)
     sessions = (
-        [(s, fit.as_run(s, p)) for s in S]
+        [(s, fit.as_run(s, p, window=window)) for s in S]
         if replays
         else [(s, (None, s.size, s.size)) for s in S]
     )
@@ -956,7 +967,7 @@ def main():
     rows = returns(S)
     missed = misses(found, verdicts)
     opening = summary(
-        found, S, verdicts, saving, unpriced, rows, fitted, saved, a.projects
+        found, S, verdicts, saving, unpriced, rows, fitted, saved, a.projects, window
     )
 
     # A file of its own, readable by this user alone: the page quotes prompts and reasons.

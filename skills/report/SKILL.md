@@ -62,7 +62,9 @@ have saved; or why it had nothing to do. The page then shows:
 
 The savings come from replaying each session's logged requests with sparkjoy's
 compactions where it made them and without them, at list prices for the
-session's model, so they are estimates; on a subscription the same tokens count
-against usage limits rather than a bill. The page leaves out sessions that
-Claude Code compacted before 200k, as it does in a 200k context window, since
-sparkjoy acts only in sessions with a 1M window, and says so.
+session's model, so they are estimates. Without them, Claude Code compacts at
+the window the user's latest auto-compactions show: after any request from about
+367k on its 400K default, or near the full 1M window. On a subscription the same
+tokens count against usage limits rather than a bill. The page leaves out
+sessions that Claude Code compacted before 200k, as it does in a 200k context
+window, since sparkjoy acts only in sessions with a 1M window, and says so.

@@ -394,6 +394,35 @@ def test_where_sparkjoy_compacted_doesnt_change_the_session_without_it(tmp_path)
     assert without("turn-end", "10:00") == without("idle", "10:55", ", idle 55 minutes")
 
 
+def test_replays_without_sparkjoy_at_the_window_claude_code_compacts_at(tmp_path):
+    """Claude Code compacted another session on its own at 370k, as its 400K default does, so the
+    replay without sparkjoy's compactions has it compact there, after any request, rather than near
+    the full window."""
+    sparkjoy = [
+        prompt("10:00:00Z", "fix the parser"),
+        request("10:00:10Z", 290_000, 10_000),
+        line("10:00:20Z", "sparkjoy: Compacting at 300k tokens: the fix landed"),
+        boundary("10:00:59Z"),
+        compact_summary("10:00:59Z"),
+        prompt("10:02:00Z", "next, the lexer"),
+        request("10:02:10Z", 30_000, 20_000),
+    ]
+    other = [
+        prompt("09:00:00Z", "refactor the lexer"),
+        request("09:00:10Z", 360_000, 10_000),
+        boundary("09:01:00Z", "auto", 370_000),
+        compact_summary("09:01:00Z"),
+        prompt("09:05:00Z", "go on"),
+        request("09:05:10Z", 30_000, 20_000),
+    ]
+    summary, _ = report(tmp_path, sparkjoy, others=[other])
+    assert (
+        "with Claude Code compacting on its own after any request from 370k, where your latest "
+        "compactions show it compacting and, in a session you had open"
+        in " ".join(summary)
+    )
+
+
 def test_a_first_run_leads_with_what_the_fitted_floors_would_have_saved(tmp_path):
     """Before sparkjoy has run: the same session, with the user's compactions and none of
     sparkjoy's lines."""

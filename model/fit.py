@@ -40,7 +40,10 @@ DATA = Path(
     os.environ.get("SPARKJOY_DATA") or CONFIG / "plugins" / "data" / "sparkjoy-sparkjoy"
 )
 WINDOW = 1_000_000
-AUTO = 965_000  # where Claude Code compacts a 1M window on its own
+AUTO = 965_000  # where Claude Code compacts a 1M window on its own: the full window
+# Where Claude Code's default compacts a 1M-context model since 2.1.334 (1 December 2026), after any
+# request: its sessions then compacted at 366.6k to 372.7k, on a window of about 400K.
+DEFAULT = 367_000
 SPAN = 20  # requests over which re-reads after a compaction are counted
 # What the first request after a compaction grew by, at most, as though the session hadn't compacted:
 # its growth can't be told from the compacted prompt, so a new message's worth stands in for it.
@@ -56,7 +59,7 @@ CHART_BETAS = tuple(i / 20 for i in range(21))
 # quickly, and a quarter of it needs much more of its context. Its mean β is BASE. No session
 # measures it either.
 MIX = ((0.75, 0.25), (0.25, 1.25))
-RIGHT = 0.9  # how often sparkjoy's judgment names the kind of work that comes next
+RIGHT = 1.0  # how often sparkjoy names the kind of work that comes next: always
 STRETCH = 5  # turns in a row of one kind of work, on average
 MIX_DRAWS = 10  # draws of which turns are of which kind, pooled
 # From below K, where every turn end compacts, to just short of AUTO.
@@ -993,7 +996,7 @@ def sensitivity(p, c, boot, beta):
 def log_steady(p, c, beta, at=150_000):
     """The steady state with η = ln(x / x0) in place of the power law, x0 set so that a request at `at`
     gets as much done against one at the full window as under the power law with exponent `beta`:
-    x0, the most efficient threshold, and J there against Claude Code's default."""
+    x0, the most efficient threshold, and J there against the full window."""
     target = (at / WINDOW) ** beta
     lo, hi = 1.0, float(at)
     for _ in range(
@@ -1190,14 +1193,14 @@ def arm(S, p, c, ttl, threshold, betas=(BASE,), **kw):
 
 def grid(S, p, c, ttl, betas=CHART_BETAS, **kw):
     """cost[i, t] and effectiveness[i, t, k] for each session i, threshold t and β in `betas`, plus
-    Claude Code's default, compacting only near AUTO, as the last threshold."""
+    the full window, compacting only near AUTO, as the last threshold."""
     arms = [arm(S, p, c, ttl, t, betas, **kw) for t in [*THRESHOLDS, np.inf]]
     return np.stack([a[0] for a in arms], 1), np.stack([a[1] for a in arms], 1)
 
 
 def best(cost, effectiveness, rows=slice(None)):
-    """Per β: the threshold with the least cost per unit of effectiveness (inf for leaving it to Claude Code's
-    default near AUTO), and that cost against Claude Code's default."""
+    """Per β: the threshold with the least cost per unit of effectiveness (inf for leaving it to Claude Code
+    near AUTO, the full window), and that cost against the full window."""
     J = cost[rows].sum(0)[:, None] / effectiveness[rows].sum(0)
     t = J.argmin(0)
     return np.append(THRESHOLDS, np.inf)[t], J[t, np.arange(J.shape[1])] / J[-1]
@@ -1244,33 +1247,62 @@ def check(v, c):
     return question(size, c, read)
 
 
-def as_run(s, p, opened=None, model=None):
+def as_logged(s):
+    """The session with sparkjoy's compactions kept where the log has them, as compactions the user
+    typed, and the threshold `replay` takes to keep them: one after the session's last request has no
+    request after it to mark, so a threshold of 0 after that request stands in for it, and the replay
+    prices its summary."""
+    last = np.full(len(s.size), np.inf)
+    if any(by == "sparkjoy" and t > s.t[-1] for t, by, _ in s.compactions):
+        last[-1] = 0
+    return replace(s, kind=np.where(s.sparkjoy, USER, s.kind)), last
+
+
+def claude_code(window):
+    """`replay`'s threshold and `every` for Claude Code compacting on its own at `window`: after any
+    request from it, where it is short of the full window, as its 400K default does, and otherwise near
+    AUTO, which every replay does."""
+    return (window, True) if window < AUTO else (np.inf, False)
+
+
+def window(S, recent=5):
+    """Where Claude Code compacts on its own in these sessions: the median context of the `recent`
+    latest compactions it made outside an idle session, at most AUTO, or AUTO where it made none."""
+    made = sorted(
+        (t, before)
+        for s in S
+        for t, by, before in s.compactions
+        if by == "auto" and before
+    )
+    return min(float(np.median([b for _, b in made[-recent:]])), AUTO) if made else AUTO
+
+
+def mid_turns(s, compacted):
+    """Of the compactions `replay` reports in `compacted`, those made in the middle of a turn: how many,
+    and the context they compacted."""
+    during = compacted[1:][~s.end[:-1]]
+    return int((during > 0).sum()), float(during.sum())
+
+
+def as_run(s, p, opened=None, model=None, window=AUTO):
     """The session's cost in dollars with sparkjoy's compactions where it made them, its questions
     included, and without them, at its model's list prices, or `model`'s (None for a model with no
-    price here), and the context each request carried in each. Claude Code compacts on its own near
-    the window in both, and on a one-hour cache in a session someone has open, also an idle context
-    from CC_IDLE; `opened` says whether the session was open, and by default it is where it ran in
-    the foreground."""
+    price here), and the context each request carried in each. Without them Claude Code compacts on its
+    own at `window` (`claude_code`); with them, near the full window, as sparkjoy then does itself. In
+    both, on a one-hour cache in a session someone has open, Claude Code also compacts an idle context
+    from CC_IDLE; `opened` says whether the session was open, and by default it is where it ran in the
+    foreground."""
     model = model or s.model
     priced = model in PRICES
     c = prices(model if priced else "claude-opus-5-5", s.ttl)
     opened = not s.background if opened is None else opened
     idle = CC_IDLE if opened and s.ttl == 3600 else None
-    # As compactions the user typed, sparkjoy's stay where the log has them. One after the
-    # session's last request has no request after it to mark, so a threshold of 0 after that
-    # request stands in for it, and the replay prices its summary.
-    last = np.full(len(s.size), np.inf)
-    if any(by == "sparkjoy" and t > s.t[-1] for t, by, _ in s.compactions):
-        last[-1] = 0
-    ran, ran_trace, _, _ = replay(
-        replace(s, kind=np.where(s.sparkjoy, USER, s.kind)),
-        p,
-        c,
-        last,
-        s.ttl,
-        idle=idle,
+    logged, last = as_logged(s)
+    ran, ran_trace, _, _ = replay(logged, p, c, last, s.ttl, idle=idle)
+    threshold, every = claude_code(window)
+    without, without_trace, _, _ = replay(
+        s, p, c, threshold, s.ttl, every=every, idle=idle
     )
-    without, without_trace, _, _ = replay(s, p, c, np.inf, s.ttl, idle=idle)
     checks = sum(check(v, c) for v in s.verdicts if v.tokens)
     dollars = (
         ((ran + checks) * c.read, without * c.read, checks * c.read) if priced else None
@@ -1387,7 +1419,7 @@ def judging(S, p, c, ttl, draws, start, mix=MIX, idle=IDLE_FLOOR):
     """The pair of turn-end thresholds, one per kind of work the judgment names, with the least cost
     per unit of work in `mixed`, found one threshold at a time from `start`, first every 50k and then
     on THRESHOLDS within 40k of each, from FLOOR, below which sparkjoy doesn't ask, and leaving it to
-    Claude Code's default near AUTO; and that cost."""
+    Claude Code near AUTO, the full window; and that cost."""
     seen = {}
 
     def J(pair):
