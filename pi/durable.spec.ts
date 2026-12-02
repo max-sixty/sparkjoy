@@ -259,6 +259,8 @@ describe('pi/durable', () => {
 
       expect(verdicts.length).toBe(1)
       expect(verdicts[0]?.kind).toBe('Compacting')
+      // The context the question is asked at counts the turn's reply.
+      expect(verdicts[0]?.tokens).toBe(5_000 + 295_000 + 3_000 + 20)
       expect(verdicts[0]?.compacted).toBe(true)
       expect(verdicts[0]?.missed).toBe(false)
 

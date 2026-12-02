@@ -618,8 +618,8 @@ costs fewer dollars, as does the rework it stands for.
 At one context size, the chance below which compacting pays falls nearly in a
 straight line as s rises, so the question states that line, fitted at the turn
 end's size, as `relevant_share + D * mistake_probability < C`, both estimates in
-percentage points. C rises with the context, and D, the weight of a mistake,
-falls:
+percentage points. C generally rises with the context, and D, the weight of a
+mistake, falls:
 
 | Context | C   | D    |
 | ------- | --- | ---- |

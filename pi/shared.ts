@@ -13,6 +13,7 @@ import {
   type SimpleStreamOptions,
   type Usage,
 } from '@earendil-works/pi-ai'
+import { calculateContextTokens } from '@earendil-works/pi-ai/utils/estimate'
 import {
   AUTHOR,
   type CacheUsage,
@@ -134,9 +135,11 @@ export function idleWaitMs(
   return getCacheWarmingDelayMs(ttlMs)
 }
 
+// The context a turn's last request leaves, its reply included, as pi-ai
+// counts it, or undefined where the request reported none.
 export function contextTokensOf(usage: Usage | undefined): number | undefined {
   if (!usage) return undefined
-  const total = usage.input + usage.cacheRead + usage.cacheWrite
+  const total = calculateContextTokens(usage)
   return total > 0 ? total : undefined
 }
 
