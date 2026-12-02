@@ -265,7 +265,7 @@ const AUTHORS = [
   'a turn runs a median of 9)',
 ]
 
-test('a finished turn compacts with no instructions and no /compact row', async ($, on) => {
+test('a finished turn compacts with the mod’s instructions and no /compact row', async ($, on) => {
   const { begin, forks, compactions, commands, logs, turn } = engine(on)
   await begin($)
 
