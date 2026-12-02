@@ -12,6 +12,7 @@ import { createModels, createProvider } from '@earendil-works/pi-ai/models'
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import {
   CompactionEntry,
+  type CompactionSettings,
   createRegistry,
   Harness,
   LiveDoc,
@@ -92,11 +93,16 @@ async function setupDurable({
   sparkjoy = {},
   contextWindow = 1_000_000,
   keepRecentTokens = 10,
+  compaction = { enabled: false },
+  conversation,
 }: {
   replies: ScriptReply[]
   sparkjoy?: SparkjoyDurableOptions
   contextWindow?: number
   keepRecentTokens?: number
+  // The harness's compaction settings, and the conversation's over them.
+  compaction?: CompactionSettings
+  conversation?: CompactionSettings
 }) {
   const calls: RecordedCall[] = []
   const verdicts: SparkjoyVerdictRecord[] = []
@@ -185,7 +191,7 @@ async function setupDurable({
       registry,
       now: clock.now,
       setTimer: clock.setTimer,
-      settings: { compaction: { enabled: false, keepRecentTokens } },
+      settings: { compaction: { keepRecentTokens, ...compaction } },
     },
     BACKGROUND_CONTEXT,
   )
@@ -193,6 +199,7 @@ async function setupDurable({
     agent: {
       model: { provider: 'test-provider', modelId: 'test-model' },
       thinkingLevel: 'off',
+      ...(conversation && { compaction: conversation }),
     },
   })
 
@@ -278,6 +285,45 @@ describe('pi/durable', () => {
       expect(compTask.state.status).toBe('terminal')
       const view = await root.context(BACKGROUND_CONTEXT)
       expect(view.entries.some(e => CompactionEntry.is(e))).toBe(true)
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT)
+    }
+  })
+
+  test('the question states where the conversation’s background compaction starts, by pi-durable’s layering of its settings', async () => {
+    const { harness, root, calls } = await setupDurable({
+      sparkjoy: { mode: 'classify' },
+      compaction: {
+        enabled: true,
+        reserveTokens: 20_000,
+        backgroundTokens: 30_000,
+        modelOverrides: { 'test-provider/test-model': { reserveTokens: 50_000 } },
+      },
+      conversation: { backgroundTokens: 40_000 },
+      replies: [
+        {
+          text: 'Done.',
+          usage: { input: 5_000, cacheRead: 295_000, cacheWrite: 0 },
+        },
+        {
+          text: '{"compact":false,"reason":"mid-task"}',
+          usage: { input: 200, cacheRead: 298_000 },
+        },
+      ],
+    })
+    try {
+      const sub = await root.submit(
+        { type: 'input', content: 'Work.' },
+        BACKGROUND_CONTEXT,
+      )
+      await sub.wait(BACKGROUND_CONTEXT)
+      await root.waitForIdle(BACKGROUND_CONTEXT)
+
+      // 1M less the harness's reserve for the model and the conversation's
+      // background tokens.
+      expect(JSON.stringify(calls[1]!.context.messages.at(-1)!.content)).toContain(
+        'Pi compacts on its own at 910k,',
+      )
     } finally {
       await harness.close(BACKGROUND_CONTEXT)
     }

@@ -1,7 +1,7 @@
 // Prints the question a checkout of sparkjoy asks, for one case, so the evals
 // and the README's copies of the question show exactly what the plugin asks.
 //
-//   bun evals/question.ts <file> <tokens> [--idle <minutes>] [--instructions <text>] < reply
+//   bun evals/question.ts <file> <tokens> [--idle <minutes>] [--instructions <text>] [--compacts-at <tokens>] < reply
 //
 // <file> is a checkout's hooks/register.ts, or a file that exports
 // `question()` itself, such as a scratch copy of hooks/decision.ts with a
@@ -10,11 +10,13 @@
 // register.ts. To handle all of these uniformly, this imports a copy of the
 // file that exports `question()`, written beside the original so relative
 // imports resolve, and removed once imported. It passes each parameter by
-// name: `reply`, `tokens` (the context's size), `idleMinutes`, `figures`,
-// `instructions` and `lean`, so a checkout whose question takes fewer of them
-// is called with just those. `figures` and `lean` are left out, so the
-// question states the figures in `AUTHOR`, which come from my sessions, as the
-// cases do, with no lean.
+// name: `reply`, `tokens` (the context's size), `compactsAt`, `idleMinutes`,
+// `figures`, `instructions` and `lean`, so a checkout whose question takes
+// fewer of them is called with just those. `figures` and `lean` are left out,
+// so the question states the figures in `AUTHOR`, which come from my sessions,
+// as the cases do, with no lean. `compactsAt`, where the question says Claude
+// Code compacts on its own, is 967k unless told otherwise: where it compacts a
+// 1M model while sparkjoy is on, and where it compacted every case's session.
 
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -22,13 +24,14 @@ import { parseArgs } from 'node:util'
 
 const {
   positionals: [path, tokens],
-  values: { idle, instructions, bounds },
+  values: { idle, instructions, bounds, 'compacts-at': compactsAt },
 } = parseArgs({
   allowPositionals: true,
   options: {
     idle: { type: 'string' },
     instructions: { type: 'string' },
     bounds: { type: 'boolean' },
+    'compacts-at': { type: 'string', default: '967000' },
   },
 })
 const source = readFileSync(path, 'utf8')
@@ -66,6 +69,7 @@ const names = params.split(',').map(p => p.trim().split(/[\s:=?]/)[0])
 const values: Record<string, unknown> = {
   reply: await Bun.stdin.text(),
   tokens: Number(tokens),
+  compactsAt: Number(compactsAt),
   idleMinutes: idle === undefined ? undefined : Number(idle),
   figures: undefined,
   instructions,

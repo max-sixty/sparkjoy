@@ -164,10 +164,12 @@ ask holds all the next turn needed.
 From `run.py --report`, on requests rebuilt from the transcripts as the live
 fork sends them, on 25 and 26 November 2026. Each cell counts the runs that
 matched the label, and in brackets those in which the model thought before it
-answered. `summarized` is the question as it stands: the context's size, the
-requests a compaction takes to pay for itself and that keeping only puts it off, then what a summary drops and
-which work needs it, then "Weigh the saving against what losing that detail
-would cost the next turns." `detail-only` drops the
+answered. `summarized` is the question as it stood then: the context's size,
+the requests a compaction takes to pay for itself and that keeping only puts it
+off, then what a summary drops and which work needs it, then "Weigh the saving
+against what losing that detail would cost the next turns." The question as it
+stands also says where Claude Code compacts on its own ([Size](#size)).
+`detail-only` drops the
 costs and asks only whether the next turns will need detail a summary drops.
 `main@2e1755e` is the question published before this change, which states each
 figure behind the costs and lists what a compaction, keeping the context and
@@ -279,6 +281,17 @@ needs the detail for, it answered 6 to 30 at the two moments past 850k,
 though from the first of them the build ran about 90 more requests before
 Claude Code compacted it. So no wording tried makes the model trade the detail
 for the context's size.
+
+The question as it stands states the `runway` wording's figures: where Claude
+Code compacts on its own, and about how many requests from now. On 2 December,
+asked three times at each of the 13 turn-end cases sparkjoy asks at, for $66,
+it gave the same verdicts as the question without them in 38 of 39 runs. At
+853k it kept in all 3, told the compaction was about 71 requests away. Told
+that Claude Code compacts at 367k, as a 400k window that Claude Code sets for
+some accounts makes it, it compacted at sparkjoy-replay-gap-analysis, mid-task
+at 360k, in 3 of 3 runs, each saying that Claude Code would compact in the
+middle of a turn within about 4 requests anyway. So the size the question
+states moves the verdict only once the room left is a few requests.
 
 ### Published requests
 
