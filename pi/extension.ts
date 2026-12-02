@@ -18,7 +18,6 @@ import type {
   Model,
   SimpleStreamOptions,
   Transport,
-  Usage,
 } from '@earendil-works/pi-ai'
 import {
   convertToLlm,
@@ -55,6 +54,7 @@ import {
   idleWaitMs,
   judgeStreamOptions,
   modelFigures,
+  type TurnEnd,
 } from './shared'
 
 const ENTRY_TYPE = 'sparkjoy'
@@ -260,9 +260,8 @@ export function createSparkjoyExtension(
       }
     }
 
-    // The figures for `model`, priced for a request like the turn's that
-    // reported `usage`, where there is one.
-    const resolveFor = (model: Model<Api> | undefined, usage?: Usage) => {
+    // The figures for `model`, priced at turn end `at` where there is one.
+    const resolveFor = (model: Model<Api> | undefined, at?: TurnEnd) => {
       const compaction = pi.getSettings().compaction
       const key = model ? `${model.provider}/${model.id}` : undefined
       const keepRecent =
@@ -270,7 +269,7 @@ export function createSparkjoyExtension(
         compaction?.keepRecentTokens ??
         20_000
       const defaults: Figures | undefined = model
-        ? modelFigures(model, keepRecent, usage)
+        ? modelFigures(model, keepRecent, at)
         : undefined
       return resolveFigures(
         readSavedFigures(dataDir),
@@ -364,6 +363,7 @@ export function createSparkjoyExtension(
           reason,
           tokens: ask.tokens,
           idle_minutes: ask.idleMinutes,
+          rule: ask.rule,
         })
         return false
       }
@@ -496,7 +496,7 @@ export function createSparkjoyExtension(
       const tokens = ctx.getContextUsage()?.tokens ?? contextTokensOf(usage)
       if (tokens == null || tokens <= 0) return
 
-      const { figures } = resolveFor(model, usage)
+      const { figures } = resolveFor(model, { tokens, usage })
       const wait = idleWaitMs(usage, model, streamBaseOptions())
       let compacted = false
 

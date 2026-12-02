@@ -425,31 +425,37 @@ export function terms({
 // context it compacts, and where it is 0.5 or below from relevant_share 0 on,
 // compacting never pays and the rule is relevant_share < 0.
 //
-// A strong lean can hold the bar at 100 until it falls to zero within a step
-// or two, and a line through the one or two steps inside that fall would cross
-// 100 far below the shares where compacting pays whatever the chance. So where
-// the bar reaches 99.5 and fewer than two steps fall between 0.5 and 99.5, the
-// fit samples the fall in 40 steps from the last share at 99.5 or above to the
-// first at 0.5 or below, both ends included.
+// Where the bar is 99.5 or above at relevant_share 0, as a strong lean or a
+// context near 965k makes it, the steps would place its fall coarsely, and a
+// line through one or two of them can cross 100 far below the shares where
+// compacting pays whatever the chance; a step entering or leaving the fit as
+// the context grows by a token can also reverse the rule. There the line is
+// fitted to 41 samples of the fall instead, from the share where the bar drops
+// through 99.5 points to the one where it drops through 0.5.
 export type Rule = { C: number; D: number }
 
 export function rule(tokens: number, figures: Figures, lean = 0): Rule {
   const at = (s: number) => ({ s, b: 100 * bar(tokens, s / 100, figures, lean) })
-  const steps = (from: number, to: number) =>
-    Array.from({ length: 41 }, (_, i) => at(from + ((to - from) * i) / 40))
-  const inside = (p: { b: number }) => p.b > 0.5 && p.b < 99.5
-  const ends = (points: { s: number; b: number }[]) => {
-    // Found by relevant_share 100 at the latest.
-    const zero = points.find(p => p.b <= 0.5)!
-    return { zero, top: points.findLast(p => p.b >= 99.5 && p.s < zero.s) }
+  // The share where the bar, which falls as the share rises, drops through
+  // `level` points.
+  const crossing = (level: number) => {
+    let [lo, hi] = [0, 100]
+    for (let i = 0; i < 50; i++) {
+      const mid = (lo + hi) / 2
+      if (at(mid).b > level) lo = mid
+      else hi = mid
+    }
+    return hi
   }
-  const grid = steps(0, 100)
-  const { zero, top } = ends(grid)
-  let fit = grid.filter(p => inside(p) || p === zero)
-  if (top && fit.length < 3) {
-    const fall = steps(top.s, zero.s)
-    const end = ends(fall)
-    fit = fall.filter(p => inside(p) || p === end.zero || p === end.top)
+  let fit: { s: number; b: number }[]
+  if (at(0).b >= 99.5) {
+    const [from, to] = [crossing(99.5), crossing(0.5)]
+    fit = Array.from({ length: 41 }, (_, i) => at(from + ((to - from) * i) / 40))
+  } else {
+    const grid = Array.from({ length: 41 }, (_, i) => at(2.5 * i))
+    // Found by relevant_share 100 at the latest.
+    const zero = grid.find(p => p.b <= 0.5)!
+    fit = grid.filter(p => (p.b > 0.5 && p.b < 99.5) || p === zero)
   }
   if (fit.length < 2) return { C: 0, D: 0 }
   const mean = (f: (p: { s: number; b: number }) => number) =>

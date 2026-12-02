@@ -258,15 +258,19 @@ describe('pi/shared', () => {
       contextWindow: 272_000,
       maxTokens: 128_000,
     }
-    // A turn at 150k that wrote to the cache for five minutes.
-    const turn = (tokens: number, cacheWrite1h = 0) => ({
-      input: 0,
-      output: 0,
-      cacheRead: tokens - 1_000,
-      cacheWrite: 1_000,
-      cacheWrite1h,
-      totalTokens: tokens,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    // A turn end at `tokens` whose last request read `read` tokens from the
+    // cache and wrote 1,000 to it, `hour` of them for an hour.
+    const turn = (tokens: number, hour = 0, read = tokens - 1_000) => ({
+      tokens,
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: read,
+        cacheWrite: 1_000,
+        cacheWrite1h: hour,
+        totalTokens: read + 1_000,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
     })
     const figs = modelFigures(luna, 20_000, turn(150_000))
     expect(figs.FLOOR).toBe(68_000)
@@ -303,7 +307,28 @@ describe('pi/shared', () => {
     }
     expect(modelFigures(sonnet, 20_000, turn(180_000, 1_000)).WRITE).toBeCloseTo(20)
     expect(modelFigures(sonnet, 20_000, turn(180_000)).WRITE).toBeCloseTo(12.5)
+    // Half the writes for an hour: (3.75 + 6) / 2 / 0.3.
+    expect(modelFigures(sonnet, 20_000, turn(180_000, 500)).WRITE).toBeCloseTo(16.25)
     expect(modelFigures(sonnet, 20_000, turn(300_000)).OUTPUT).toBeCloseTo(37.5)
+    // The tier is the one for the context the rule is stated at, the reply
+    // included, though the last request read below the tier's threshold.
+    expect(modelFigures(sonnet, 20_000, turn(201_000, 0, 198_000)).OUTPUT).toBeCloseTo(
+      37.5,
+    )
+
+    // A model that prices no cache read bills the whole context as input, so
+    // a read costs an input token, as a cache write does.
+    const uncached: Model<Api> = {
+      ...luna,
+      id: 'o3-pro',
+      cost: { input: 20, output: 80, cacheRead: 0, cacheWrite: 0 },
+    }
+    expect(modelFigures(uncached, 20_000, turn(180_000))).toMatchObject({
+      INPUT: 1,
+      WRITE: 1,
+      OUTPUT: 4,
+      READ: 1,
+    })
   })
 
   test('idleWaitMs detects Anthropic 1h/5m cache writes and falls back to model TTL', () => {

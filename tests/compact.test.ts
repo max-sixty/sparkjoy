@@ -355,7 +355,7 @@ test('the question states the cost model’s rule at the context it asks about',
 for (const [tokens, stated] of [
   [385_000, 'relevant_share < 0'],
   [385_100, 'relevant_share + 4.95 * mistake_probability < 3'],
-  [964_950, 'relevant_share + 0.39 * mistake_probability < 51'],
+  [964_950, 'relevant_share + 0.38 * mistake_probability < 50'],
 ] as const) {
   test(`at ${tokens} tokens the question states \`${stated}\``, async ($, on) => {
     const { begin, forks, turn } = engine(on, { verdict: KEEP, tokens })

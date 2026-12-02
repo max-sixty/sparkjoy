@@ -8,7 +8,7 @@ asks the model once at a case and scores its verdict against the label.
 
 The cases test one claim: the right answer at a natural break depends on how
 much the work ahead would carry. A finished piece of work at 700k should
-compact, the same kind of moment at 200k–300k shouldn't, and a moment in the
+compact, the same kind of moment at 210k shouldn't, and a moment in the
 middle of a task should keep, unless the context is so near the 965k where
 Claude Code compacts on its own that keeping would carry the detail through
 little more work.

@@ -256,7 +256,7 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
   const ref = agent.model!
   const model = runtime.models.getModel(ref.provider, ref.modelId)!
   const keepRecent = await resolveCompactionKeepRecent(runtime, context)
-  const defaults = modelFigures(model, keepRecent, turnUsage)
+  const defaults = modelFigures(model, keepRecent, { tokens, usage: turnUsage })
   const { figures } = resolveFigures(
     undefined,
     settings,
@@ -309,6 +309,7 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
       reason,
       shouldCompact: false,
       missed: false,
+      rule,
     }
   }
 
@@ -604,7 +605,7 @@ export function createSparkjoyDurableExtension(
 
         const anchorEntryId = tailEntryId
         const keepRecent = await resolveCompactionKeepRecent(runtime, context)
-        const defaults = modelFigures(model, keepRecent, usage)
+        const defaults = modelFigures(model, keepRecent, { tokens, usage })
         const { figures } = resolveFigures(
           undefined,
           settings,

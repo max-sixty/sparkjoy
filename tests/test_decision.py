@@ -69,3 +69,25 @@ def test_the_rule_restates_the_cost_model():
     # Each point's bar is a chance of a mistake that puts the cheapest threshold at that point's size.
     for (x, _), threshold in zip(POINTS, py["thresholds"], strict=True):
         assert abs(threshold - x) <= 20
+
+
+# Estimates at which the bar decides one way while a coarse fit of rule()'s line once stated the other: at 681k and a
+# lean of 10 the bar is 100 to relevant_share 95 and falls within a step, and at a lean of 5 a step crossing 0.5 points
+# between 608,305 and 608,306 tokens moved the line past (71, 95). Each is (tokens, lean, relevant_share,
+# mistake_probability).
+STATED = [(681_000, 10, 0, 25), (608_305, 5, 71, 95), (608_306, 5, 71, 95)]
+
+
+def test_the_stated_rule_decides_as_the_bar_where_a_lean_saturates_it():
+    code = f"""
+    import {{ AUTHOR, bar, rule }} from './hooks/decision'
+    console.log(JSON.stringify({json.dumps(STATED)}.map(([x, lean, s, p]) => {{
+      const {{ C, D }} = rule(x, AUTHOR, lean)
+      const b = bar(x, s / 100, AUTHOR, lean)
+      return [100 * s + Math.round(100 * D) * p < 100 * C, b >= 1 || p / 100 < b]
+    }})))
+    """
+    run = subprocess.run(
+        ["bun", "-e", code], cwd=ROOT, capture_output=True, text=True, check=True
+    )
+    assert json.loads(run.stdout) == [[True, True]] * len(STATED)
