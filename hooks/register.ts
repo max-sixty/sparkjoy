@@ -18,9 +18,10 @@
 // depends on the work, and the fork reads it from cache. The question asks the
 // judge for two estimates about the work ahead, states the cost model's rule
 // in them at the context it holds, and never names the floor. Its figures are
-// the user's own once `/sparkjoy report` has fitted them. The mod runs only where a person is
-// at the prompt: a `-p` run or an SDK host keeps the engine's own compaction, so
-// no script pays for a judge or finds its conversation changed.
+// the user's own once `/sparkjoy report` has fitted them. The mod runs only
+// where a person is at the prompt: a `-p` run or an SDK host keeps the
+// engine's own compaction, so no script pays for a judge or finds its
+// conversation changed.
 //
 // The user's settings (`userConfig` in .claude-plugin/plugin.json) set the mod's
 // mode, the floors it asks from, how far it leans toward compacting, and
@@ -73,12 +74,12 @@ const COMPACTING = { plugin: 'sparkjoy', key: 'compacting' } as const
 
 // The floors sparkjoy asks from and the figures the question's rule takes live
 // in `AUTHOR` (hooks/decision.ts), which says where each comes from.
-// `/sparkjoy report` fits the same figures to the user's
-// own sessions and saves them (`FIGURES`), and sparkjoy uses those instead
-// (`fitted`), falling back figure by figure. A floor the user set in their
-// settings wins over both. Each key is the name model/report.py saves its
-// figure under: a figure whose meaning changes takes a new name, so a file an
-// older report saved falls back for it.
+// `/sparkjoy report` fits the same figures to the user's own sessions and
+// saves them (`FIGURES`), and sparkjoy uses those instead (`fitted`), falling
+// back figure by figure. A floor the user set in their settings wins over
+// both. Each key is the name model/report.py saves its figure under: a figure
+// whose meaning changes takes a new name, so a file an older report saved
+// falls back for it.
 const FIGURES = 'figures.json'
 
 // sparkjoy's log, beside FIGURES: a JSON line for each verdict and for each
@@ -87,11 +88,11 @@ const FIGURES = 'figures.json'
 // what a person reads; the record keeps what model/fit.py and the report read
 // back, which that line drops: the context in tokens, the figures and the rule
 // the question stated, the model's whole answer with its estimates, and what
-// its fork read. A record's `kind`
-// is the line's word for the verdict, and a verdict without `usage` was
-// reached with no request. `$.fs` writes only whole files, so each record
-// reads its file and writes it back a line longer, one record at a time; a
-// day's records stay far under the 4 MiB a read returns.
+// its fork read. A record's `kind` is the line's word for the verdict, and a
+// verdict without `usage` was reached with no request. `$.fs` writes only
+// whole files, so each record reads its file and writes it back a line longer,
+// one record at a time; a day's records stay far under the 4 MiB a read
+// returns.
 const LOG = 'log'
 
 // sparkjoy's data folder, ${CLAUDE_PLUGIN_DATA}, which Claude Code keeps across
