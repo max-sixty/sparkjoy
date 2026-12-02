@@ -161,6 +161,19 @@ export const LATE_MS = 60_000
 // The turn's reply and the question come after it, and are never cached.
 export const MISSED = 0.1
 
+// The instructions sparkjoy passes to the harness's summarizer with each
+// compaction it makes. The harness adds them to its own summary prompt, as it
+// adds the text typed after `/compact`. A summary can drop instructions the
+// user gave in chat, such as a limit on what the work may spend. I replayed
+// two compactions of one of my sessions, about 430k tokens each, whose
+// summaries had dropped the user's instructions. With nothing passed, the
+// summary kept them in 5 of 16 replays; with this text as a section of
+// CLAUDE.md, in 11 of 16; and with it passed to the compaction, in 8 of 8, in
+// summaries 11-18% longer. The harness's own compactions, and a `/compact` the
+// user types, go without it.
+export const COMPACT_INSTRUCTIONS =
+  'Quote under a heading of its own every goal, constraint, limit and hold the user has set for the work, including those an earlier summary carried, until the user withdraws one.'
+
 export type Verdict = {
   next?: string
   needs_detail?: boolean

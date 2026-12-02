@@ -19,6 +19,7 @@ import {
   SessionManager,
   SettingsManager,
 } from '@earendil-works/pi-coding-agent'
+import { COMPACT_INSTRUCTIONS } from '../hooks/decision'
 import {
   createSparkjoyExtension,
   type SparkjoyPiOptions,
@@ -353,6 +354,10 @@ describe('pi/extension', () => {
       const lastJudgeMsg = judgeCall.context.messages.at(-1)!
       expect(lastJudgeMsg.role).toBe('user')
       expect(String(lastJudgeMsg.content)).toContain('Pi compacts on its own')
+
+      // The summarizer is told to keep the user's standing instructions
+      const summaryPrompt = ctx.calls[3]!.context.messages.at(-1)!
+      expect(JSON.stringify(summaryPrompt.content)).toContain(COMPACT_INSTRUCTIONS)
 
       // Compaction landed in session tree and verdict was logged outside LLM context
       const branch = ctx.sessionManager.getBranch()

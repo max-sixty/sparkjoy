@@ -1,5 +1,6 @@
 import type { ModelUsage, On, TurnUsage } from 'claude-code'
 import { type Engine, expect, mock, test } from 'claude-code/testing'
+import { COMPACT_INSTRUCTIONS } from '../hooks/decision'
 import { messageKey } from '../hooks/register'
 
 const USAGE = {
@@ -271,7 +272,7 @@ test('a finished turn compacts with no instructions and no /compact row', async 
   await turn($, 't1')
 
   expect(forks.length).toBe(1)
-  expect(compactions).toEqual([''])
+  expect(compactions).toEqual([COMPACT_INSTRUCTIONS])
   expect(commands).toEqual([])
   expect(logs).toEqual(['Compacting at 500k tokens: the PR merged'])
 })
@@ -594,7 +595,7 @@ test('below 250k the mod asks no judge and prints nothing', async ($, on) => {
   resize(250_000)
   await turn($, 't2')
   expect(forks.length).toBe(1)
-  expect(compactions).toEqual([''])
+  expect(compactions).toEqual([COMPACT_INSTRUCTIONS])
 })
 
 test('the judge waits for every hook of the turn’s end', async ($, on) => {
@@ -615,7 +616,7 @@ test('the judge waits for every hook of the turn’s end', async ($, on) => {
   await clock.advance(1)
   await ended
   await clock.settle()
-  expect(compactions).toEqual([''])
+  expect(compactions).toEqual([COMPACT_INSTRUCTIONS])
 })
 
 test('a turn begun while the turn’s end hooks run asks no judge', async ($, on) => {
@@ -731,7 +732,7 @@ test('a question at a turn’s end that missed the prompt cache says so in its v
 
   await turn($, 't1')
 
-  expect(compactions).toEqual([''])
+  expect(compactions).toEqual([COMPACT_INSTRUCTIONS])
   expect(logs).toEqual([
     'Compacting at 500k tokens, after missing the prompt cache the turn had just written to (read 30k of 502k): the PR merged',
     BUG,
@@ -808,7 +809,7 @@ test('a compaction the engine refuses says why, and is tried again once the sess
 
   await clock.advance(IDLE)
   await clock.settle()
-  expect(compactions).toEqual([''])
+  expect(compactions).toEqual([COMPACT_INSTRUCTIONS])
 })
 
 test('a compaction whose process ended first is finished when the next process starts', async ($, on) => {
@@ -820,7 +821,7 @@ test('a compaction whose process ended first is finished when the next process s
   await clock.settle()
 
   expect(forks).toEqual([])
-  expect(compactions).toEqual([''])
+  expect(compactions).toEqual([COMPACT_INSTRUCTIONS])
   expect(logs).toEqual([
     'Finishing the compaction at 489k tokens: Claude Code restarted before it landed',
   ])
@@ -828,7 +829,7 @@ test('a compaction whose process ended first is finished when the next process s
   // Settled, it leaves nothing for a later start to finish.
   await begin($)
   await clock.settle()
-  expect(compactions).toEqual([''])
+  expect(compactions).toEqual([COMPACT_INSTRUCTIONS])
 })
 
 test('a compaction to finish that the engine refuses says why', async ($, on) => {
@@ -880,7 +881,7 @@ test('a start while the mod compacts, as a reload of the mod raises, starts no s
   await clock.advance(1_000)
   await clock.settle()
 
-  expect(compactions).toEqual([''])
+  expect(compactions).toEqual([COMPACT_INSTRUCTIONS])
 })
 
 test('a session with nobody at the prompt leaves an unfinished compaction alone', async ($, on) => {
@@ -911,7 +912,7 @@ test('another slash command while the judge runs leaves its verdict standing', a
   await type($, 'context')
   await clock.advance(1_000)
 
-  expect(compactions).toEqual([''])
+  expect(compactions).toEqual([COMPACT_INSTRUCTIONS])
 })
 
 test('a /clear while the judge runs drops its verdict', async ($, on) => {
@@ -977,7 +978,7 @@ test('a session left idle is asked again before its prompt cache lapses', async 
     'the next request will write all but 30k of it to the cache again, against about 112k after a compaction',
   )
   expect(forks[0]).not.toContain('pays for itself')
-  expect(compactions).toEqual([''])
+  expect(compactions).toEqual([COMPACT_INSTRUCTIONS])
   expect(logs).toEqual(['Compacting at 200k tokens, idle 55 minutes: the PR merged'])
 })
 
@@ -1004,7 +1005,7 @@ test('a session kept at its turn’s end is asked again once it sits idle', asyn
   await clock.advance(IDLE)
   await clock.settle()
 
-  expect(compactions).toEqual([''])
+  expect(compactions).toEqual([COMPACT_INSTRUCTIONS])
   expect(logs).toEqual([
     'Kept at 500k tokens: mid-debug',
     'Compacting at 500k tokens, idle 55 minutes: the PR merged',
@@ -1038,7 +1039,7 @@ test('a compaction at the turn’s end leaves nothing for idleness to do', async
   await clock.advance(IDLE)
   await clock.settle()
 
-  expect(compactions).toEqual([''])
+  expect(compactions).toEqual([COMPACT_INSTRUCTIONS])
 })
 
 test('a turn begun meanwhile restarts the wait', async ($, on) => {
@@ -1053,7 +1054,7 @@ test('a turn begun meanwhile restarts the wait', async ($, on) => {
 
   await clock.advance(1)
   await clock.settle()
-  expect(compactions).toEqual([''])
+  expect(compactions).toEqual([COMPACT_INSTRUCTIONS])
 })
 
 test('a turn still running at the deadline is left alone', async ($, on) => {
@@ -1112,7 +1113,7 @@ test('an idle session below 175k is left as it is', async ($, on) => {
   await turn($, 't2')
   await clock.advance(IDLE)
   await clock.settle()
-  expect(compactions).toEqual([''])
+  expect(compactions).toEqual([COMPACT_INSTRUCTIONS])
 })
 
 test('an idle session on a one-hour cache is asked without a subscription', async ($, on) => {
@@ -1127,7 +1128,7 @@ test('an idle session on a one-hour cache is asked without a subscription', asyn
   await clock.advance(IDLE)
   await clock.settle()
 
-  expect(compactions).toEqual([''])
+  expect(compactions).toEqual([COMPACT_INSTRUCTIONS])
 })
 
 test('an idle session on a five-minute cache is asked after 4 minutes', async ($, on) => {

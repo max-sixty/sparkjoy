@@ -32,6 +32,7 @@ import {
 } from '@earendil-works/pi-durable'
 import {
   classifyVerdict,
+  COMPACT_INSTRUCTIONS,
   LATE_MS,
   type Miss,
   missing,
@@ -142,7 +143,7 @@ async function scheduleCompaction(
 ): Promise<TaskId> {
   const taskId = await tx.createTask(
     CompactionTask,
-    { reason: 'manual' },
+    { reason: 'manual', instructions: COMPACT_INSTRUCTIONS },
     { ownership: { kind: 'conversation' }, conversationId, background: false },
   )
   const live = await tx.doc(LiveDoc, conversationId)

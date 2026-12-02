@@ -107,7 +107,9 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
   says yes. It checks at the end of a turn, and when a session sits idle just
   before its prompt cache expires (after 55 minutes on the 1-hour cache, or 4
   minutes on the 5-minute cache). Claude Code keeps the session marked `Working`
-  until compaction finishes, so the session is ready for the next prompt.
+  until compaction finishes, so the session is ready for the next prompt. Each
+  compaction it makes asks for a summary that quotes, under a heading of its
+  own, every goal, constraint and limit you've set for the work.
 - **Prints each verdict** in the transcript as a dim line with its reason. In
   the session plotted above, sparkjoy kept the context while a README move was
   half done:

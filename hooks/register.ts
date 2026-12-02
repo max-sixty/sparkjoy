@@ -50,6 +50,7 @@ import {
   type Ask,
   AUTHOR,
   classifyVerdict,
+  COMPACT_INSTRUCTIONS,
   formatStatusLines,
   IDLE_MS,
   LATE_MS,
@@ -384,10 +385,11 @@ type Announcement = { at: string; tokens?: number; messages: string[] }
 // bug, since the next turn end asks again, so `say` gives the engine's reason
 // without calling it one.
 //
-// `$.session.compact` takes instructions for the summary, and this passes
-// none. The summary is written from the same transcript the judge read, so
-// anything the mod could tell it, such as the verdict's `next` or `reason`, is
-// the judge's reading of what the summarizer already sees.
+// The mod passes the summarizer COMPACT_INSTRUCTIONS, which ask it to keep the
+// goals and limits the user set for the work, and nothing of the verdict, such
+// as its `next` or `reason`. The summary is written from the same transcript
+// the judge read, so the verdict is only the judge's reading of what the
+// summarizer already sees.
 //
 // The log (LOG) records the compaction's start and end, so model/fit.py tells
 // it from another by the time between them; `resumed` marks one a new process
@@ -404,7 +406,7 @@ async function compact(
     const announcement: Announcement = { at, tokens, messages: await messageKeys($) }
     await $.store.set(key, announcement)
     void record($, { event: 'compaction', phase: 'start', tokens, resumed })
-    const error = await $.session.compact().then(
+    const error = await $.session.compact({ instructions: COMPACT_INSTRUCTIONS }).then(
       () => undefined,
       error => {
         say(`Didn't compact at ${at}: ${error}`)

@@ -20,6 +20,7 @@ import {
   UsageDoc,
 } from '@earendil-works/pi-durable'
 import { createCodingTools } from '@earendil-works/pi-durable/tools'
+import { COMPACT_INSTRUCTIONS } from '../hooks/decision'
 import {
   createSparkjoyDurableExtension,
   SparkjoyDoc,
@@ -278,6 +279,10 @@ describe('pi/durable', () => {
       expect(compTask.state.status).toBe('terminal')
       const view = await root.context(BACKGROUND_CONTEXT)
       expect(view.entries.some(e => CompactionEntry.is(e))).toBe(true)
+
+      // The summarizer is told to keep the user's standing instructions
+      const summaryPrompt = calls[3]!.context.messages.at(-1)!
+      expect(JSON.stringify(summaryPrompt.content)).toContain(COMPACT_INSTRUCTIONS)
     } finally {
       await harness.close(BACKGROUND_CONTEXT)
     }

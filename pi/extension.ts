@@ -30,6 +30,7 @@ import { Text } from '@earendil-works/pi-tui'
 import {
   type Ask,
   classifyVerdict,
+  COMPACT_INSTRUCTIONS,
   type Figures,
   formatStatusLines,
   LATE_MS,
@@ -413,6 +414,7 @@ export function createSparkjoyExtension(
       try {
         await new Promise<void>(resolve => {
           ctx.compact({
+            customInstructions: COMPACT_INSTRUCTIONS,
             onComplete: () => {
               succeeded = true
               appendLog(dataDir, sessionId, now(), {
