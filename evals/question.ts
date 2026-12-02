@@ -1,24 +1,27 @@
 // Prints the question a checkout of sparkjoy asks, for one case, so the evals
 // and the README's copies of the question show exactly what the plugin asks.
 //
-//   bun evals/question.ts <checkout>/hooks/register.ts <tokens> [--idle <minutes>] [--instructions <text>] < reply
+//   bun evals/question.ts <file> <tokens> [--idle <minutes>] [--instructions <text>] < reply
 //
-// Current checkouts export `question()` from hooks/decision.ts, while older
-// checkouts define it unexported inside hooks/register.ts. To handle both
-// uniformly, this imports a copy of register.ts that re-exports `question()`,
-// written beside the original so relative imports resolve, and removed once
-// imported. It passes each parameter by name: `reply`, `tokens` (the context's
-// size), `idleMinutes`, `figures`, `instructions` and `lean`, so a checkout
-// whose question takes fewer of them is called with just those. `figures` and
-// `lean` are left out, so the question states the figures in `AUTHOR`, which
-// come from my sessions, as the cases do, with no lean.
+// <file> is a checkout's hooks/register.ts, or a file that exports
+// `question()` itself, such as a scratch copy of hooks/decision.ts with a
+// variant of the question. Current checkouts' register.ts imports `question()`
+// from hooks/decision.ts, while older checkouts define it unexported inside
+// register.ts. To handle all of these uniformly, this imports a copy of the
+// file that exports `question()`, written beside the original so relative
+// imports resolve, and removed once imported. It passes each parameter by
+// name: `reply`, `tokens` (the context's size), `idleMinutes`, `figures`,
+// `instructions` and `lean`, so a checkout whose question takes fewer of them
+// is called with just those. `figures` and `lean` are left out, so the
+// question states the figures in `AUTHOR`, which come from my sessions, as the
+// cases do, with no lean.
 
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 const {
-  positionals: [registerPath, tokens],
+  positionals: [path, tokens],
   values: { idle, instructions, bounds },
 } = parseArgs({
   allowPositionals: true,
@@ -28,15 +31,20 @@ const {
     bounds: { type: 'boolean' },
   },
 })
-const source = readFileSync(registerPath, 'utf8')
+const source = readFileSync(path, 'utf8')
 // A checkout from before the plugin's figures has no AUTHOR; newer ones import it from hooks/decision.ts.
 const has = (name: string) =>
-  new RegExp(`^const ${name}\\b|\\b${name}\\b(?=[^}]*} from)`, 'm').test(source)
-const copy = resolve(dirname(registerPath), `.question-${process.pid}.ts`)
+  new RegExp(`^(export )?const ${name}\\b|\\b${name}\\b(?=[^}]*} from)`, 'm').test(
+    source,
+  )
+// A file that defines `question()` exported, as hooks/decision.ts does,
+// already exports it.
+const exported = /^export function question\b/m.test(source)
+const copy = resolve(dirname(path), `.question-${process.pid}.ts`)
 writeFileSync(
   copy,
   `${source}
-export { question }
+${exported ? '' : 'export { question }'}
 export const BOUNDS = {
   floor: ${has('AUTHOR') ? 'AUTHOR.FLOOR' : 'null'},
   idleFloor: ${has('AUTHOR') ? 'AUTHOR.IDLE_FLOOR' : 'null'},

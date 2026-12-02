@@ -11,8 +11,9 @@ and scores the verdicts.
 
 A case's request is the one the turn's reply answered, with the reply after
 it. `$.model.fork` sends that request again with its prompt after the reply,
-so a run sends the same straight to the API, with the question `question()`
-in `<checkout>/hooks/register.ts` renders for the case's recorded context size
+so a run sends the same straight to the API, with the question the checkout's
+`question()` renders (from `hooks/decision.ts`, or `hooks/register.ts` in a
+checkout from before it) for the case's recorded context size
 (`question.ts`), or for `--told` tokens. It asks only at the sizes where that
 checkout's plugin asks, and `--report` counts older runs at other sizes in no
 total, since the plugin keeps below its floor without asking. Where the
@@ -34,8 +35,9 @@ asks. The cache keeps a context for an hour after the last run that read it,
 and a later batch that runs the case within that hour reads it rather than
 writing it again. Cases run `--jobs` at a time.
 
-`--question-from` takes a checkout or a `register.ts` file, so a variant of the
-question can be tried from a scratch copy before it is committed.
+`--question-from` takes a checkout, or a file that `question.ts` reads: a
+scratch copy of `hooks/decision.ts`, so a variant of the question can be tried
+before it is committed, or an older checkout's `register.ts`.
 
 Credentials come from `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` when set,
 or else from the local Claude Code login's access token (never its refresh
@@ -551,7 +553,7 @@ def main() -> None:
         "--question-from",
         type=Path,
         action="append",
-        help="checkout, or register.ts file, whose question to ask (default: this checkout)",
+        help="checkout, or file (a copy of decision.ts, or an older register.ts), whose question to ask (default: this checkout)",
     )
     parser.add_argument("--case", action="append", help="case id to run (default: all)")
     parser.add_argument(
