@@ -3,8 +3,8 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy>=2.1"]
 # ///
-"""Asks a checkout's question at each case's turn end, as the plugin's fork
-asks it, and scores the verdicts.
+"""Asks a checkout's question at each case, as the plugin's fork asks it,
+and scores the verdicts.
 
     uv run --script evals/run.py [--question-from CHECKOUT ...] [--case ID ...] [--repeat N] [--told TOKENS] [--published]
     uv run --script evals/run.py --report
@@ -279,7 +279,7 @@ def bounds(source: Path) -> dict:
 
 
 def asks(case: dict, stated: int, bound: dict) -> bool:
-    """Whether the plugin asks at the case's turn end with `stated` tokens:
+    """Whether the plugin asks at the case with `stated` tokens:
     from its floor, which is lower for an idle session."""
     floor = bound["idleFloor" if case["kind"] == "idle" else "floor"] or 0
     return floor <= stated
@@ -321,9 +321,14 @@ def label(source: Path, told: int | None = None) -> str:
         )
 
     commit = f"{git('rev-parse', '--abbrev-ref', 'HEAD').stdout.strip()}@{git('rev-parse', '--short', 'HEAD').stdout.strip()}"
-    if git("diff", "--quiet", "HEAD", "--", "hooks/register.ts").returncode:
-        text = register(source).read_bytes()
-        commit += "+" + hashlib.sha256(text).hexdigest()[:8]
+    watched = ["hooks/register.ts"]
+    if (source / "hooks/decision.ts").exists():
+        watched.append("hooks/decision.ts")
+    if git("diff", "--quiet", "HEAD", "--", *watched).returncode:
+        h = hashlib.sha256()
+        for rel in watched:
+            h.update((source / rel).read_bytes())
+        commit += "+" + h.hexdigest()[:8]
     return commit + suffix
 
 

@@ -135,7 +135,7 @@ def misses(found, verdicts):
 def cramped(s):
     """Claude Code compacted the session on its own before its context reached SMALL, as it does in
     a 200k context window, and sparkjoy gave no verdict in it. sparkjoy acts only in a 1M window
-    (WINDOW in hooks/register.ts), and the replay, which lets the context grow to fit.AUTO, doesn't
+    (WINDOW in hooks/decision.ts), and the replay, which lets the context grow to fit.AUTO, doesn't
     hold for a smaller one."""
     return (
         not s.verdicts
@@ -236,7 +236,7 @@ def model_name(model):
     return f"{family.title()} {'.'.join(version)}"
 
 
-# The figures sparkjoy's question uses, by the names of their constants in hooks/register.ts,
+# The figures sparkjoy's question uses, by the names of their constants in hooks/decision.ts,
 # each with how the page and the summary name and show it.
 FIGURES = (
     ("FLOOR", "floor at turn ends", tokens),
@@ -245,6 +245,7 @@ FIGURES = (
     ("P", "system prompt and tools within it", tokens),
     ("SUMMARY", "output of the request that writes the summary", tokens),
     ("TURN_MEDIAN", "median requests per turn", "{:.0f}".format),
+    ("G", "context added per request", "{:,.0f}".format),
     ("READ", "cached reads a token in the context costs a request", "{:.2f}".format),
     ("WRITE", "cached reads a cache write costs", "{:g}".format),
     ("OUTPUT", "cached reads an output token costs", "{:g}".format),
@@ -253,7 +254,7 @@ FIGURES = (
 
 def figures(p, c, floors=None):
     """The figures sparkjoy's question uses, fitted to these sessions at the prices `c`, by
-    the names of their constants in hooks/register.ts. Any the window couldn't measure is left
+    the names of their constants in hooks/decision.ts. Any the window couldn't measure is left
     out, and the question uses the one in `AUTHOR` instead. `floors` is the pair sparkjoy
     asks from, at turn ends and in idle sessions, where the report fitted one."""
     fitted = {
@@ -262,6 +263,7 @@ def figures(p, c, floors=None):
         "P": p.P,
         "SUMMARY": p.N,
         "TURN_MEDIAN": p.turn_median,
+        "G": p.g,
         "READ": p.h,
         "WRITE": c.write,
         "OUTPUT": c.output,
