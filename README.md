@@ -16,16 +16,14 @@
 > — Marie Kondo, _The Life-Changing Magic of Tidying Up_
 
 sparkjoy lets Claude Code use its full 1M window and compacts between turns
-whenever Claude says the context is no longer needed. Claude Code recently
-started compacting whenever the context passes about 370k tokens, almost always
-while Claude is still working[^window]. sparkjoy asks at the end of each turn,
-so a compaction is done before you return. Against Claude Code's default,
-sparkjoy gets [20% more work done per dollar](#work-per-dollar), though _per
-request_ it costs 8% more.
+whenever Claude says the context is no longer needed. On its own, Claude Code
+now compacts once the context passes about 370k tokens, almost always while
+Claude is still working[^window]. Against that default, sparkjoy gets [23% more
+work done per dollar](#work-per-dollar), though _per request_ it costs 8% more.
 
-Without sparkjoy, you either let Claude Code compact at a fixed size or when
-idle, whether the context is still useful or not, or run `/compact` yourself and
-wait.
+Without sparkjoy, you either run `/compact` yourself and wait, or let Claude
+Code compact at a fixed size or when idle, whether or not the context is still
+useful.
 
 |                     | When it compacts                                                              |
 | ------------------- | ----------------------------------------------------------------------------- |
@@ -208,22 +206,26 @@ at Claude Code's full 1M window and 400K default:
 <!-- Generated from docs/cost-model.md's Results by docs/embed.py; edit that file. -->
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/3a73908ed043.svg">
-  <img alt="Work done against cost in agent view, each as a share of the full window's, in the cost model's base case where work differs. The full 1M window sits at 100% of both, on a diagonal of equal work per dollar, with an arrow pointing away from it toward more efficient. The 400K default sits below the diagonal, with 5% less work per dollar than the full window. sparkjoy sits above it, with 20% more work per dollar than the 400K default and 14% more than the full window." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/87d0657f671a.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/fdc8f7c09400.svg">
+  <img alt="Work done against cost in agent view, each as a share of the full window's, in the cost model's base case where work differs. The full 1M window sits at 100% of both, on a diagonal of equal work per dollar, with an arrow pointing away from it toward more efficient. The 400K default sits below the diagonal, with 4% less work per dollar than the full window. sparkjoy sits above it, with 23% more work per dollar than the 400K default and 18% more than the full window." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/465f74de1063.svg">
 </picture>
 
 In this case, the work a request gets done grows with its context: a lot for the
 quarter of turns that need a large context, and a little for the rest. Claude
-Code compacts both kinds at the same size. sparkjoy, judging every turn right,
-compacts early before work that gains little and late before work that gains a
-lot. In agent view, where my sessions ran, that gets 20% more work done per
-dollar than the 400K default and 14% more than the full window. In a terminal,
-where Claude Code also compacts idle sessions[^idle], sparkjoy gains less
-([Results for my sessions](docs/cost-model.md#results-for-my-sessions)). If every request gains
-alike from a larger context, sparkjoy gets slightly less work per dollar than
-the default, because it waits for a turn to end while the default cuts a long
-turn short. It comes out ahead once a mid-turn compaction loses a few percent
-more of the context than one at a turn end ([Mid-turn or at a turn
+Code compacts both kinds at the same size. sparkjoy, judging the work of every
+turn right, compacts work that gains little from 320k and leaves work that gains
+a lot to Claude Code's compaction near the full window. In agent view, where my
+sessions ran, that gets 23% more work done per dollar than the 400K default and
+18% more than the full window. In a terminal, where Claude Code also compacts
+idle sessions[^idle], sparkjoy gains less ([Results for my
+sessions](docs/cost-model.md#results-for-my-sessions)). If every request gains alike from a larger
+context, sparkjoy gets about as much work per dollar as the default, since its
+judgment then has nothing to tell apart.
+
+The replays behind these figures let sparkjoy compact after any request, though
+it compacts only between turns. Waiting for a turn to end gets about 4% less
+work per dollar, unless a compaction in the middle of a turn loses 9% more of
+the context than one between turns ([Mid-turn or at a turn
 end](docs/cost-model.md#mid-turn-or-at-a-turn-end)).
 
 As the sessions ran, sparkjoy cost 30% less than the full window and 8% more
@@ -641,22 +643,26 @@ full 1M window and 400K default:
 <!-- What sparkjoy saves -->
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/3a73908ed043.svg">
-  <img alt="Work done against cost in agent view, each as a share of the full window's, in the cost model's base case where work differs. The full 1M window sits at 100% of both, on a diagonal of equal work per dollar, with an arrow pointing away from it toward more efficient. The 400K default sits below the diagonal, with 5% less work per dollar than the full window. sparkjoy sits above it, with 20% more work per dollar than the 400K default and 14% more than the full window." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/87d0657f671a.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/fdc8f7c09400.svg">
+  <img alt="Work done against cost in agent view, each as a share of the full window's, in the cost model's base case where work differs. The full 1M window sits at 100% of both, on a diagonal of equal work per dollar, with an arrow pointing away from it toward more efficient. The 400K default sits below the diagonal, with 4% less work per dollar than the full window. sparkjoy sits above it, with 23% more work per dollar than the 400K default and 18% more than the full window." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/465f74de1063.svg">
 </picture>
 
 In this case, the work a request gets done grows with its context: a lot for the
 quarter of turns that need a large context, and a little for the rest. Claude
-Code compacts both kinds at the same size. sparkjoy, judging every turn right,
-compacts early before work that gains little and late before work that gains a
-lot. In agent view, where my sessions ran, that gets 20% more work done per
-dollar than the 400K default and 14% more than the full window. In a terminal,
-where Claude Code also compacts idle sessions[^idle], sparkjoy gains less
-([Results for my sessions](docs/cost-model.md#results-for-my-sessions)). If every request gains
-alike from a larger context, sparkjoy gets slightly less work per dollar than
-the default, because it waits for a turn to end while the default cuts a long
-turn short. It comes out ahead once a mid-turn compaction loses a few percent
-more of the context than one at a turn end ([Mid-turn or at a turn
+Code compacts both kinds at the same size. sparkjoy, judging the work of every
+turn right, compacts work that gains little from 320k and leaves work that gains
+a lot to Claude Code's compaction near the full window. In agent view, where my
+sessions ran, that gets 23% more work done per dollar than the 400K default and
+18% more than the full window. In a terminal, where Claude Code also compacts
+idle sessions[^idle], sparkjoy gains less ([Results for my
+sessions](docs/cost-model.md#results-for-my-sessions)). If every request gains alike from a larger
+context, sparkjoy gets about as much work per dollar as the default, since its
+judgment then has nothing to tell apart.
+
+The replays behind these figures let sparkjoy compact after any request, though
+it compacts only between turns. Waiting for a turn to end gets about 4% less
+work per dollar, unless a compaction in the middle of a turn loses 9% more of
+the context than one between turns ([Mid-turn or at a turn
 end](docs/cost-model.md#mid-turn-or-at-a-turn-end)).
 
 As the sessions ran, sparkjoy cost 30% less than the full window and 8% more
@@ -664,16 +670,32 @@ than the 400K default.
 
 <!-- End of what sparkjoy saves. -->
 
-Against replays with idle compaction, as in a terminal, sparkjoy gets 15% more
-work per dollar than the 400K default and 5% more than the full window, and
+Against replays with idle compaction, as in a terminal, sparkjoy gets 18% more
+work per dollar than the 400K default and 8% more than the full window, and
 sparkjoy as it ran costs 18% less than the full window and 11% more than the
-400K default. In both replays, sparkjoy compacts from 260k before work that
-gains little and from 900k before work that gains a lot. Each range below runs
-across the two. Right 9 times in 10, sparkjoy still gets 13% to 17% more work
-per dollar than the default and 2% to 11% more than the full window. If every
-request gains alike (with 250k half as effective as 1M), it gets 1% to 4% less
-work per dollar than the 400K default, and beats it once a mid-turn compaction
-loses 1.5% to 5.5% more of the context than a turn-end compaction.
+400K default. In both replays, sparkjoy compacts from 320k before work that
+gains little and leaves work that gains a lot to Claude Code's compaction at
+965k. Each range below runs across the two. Right 9 times in 10, sparkjoy still
+gets 15% to 20% more work per dollar than the default and 5% to 15% more than
+the full window. If every request gains alike (with 250k half as effective as
+1M), it gets 1% less to 2% more work per dollar than the 400K default.
+
+How much sparkjoy gains depends on how far the two kinds of work differ. The
+chart below keeps three quarters of turns at one β and the quarter that need a
+large context at another, with the mean at 0.5, and replays each mix in agent
+view as above:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-dark/82ec26953ee4.svg">
+  <img alt="Work per dollar in agent view, as a share of the full window's, against how far the two kinds of work differ in β, with the mean β held at 0.5: from β = 0.5 for both at the left, through the base case (β = 0.25 for three quarters of turns and 1.25 for the quarter that need a large context), to β = 0 and 2 at the right. The full 1M window is a flat line at 100%. sparkjoy stays between 112% and 118%, highest near the base case. The 400K default falls from 114% at the left to 96% at the base case and 56% at the right." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-light/e8a997149863.svg">
+</picture>
+
+From every request alike to the base case, the 400K default falls from 14% more
+work per dollar than the full window to 4% less, while sparkjoy stays 16% to 18%
+ahead of the full window. So sparkjoy's lead over the default grows from 2% to
+23%, and to 100% where the quarter of turns is at β = 2 and the rest gain
+nothing from a larger context. Past the base case, sparkjoy's lead over the full
+window shrinks to 12%.
 
 The replays at Claude Code's windows price the same requests without sparkjoy's
 checks or compactions. They compact after any request near 965k (full window) or
@@ -957,6 +979,15 @@ Claude Code's idle compaction.
 | Only at turn ends                               | 350k                | 12.8%             | 0                    | 5.5%                                                 |
 | At turn ends, with a backstop after any request | 350k, backstop 400k | 15.0%             | 181                  | 0.5%                                                 |
 
+The classifier replays in [Work that differs in β](docs/cost-model.md#work-that-differs-in-β), which
+give this document's headline figures, let the session compact after any
+request, as if Δu were 0. On the base case where work differs, a classifier that
+is always right but compacts only at turn ends, as sparkjoy does, gets 4% less
+work per dollar than one that compacts after any request, and comes out ahead
+once Δu passes 9%. sparkjoy as it ran, with its own verdicts at turn ends, gets
+1% to 4% less work per dollar than the 400K default if every request gains alike
+(β = 0.5), and beats it once Δu passes 1.5% to 5.5%.
+
 My sessions don't measure Δu: only 1 of their 478 compactions happened mid-turn,
 too few to estimate its cost.
 
@@ -1019,38 +1050,40 @@ quarter is at β = 1.25 (gaining a lot from it).
 | 10% at β = 5 (work that stalls without its history)                | The full window                 | 0                        | 25.4%              | −0.1%                   | 91%                                      |
 | 75% at β = 0.25 and 25% at β = 1.25 (base case where work differs) | 643k                            | 3.3%                     | 18.0%              | 13.1%                   | 64%                                      |
 
-The [replay](docs/cost-model.md#a-replay-of-my-sessions) below applies that classifier at turn
-ends on the base case where work differs (5-turn stretches by default, no detail
-lost on compaction). At each turn end, the classifier predicts the next turn's
-kind and the session compacts if context exceeds that kind's threshold, with
-each classifier row using its most efficient pair. Idle sessions compact from
-175k, or at the higher threshold when the classifier predicts β = 1.25 work
-next. Values are extra work done per dollar compared with Claude Code's full
-window and 400K default, without idle compaction (agent view) and with it
-(terminal):
+The [replay](docs/cost-model.md#a-replay-of-my-sessions) below applies that classifier on the
+base case where work differs (5-turn stretches by default, no detail lost on
+compaction). The classifier names each turn's kind, and the session compacts
+after any request once the context passes the threshold for the kind of work
+that follows, with each classifier row using its most efficient pair. One row
+compacts only at turn ends instead, as sparkjoy does ([Mid-turn or at a turn
+end](docs/cost-model.md#mid-turn-or-at-a-turn-end)). Idle sessions compact from 175k, or at the
+higher threshold when the classifier names β = 1.25 work next. Values are extra
+work done per dollar compared with Claude Code's full window and 400K default,
+without idle compaction (agent view) and with it (terminal):
 
-| Policy                                           | Thresholds (β = 0.25, β = 1.25) | Full window | Full window + idle | 400K default | 400K default + idle |
-| ------------------------------------------------ | ------------------------------- | ----------- | ------------------ | ------------ | ------------------- |
-| Compact at every turn end past sparkjoy's floors | 250k for both                   | −0.1%       | −6.9%              | 5.1%         | 2.7%                |
-| Classifier always right (base case)              | 260k and 900k                   | 14.0%       | 4.5%               | 20.0%        | 15.3%               |
-| Classifier right 9 times in 10                   | 280k and 900k                   | 11.1%       | 2.2%               | 17.0%        | 12.8%               |
-| Classifier always right, 20-turn stretches       | 260k and 930k                   | 15.8%       | 5.7%               | 21.6%        | 16.5%               |
-| Claude Code's 400K default                       | 367k, after any request         | −5.0%       | −9.4%              |              |                     |
+| Policy                                                | Thresholds (β = 0.25, β = 1.25) | Full window | Full window + idle | 400K default | 400K default + idle |
+| ----------------------------------------------------- | ------------------------------- | ----------- | ------------------ | ------------ | ------------------- |
+| Compact after any request past sparkjoy's floors      | 250k for both                   | −16.4%      | −21.8%             | −12.7%       | −14.5%              |
+| Classifier always right (base case)                   | 320k and the full window        | 18.2%       | 7.7%               | 23.4%        | 17.8%               |
+| Classifier right 9 times in 10                        | 350k and the full window        | 15.0%       | 5.3%               | 20.1%        | 15.2%               |
+| Classifier always right, 20-turn stretches            | 310k and the full window        | 20.5%       | 9.7%               | 25.9%        | 20.0%               |
+| Classifier always right, compacting only at turn ends | 290k and 920k                   | 13.9%       | 3.8%               | 18.9%        | 13.6%               |
+| Claude Code's 400K default                            | 367k, after any request         | −4.2%       | −8.6%              |              |                     |
 
-On this mix, the 400K default gets 5% to 9% less work per dollar than the full
+On this mix, the 400K default gets 4% to 9% less work per dollar than the full
 window because it compacts β = 1.25 work at 367k, far below that work's most
 efficient threshold.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-dark/b730a43180a4.svg">
-  <img alt="More work per dollar where work differs, against how often the classifier names the next turn's kind right, from 50% to 100%, each point with its own most efficient pair of thresholds; each line is the mean of the replays without and with Claude Code's idle compaction, its band the two. Against the 400K default it rises from 10.0% at 50% to 17.6% at 100%; against the full window, from 2.1% to 9.2%." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-light/38036313eb04.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-dark/95e51fbbf5f3.svg">
+  <img alt="More work per dollar where work differs, against how often the classifier names the next turn's kind right, from 50% to 100%, each point with its own most efficient pair of thresholds; each line is the mean of the replays without and with Claude Code's idle compaction, its band the two. Against the 400K default it rises from 8.6% at 50% to 20.6% at 100%; against the full window, from 1.6% to 12.9%." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-light/34ea8dd4fd8a.svg">
 </picture>
 
 The chart sweeps accuracy from 100% down to a 50% coin flip, finding the most
 efficient threshold pair at each point. Right 9 times in 10, the classifier gets
-13% to 17% more work per dollar than the 400K default and 2% to 11% more than
+15% to 20% more work per dollar than the 400K default and 5% to 15% more than
 the full window. At 50%, a coin flip carries no signal, so both thresholds
-become 800k. Even that stays 9% to 11% ahead of the 400K default because it
+become 800k. Even that stays 7% to 10% ahead of the 400K default because it
 avoids compacting β = 1.25 work at 367k. Each point uses the best thresholds for
 that accuracy, whereas sparkjoy asks from its 250k floor regardless.
 
@@ -1097,18 +1130,17 @@ Although sparkjoy's prompt also states how much a compaction saves at the
 current context size, the evals show that the model's verdict tracks its
 judgment about needed detail regardless of the stated size
 ([Size](evals/README.md#size)). In practice, sparkjoy behaves like this
-classifier, leaving history-heavy work to the compaction near the full window
-(which in the [replay](docs/cost-model.md#a-replay-of-my-sessions) saves about as much as the 900k
-threshold).
+classifier, leaving history-heavy work to the compaction near the full window,
+where the replay's most efficient pair also leaves it.
 
 ### What the model needs measured
 
-| Model input                                | Status in measured sessions                                                                                                                                           |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| How widely β varies across work            | Not measured. Continuing the same task once from a compaction and once from the full context, then comparing pairs, would measure it.                                 |
-| Share of mid-task turn ends, and u at each | My sessions' compactions lost 2.3% of context on average, but nothing separates mid-task turn ends from finished ones. The same paired runs would measure u for each. |
-| Extra loss of a mid-turn compaction (Δu)   | Not measured (only 1 of my sessions' 478 compactions was mid-turn). At β = 0.5, sparkjoy gets more work per dollar than the 400K default once Δu passes 1.5% to 5.5%. |
-| How often the classifier is right          | Not measured. Grading sparkjoy's verdicts against what happened next (such as whether post-compaction turns re-read dropped files) would measure it.                  |
+| Model input                                | Status in measured sessions                                                                                                                                                                                                                                  |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| How widely β varies across work            | Not measured. Continuing the same task once from a compaction and once from the full context, then comparing pairs, would measure it.                                                                                                                        |
+| Share of mid-task turn ends, and u at each | My sessions' compactions lost 2.3% of context on average, but nothing separates mid-task turn ends from finished ones. The same paired runs would measure u for each.                                                                                        |
+| Extra loss of a mid-turn compaction (Δu)   | Not measured (only 1 of my sessions' 478 compactions was mid-turn). Where work differs, compacting only at turn ends pays off once Δu passes 9%. At β = 0.5, sparkjoy as it ran gets more work per dollar than the 400K default once Δu passes 1.5% to 5.5%. |
+| How often the classifier is right          | Not measured. Grading sparkjoy's verdicts against what happened next (such as whether post-compaction turns re-read dropped files) would measure it.                                                                                                         |
 
 ## The share at a turn end
 

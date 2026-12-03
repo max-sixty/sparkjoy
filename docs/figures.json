@@ -1512,109 +1512,168 @@
         "base": {
           "stretch": 5,
           "right": 1.0,
-          "pair": [260000, 900000],
+          "pair": [320000, null],
           "background": {
             "judgment": {
-              "full_window": 0.13956131548762052,
-              "default": 0.1995591840935802
+              "full_window": 0.18166653488120832,
+              "default": 0.2337022170981482
             },
             "floors": {
-              "full_window": -0.0014264905318892573,
-              "default": 0.05114837437463238
+              "full_window": -0.16401331493830096,
+              "default": -0.12719993637728688
             },
-            "default_against_full_window": -0.05001659726468255,
+            "default_against_full_window": -0.04217847831978094,
             "against_full_window": {
               "full_window": {
                 "cost": 1.0,
                 "work": 1.0
               },
               "default": {
-                "cost": 0.6457338460179386,
-                "work": 0.6134364363014848
+                "cost": 0.6457338460179385,
+                "work": 0.6184977749933221
               },
               "judgment": {
-                "cost": 0.7422541141635045,
-                "work": 0.8458440747622616
+                "cost": 0.6757908149424758,
+                "work": 0.7985593905976233
               }
             }
           },
           "open": {
             "judgment": {
-              "full_window": 0.045048471383569044,
-              "default": 0.15296955301387927
+              "full_window": 0.07678159874503443,
+              "default": 0.17785682208662212
             },
             "floors": {
-              "full_window": -0.06893723732933188,
-              "default": 0.027212657306745047
+              "full_window": -0.2184555635371208,
+              "default": -0.14509363149915933
             },
-            "default_against_full_window": -0.0936027160025199,
+            "default_against_full_window": -0.08581282669189683,
             "against_full_window": {
               "full_window": {
                 "cost": 1.0,
                 "work": 1.0
               },
               "default": {
-                "cost": 0.7364790227092377,
-                "work": 0.6675425859047714
+                "cost": 0.7364790227092398,
+                "work": 0.6732796759712744
               },
               "judgment": {
-                "cost": 0.8529922944528989,
-                "work": 0.8914182934199651
+                "cost": 0.7713079250700976,
+                "work": 0.8305301806816949
               }
             }
+          }
+        },
+        "turn_ends": {
+          "stretch": 5,
+          "right": 1.0,
+          "pair": [290000, 920000],
+          "background": {
+            "judgment": {
+              "full_window": 0.13850887582585814,
+              "default": 0.1886440741367721
+            },
+            "floors": {
+              "full_window": -0.0016791317888329438,
+              "default": 0.04228276940353526
+            },
+            "default_against_full_window": -0.04217847831978094,
+            "against_full_window": {
+              "full_window": {
+                "cost": 1.0,
+                "work": 1.0
+              },
+              "default": {
+                "cost": 0.6457338460179385,
+                "work": 0.6184977749933221
+              },
+              "judgment": {
+                "cost": 0.7445250582030549,
+                "work": 0.8476483870389416
+              }
+            },
+            "anywhere": 0.03790717839072122,
+            "break_even_u": 0.08873130573839128
+          },
+          "open": {
+            "judgment": {
+              "full_window": 0.03818351836925471,
+              "default": 0.13563562110859073
+            },
+            "floors": {
+              "full_window": -0.06669312526473481,
+              "default": 0.02091442757611106
+            },
+            "default_against_full_window": -0.08581282669189683,
+            "against_full_window": {
+              "full_window": {
+                "cost": 1.0,
+                "work": 1.0
+              },
+              "default": {
+                "cost": 0.7364790227092398,
+                "work": 0.6732796759712744
+              },
+              "judgment": {
+                "cost": 0.8519055255378154,
+                "work": 0.8844342758210582
+              }
+            },
+            "anywhere": 0.037178475378234044,
+            "break_even_u": 0.0902334222952091
           }
         },
         "long_stretches": {
           "stretch": 20,
           "right": 1.0,
-          "pair": [260000, 930000],
+          "pair": [310000, null],
           "background": {
             "judgment": {
-              "full_window": 0.15750829118641052,
-              "default": 0.21600045061781725
+              "full_window": 0.20467700016209744,
+              "default": 0.259023653973659
             },
             "floors": {
-              "full_window": 0.0024604019198635196,
-              "default": 0.05311755409686314
+              "full_window": -0.1626161689655372,
+              "default": -0.12483923027864796
             },
-            "default_against_full_window": -0.048102086970188584,
+            "default_against_full_window": -0.0431657130825428,
             "against_full_window": {
               "full_window": {
                 "cost": 1.0,
                 "work": 1.0
               },
               "default": {
-                "cost": 0.6457338460179393,
-                "work": 0.61467270039719
+                "cost": 0.6457338460179382,
+                "work": 0.6178602840930408
               },
               "judgment": {
-                "cost": 0.7554468975439326,
-                "work": 0.8744360474581527
+                "cost": 0.688548069286096,
+                "work": 0.8294780225749782
               }
             }
           },
           "open": {
             "judgment": {
-              "full_window": 0.05747586595172627,
-              "default": 0.16467043844235785
+              "full_window": 0.09684849645978932,
+              "default": 0.19957039497525386
             },
             "floors": {
-              "full_window": -0.06347940623500636,
-              "default": 0.03145413117197737
+              "full_window": -0.21588389056493718,
+              "default": -0.14244996083106698
             },
-            "default_against_full_window": -0.09203854494151553,
+            "default_against_full_window": -0.08563223879627635,
             "against_full_window": {
               "full_window": {
                 "cost": 1.0,
                 "work": 1.0
               },
               "default": {
-                "cost": 0.7364790227092378,
-                "work": 0.6686945650791302
+                "cost": 0.7364790227092392,
+                "work": 0.6734126751681532
               },
               "judgment": {
-                "cost": 0.8590746059104004,
-                "work": 0.9084506628022387
+                "cost": 0.7795117106374176,
+                "work": 0.8550062477854498
               }
             }
           }
@@ -1626,51 +1685,51 @@
             "pair": [800000, 800000],
             "background": {
               "judgment": {
-                "full_window": 0.05658018195875236,
-                "default": 0.112209096407903
+                "full_window": 0.05058076368386,
+                "default": 0.09684397343768358
               },
               "floors": {
-                "full_window": -0.0014264905318892573,
-                "default": 0.05114837437463238
+                "full_window": -0.16401331493830096,
+                "default": -0.12719993637728688
               },
-              "default_against_full_window": -0.05001659726468255,
+              "default_against_full_window": -0.04217847831978094,
               "against_full_window": {
                 "full_window": {
                   "cost": 1.0,
                   "work": 1.0
                 },
                 "default": {
-                  "cost": 0.6457338460179386,
-                  "work": 0.6134364363014848
+                  "cost": 0.6457338460179385,
+                  "work": 0.6184977749933221
                 },
                 "judgment": {
-                  "cost": 0.8398161360006551,
-                  "work": 0.8873330857874685
+                  "cost": 0.815234998831604,
+                  "work": 0.8564702076543173
                 }
               }
             },
             "open": {
               "judgment": {
-                "full_window": -0.014852232840041224,
-                "default": 0.08688296462580491
+                "full_window": -0.017836568950323595,
+                "default": 0.07435704604735638
               },
               "floors": {
-                "full_window": -0.06893723732933188,
-                "default": 0.027212657306745047
+                "full_window": -0.2184555635371208,
+                "default": -0.14509363149915933
               },
-              "default_against_full_window": -0.0936027160025199,
+              "default_against_full_window": -0.08581282669189683,
               "against_full_window": {
                 "full_window": {
                   "cost": 1.0,
                   "work": 1.0
                 },
                 "default": {
-                  "cost": 0.7364790227092377,
-                  "work": 0.6675425859047714
+                  "cost": 0.7364790227092398,
+                  "work": 0.6732796759712744
                 },
                 "judgment": {
-                  "cost": 0.9946156264748559,
-                  "work": 0.9798433636041077
+                  "cost": 0.965503560039353,
+                  "work": 0.9482822892189281
                 }
               }
             }
@@ -1678,54 +1737,54 @@
           "0.6": {
             "stretch": 5,
             "right": 0.6,
-            "pair": [480000, 880000],
+            "pair": [520000, null],
             "background": {
               "judgment": {
-                "full_window": 0.05982165761643787,
-                "default": 0.11562123566039095
+                "full_window": 0.06721490148720677,
+                "default": 0.11421060952471485
               },
               "floors": {
-                "full_window": -0.0014264905318892573,
-                "default": 0.05114837437463238
+                "full_window": -0.16401331493830096,
+                "default": -0.12719993637728688
               },
-              "default_against_full_window": -0.05001659726468255,
+              "default_against_full_window": -0.04217847831978094,
               "against_full_window": {
                 "full_window": {
                   "cost": 1.0,
                   "work": 1.0
                 },
                 "default": {
-                  "cost": 0.6457338460179386,
-                  "work": 0.6134364363014848
+                  "cost": 0.6457338460179385,
+                  "work": 0.6184977749933221
                 },
                 "judgment": {
-                  "cost": 0.8030935846578094,
-                  "work": 0.8511359741131667
+                  "cost": 0.7739875209267482,
+                  "work": 0.8260110158981668
                 }
               }
             },
             "open": {
               "judgment": {
-                "full_window": -0.007893031284935237,
-                "default": 0.09456083577344754
+                "full_window": -0.0004712777567182913,
+                "default": 0.09335238059221429
               },
               "floors": {
-                "full_window": -0.06893723732933188,
-                "default": 0.027212657306745047
+                "full_window": -0.2184555635371208,
+                "default": -0.14509363149915933
               },
-              "default_against_full_window": -0.0936027160025199,
+              "default_against_full_window": -0.08581282669189683,
               "against_full_window": {
                 "full_window": {
                   "cost": 1.0,
                   "work": 1.0
                 },
                 "default": {
-                  "cost": 0.7364790227092377,
-                  "work": 0.6675425859047714
+                  "cost": 0.7364790227092398,
+                  "work": 0.6732796759712744
                 },
                 "judgment": {
-                  "cost": 0.9172805914926868,
-                  "work": 0.910040467086971
+                  "cost": 0.8781289368298514,
+                  "work": 0.8777150941943929
                 }
               }
             }
@@ -1733,54 +1792,54 @@
           "0.7": {
             "stretch": 5,
             "right": 0.7,
-            "pair": [420000, 880000],
+            "pair": [510000, null],
             "background": {
               "judgment": {
-                "full_window": 0.07274939663203317,
-                "default": 0.1292296197420204
+                "full_window": 0.08544360042777877,
+                "default": 0.13324202459314538
               },
               "floors": {
-                "full_window": -0.0014264905318892573,
-                "default": 0.05114837437463238
+                "full_window": -0.16401331493830096,
+                "default": -0.12719993637728688
               },
-              "default_against_full_window": -0.05001659726468255,
+              "default_against_full_window": -0.04217847831978094,
               "against_full_window": {
                 "full_window": {
                   "cost": 1.0,
                   "work": 1.0
                 },
                 "default": {
-                  "cost": 0.6457338460179386,
-                  "work": 0.6134364363014848
+                  "cost": 0.6457338460179385,
+                  "work": 0.6184977749933221
                 },
                 "judgment": {
-                  "cost": 0.7756239075054452,
-                  "work": 0.8320500787898463
+                  "cost": 0.7636139698943049,
+                  "work": 0.8288598968190237
                 }
               }
             },
             "open": {
               "judgment": {
-                "full_window": -0.002245294276608134,
-                "default": 0.10079180877837413
+                "full_window": 0.010748173161231556,
+                "default": 0.10562497776435675
               },
               "floors": {
-                "full_window": -0.06893723732933188,
-                "default": 0.027212657306745047
+                "full_window": -0.2184555635371208,
+                "default": -0.14509363149915933
               },
-              "default_against_full_window": -0.0936027160025199,
+              "default_against_full_window": -0.08581282669189683,
               "against_full_window": {
                 "full_window": {
                   "cost": 1.0,
                   "work": 1.0
                 },
                 "default": {
-                  "cost": 0.7364790227092377,
-                  "work": 0.6675425859047714
+                  "cost": 0.7364790227092398,
+                  "work": 0.6732796759712744
                 },
                 "judgment": {
-                  "cost": 0.8942453487068671,
-                  "work": 0.892237504743532
+                  "cost": 0.870506364308172,
+                  "work": 0.8798627174497103
                 }
               }
             }
@@ -1788,54 +1847,54 @@
           "0.8": {
             "stretch": 5,
             "right": 0.8,
-            "pair": [290000, 900000],
+            "pair": [350000, null],
             "background": {
               "judgment": {
-                "full_window": 0.08858970116496234,
-                "default": 0.1459039158268991
+                "full_window": 0.1146172063604931,
+                "default": 0.1637003148616054
               },
               "floors": {
-                "full_window": -0.0014264905318892573,
-                "default": 0.05114837437463238
+                "full_window": -0.16401331493830096,
+                "default": -0.12719993637728688
               },
-              "default_against_full_window": -0.05001659726468255,
+              "default_against_full_window": -0.04217847831978094,
               "against_full_window": {
                 "full_window": {
                   "cost": 1.0,
                   "work": 1.0
                 },
                 "default": {
-                  "cost": 0.6457338460179386,
-                  "work": 0.6134364363014848
+                  "cost": 0.6457338460179385,
+                  "work": 0.6184977749933221
                 },
                 "judgment": {
-                  "cost": 0.7389158310130408,
-                  "work": 0.8043761636685459
+                  "cost": 0.6869428373355395,
+                  "work": 0.7656783062802895
                 }
               }
             },
             "open": {
               "judgment": {
-                "full_window": 0.006750473557967318,
-                "default": 0.11071656031216226
+                "full_window": 0.02609511917108942,
+                "default": 0.12241250930926206
               },
               "floors": {
-                "full_window": -0.06893723732933188,
-                "default": 0.027212657306745047
+                "full_window": -0.2184555635371208,
+                "default": -0.14509363149915933
               },
-              "default_against_full_window": -0.0936027160025199,
+              "default_against_full_window": -0.08581282669189683,
               "against_full_window": {
                 "full_window": {
                   "cost": 1.0,
                   "work": 1.0
                 },
                 "default": {
-                  "cost": 0.7364790227092377,
-                  "work": 0.6675425859047714
+                  "cost": 0.7364790227092398,
+                  "work": 0.6732796759712744
                 },
                 "judgment": {
-                  "cost": 0.8544065637680948,
-                  "work": 0.8601742126845648
+                  "cost": 0.7895336957624387,
+                  "work": 0.8101366716429501
                 }
               }
             }
@@ -1843,54 +1902,54 @@
           "0.9": {
             "stretch": 5,
             "right": 0.9,
-            "pair": [280000, 900000],
+            "pair": [350000, null],
             "background": {
               "judgment": {
-                "full_window": 0.11147277830786329,
-                "default": 0.16999178628549116
+                "full_window": 0.14994248492520157,
+                "default": 0.20058117185335567
               },
               "floors": {
-                "full_window": -0.0014264905318892573,
-                "default": 0.05114837437463238
+                "full_window": -0.16401331493830096,
+                "default": -0.12719993637728688
               },
-              "default_against_full_window": -0.05001659726468255,
+              "default_against_full_window": -0.04217847831978094,
               "against_full_window": {
                 "full_window": {
                   "cost": 1.0,
                   "work": 1.0
                 },
                 "default": {
-                  "cost": 0.6457338460179386,
-                  "work": 0.6134364363014848
+                  "cost": 0.6457338460179385,
+                  "work": 0.6184977749933221
                 },
                 "judgment": {
-                  "cost": 0.7386064451482567,
-                  "work": 0.8209409576650273
+                  "cost": 0.6849069390227935,
+                  "work": 0.7876035874023848
                 }
               }
             },
             "open": {
               "judgment": {
-                "full_window": 0.0224206498405346,
-                "default": 0.1280049795949929
+                "full_window": 0.052899558515828726,
+                "default": 0.15173302498412555
               },
               "floors": {
-                "full_window": -0.06893723732933188,
-                "default": 0.027212657306745047
+                "full_window": -0.2184555635371208,
+                "default": -0.14509363149915933
               },
-              "default_against_full_window": -0.0936027160025199,
+              "default_against_full_window": -0.08581282669189683,
               "against_full_window": {
                 "full_window": {
                   "cost": 1.0,
                   "work": 1.0
                 },
                 "default": {
-                  "cost": 0.7364790227092377,
-                  "work": 0.6675425859047714
+                  "cost": 0.7364790227092398,
+                  "work": 0.6732796759712744
                 },
                 "judgment": {
-                  "cost": 0.8515497732180515,
-                  "work": 0.87064207250516
+                  "cost": 0.784318846053895,
+                  "work": 0.8258089667457902
                 }
               }
             }
@@ -1898,54 +1957,587 @@
           "1": {
             "stretch": 5,
             "right": 1.0,
-            "pair": [260000, 900000],
+            "pair": [320000, null],
             "background": {
               "judgment": {
-                "full_window": 0.13956131548762052,
-                "default": 0.1995591840935802
+                "full_window": 0.18166653488120832,
+                "default": 0.2337022170981482
               },
               "floors": {
-                "full_window": -0.0014264905318892573,
-                "default": 0.05114837437463238
+                "full_window": -0.16401331493830096,
+                "default": -0.12719993637728688
               },
-              "default_against_full_window": -0.05001659726468255,
+              "default_against_full_window": -0.04217847831978094,
               "against_full_window": {
                 "full_window": {
                   "cost": 1.0,
                   "work": 1.0
                 },
                 "default": {
-                  "cost": 0.6457338460179386,
-                  "work": 0.6134364363014848
+                  "cost": 0.6457338460179385,
+                  "work": 0.6184977749933221
                 },
                 "judgment": {
-                  "cost": 0.7422541141635045,
-                  "work": 0.8458440747622616
+                  "cost": 0.6757908149424758,
+                  "work": 0.7985593905976233
                 }
               }
             },
             "open": {
               "judgment": {
-                "full_window": 0.045048471383569044,
-                "default": 0.15296955301387927
+                "full_window": 0.07678159874503443,
+                "default": 0.17785682208662212
               },
               "floors": {
-                "full_window": -0.06893723732933188,
-                "default": 0.027212657306745047
+                "full_window": -0.2184555635371208,
+                "default": -0.14509363149915933
               },
-              "default_against_full_window": -0.0936027160025199,
+              "default_against_full_window": -0.08581282669189683,
               "against_full_window": {
                 "full_window": {
                   "cost": 1.0,
                   "work": 1.0
                 },
                 "default": {
-                  "cost": 0.7364790227092377,
-                  "work": 0.6675425859047714
+                  "cost": 0.7364790227092398,
+                  "work": 0.6732796759712744
                 },
                 "judgment": {
-                  "cost": 0.8529922944528989,
-                  "work": 0.8914182934199651
+                  "cost": 0.7713079250700976,
+                  "work": 0.8305301806816949
+                }
+              }
+            }
+          }
+        },
+        "by_spread": {
+          "0": {
+            "mix": [
+              [0.75, 0.5],
+              [0.25, 0.5]
+            ],
+            "stretch": 5,
+            "right": 1.0,
+            "pair": [400000, 400000],
+            "background": {
+              "judgment": {
+                "full_window": 0.16497483562996718,
+                "default": 0.021181929689456647
+              },
+              "floors": {
+                "full_window": 0.0995719265609325,
+                "default": -0.036148294833637795
+              },
+              "default_against_full_window": 0.1408102726457745,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.6457338460179385,
+                  "work": 0.7366598049323291
+                },
+                "judgment": {
+                  "cost": 0.6426237380936768,
+                  "work": 0.7486404836575963
+                }
+              }
+            },
+            "open": {
+              "judgment": {
+                "full_window": 0.061328711669720315,
+                "default": -0.006764004917376942
+              },
+              "floors": {
+                "full_window": 0.0017446047013027766,
+                "default": -0.06252531536263939
+              },
+              "default_against_full_window": 0.06855643263455513,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.7364790227092398,
+                  "work": 0.7869693972163689
+                },
+                "judgment": {
+                  "cost": 0.7610756503149148,
+                  "work": 0.8077514394319228
+                }
+              }
+            }
+          },
+          "0.0625": {
+            "mix": [
+              [0.75, 0.4375],
+              [0.25, 0.6875]
+            ],
+            "stretch": 5,
+            "right": 1.0,
+            "pair": [360000, 560000],
+            "background": {
+              "judgment": {
+                "full_window": 0.1617900279626696,
+                "default": 0.02736408886950814
+              },
+              "floors": {
+                "full_window": 0.08395882221112938,
+                "default": -0.04146158862642191
+              },
+              "default_against_full_window": 0.13084547197000163,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.6457338460179385,
+                  "work": 0.7302251958671601
+                },
+                "judgment": {
+                  "cost": 0.6522674348373015,
+                  "work": 0.7577978013587673
+                }
+              }
+            },
+            "open": {
+              "judgment": {
+                "full_window": 0.06508854885636994,
+                "default": 0.004528840710433801
+              },
+              "floors": {
+                "full_window": -0.010954181424296605,
+                "default": -0.06719018751056638
+              },
+              "default_against_full_window": 0.06028667937807186,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.7364790227092398,
+                  "work": 0.7808788974199875
+                },
+                "judgment": {
+                  "cost": 0.7615270927005289,
+                  "work": 0.8110937860792167
+                }
+              }
+            }
+          },
+          "0.125": {
+            "mix": [
+              [0.75, 0.375],
+              [0.25, 0.875]
+            ],
+            "stretch": 5,
+            "right": 1.0,
+            "pair": [350000, null],
+            "background": {
+              "judgment": {
+                "full_window": 0.1720447231792981,
+                "default": 0.06881402430693506
+              },
+              "floors": {
+                "full_window": 0.032630860500515,
+                "default": -0.05832062223597634
+              },
+              "default_against_full_window": 0.0965843416391381,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.6457338460179385,
+                  "work": 0.7081016244096896
+                },
+                "judgment": {
+                  "cost": 0.685510743772656,
+                  "work": 0.8034492499214573
+                }
+              }
+            },
+            "open": {
+              "judgment": {
+                "full_window": 0.07515887456342352,
+                "default": 0.04207515519901728
+              },
+              "floors": {
+                "full_window": -0.05323642009130258,
+                "default": -0.08236928717093173
+              },
+              "default_against_full_window": 0.03174792067476928,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.7364790227092398,
+                  "work": 0.7598607003008443
+                },
+                "judgment": {
+                  "cost": 0.7816037840574542,
+                  "work": 0.8403482448217255
+                }
+              }
+            }
+          },
+          "0.1875": {
+            "mix": [
+              [0.75, 0.3125],
+              [0.25, 1.0625]
+            ],
+            "stretch": 5,
+            "right": 1.0,
+            "pair": [320000, null],
+            "background": {
+              "judgment": {
+                "full_window": 0.18085231096271004,
+                "default": 0.13781908541551124
+              },
+              "floors": {
+                "full_window": -0.05286334252291769,
+                "default": -0.08737938235858722
+              },
+              "default_against_full_window": 0.037820797786568994,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.6457338460179385,
+                  "work": 0.6701560152321264
+                },
+                "judgment": {
+                  "cost": 0.6757908149424758,
+                  "work": 0.7980091455521957
+                }
+              }
+            },
+            "open": {
+              "judgment": {
+                "full_window": 0.07949538742067697,
+                "default": 0.0989632538095313
+              },
+              "floors": {
+                "full_window": -0.12453029099029078,
+                "default": -0.10874187028826854
+              },
+              "default_against_full_window": -0.017714756450108227,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.7364790227092398,
+                  "work": 0.7234324761913319
+                },
+                "judgment": {
+                  "cost": 0.7713079250700976,
+                  "work": 0.8326233473941835
+                }
+              }
+            }
+          },
+          "0.25": {
+            "mix": [
+              [0.75, 0.25],
+              [0.25, 1.25]
+            ],
+            "stretch": 5,
+            "right": 1.0,
+            "pair": [320000, null],
+            "background": {
+              "judgment": {
+                "full_window": 0.18166653488120832,
+                "default": 0.2337022170981482
+              },
+              "floors": {
+                "full_window": -0.16401331493830096,
+                "default": -0.12719993637728688
+              },
+              "default_against_full_window": -0.04217847831978094,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.6457338460179385,
+                  "work": 0.6184977749933221
+                },
+                "judgment": {
+                  "cost": 0.6757908149424758,
+                  "work": 0.7985593905976233
+                }
+              }
+            },
+            "open": {
+              "judgment": {
+                "full_window": 0.07678159874503443,
+                "default": 0.17785682208662212
+              },
+              "floors": {
+                "full_window": -0.2184555635371208,
+                "default": -0.14509363149915933
+              },
+              "default_against_full_window": -0.08581282669189683,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.7364790227092398,
+                  "work": 0.6732796759712744
+                },
+                "judgment": {
+                  "cost": 0.7713079250700976,
+                  "work": 0.8305301806816949
+                }
+              }
+            }
+          },
+          "0.3125": {
+            "mix": [
+              [0.75, 0.1875],
+              [0.25, 1.4375]
+            ],
+            "stretch": 5,
+            "right": 1.0,
+            "pair": [310000, null],
+            "background": {
+              "judgment": {
+                "full_window": 0.17476855431674787,
+                "default": 0.36165947372306895
+              },
+              "floors": {
+                "full_window": -0.28792174461972286,
+                "default": -0.17463903940237924
+              },
+              "default_against_full_window": -0.13725231822852246,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.6457338460179385,
+                  "work": 0.5571053786933566
+                },
+                "judgment": {
+                  "cost": 0.6732150753127183,
+                  "work": 0.7908719007693626
+                }
+              }
+            },
+            "open": {
+              "judgment": {
+                "full_window": 0.06724966407699196,
+                "default": 0.28226663050028766
+              },
+              "floors": {
+                "full_window": -0.32469244628678284,
+                "default": -0.18863938720455686
+              },
+              "default_against_full_window": -0.1676850674491973,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.7364790227092398,
+                  "work": 0.612982488111322
+                },
+                "judgment": {
+                  "cost": 0.768760027539632,
+                  "work": 0.8204588811474913
+                }
+              }
+            }
+          },
+          "0.375": {
+            "mix": [
+              [0.75, 0.125],
+              [0.25, 1.625]
+            ],
+            "stretch": 5,
+            "right": 1.0,
+            "pair": [310000, null],
+            "background": {
+              "judgment": {
+                "full_window": 0.1606805014676005,
+                "default": 0.5269109721768428
+              },
+              "floors": {
+                "full_window": -0.4115920226977211,
+                "default": -0.22593117096116588
+              },
+              "default_against_full_window": -0.23985057241885244,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.6457338460179385,
+                  "work": 0.4908542134203088
+                },
+                "judgment": {
+                  "cost": 0.6732150753127183,
+                  "work": 0.7813876112095145
+                }
+              }
+            },
+            "open": {
+              "judgment": {
+                "full_window": 0.05138356461638849,
+                "default": 0.4152657115817988
+              },
+              "floors": {
+                "full_window": -0.4324254676112502,
+                "default": -0.23598884223575034
+              },
+              "default_against_full_window": -0.25711224682940315,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.7364790227092398,
+                  "work": 0.5471212464377441
+                },
+                "judgment": {
+                  "cost": 0.768760027539632,
+                  "work": 0.8082616580892112
+                }
+              }
+            }
+          },
+          "0.4375": {
+            "mix": [
+              [0.75, 0.0625],
+              [0.25, 1.8125]
+            ],
+            "stretch": 5,
+            "right": 1.0,
+            "pair": [340000, null],
+            "background": {
+              "judgment": {
+                "full_window": 0.14150520586433313,
+                "default": 0.7368125500144151
+              },
+              "floors": {
+                "full_window": -0.5253199387710692,
+                "default": -0.2777691390730277
+              },
+              "default_against_full_window": -0.3427585459036102,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.6457338460179385,
+                  "work": 0.4244030519160842
+                },
+                "judgment": {
+                  "cost": 0.6830785458048751,
+                  "work": 0.7797377160505031
+                }
+              }
+            },
+            "open": {
+              "judgment": {
+                "full_window": 0.028776206747311406,
+                "default": 0.5778320145411515
+              },
+              "floors": {
+                "full_window": -0.5332383941605019,
+                "default": -0.2841286569207264
+              },
+              "default_against_full_window": -0.3479811556197323,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.7364790227092398,
+                  "work": 0.4801982012971875
+                },
+                "judgment": {
+                  "cost": 0.7787709416010362,
+                  "work": 0.8011810152253459
+                }
+              }
+            }
+          },
+          "0.5": {
+            "mix": [
+              [0.75, 0.0],
+              [0.25, 2.0]
+            ],
+            "stretch": 5,
+            "right": 1.0,
+            "pair": [340000, null],
+            "background": {
+              "judgment": {
+                "full_window": 0.11811772339157312,
+                "default": 0.9978339969945154
+              },
+              "floors": {
+                "full_window": -0.6238301933688645,
+                "default": -0.327866097989267
+              },
+              "default_against_full_window": -0.44033502029015537,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.6457338460179385,
+                  "work": 0.36139461982958954
+                },
+                "judgment": {
+                  "cost": 0.6830785458048751,
+                  "work": 0.7637622285329735
+                }
+              }
+            },
+            "open": {
+              "judgment": {
+                "full_window": 0.004732944301001574,
+                "default": 0.7794707580036035
+              },
+              "floors": {
+                "full_window": -0.6222357314355524,
+                "default": -0.33094612539382606
+              },
+              "default_against_full_window": -0.43537541160371973,
+              "against_full_window": {
+                "full_window": {
+                  "cost": 1.0,
+                  "work": 1.0
+                },
+                "default": {
+                  "cost": 0.7364790227092398,
+                  "work": 0.41583416505969933
+                },
+                "judgment": {
+                  "cost": 0.7787709416010362,
+                  "work": 0.7824568210908723
                 }
               }
             }
@@ -2654,28 +3246,219 @@
     },
     "accuracy": {
       "0.5": {
-        "default": 0.09954603051685396,
-        "full_window": 0.02086397455935557
+        "default": 0.08560050974251998,
+        "full_window": 0.0163720973667682
       },
       "0.6": {
-        "default": 0.10509103571691925,
-        "full_window": 0.025964313165751318
+        "default": 0.10378149505846457,
+        "full_window": 0.03337181186524424
       },
       "0.7": {
-        "default": 0.11501071426019727,
-        "full_window": 0.03525205117771252
+        "default": 0.11943350117875107,
+        "full_window": 0.04809588679450516
       },
       "0.8": {
-        "default": 0.12831023806953068,
-        "full_window": 0.04767008736146483
+        "default": 0.14305641208543374,
+        "full_window": 0.07035616276579126
       },
       "0.9": {
-        "default": 0.14899838294024204,
-        "full_window": 0.06694671407419894
+        "default": 0.1761570984187406,
+        "full_window": 0.10142102172051515
       },
       "1": {
-        "default": 0.17626436855372973,
-        "full_window": 0.09230489343559478
+        "default": 0.20577951959238516,
+        "full_window": 0.12922406681312137
+      }
+    },
+    "spread": {
+      "0": {
+        "background": {
+          "judgment": {
+            "full_window": 0.16497483562996718,
+            "default": 0.021181929689456647
+          },
+          "default_against_full_window": 0.1408102726457745
+        },
+        "open": {
+          "judgment": {
+            "full_window": 0.061328711669720315,
+            "default": -0.006764004917376942
+          },
+          "default_against_full_window": 0.06855643263455513
+        },
+        "mix": [
+          [0.75, 0.5],
+          [0.25, 0.5]
+        ],
+        "pair": [400000, 400000]
+      },
+      "0.0625": {
+        "background": {
+          "judgment": {
+            "full_window": 0.1617900279626696,
+            "default": 0.02736408886950814
+          },
+          "default_against_full_window": 0.13084547197000163
+        },
+        "open": {
+          "judgment": {
+            "full_window": 0.06508854885636994,
+            "default": 0.004528840710433801
+          },
+          "default_against_full_window": 0.06028667937807186
+        },
+        "mix": [
+          [0.75, 0.4375],
+          [0.25, 0.6875]
+        ],
+        "pair": [360000, 560000]
+      },
+      "0.125": {
+        "background": {
+          "judgment": {
+            "full_window": 0.1720447231792981,
+            "default": 0.06881402430693506
+          },
+          "default_against_full_window": 0.0965843416391381
+        },
+        "open": {
+          "judgment": {
+            "full_window": 0.07515887456342352,
+            "default": 0.04207515519901728
+          },
+          "default_against_full_window": 0.03174792067476928
+        },
+        "mix": [
+          [0.75, 0.375],
+          [0.25, 0.875]
+        ],
+        "pair": [350000, null]
+      },
+      "0.1875": {
+        "background": {
+          "judgment": {
+            "full_window": 0.18085231096271004,
+            "default": 0.13781908541551124
+          },
+          "default_against_full_window": 0.037820797786568994
+        },
+        "open": {
+          "judgment": {
+            "full_window": 0.07949538742067697,
+            "default": 0.0989632538095313
+          },
+          "default_against_full_window": -0.017714756450108227
+        },
+        "mix": [
+          [0.75, 0.3125],
+          [0.25, 1.0625]
+        ],
+        "pair": [320000, null]
+      },
+      "0.25": {
+        "background": {
+          "judgment": {
+            "full_window": 0.18166653488120832,
+            "default": 0.2337022170981482
+          },
+          "default_against_full_window": -0.04217847831978094
+        },
+        "open": {
+          "judgment": {
+            "full_window": 0.07678159874503443,
+            "default": 0.17785682208662212
+          },
+          "default_against_full_window": -0.08581282669189683
+        },
+        "mix": [
+          [0.75, 0.25],
+          [0.25, 1.25]
+        ],
+        "pair": [320000, null]
+      },
+      "0.3125": {
+        "background": {
+          "judgment": {
+            "full_window": 0.17476855431674787,
+            "default": 0.36165947372306895
+          },
+          "default_against_full_window": -0.13725231822852246
+        },
+        "open": {
+          "judgment": {
+            "full_window": 0.06724966407699196,
+            "default": 0.28226663050028766
+          },
+          "default_against_full_window": -0.1676850674491973
+        },
+        "mix": [
+          [0.75, 0.1875],
+          [0.25, 1.4375]
+        ],
+        "pair": [310000, null]
+      },
+      "0.375": {
+        "background": {
+          "judgment": {
+            "full_window": 0.1606805014676005,
+            "default": 0.5269109721768428
+          },
+          "default_against_full_window": -0.23985057241885244
+        },
+        "open": {
+          "judgment": {
+            "full_window": 0.05138356461638849,
+            "default": 0.4152657115817988
+          },
+          "default_against_full_window": -0.25711224682940315
+        },
+        "mix": [
+          [0.75, 0.125],
+          [0.25, 1.625]
+        ],
+        "pair": [310000, null]
+      },
+      "0.4375": {
+        "background": {
+          "judgment": {
+            "full_window": 0.14150520586433313,
+            "default": 0.7368125500144151
+          },
+          "default_against_full_window": -0.3427585459036102
+        },
+        "open": {
+          "judgment": {
+            "full_window": 0.028776206747311406,
+            "default": 0.5778320145411515
+          },
+          "default_against_full_window": -0.3479811556197323
+        },
+        "mix": [
+          [0.75, 0.0625],
+          [0.25, 1.8125]
+        ],
+        "pair": [340000, null]
+      },
+      "0.5": {
+        "background": {
+          "judgment": {
+            "full_window": 0.11811772339157312,
+            "default": 0.9978339969945154
+          },
+          "default_against_full_window": -0.44033502029015537
+        },
+        "open": {
+          "judgment": {
+            "full_window": 0.004732944301001574,
+            "default": 0.7794707580036035
+          },
+          "default_against_full_window": -0.43537541160371973
+        },
+        "mix": [
+          [0.75, 0.0],
+          [0.25, 2.0]
+        ],
+        "pair": [340000, null]
       }
     }
   },

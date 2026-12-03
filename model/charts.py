@@ -25,6 +25,9 @@ draws each of these as model-<name>-{light,dark}.svg, from one read of the sessi
   accuracy       how much more work per dollar sparkjoy's judgment gets where work differs than Claude
                  Code's full window and its 400K default, against how often the judgment is right, from
                  the replay docs.py's mixed_work runs at each accuracy; docs.py draws it apart from `draw`
+  spread         work per dollar of sparkjoy's judgment and of Claude Code's 400K default, each against
+                 the full window's, as β varies more or less across turns, from the replay docs.py's
+                 mixed_work runs on each mix; docs.py draws it apart from `draw`
 
 It also returns, drawing nothing, what a classifier saves where work differs in the detail a
 compaction loses rather than in β (voi_lost).
@@ -1321,6 +1324,72 @@ def accuracy(out, mixed):
         save(fig, out / f"model-accuracy-{theme}.svg")
     return {
         a: {base: v[i].mean() for base, v in lines.items()} for i, a in enumerate(by)
+    }
+
+
+def spread(out, mixed):
+    """Work per dollar against the full window's, in agent view, of sparkjoy's judgment, always
+    right, and of Claude Code's 400K default, against how far β varies across turns: from `mixed`,
+    docs.py's mixed_work, whose replay re-fits the pair of thresholds on each mix. Each mix keeps the
+    base case's shares and mean β, so at the left every request gains alike and the base case is the
+    middle. Returns, for each mix, how much more work per dollar sparkjoy gets than each of Claude
+    Code's windows and the default than the full window, without and with idle compaction."""
+    by = mixed["replay"]["by_spread"]
+    D = np.array([float(d) for d in by])
+    base = D[np.argmin([abs(by[d]["mix"][0][1] - fit.MIX[0][1]) for d in by])]
+    entries = list(by.values())
+    lines = {
+        "with": np.array(
+            [1 + e["background"]["judgment"]["full_window"] for e in entries]
+        ),
+        "default": np.array(
+            [1 + e["background"]["default_against_full_window"] for e in entries]
+        ),
+    }
+    names = {"with": "sparkjoy", "default": "400K default"}
+    ticks = D[::2]
+    labels = [f"{e['mix'][0][1]:g} / {e['mix'][1][1]:g}" for e in entries[::2]]
+    for theme, t in THEMES.items():
+        fig, ax = plt.subplots(figsize=(8, 4.2))
+        style(ax, t)
+        ax.axvline(base, color=tint(t["muted"], t["page"], 0.28), lw=1.0, zorder=1)
+        ax.annotate(
+            "base case",
+            (base, 1),
+            xycoords=("data", "axes fraction"),
+            xytext=(4, -2),
+            textcoords="offset points",
+            ha="left",
+            va="top",
+            fontsize=9,
+            color=t["muted"],
+        )
+        ax.axhline(1, color=t["full_window"], lw=1.5, zorder=2)
+        ends = [(1, "Full 1M window", t["full_window"])]
+        for key, v in lines.items():
+            ax.plot(D, v, color=t[key], lw=2, marker="o", ms=4, clip_on=False, zorder=3)
+            ends.append((v[-1], names[key], t[key]))
+        label_ends(ax, ends, gap=0.02)
+        ax.set_xlim(D[0], D[-1])
+        ax.set_xticks(ticks, labels)
+        ax.yaxis.set_major_formatter(percent)
+        ax.set_xlabel(
+            "β of most turns / of the quarter that need a large context",
+            color=t["muted"],
+            fontsize=10,
+        )
+        axis_name(ax, "Work per dollar (% of full window)", t)
+        save(fig, out / f"model-spread-{theme}.svg")
+    return {
+        d: {
+            where: {
+                "judgment": e[where]["judgment"],
+                "default_against_full_window": e[where]["default_against_full_window"],
+            }
+            for where in ("background", "open")
+        }
+        | {"mix": e["mix"], "pair": e["pair"]}
+        for d, e in by.items()
     }
 
 

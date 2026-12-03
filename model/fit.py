@@ -1357,10 +1357,10 @@ def moments(S, p, c, ttl, betas, policies=MOMENTS):
 def kinds(S, rng, mix=MIX, stretch=STRETCH, right=RIGHT):
     """One draw of which kind of work, an index into `mix`, each session's turns do, and what
     sparkjoy's judgment says of them: per session, the kind of each request's turn, and at each
-    request the kind the judgment names for the turn after it, which only a turn end uses. The turns
-    come in stretches of one kind, each as long as a geometric draw with mean `stretch` and of a kind
-    drawn by the mix's shares. The judgment names the next turn's kind rightly `right` of the time,
-    and otherwise the other kind."""
+    request the kind the judgment names for the work of the request after it, in the same turn
+    unless the request ends one. The turns come in stretches of one kind, each as long as a
+    geometric draw with mean `stretch` and of a kind drawn by the mix's shares. The judgment names
+    each turn's kind once, rightly `right` of the time, and otherwise the other kind."""
     shares = [share for share, _ in mix]
     out = []
     for s in S:
@@ -1368,10 +1368,8 @@ def kinds(S, rng, mix=MIX, stretch=STRETCH, right=RIGHT):
         starts = rng.random(turn[-1] + 2) < 1 / stretch  # up to the turn after the last
         starts[0] = True
         kind = rng.choice(len(mix), len(starts), p=shares)[np.cumsum(starts) - 1]
-        ahead = kind[turn + 1]
-        out.append(
-            (kind[turn], np.where(rng.random(len(turn)) < right, ahead, 1 - ahead))
-        )
+        named = np.where(rng.random(len(kind)) < right, kind, 1 - kind)
+        out.append((kind[turn], named[turn + s.end]))
     return out
 
 
@@ -1388,20 +1386,30 @@ def mixed(
     idle=IDLE_FLOOR,
     claude_idle=None,
     asks=None,
+    du=0.0,
 ):
     """Each kind of work's cost and effectiveness, summed over the sessions and `draws` of `kinds`,
     a request's cost going to its own kind, with the questions `asks` makes as `replay` counts them.
-    With `judged`, a turn end compacts from threshold[k] where the judgment names kind k for the next
-    turn; an idle session then compacts from `idle` where it names the kind with the lowest
-    threshold, and otherwise from that kind's threshold, as sparkjoy's idle question keeps a context
-    the work ahead needs, unless Claude Code's own idle compaction in a session someone has open, from
-    `claude_idle`, compacts it first. Otherwise every turn end compacts from `threshold`, or with
-    `every`, every request, as `/autocompact` does, and every idle session from `idle`."""
+    With `judged`, a turn end, or with `every` any request, compacts from threshold[k] where the
+    judgment names kind k for the work of the request after it; an idle session then compacts from
+    `idle` where it names the kind with the lowest threshold, and otherwise from that kind's
+    threshold, as sparkjoy's idle question keeps a context the work ahead needs, unless Claude Code's
+    own idle compaction in a session someone has open, from `claude_idle`, compacts it first.
+    Otherwise every turn end compacts from `threshold`, or with `every`, every request, as
+    `/autocompact` does, and every idle session from `idle`. A compaction in the middle of a turn,
+    Claude Code's included, loses a share `du` of its context more than one at a turn end, which the
+    request after it pays for (`redo`)."""
     betas = np.array([beta for _, beta in mix])
     cost, effectiveness = np.zeros(len(mix)), np.zeros(len(mix))
+    rho = redo(p, c)
+
+    def lost(s, compacted):
+        return rho * du * np.where(mid_turn(s, compacted > 0), compacted, 0)
+
     for i, s in enumerate(S):
         if not judged:
-            _, trace, paid, _ = replay(s, p, c, threshold, ttl, every, idle, asks=asks)
+            _, trace, paid, at = replay(s, p, c, threshold, ttl, every, idle, asks=asks)
+            paid = paid + lost(s, at)
         for draw in draws:
             kind, said = draw[i]
             if judged:
@@ -1411,9 +1419,10 @@ def mixed(
                 )
                 if claude_idle is not None:
                     idles = np.minimum(np.inf if idles is None else idles, claude_idle)
-                _, trace, paid, _ = replay(
-                    s, p, c, at[said], ttl, idle=idles, asks=asks
+                _, trace, paid, made = replay(
+                    s, p, c, at[said], ttl, every, idles, asks=asks
                 )
+                paid = paid + lost(s, made)
             cost += np.bincount(kind, paid, len(mix))
             effectiveness += np.bincount(kind, eta(trace, betas[kind]), len(mix))
     return cost, effectiveness
@@ -1425,18 +1434,29 @@ def shared(cost, effectiveness, mix=MIX):
     return sum(share * cost[k] / effectiveness[k] for k, (share, _) in enumerate(mix))
 
 
-def judging(S, p, c, ttl, draws, start, mix=MIX, idle=IDLE_FLOOR):
-    """The pair of turn-end thresholds, one per kind of work the judgment names, with the least cost
-    per unit of work in `mixed`, found one threshold at a time from `start`, first every 50k and then
-    on THRESHOLDS within 40k of each, from FLOOR, below which sparkjoy doesn't ask, and leaving it to
-    Claude Code near AUTO, the full window; and that cost."""
+def judging(S, p, c, ttl, draws, start, mix=MIX, idle=IDLE_FLOOR, every=True):
+    """The pair of thresholds, one per kind of work the judgment names, with the least cost per unit
+    of work in `mixed`, compacting after any request or with `every` false at turn ends only, found
+    one threshold at a time from `start`, first every 50k and then on THRESHOLDS within 40k of each,
+    from FLOOR, below which sparkjoy doesn't ask, and leaving it to Claude Code near AUTO, the full
+    window; and that cost."""
     seen = {}
 
     def J(pair):
         if pair not in seen:
             seen[pair] = shared(
                 *mixed(
-                    S, p, c, ttl, draws, pair, mix, judged=True, idle=idle, asks=ASKS
+                    S,
+                    p,
+                    c,
+                    ttl,
+                    draws,
+                    pair,
+                    mix,
+                    judged=True,
+                    every=every,
+                    idle=idle,
+                    asks=ASKS,
                 ),
                 mix,
             )
