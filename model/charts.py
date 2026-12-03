@@ -1316,7 +1316,8 @@ def spread(out, mixed):
         for key, v in lines.items():
             ax.plot(D, v, color=t[key], lw=2, marker="o", ms=4, clip_on=False, zorder=3)
             ends.append((v[-1], names[key], t[key]))
-        label_ends(ax, ends, gap=0.02)
+        # sparkjoy can end level with the full window, so the names keep a line of text apart.
+        label_ends(ax, ends, gap=0.035)
         ax.set_xlim(D[0], D[-1])
         ax.set_xticks(ticks, labels)
         ax.yaxis.set_major_formatter(percent)

@@ -317,7 +317,7 @@ def draw(out, S, runs, session, mixed):
         )
         # In the background, as agent view ran the sessions, where Claude Code compacts no idle one.
         work_chart(
-            mixed["background"]["against_full_window"],
+            mixed["background"]["arms"],
             t,
             out / f"work-{theme}.svg",
         )
