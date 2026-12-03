@@ -221,8 +221,9 @@ dollar than the 400K default and 14% more than the full window. In a terminal,
 where Claude Code also compacts idle sessions[^idle], sparkjoy gains less
 ([Results for my sessions](docs/cost-model.md#results-for-my-sessions)). If every request gains
 alike from a larger context, sparkjoy gets slightly less work per dollar than
-the default, and comes out ahead only once a mid-turn compaction loses a few
-percent more of the context than one at a turn end ([Mid-turn or at a turn
+the default, because it waits for a turn to end while the default cuts a long
+turn short. It comes out ahead once a mid-turn compaction loses a few percent
+more of the context than one at a turn end ([Mid-turn or at a turn
 end](docs/cost-model.md#mid-turn-or-at-a-turn-end)).
 
 As the sessions ran, sparkjoy cost 30% less than the full window and 8% more
@@ -653,8 +654,9 @@ dollar than the 400K default and 14% more than the full window. In a terminal,
 where Claude Code also compacts idle sessions[^idle], sparkjoy gains less
 ([Results for my sessions](docs/cost-model.md#results-for-my-sessions)). If every request gains
 alike from a larger context, sparkjoy gets slightly less work per dollar than
-the default, and comes out ahead only once a mid-turn compaction loses a few
-percent more of the context than one at a turn end ([Mid-turn or at a turn
+the default, because it waits for a turn to end while the default cuts a long
+turn short. It comes out ahead once a mid-turn compaction loses a few percent
+more of the context than one at a turn end ([Mid-turn or at a turn
 end](docs/cost-model.md#mid-turn-or-at-a-turn-end)).
 
 As the sessions ran, sparkjoy cost 30% less than the full window and 8% more
