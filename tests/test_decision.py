@@ -36,7 +36,7 @@ POINTS = [
 ]
 
 TS = f"""
-import {{ AUTHOR, BETA, breakEven, FADE, MEAN_SHARE, shareThreshold, terms }} from './hooks/decision'
+import {{ AUTHOR, BETA, breakEven, FADE, firstAsked, MEAN_SHARE, shareThreshold, terms }} from './hooks/decision'
 const picked = {json.dumps(list(PICKED))}
 console.log(JSON.stringify({{
   figures: AUTHOR,
@@ -45,44 +45,39 @@ console.log(JSON.stringify({{
   thresholds: {json.dumps(POINTS)}.map(([x, lean, window]) => breakEven(x, AUTHOR, lean, window)),
   picked: picked.map(x => breakEven(x, AUTHOR)),
   stated: picked.map(x => shareThreshold(x, AUTHOR)),
+  first_asked: firstAsked(() => AUTHOR),
 }}))
 """
 
-# The same costs from fit.terms, and at each point whether compacting now costs no more per unit of
-# work than the cheapest later compaction, every 100 tokens up to the window, at each whole percentage
-# the work ahead needs: fit.cycle with K + r for K, which makes the cache write of r, what the
-# compaction reads back as `readBack` in hooks/decision.ts restates it, and the lean taking
-# 1 - 2^-lean of the compaction's g F(X) off.
+# The same costs from fit.terms, the model's constants, at each point whether compacting now costs no
+# more per unit of work than the cheapest later compaction at each whole percentage the work ahead
+# needs (fit.pays), and where sparkjoy starts asking at a turn end (fit.asks_from).
 PY = """
 import json, sys
-from dataclasses import replace
 sys.path.insert(0, "model")
 import fit
 import numpy as np
 
 d = json.load(sys.stdin)
-f, m = d["figures"], d["model"]
+f = d["figures"]
 p = fit.Params(K=f["K"], E=0, P=f["P"], N=f["SUMMARY"], rereads=0, g=f["G"], out=f["OUT"], inp=f["IN"],
                h=f["READ"], lapse_turn_end=0, turn=1, turn_median=1, turn_growth=1, idle_turns=0,
                compactions=0, duration=0)
 c = fit.Prices(input=f["INPUT"], output=f["OUTPUT"], write=f["WRITE"], read=2e-7)
 _, c0, F0 = fit.terms(p, c)
-
-def J(X, r, lean):
-    q = replace(p, K=p.K + r)
-    cost, effectiveness = fit.cycle(q, c, X, m["beta"])
-    cost = cost - (1 - 2.0 ** -lean) * q.g * (X + fit.terms(q, c)[2])
-    return cost / effectiveness
-
-pays = []
-for x, lean, window in d["points"]:
-    X = np.arange(x + 100, window + 1, 100.0)
-    row = []
-    for s in np.arange(0, 0.99, 0.01):
-        share = m["mean_share"] + (s - m["mean_share"]) * np.exp(-(X - x) / m["fade"])
-        row.append(bool(J(x, s * (x - p.K), lean) <= J(X, share * (X - p.K), lean).min()))
-    pays.append(row)
-print(json.dumps({"c0": c0, "F0": F0, "pays": pays}))
+pays = [
+    [fit.pays(p, c, x, s, lean, window) for s in np.arange(0, 0.99, 0.01)]
+    for x, lean, window in d["points"]
+]
+print(json.dumps({
+    "c0": c0,
+    "F0": F0,
+    "model": {"beta": fit.BASE, "fade": fit.FADE, "mean_share": fit.MEAN_SHARE},
+    "pays": pays,
+    "asks_from": fit.asks_from(p, c),
+    "turn_start": fit.default_start(),
+    "floor": fit.FLOOR,
+}))
 """
 
 
@@ -94,9 +89,8 @@ def decision():
     )
 
 
-def test_the_threshold_restates_the_cost_model():
-    ts = decision()
-    py = json.loads(
+def model(ts):
+    return json.loads(
         subprocess.run(
             ["uv", "run", "-q", "--with", "numpy", "python", "-c", PY],
             cwd=ROOT,
@@ -106,8 +100,14 @@ def test_the_threshold_restates_the_cost_model():
             check=True,
         ).stdout
     )
+
+
+def test_the_threshold_restates_the_cost_model():
+    ts = decision()
+    py = model(ts)
     assert abs(ts["terms"]["c0"] - py["c0"]) < 1e-6 * py["c0"]
     assert abs(ts["terms"]["F0"] - py["F0"]) < 1e-6 * py["F0"]
+    assert py["model"] == ts["model"]
     # Compacting now pays at every share below each point's threshold and at none above it, leaving
     # out the shares within half a point of it, where the cycle's coarser grid can't tell.
     for (x, lean, _), threshold, row in zip(
@@ -116,6 +116,17 @@ def test_the_threshold_restates_the_cost_model():
         for i, pays in enumerate(row):
             if abs(i - threshold) >= 0.5:
                 assert pays == (i < threshold), (x, lean, i, threshold)
+
+
+def test_sparkjoy_starts_asking_at_a_turn_end_where_the_cost_model_says():
+    """Where the plugin first asks at a turn end with its default figures is where the cost model's
+    rounded threshold first rises above 0, with those figures and with the docs' fit they round,
+    from which the report takes where sparkjoy asks by default, to within the grids' steps."""
+    ts = decision()
+    py = model(ts)
+    assert abs(py["turn_start"] - ts["first_asked"]) < 1_000
+    assert abs(py["asks_from"] - ts["first_asked"]) < 1_000
+    assert ts["first_asked"] > py["floor"]
 
 
 def test_the_threshold_is_the_one_picked():

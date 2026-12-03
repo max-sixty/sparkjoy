@@ -5,22 +5,25 @@
 
 // The floors sparkjoy asks from and the figures the question's threshold
 // takes, as docs/cost-model.md fits them to my sessions of 18-22 Nov 2026
-// ("Parameter values"). `/sparkjoy report` fits the same figures to the user's
-// own sessions and saves them (`FIGURES`), and sparkjoy uses those instead
-// (`fitted`), falling back to these figure by figure. A floor the user set in
-// their settings wins over both. The costs follow that page's model and its
+// ("Parameter values"). `/sparkjoy report` fits the same figures but FLOOR to
+// the user's own sessions and saves them (`FIGURES`), and sparkjoy uses those
+// instead (`fitted`), falling back to these figure by figure. A floor the user
+// set in their settings wins over both. The costs follow that page's model and its
 // table of symbols ("Costs"), which are those of `terms()` in model/fit.py,
 // and each key is the name model/report.py saves its figure under: a figure
 // whose meaning changes takes a new name, so a file an older report saved
 // falls back for it.
 export const AUTHOR = {
-  // The judge is asked at a turn end only from FLOOR context tokens, and in
-  // an idle session from IDLE_FLOOR. In docs/cost-model.md's replay of my
-  // sessions of 18-22 Nov 2026 ("Floors"), the pair that costs least counting cost alone is
-  // 250k and 150k; this one saves as much at the model's base case for β,
-  // 1.1 points short of the most efficient pair. The pair is fitted by cost
-  // alone, since the question decides above it. The report finds the pair
-  // that minimizes the cost of the user's sessions (`floors` in
+  // The judge is asked at a turn end only from FLOOR context tokens, and only
+  // where its question's threshold is above 0 (`turnEnd`), and in an idle
+  // session from IDLE_FLOOR. With these figures the threshold first rises
+  // above 0 at 318k, past FLOOR, which binds only where a user's own figures
+  // raise it above 0 lower. In docs/cost-model.md's replay of my sessions of
+  // 18-22 Nov 2026 ("Floors"), asking at turn ends from 318k, the idle floor
+  // that costs least counting cost alone is 150k; this one saves as much at
+  // the model's base case for β, 0.2 points short of the most efficient pair.
+  // The idle floor is fitted by cost alone, since the question decides above
+  // it. The report fits it to the user's sessions (`idle_floor` in
   // model/fit.py). Claude Code's own idle compaction acts only from 200k, only on a
   // one-hour cache, and only in a session someone is attending (a terminal, VS
   // Code, the desktop app), so a five-minute cache or a background session
@@ -399,6 +402,44 @@ export function shareThreshold(
   return Math.round(breakEven(tokens, figures, lean, window))
 }
 
+// Whether sparkjoy asks at a turn end with `tokens` of context: the threshold
+// its question would state there (`shareThreshold`), and why it asks nothing
+// (`skipped`), undefined where it asks. It asks nothing below the floor, nor
+// where the threshold is 0, since then the question's rule can only keep: with
+// the figures in `AUTHOR` and no lean, below 317,607 tokens. Every harness asks
+// by this, and records why it skipped where it records turn ends.
+export function turnEnd(tokens: number, figures: Figures, lean = 0, window = WINDOW) {
+  const threshold = shareThreshold(tokens, figures, lean, window)
+  const skipped =
+    tokens < figures.FLOOR ? 'below floor' : threshold === 0 ? 'threshold 0' : undefined
+  return { threshold, skipped }
+}
+
+// The least context at which sparkjoy asks at a turn end (`turnEnd`), with the
+// figures `figuresAt` gives at each context, or undefined where it asks at none
+// short of `window`: the least multiple of STEP at which it asks, then a
+// bisection within the step below it. That assumes sparkjoy asks at every
+// context past the first it asks at, which holds with the figures in `AUTHOR`
+// at every lean from -1 to 2, where the threshold never falls back to 0.
+export function firstAsked(
+  figuresAt: (tokens: number) => Figures,
+  lean = 0,
+  window = WINDOW,
+) {
+  const asks = (x: number) =>
+    turnEnd(x, figuresAt(x), lean, window).skipped === undefined
+  for (let x = STEP; x < window; x += STEP) {
+    if (!asks(x)) continue
+    let [lo, hi] = [x - STEP, x]
+    while (hi - lo > 1) {
+      const mid = Math.floor((lo + hi) / 2)
+      if (asks(mid)) hi = mid
+      else lo = mid
+    }
+    return hi
+  }
+}
+
 // The relevant_share, as a percentage, below which compacting at a turn end
 // with `tokens` of context costs less per unit of work than any later
 // compaction up to `window`, in the cycle model of docs/cost-model.md ("The
@@ -492,8 +533,11 @@ export function leaned(lean: number) {
 }
 
 // The floors and figures sparkjoy uses, and where each floor comes from. A
-// floor the user set wins over the one `/sparkjoy report` last saved, and each
-// figure the report saved wins over `defaults`. A source whose value the
+// floor the user set wins over `defaults`, and so does each figure
+// `/sparkjoy report` last saved, the idle floor among them, which the user's
+// still wins over. The report saves no floor at a turn end, where the
+// threshold its figures give decides where asking starts (`turnEnd`), so a
+// turn-end floor in its file counts for nothing. A source whose value the
 // question's threshold can't use gives way to the next: a floor outside the
 // window, a cache write no dearer than a read, a context after a compaction no
 // larger than the cached system prompt and tools or at least the FLOOR the
@@ -544,7 +588,6 @@ export function resolveFigures(
     value('K', below(floor), 'report') ?? defaults.K
   // FLOOR before K, and K before P, so each is held below the one before; the
   // user's FLOOR is held above its K.
-  take('FLOOR', inWindow)
   take('FLOOR', v => inWindow(v) && v > contextAfter(v), 'setting')
   take('IDLE_FLOOR', inWindow)
   take('IDLE_FLOOR', inWindow, 'setting')
@@ -653,11 +696,14 @@ export function classifyVerdict(
   }
 }
 
-// Formats `/sparkjoy` status lines shared by Claude Code and Pi.
+// Formats `/sparkjoy` status lines shared by Claude Code and Pi. `asksFrom` is
+// where it first asks at a turn end (`firstAsked`), which the line states
+// beside the floor where the threshold holds it past the floor.
 export function formatStatusLines(
   settings: Settings,
   figures: Figures,
   from: Record<'FLOOR' | 'IDLE_FLOOR', Source>,
+  asksFrom: number | undefined,
   sessionLines: string[] = [],
   isWhole = false,
 ): string[] {
@@ -668,7 +714,14 @@ export function formatStatusLines(
         : ''
     return `${thousands(figures[name])} (${SOURCES[from[name]]}${ignored})`
   }
-  const floors = `at a turn end from ${floor('FLOOR', settings.floor)} and in an idle session from ${floor('IDLE_FLOOR', settings.idleFloor)}`
+  const turnFloor = floor('FLOOR', settings.floor)
+  const turn =
+    asksFrom === undefined
+      ? `at no turn end, as no answer could have it compact at any size past its floor of ${turnFloor},`
+      : asksFrom > figures.FLOOR
+        ? `at a turn end from ${thousands(asksFrom)}, where an answer could first have it compact, past its floor of ${turnFloor},`
+        : `at a turn end from ${turnFloor}`
+  const floors = `${turn} and in an idle session from ${floor('IDLE_FLOOR', settings.idleFloor)}`
   const { mode, lean, instructions } = settings
   // To two significant figures: 50% at a lean of 1, 71% at 0.5, 200% at -1.
   const share = `${Number((100 * leaned(lean)).toPrecision(2))}%`

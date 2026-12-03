@@ -44,16 +44,19 @@ writeFileSync(
   `${source}
 export { question }
 export const BOUNDS = {
-  floor: ${has('AUTHOR') ? 'AUTHOR.FLOOR' : 'null'},
-  idleFloor: ${has('AUTHOR') ? 'AUTHOR.IDLE_FLOOR' : 'null'},
+  turnEnd: ${has('firstAsked') ? 'firstAsked(() => AUTHOR) ?? WINDOW' : has('AUTHOR') ? 'AUTHOR.FLOOR' : 'null'},
+  idle: ${has('AUTHOR') ? 'AUTHOR.IDLE_FLOOR' : 'null'},
 }
 `,
 )
 const { question, BOUNDS } = await import(copy).finally(() => unlinkSync(copy))
 
-// With --bounds, the sizes from which the checkout asks at all, as JSON:
-// `floor` at a turn end and `idleFloor` in an idle session. A bound the
-// checkout doesn't have is null.
+// With --bounds, the sizes from which the checkout asks at all, as JSON, with
+// the figures in `AUTHOR`, no lean and a 1M window: `turnEnd`, the least
+// context at which it asks at a turn end (`firstAsked`, or the window where it
+// asks at none short of it), or its floor in a checkout from before that, and
+// `idle`, its floor in an idle session. A bound the checkout doesn't have is
+// null.
 if (bounds) {
   process.stdout.write(JSON.stringify(BOUNDS))
   process.exit(0)

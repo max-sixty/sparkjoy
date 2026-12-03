@@ -14,12 +14,13 @@ directory, prints a few lines of summary and the page's path, and opens the page
 SPARKJOY_DATA="${CLAUDE_PLUGIN_DATA}" uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" --figures
 ```
 
-With `--figures` it also saves the floors sparkjoy asks from and the figures its
-question's threshold takes, such as the context after a compaction and the
-tokens a request adds, fitted to the same sessions, to `figures.json` in
-sparkjoy's data folder, where it also reads sparkjoy's log. From the next turn end, the plugin uses them
-in place of its defaults, except for a floor the user set in sparkjoy's
-settings.
+With `--figures` it also saves the floor sparkjoy asks from in idle sessions and
+the figures its question's threshold takes, such as the context after a
+compaction and the tokens a request adds, fitted to the same sessions, to
+`figures.json` in sparkjoy's data folder, where it also reads sparkjoy's log.
+Those figures also set where sparkjoy starts asking at a turn end: where the
+threshold rises above 0. From the next turn end, the plugin uses them in place
+of its defaults, except for a floor the user set in sparkjoy's settings.
 
 It covers the last 14 days. When the user names another window, pass it as
 `--since` and `--until`, each an ISO date or time, read as local time unless it
@@ -35,8 +36,8 @@ Reply with the summary it printed and the page's path. Both open on the
 result: the context the sessions kept past where Claude Code's 400K default
 compacts, and what they cost against that default and against keeping the full
 window; or, where sparkjoy made no compaction, such as on a first run, what
-compacting from the floors fitted to the same sessions would have saved; or why
-it had nothing to do. The page then shows:
+compacting where it would ask with figures fitted to the same sessions would
+have saved; or why it had nothing to do. The page then shows:
 
 - **Sessions**: for each session where sparkjoy gave a verdict, its context per
   request with and without sparkjoy's compactions, and the cost of each.
@@ -50,12 +51,13 @@ it had nothing to do. The page then shows:
   since its session's last request lost their own cache meanwhile, as signing
   in to another account makes them do. Idle misses that keep coming without a
   cause the user knows of are worth `/sparkjoy bug`.
-- **Thresholds**: the pair of floors, at turn ends and in idle sessions, that
-  costs least for these sessions, beside sparkjoy's defaults of 250k and 175k
-  and never compacting, with what each costs and what each saves per unit of
-  work against never compacting, at the cost model's base case for how much
-  past context is worth to the work.
-- **Fitted figures**: the floors and figures it saved. A window without
+- **Thresholds**: where sparkjoy would ask with figures fitted to these
+  sessions, at turn ends from where its threshold rises above 0 and in idle
+  sessions from the idle floor that costs least for them, beside where it asks
+  by default (318k and 175k) and never compacting, with what each costs and
+  what each saves per unit of work against never compacting, at the cost
+  model's base case for how much past context is worth to the work.
+- **Fitted figures**: the idle floor and figures it saved. A window without
   compactions has nothing to fit them to, and the plugin keeps the ones it
   had.
 - **Idle returns**: each time a session left with 175k or more in context took

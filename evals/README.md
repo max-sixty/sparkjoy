@@ -84,8 +84,8 @@ counting the reply, which is the size the plugin states (`build.py` checks it
 against the transcript). It states the figures the plugin ships (`AUTHOR`), so
 the evals ask what the plugin asks a user whose own report hasn't saved
 figures of theirs. The model's reply is parsed as the plugin parses it. A run
-asks only where the checkout's plugin asks: from its floor, 250k at a turn end
-and 175k in an idle session. `--report` marks the runs an older batch made
+asks only where the checkout's plugin asks: at a turn end from around 300k,
+and in an idle session from 175k. `--report` marks the runs an older batch made
 below those sizes "not asked" and counts them in no total.
 
 The requests are published, so `build.py` takes out of them what shouldn't be:
