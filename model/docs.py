@@ -303,7 +303,7 @@ WINDOWS = ("full_window", "default", "sparkjoy")
 
 
 def windows(S, p, draws):
-    """The README's Cost saving: what the sessions cost at Claude Code's full window, at its 400K
+    """The README's Work per dollar: what the sessions cost at Claude Code's full window, at its 400K
     default, and with sparkjoy's compactions as they ran, its questions included. Each window's replay
     takes each session as it ran, and then as if every session were in the background or open, which
     changes only whether Claude Code compacts its idle context. Against each window: sparkjoy's
@@ -525,13 +525,13 @@ def mixed_work(S, p, c, ttl):
         entry = {"stretch": stretch, "right": right, "pair": list(pair)}
         for where, claude in (("background", None), ("open", CC_IDLE)):
             full, default = (
-                fit.shared(
-                    *fit.mixed(S, p, c, ttl, draws, threshold, every=every, idle=claude)
-                )
+                fit.mixed(S, p, c, ttl, draws, threshold, every=every, idle=claude)
                 for threshold, every in map(fit.claude_code, (AUTO, DEFAULT))
             )
-            Jj = fit.shared(
-                *fit.mixed(
+            arms = {
+                "full_window": full,
+                "default": default,
+                "judgment": fit.mixed(
                     S,
                     p,
                     c,
@@ -541,16 +541,32 @@ def mixed_work(S, p, c, ttl):
                     judged=True,
                     claude_idle=claude,
                     asks=ASKS,
-                )
-            )
+                ),
+            }
+            J = {arm: fit.shared(*v) for arm, v in arms.items()}
+            # What each arm's sessions cost, and the work they get done, its cost over its cost per
+            # unit of work, each as a share of the full window's.
+            cost = {arm: v[0].sum() for arm, v in arms.items()}
             # How much more work per dollar each gets than each of Claude Code's windows.
             entry[where] = {
-                "judgment": {"full_window": full / Jj - 1, "default": default / Jj - 1},
-                "floors": {
-                    "full_window": full / at_floors - 1,
-                    "default": default / at_floors - 1,
+                "judgment": {
+                    "full_window": J["full_window"] / J["judgment"] - 1,
+                    "default": J["default"] / J["judgment"] - 1,
                 },
-                "default_against_full_window": full / default - 1,
+                "floors": {
+                    "full_window": J["full_window"] / at_floors - 1,
+                    "default": J["default"] / at_floors - 1,
+                },
+                "default_against_full_window": J["full_window"] / J["default"] - 1,
+                "against_full_window": {
+                    arm: {
+                        "cost": cost[arm] / cost["full_window"],
+                        "work": cost[arm]
+                        / J[arm]
+                        / (cost["full_window"] / J["full_window"]),
+                    }
+                    for arm in arms
+                },
             }
         return entry
 
@@ -661,7 +677,9 @@ def main():
         drawings = {
             "charts": charts.draw(drawn, p, c, boot, cost, effectiveness, BT, BX, parts)
             | {"accuracy": charts.accuracy(drawn, fitted["mixed_work"])},
-            "replay": replay_charts.draw(drawn, S, charted, SESSION),
+            "replay": replay_charts.draw(
+                drawn, S, charted, SESSION, fitted["mixed_work"]["replay"]["base"]
+            ),
         }
         for chart in sorted(drawn.glob("*.svg")):
             sparkjoy_assets.image(chart)

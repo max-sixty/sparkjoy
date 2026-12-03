@@ -7,11 +7,11 @@ happened and sparkjoy's questions, and without sparkjoy's compactions at Claude 
 near fit.AUTO, and at its 400K default, after any request from fit.DEFAULT. Without them, in a
 session someone had open, Claude Code also compacts an idle context from fit.CC_IDLE. The charts:
 
-  session.svg   the first third of one session's context per request with sparkjoy, against the full
-                window above and the 400K default below, with Claude Code's compactions in the middle
-                of a turn marked
-  savings.svg   what the window's sessions cost at the full window, at the 400K default and with
-                sparkjoy, each with its compactions in the middle of a turn
+  session.svg   the first third of one session's context per request with sparkjoy, against the 400K
+                default above and the full window below, with each compaction marked
+  work.svg      the work the sessions get done against what they cost, each a share of the full
+                window's, at the 400K default and with sparkjoy, in the cost model's base case where
+                work differs (docs.py's `mixed_work`)
 """
 
 import charts
@@ -21,21 +21,25 @@ from charts import plt
 
 PLUGIN = "sparkjoy"
 # Claude Code's two windows, as docs.py's `windows` and charts.THEMES' colours name them, and how
-# the charts name them.
+# the charts name them, in the session chart's order: the 400K default on top, as what Claude Code
+# does unless told otherwise.
 BASELINES = (
-    ("full_window", "Full 1M window"),
     ("default", "400K default"),
+    ("full_window", "Full 1M window"),
 )
 # The session chart shows the session's first third, at a scale where the three lines part clearly.
 SHOWN = 1 / 3
+# The replays of the work chart, as docs.py's `mixed_work` names them: in the background (agent view),
+# where Claude Code compacts no idle session, and open, as in a terminal, where it does.
+REPLAYS = ("background", "open")
 
 
-def marker(t, compacted):
-    """A question sparkjoy asked, at a turn end or in an idle session, in the colour of the line it sits
-    on: a large dot where the model compacted, a small one where it kept going."""
+def marker(color, t, compacted):
+    """A dot in `color`, the colour of the line it sits on: a large one at each compaction, sparkjoy's
+    or Claude Code's, and a small one where sparkjoy asked and the model kept going."""
     if compacted:
-        return {"marker": "o", "ms": 8, "mew": 1.5, "mec": t["page"], "mfc": t["with"]}
-    return {"marker": "o", "ms": 5, "mew": 1, "mec": t["page"], "mfc": t["with"]}
+        return {"marker": "o", "ms": 8, "mew": 1.5, "mec": t["page"], "mfc": color}
+    return {"marker": "o", "ms": 5, "mew": 1, "mec": t["page"], "mfc": color}
 
 
 def areas(colors, t, draw):
@@ -46,19 +50,11 @@ def areas(colors, t, draw):
         draw(key, color, False)
 
 
-def compaction(color, t, mid_turn):
-    """A compaction Claude Code made, on the line of the replay it is in, in `color`: a dot in the
-    middle of a turn, a ring at a turn end."""
-    if mid_turn:
-        return {"marker": "o", "ms": 7, "mew": 1.2, "mec": t["page"], "mfc": color}
-    return {"marker": "o", "ms": 6.5, "mew": 1.6, "mec": color, "mfc": t["page"]}
-
-
-def session_chart(traces, checks, made, cuts, total, t, path):
+def session_chart(traces, checks, made, total, t, path):
     """The first requests of a session of `total`: its context per request with sparkjoy, keyed
     "with", against each of BASELINES, a panel each, with a dot at each question sparkjoy asked, as
-    (request, whether it compacted), and a mark at each request after which Claude Code compacted,
-    `made` by baseline, of them `cuts` in the middle of a turn."""
+    (request, whether it compacted), and at each request after which Claude Code compacted, `made`
+    by baseline."""
     fig, axes = plt.subplots(
         2, 1, figsize=(9, 5.8), sharex=True, gridspec_kw={"hspace": 0.32}
     )
@@ -83,9 +79,10 @@ def session_chart(traces, checks, made, cuts, total, t, path):
 
         areas({"without": t[base], "with": t["with"]}, t, draw)
         for i, compacted in checks:
-            ax.plot([i], [ys[i]], zorder=3, clip_on=False, **marker(t, compacted))
+            mark = marker(t["with"], t, compacted)
+            ax.plot([i], [ys[i]], zorder=3, clip_on=False, **mark)
         for i in made[base]:
-            mark = compaction(t[base], t, i in cuts[base])
+            mark = marker(t[base], t, True)
             ax.plot([i], [traces[base][i]], zorder=3, clip_on=False, **mark)
         ax.set_ylim(0, 1_020_000)
         ax.set_xlim(0, len(ys) - 1)
@@ -104,26 +101,21 @@ def session_chart(traces, checks, made, cuts, total, t, path):
         )
         charts.axis_name(ax, "Context (tokens)", t)
     # The line ends sit close together, so a legend names the lines in its first row and the marks
-    # in its second, each beside a swatch; Claude Code's marks take each line's colour, so theirs are
-    # grey. The legend fills column by column, so the two rows interleave, a blank closing the first.
+    # in its second, each beside a swatch; Claude Code's marks take each line's colour, so theirs is
+    # grey. The legend fills column by column, so the two rows interleave.
     lines = [
         (plt.Line2D([], [], color=t["with"], lw=2), f"with {PLUGIN}"),
         *(
             (plt.Line2D([], [], color=t[base], lw=2), f"{name}, replayed")
             for base, name in BASELINES
         ),
-        (plt.Line2D([], [], ls=""), ""),
     ]
     marks = [
-        (plt.Line2D([], [], ls="", **marker(t, False)), "asked, kept going"),
-        (plt.Line2D([], [], ls="", **marker(t, True)), "asked, compacted"),
+        (plt.Line2D([], [], ls="", **marker(t["with"], t, False)), "asked, kept going"),
+        (plt.Line2D([], [], ls="", **marker(t["with"], t, True)), "asked, compacted"),
         (
-            plt.Line2D([], [], ls="", **compaction(t["muted"], t, True)),
-            "Claude Code compacted mid-turn",
-        ),
-        (
-            plt.Line2D([], [], ls="", **compaction(t["muted"], t, False)),
-            "at a turn end",
+            plt.Line2D([], [], ls="", **marker(t["muted"], t, True)),
+            "Claude Code compacted",
         ),
     ]
     handles, labels = zip(
@@ -137,7 +129,7 @@ def session_chart(traces, checks, made, cuts, total, t, path):
         labelcolor=t["ink"],
         loc="upper center",
         bbox_to_anchor=(0.5, -0.2),
-        ncols=4,
+        ncols=3,
         handlelength=1.3,
         handletextpad=0.4,
         columnspacing=1.1,
@@ -150,47 +142,140 @@ def session_chart(traces, checks, made, cuts, total, t, path):
     charts.save(fig, path)
 
 
-def savings_chart(bars, t, path):
-    """What the sessions cost, one bar each for `bars`, as (name, dollars, compactions in the middle of
-    a turn, colour): Claude Code's bars in their window's colour, sparkjoy's last in "with"."""
-    fig, ax = plt.subplots(figsize=(9, 2.2))
+def work_chart(against, t, path):
+    """The work the sessions get done against what they cost, each a share of the full window's, from
+    `against`, by replay of REPLAYS, each arm's {"cost", "work"}: a point for each replay, filled for
+    agent view and hollow for a terminal. The full window sits at the corner both replays share, and a
+    point above the diagonal through it gets more work per dollar."""
+    fig, ax = plt.subplots(figsize=(9, 4.6))
     charts.style(ax, t)
-    ax.grid(axis="y", visible=False)
     ax.grid(axis="x", color=t["grid"], lw=0.8)
-    ax.spines["bottom"].set_visible(False)
-    ax.spines["left"].set_visible(True)
-    ax.spines["left"].set_color(t["muted"])
-    ax.spines["left"].set_linewidth(0.8)
-    for i, (_, v, n, key) in enumerate(bars):
-        ax.barh(-i, v, height=0.62, color=t[key], lw=0)
-        ax.annotate(
-            f"${v:,.0f} · {n} mid-turn compaction{'' if n == 1 else 's'}",
-            (v, -i),
-            xytext=(5, 0),
-            textcoords="offset points",
-            va="center",
-            fontsize=9,
-            color=t["ink"],
+    lo, hi = 0.5, 1.05
+    ax.plot([lo, hi], [lo, hi], color=t["muted"], lw=1, zorder=1)
+    # Named along the diagonal, just under it.
+    ax.text(
+        0.9,
+        0.9,
+        "same work per dollar as the full window",
+        rotation=45,
+        rotation_mode="anchor",
+        transform_rotates_text=True,
+        ha="right",
+        va="top",
+        fontsize=9,
+        color=t["muted"],
+    )
+    arms = (
+        ("default", "400K default", t["default"]),
+        ("judgment", PLUGIN, t["with"]),
+        ("full_window", "Full 1M window", t["full_window"]),
+    )
+    # Work per dollar, each a share of the full window's, by arm and replay.
+    per_dollar = {
+        key: [against[w][key]["work"] / against[w][key]["cost"] for w in REPLAYS]
+        for key, _, _ in arms
+    }
+
+    def span(key, base):
+        """How much more or less work per dollar `key` gets than `base` in each replay, the nearer
+        to even first, as "5% to 14% more"."""
+        v = sorted(
+            (a / b - 1 for a, b in zip(per_dollar[key], per_dollar[base], strict=True)),
+            key=abs,
         )
-    ax.set_yticks([-i for i in range(len(bars))], [name for name, *_ in bars])
-    ax.tick_params(axis="y", labelsize=10, labelcolor=t["ink"])
-    ax.set_ylim(-len(bars) + 0.4, 0.6)
-    ax.set_xlim(0, max(v for _, v, _, _ in bars) * 1.45)
-    ax.xaxis.set_major_formatter(lambda v, _: f"${v:,.0f}")
-    ax.set_xlabel("Cost of the sessions", color=t["muted"], fontsize=10)
+        return " to ".join(f"{abs(x):.0%}" for x in v) + (
+            " more" if v[0] > 0 else " less"
+        )
+
+    against_arms = {
+        "default": [
+            f"{span('default', 'full_window')} work per dollar",
+            "than the full window",
+        ],
+        "judgment": [
+            f"{span('judgment', 'default')} work per dollar",
+            "than the 400K default, and",
+            f"{span('judgment', 'full_window')} than the full window",
+        ],
+    }
+    for key, name, color in arms:
+        xs = [against[w][key]["cost"] for w in REPLAYS]
+        ys = [against[w][key]["work"] for w in REPLAYS]
+        # Agent view's point last, so it covers a terminal's where the two coincide, as the full
+        # window's do.
+        for x, y, filled in zip(xs[::-1], ys[::-1], (False, True), strict=True):
+            ax.plot([x], [y], zorder=3, clip_on=False, **point(color, t, filled))
+        # The name and the work per dollar against Claude Code's windows, on the side of the points
+        # away from the diagonal: left of the cheaper point above it, right of the costlier one below.
+        below = ys[0] < xs[0]
+        i = int(np.argmax(xs) if below else np.argmin(xs))
+        side = {
+            "xytext": (12 if below else -12, 0),
+            "textcoords": "offset points",
+            "ha": "left" if below else "right",
+        }
+        ax.annotate(
+            name,
+            (xs[i], ys[i]),
+            va="bottom",
+            fontsize=10,
+            color=t["ink"],
+            **side | {"xytext": (side["xytext"][0], 2)},
+        )
+        if key in against_arms:
+            ax.annotate(
+                "\n".join(against_arms[key]),
+                (xs[i], ys[i]),
+                va="top",
+                fontsize=9,
+                color=t["muted"],
+                **side | {"xytext": (side["xytext"][0], -2)},
+            )
+    ax.set_xlim(lo, hi)
+    ax.set_ylim(lo, hi)
+    ax.xaxis.set_major_formatter(charts.percent)
+    ax.yaxis.set_major_formatter(charts.percent)
+    ax.set_xlabel(
+        "Cost, as a share of the full window's", color=t["muted"], fontsize=10
+    )
+    charts.axis_name(ax, "Work done, as a share of the full window's", t)
+    ax.legend(
+        [
+            plt.Line2D([], [], ls="", **point(t["muted"], t, True)),
+            plt.Line2D([], [], ls="", **point(t["muted"], t, False)),
+        ],
+        [
+            "agent view, where Claude Code skips idle compaction",
+            "a terminal, where it compacts idle sessions",
+        ],
+        frameon=False,
+        fontsize=9,
+        labelcolor=t["ink"],
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.16),
+        ncols=2,
+        handletextpad=0.4,
+        columnspacing=1.6,
+    )
     charts.save(fig, path)
 
 
-def draw(out, S, runs, session):
+def point(color, t, filled):
+    """A replay's point on the work chart in `color`: filled for agent view, hollow for a terminal."""
+    if filled:
+        return {"marker": "o", "ms": 9, "mew": 1.5, "mec": t["page"], "mfc": color}
+    return {"marker": "o", "ms": 8, "mew": 1.8, "mec": color, "mfc": t["page"]}
+
+
+def draw(out, S, runs, session, mixed):
     """Draw the charts into `out` and return their figures, from the sessions S and `runs`, docs.py's
     `windows` for the sessions as they ran: for each of its arms, each session's fit.Run. `session`
-    is a prefix of the id of the session the session chart shows."""
-    usd = {arm: sum(r.usd for r in v) for arm, v in runs.items()}
+    is a prefix of the id of the session the session chart shows, and `mixed` the base case of
+    docs.py's `mixed_work` replay."""
     during = {
         arm: [fit.mid_turn(s, r.compacted > 0) for s, r in zip(S, v, strict=True)]
         for arm, v in runs.items()
     }
-    mid = {arm: int(sum(m.sum() for m in v)) for arm, v in during.items()}
     i, one = next((i, s) for i, s in enumerate(S) if s.path.name.startswith(session))
     traces = {"with": runs["sparkjoy"][i].trace} | {
         base: runs[base][i].trace for base, _ in BASELINES
@@ -208,21 +293,21 @@ def draw(out, S, runs, session):
     shown = round(len(one.t) * SHOWN)
     seen = [(j, c) for j, c in checks if j < shown]
     seen_made = {base: v[v < shown] for base, v in made.items()}
-    seen_cuts = {base: v[v < shown] for base, v in cuts.items()}
-    bars = [(name, usd[base], mid[base], base) for base, name in BASELINES]
-    bars.append((PLUGIN, usd["sparkjoy"], mid["sparkjoy"], "with"))
     out.mkdir(parents=True, exist_ok=True)
     for theme, t in charts.THEMES.items():
         session_chart(
             {k: v[:shown] for k, v in traces.items()},
             seen,
             seen_made,
-            seen_cuts,
             len(one.t),
             t,
             out / f"session-{theme}.svg",
         )
-        savings_chart(bars, t, out / f"savings-{theme}.svg")
+        work_chart(
+            {w: mixed[w]["against_full_window"] for w in REPLAYS},
+            t,
+            out / f"work-{theme}.svg",
+        )
 
     logged = 0.0
     for s in S:
@@ -239,11 +324,8 @@ def draw(out, S, runs, session):
     every = [v for s in S for v in s.verdicts if v.kind in ("compacted", "kept")]
     return {
         # The requests' logged tokens at fit.MODEL's prices; docs.py's `windows` holds what the replay
-        # prices, the savings chart's bars included.
+        # prices.
         "logged_usd": logged,
-        "savings_chart": {
-            arm: {"usd": usd[arm], "mid_turn_compactions": mid[arm]} for arm in runs
-        },
         "verdicts": {
             "asked": len(every),
             "compacted": sum(v.kind == "compacted" for v in every),
@@ -280,7 +362,6 @@ def draw(out, S, runs, session):
                     base: {
                         "peak": traces[base][:shown].max(),
                         "compactions": len(seen_made[base]),
-                        "mid_turn": len(seen_cuts[base]),
                     }
                     for base, _ in BASELINES
                 },

@@ -1,6 +1,6 @@
 """Writes the README's copies of what other files own: docs/cost-model.md, collapsed in the Cost model
 section, so the model reads both on its own page and in the README; the doc's account of what sparkjoy
-saves in Cost saving; and in The prompt, the question `question()` in hooks/decision.ts asks at a turn end
+saves in Work per dollar; and in The prompt, the question `question()` in hooks/decision.ts asks at a turn end
 and in an idle session, rendered by evals/question.ts with bun. Edit the owning file, then run
 `python3 docs/embed.py`; `--check` exits 1 when the README's copies are out of date."""
 
