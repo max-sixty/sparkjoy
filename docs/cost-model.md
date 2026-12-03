@@ -519,8 +519,8 @@ compaction). The classifier names each turn's kind, and the session compacts
 after any request once the context passes the threshold for the kind of work
 that follows, with each classifier row using its most efficient pair. One row
 compacts only at turn ends instead, as sparkjoy does ([Mid-turn or at a turn
-end](#mid-turn-or-at-a-turn-end)). Idle sessions compact from 175k, or at the
-higher threshold when the classifier names β = 1.25 work next. Values are extra
+end](#mid-turn-or-at-a-turn-end)). Idle sessions compact from 175k whatever
+work comes next, as sparkjoy's idle check does. Values are extra
 work done per dollar compared with Claude Code's full window and 400K default,
 without idle compaction (agent view) and with it (terminal):
 

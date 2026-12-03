@@ -1405,10 +1405,9 @@ def mixed(
     a request's cost going to its own kind, with the questions `asks` makes as `replay` counts them,
     and the requests, the context they carried and the compactions before them (`Mixed`).
     With `judged`, a turn end, or with `every` any request, compacts from threshold[k] where the
-    judgment names kind k for the work of the request after it; an idle session then compacts from
-    `idle` where it names the kind with the lowest threshold, and otherwise from that kind's
-    threshold, as sparkjoy's idle question keeps a context the work ahead needs.
-    Otherwise every turn end compacts from `threshold`, or with `every`, every request, as
+    judgment names kind k for the work of the request after it. Either way, every idle session
+    compacts from `idle`, as sparkjoy's idle question tells the model to whatever the work ahead
+    (hooks/decision.ts). Otherwise every turn end compacts from `threshold`, or with `every`, every request, as
     `/autocompact` does, and every idle session from `idle`. A compaction in the middle of a turn,
     Claude Code's included, loses a share `du` of its context more than one at a turn end, which the
     request after it pays for (`redo`)."""
@@ -1429,11 +1428,8 @@ def mixed(
             kind, said = draw[i]
             if judged:
                 at = np.asarray(threshold, float)
-                idles = (
-                    None if idle is None else np.where(at == at.min(), idle, at)[said]
-                )
                 _, trace, paid, made = replay(
-                    s, p, c, at[said], ttl, every, idles, asks=asks
+                    s, p, c, at[said], ttl, every, idle, asks=asks
                 )
                 paid = paid + lost(s, made)
             out.cost += np.bincount(kind, paid, len(mix))

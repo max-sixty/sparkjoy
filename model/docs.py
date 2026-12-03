@@ -506,11 +506,11 @@ def mixed_work(S, p, c, ttl):
     policy is set against Claude Code's full window and its 400K default, the latter compacting after
     any request from DEFAULT; in a session someone has open on the one-hour cache, Claude Code also
     compacts each of its own windows' idle contexts from CC_IDLE, a compaction sparkjoy holds off in
-    the sessions it asks about (hooks/register.ts). The judgment doesn't know which
-    kind of session it is in, so it compacts from the same pair of thresholds in both. Every policy of
-    sparkjoy's pays the questions it asks from FLOOR, at turn ends, as sparkjoy asks them. The replay
-    runs at each of ACCURACIES, each with its own most efficient pair of thresholds, with the base
-    case's judgment in longer stretches, on each mix of SPREADS, and compacting only at turn ends, as
+    the sessions it asks about (hooks/register.ts). The judgment doesn't know which kind of session
+    it is in, so it compacts from the same pair of thresholds in both. Every policy of sparkjoy's
+    pays the questions it asks from FLOOR, at turn ends, as sparkjoy asks them. The replay runs at
+    each of ACCURACIES, each with its own most efficient pair of thresholds, with the base case's
+    judgment in longer stretches, on each mix of SPREADS, and compacting only at turn ends, as
     sparkjoy does, where it finds the Δu, the share of its context a mid-turn compaction loses beyond
     one at a turn end, from which waiting for turn ends gets as much work done per dollar."""
     # The steady state on the same mix, each kind running whole cycles, as under "Work that differs
