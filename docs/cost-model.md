@@ -89,22 +89,23 @@ the full window. If every request gains alike (with 250k half as effective as
 1M), it gets 1% less to 2% more work per dollar than the 400K default, and
 sparkjoy as it ran gets 1% to 4% less.
 
-How much sparkjoy gains depends on how far the two kinds of work differ. The
-chart below keeps three quarters of turns at one β and the quarter that need a
-large context at another, with the mean at 0.5, and replays each mix in agent
-view as above:
+sparkjoy gains whether the two kinds of work differ a little or a lot, while the
+400K default gains or loses depending on how far they differ. The chart below
+keeps three quarters of turns at one β and the quarter that need a large context
+at another, with the mean at 0.5, and replays each mix in agent view as above:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-dark/82ec26953ee4.svg">
   <img alt="Work per dollar in agent view, as a share of the full window's, against how far the two kinds of work differ in β, with the mean β held at 0.5: from β = 0.5 for both at the left, through the base case (β = 0.25 for three quarters of turns and 1.25 for the quarter that need a large context), to β = 0 and 2 at the right. The full 1M window is a flat line at 100%. sparkjoy stays between 112% and 118%, highest near the base case. The 400K default falls from 114% at the left to 96% at the base case and 56% at the right." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-light/e8a997149863.svg">
 </picture>
 
-From every request alike to the base case where work differs, the 400K default
-falls from 14% more work per dollar than the full window to 4% less, while
-sparkjoy stays 16% to 18% ahead of the full window. So sparkjoy's lead over the
-default grows from 2% to 23%, and to 100% where the quarter of turns is at β = 2
-and the rest gain nothing from a larger context. Beyond that base case,
-sparkjoy's lead over the full window shrinks to 12%.
+Across every mix, sparkjoy gets 12% to 18% more work per dollar than the full
+window. The 400K default ranges from 14% more, where every request gains alike,
+to 4% less at the base case and 44% less where the quarter of turns is at β = 2
+and the rest gain nothing from a larger context. The default does well only
+while work is alike, because it compacts the quarter that needs a large context
+at 367k as readily as the rest. So sparkjoy's lead over the default grows from
+2% to 23% at the base case and 100% at the right of the chart.
 
 The replays at Claude Code's windows price the same requests without sparkjoy's
 checks or compactions. They compact after any request near 965k (full window) or
