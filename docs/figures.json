@@ -1178,7 +1178,7 @@
                 "context_by_kind": [286244.35097840056, 366839.13625396276]
               }
             },
-            "anywhere": 0.03790717839072122
+            "anywhere": 0.036881033269077435
           },
           "open": {
             "judgment": {
@@ -1213,7 +1213,7 @@
                 "context_by_kind": [286244.35097840056, 366839.13625396276]
               }
             },
-            "anywhere": 0.037178475378234044
+            "anywhere": 0.036881033269077435
           }
         },
         "long_stretches": {
@@ -2423,180 +2423,6 @@
               }
             }
           }
-        }
-      }
-    },
-    "lost_detail": {
-      "keep_runs": {
-        "count": 54,
-        "median": 41500.0,
-        "mean": 56740.74074074074,
-        "p90": 101200.00000000001,
-        "max": 513000.0
-      },
-      "calibrated": {
-        "compactions": 702,
-        "typed": 663,
-        "u": 0.02259010503069922,
-        "lost": 0.18241039029006498,
-        "lost_interval_90": [-0.10729752636983801, 0.5486055670873008]
-      },
-      "rows": [
-        {
-          "lost": 0.18241039029006498,
-          "task_length": 56740.74074074074,
-          "pair": [
-            "340k",
-            "740k"
-          ],
-          "default_compaction_lost": 0.027052772006141177,
-          "agent": {
-            "default": 0.030886666412573316,
-            "full_window": 0.15313362713300505
-          },
-          "terminal": {
-            "default": 0.006586677667361096,
-            "full_window": 0.055788207002487766
-          }
-        },
-        {
-          "lost": 0.0,
-          "task_length": 50000,
-          "pair": [
-            "390k",
-            "390k"
-          ],
-          "default_compaction_lost": 0.0,
-          "agent": {
-            "default": 0.021560758787865453,
-            "full_window": 0.16534759545456645
-          },
-          "terminal": {
-            "default": -0.006419082919581709,
-            "full_window": 0.06169399841903056
-          }
-        },
-        {
-          "lost": 0.5,
-          "task_length": 50000,
-          "pair": [
-            "340k",
-            "740k"
-          ],
-          "default_compaction_lost": 0.0663067952053144,
-          "agent": {
-            "default": 0.05130922139471794,
-            "full_window": 0.1437016062569827
-          },
-          "terminal": {
-            "default": 0.03214623687896867,
-            "full_window": 0.054873908754407674
-          }
-        },
-        {
-          "lost": 1.0,
-          "task_length": 50000,
-          "pair": [
-            "350k",
-            "740k"
-          ],
-          "default_compaction_lost": 0.1326135904106288,
-          "agent": {
-            "default": 0.08358273824683216,
-            "full_window": 0.12720839090978964
-          },
-          "terminal": {
-            "default": 0.07277368603052325,
-            "full_window": 0.05222086492342948
-          }
-        },
-        {
-          "lost": 0.25,
-          "task_length": 150000,
-          "pair": [
-            "310k",
-            "never"
-          ],
-          "default_compaction_lost": 0.07939255100751583,
-          "agent": {
-            "default": 0.042731254893980886,
-            "full_window": 0.1274830432671279
-          },
-          "terminal": {
-            "default": 0.02261377327667491,
-            "full_window": 0.04207858419808219
-          }
-        },
-        {
-          "lost": 0.5,
-          "task_length": 150000,
-          "pair": [
-            "330k",
-            "never"
-          ],
-          "default_compaction_lost": 0.15878510201503165,
-          "agent": {
-            "default": 0.07940306988011869,
-            "full_window": 0.11042331310063624
-          },
-          "terminal": {
-            "default": 0.06629842012753828,
-            "full_window": 0.040668395390343504
-          }
-        },
-        {
-          "lost": 1.0,
-          "task_length": 150000,
-          "pair": [
-            "390k",
-            "never"
-          ],
-          "default_compaction_lost": 0.3175702040300633,
-          "agent": {
-            "default": 0.14869438098074017,
-            "full_window": 0.0799036989568811
-          },
-          "terminal": {
-            "default": 0.14860703454743596,
-            "full_window": 0.0391545719247437
-          }
-        }
-      ],
-      "mistakes": {
-        "found": 1,
-        "judged": 56,
-        "chance": 0.02631578947368421,
-        "costliest_requests": 40,
-        "cost_requests": 225.2493169368464,
-        "cost_usd": 16.715018026418342,
-        "pair": [
-          "340k",
-          "740k"
-        ],
-        "agent": {
-          "default": 0.04618494050656574,
-          "full_window": 0.14437091155810577
-        },
-        "terminal": {
-          "default": 0.02821834852838112,
-          "full_window": 0.05506109117681013
-        },
-        "without_sparkjoy": {
-          "judged": 36,
-          "chance": 0.04054054054054054,
-          "agent": {
-            "default": 0.054318846048549974,
-            "full_window": 0.13971188268075707
-          },
-          "terminal": {
-            "default": 0.03971964379984727,
-            "full_window": 0.05467449257047008
-          }
-        },
-        "needed": {
-          "lead": 0.20151183747980395,
-          "chance": 0.32488692434210525,
-          "per_default_compaction": 0.3017040382835229
         }
       }
     },
