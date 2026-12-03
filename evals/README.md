@@ -220,6 +220,21 @@ summary would carry. Both followed thinking.
 All three compact at leaf-data-attrs-merged, the 294k natural break, as its
 label says. sparkjoy doesn't ask at the 210k one, so its runs count in no total.
 
+Round 27, on 2 December, asked the turn-end question's current wording at 14
+turn-end cases, 11 runs each, with the recorded adaptive thinking and xhigh
+effort. That wording asks whether compacting now would likely lead to a mistake
+(`mistake_likely`) and the share of the context the work ahead needs
+(`relevant_share`). Its runs stated round 21's threshold, 0 to 2 below 390k and
+45 to 47 past 800k, not the share fading over 100k that the question states
+now. A case matches when most of its runs give the label:
+
+| round | question                                       | cases | runs per case | cases matched | runs matched |
+| ----- | ---------------------------------------------- | ----- | ------------- | ------------- | ------------ |
+| 27    | the current wording, with round 21's threshold | 14    | 11            | 11 of 14      | 113 of 154   |
+
+It missed sparkjoy-evals-fail-keeps, sparkjoy-cost-model-comments and
+leaf-menu-build-wait.
+
 ### Cache-expiry cases
 
 The idle question's line "Compact unless the next turn continues work that

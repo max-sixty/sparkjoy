@@ -362,6 +362,10 @@ out a natural break at 210k labeled keep. Two keep cases added on November 30
 since they record what the session did next rather than what it needed
 ([Where this leaves them](evals/README.md#where-this-leaves-them)).
 
+The current turn-end wording matched the label at 11 of 14 turn-end cases on
+December 2, while stating an earlier threshold than the one it states now
+([Results](evals/README.md#results)).
+
 An earlier prompt version that itemized every figure behind the costs compacted
 in all 12 mid-task runs. Dropping that breakdown gets the model to keep context
 mid-task, though its verdict then tracks its judgment about needed detail
