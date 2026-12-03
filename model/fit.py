@@ -1436,10 +1436,8 @@ def shared(cost, effectiveness, mix=MIX):
 
 def judging(S, p, c, ttl, draws, start, mix=MIX, idle=IDLE_FLOOR, every=True):
     """The pair of thresholds, one per kind of work the judgment names, with the least cost per unit
-    of work in `mixed`, compacting after any request or with `every` false at turn ends only, found
-    one threshold at a time from `start`, first every 50k and then on THRESHOLDS within 40k of each,
-    from FLOOR, below which sparkjoy doesn't ask, and leaving it to Claude Code near AUTO, the full
-    window; and that cost."""
+    of work in `mixed`, compacting after any request or with `every` false at turn ends only
+    (`most_efficient`, from `start`); and that cost."""
     seen = {}
 
     def J(pair):
@@ -1462,6 +1460,16 @@ def judging(S, p, c, ttl, draws, start, mix=MIX, idle=IDLE_FLOOR, every=True):
             )
         return seen[pair]
 
+    pair = most_efficient(J, start)
+    return pair, J(pair)
+
+
+def most_efficient(J, start):
+    """The pair of thresholds with the least `J`, found one threshold at a time from `start`, first
+    every 50k and then on THRESHOLDS within 40k of each, from FLOOR, below which sparkjoy doesn't ask,
+    and leaving it to Claude Code near AUTO, the full window. `J` should cache, as it sees pairs
+    again."""
+
     def search(pair, options):
         while True:
             moved = pair
@@ -1473,5 +1481,28 @@ def judging(S, p, c, ttl, draws, start, mix=MIX, idle=IDLE_FLOOR, every=True):
     options = THRESHOLDS[THRESHOLDS >= FLOOR]
     pair = search(tuple(start), [*options[options % 50_000 == 0], np.inf])
     near = [x for x in options if min(abs(x - y) for y in pair) <= 40_000]
-    pair = search(pair, [*near, np.inf])
-    return pair, J(pair)
+    return search(pair, [*near, np.inf])
+
+
+def task_ends(S, rng, length):
+    """One draw of where each session's tasks end: per session, whether a task ends with each
+    request. Tasks end at a constant rate, one per `length` tokens the context grows, so a request
+    that grows it by g tokens ends one with probability 1 - exp(-g / length)."""
+    return [rng.random(len(s.size)) < -np.expm1(-s.grew / length) for s in S]
+
+
+def lost_work(s, compacted, ends):
+    """The work in progress each compaction lost, in tokens, at the request after it (0 where none
+    compacted): what the context grew since the later of the task's start and the last compaction,
+    or nothing where a task ended with the request before. `compacted` is `replay`'s, `ends` a
+    session's `task_ends`."""
+    out = np.zeros(len(s.size))
+    start = 0
+    for j in np.flatnonzero(compacted > 0):
+        done = np.flatnonzero(ends[:j])
+        if len(done):
+            start = max(start, done[-1] + 1)
+        if not ends[j - 1]:
+            out[j] = s.grew[start:j].sum()
+        start = j
+    return out

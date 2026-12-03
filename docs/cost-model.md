@@ -28,10 +28,10 @@ models, adding detail the earlier ones leave out:
   which is larger mid-turn than at a turn end. Waiting for turn ends avoids that
   extra loss, at the cost of letting long turns grow past the most efficient
   threshold.
-- **[A classifier](#a-classifier).** Lets β and u vary across tasks. A
-  classifier that distinguishes high-β or high-u work from low-β or low-u work,
-  as sparkjoy's prompt aims to do, lets the session compact each kind of work at
-  its own most efficient threshold.
+- **[A classifier](#a-classifier).** Lets β vary across work, and u with how
+  much of a task is in progress. A classifier that tells high-β work from low-β
+  work, or a task just finished from one in progress, as sparkjoy's prompt aims
+  to do, lets the session compact each at its own most efficient threshold.
 - **[The share at a turn end](#the-share-at-a-turn-end).** Evaluates a single
   turn end based on the share of context the upcoming work will need to read
   back after compaction, giving the break-even share below which compacting
@@ -422,21 +422,21 @@ too few to estimate its cost.
 
 The sections above treat β and u as constant across all work, leaving one
 threshold for everything. In practice, both vary: some work leans heavily on its
-history (a difference in β), and compacting at a turn end mid-task drops far
-more useful detail than compacting after a piece of work finishes (a difference
-in u).
+history (a difference in β), and compacting in the middle of a task drops far
+more useful detail than compacting just after one finishes (a difference in u).
 
 A classifier that tells these kinds of work apart can compact each at its own
 most efficient threshold. sparkjoy works this way. At every turn end past its
 250k floor, it asks the model to read the context and decide whether to keep or
 compact it. Each check is a request reading the context, and every saving below
 is net of check costs. Because an uninformative classifier can do no better than
-a single threshold for all work, each table below includes that single-threshold
-baseline.
+a single threshold for all work, the sections below compare it with single
+thresholds: the most efficient one, or Claude Code's own.
 
-This model takes three inputs: how widely β varies, how widely u varies, and how
-often the classifier is right. None of them are measured in my sessions yet, so
-the sections below show savings across a range of values ([What the model needs
+This model takes three inputs: how widely β varies, how much of a task in
+progress a compaction loses, and how often the classifier is right. Only the
+second is measured in my sessions, and only roughly, so the sections below show
+savings across a range of values ([What the model needs
 measured](#what-the-model-needs-measured)).
 
 ### Work that differs in β
@@ -516,62 +516,90 @@ become 800k. Even that stays 7% to 10% ahead of the 400K default because it
 avoids compacting β = 1.25 work at 367k. Each point uses the best thresholds for
 that accuracy, whereas sparkjoy asks from its 250k floor regardless.
 
-### Turn ends that differ in lost detail
+### Work that differs in lost detail
 
-Because u depends on whether the work right after compaction continues what is
-in context, here the classifier picks which turn ends to compact at rather than
-sorting work into groups. Suppose a share m of turn ends fall mid-task (where a
-compaction loses share u of context), while the rest finish a piece of work
-(losing nothing). Without a classifier, compactions land on either kind and lose
-$`m\,u`$ on average. A classifier with accuracy $`a`$ on both kinds only
-compacts at turn ends it labels finished, reducing average loss per compaction
-to
+Where work differs only in how much detail a compaction loses, the classifier
+gets 2% more work per dollar than the 400K default in agent view at the losses
+my sessions measure, against 23% where work differs in β. Most of what a
+classifier gains therefore comes from β differing across work.
+
+Here β is 0.5 for every request. Work comes in tasks, and a compaction loses a
+share 1 − q of the task in progress: the T tokens of work since the task started
+or since the last compaction, whichever is later. Just after a task ends, it
+loses nothing. As a share of its context x, a compaction loses
 
 ```math
-\bar u(a) = u\,\frac{m\,(1-a)}{m\,(1-a) + (1-m)\,a}
+u = (1 - q)\,\frac{T}{x}
 ```
 
-The session then compacts at the threshold minimizing J once
-$`\rho\,\bar u(a)\,X`$ is added to each compaction's cost. Waiting for a turn
-end the classifier labels finished pushes compactions later; a lower floor
-offsets the average wait, and because J is flat near its minimum, variation in
-the wait costs little and is omitted here.
+which costs ρ u x to redo. In the replay, tasks end at random, at a constant
+rate per token the context grows. The classifier sees each task end, and the
+session compacts after any request once the context passes one threshold where a
+task has just ended and another elsewhere, using the pair most efficient in
+agent view. Idle sessions compact from 175k where a task has just ended, and
+otherwise at the second threshold. Claude Code compacts at its window whatever
+the moment, so its compactions mostly fall in the middle of a task. Values are
+extra work done per dollar compared with Claude Code's full window and 400K
+default, without idle compaction (agent view) and with it (terminal), each the
+mean of five draws of where tasks end. The bold row is measured from my
+sessions:
 
-The table below uses the base case (β = 0.5), with half of turn ends falling
-mid-task (m = 0.5). Savings are measured against the full window, whose
-compactions fall mid-turn and lose u every time. Each row's dollar figure is
-what a mid-task compaction loses at that row's single threshold.
+| Mean task length      | Share of the task in progress a compaction loses (1 − q) | u at a 400K default compaction | Full window | Full window + idle | 400K default | 400K default + idle |
+| --------------------- | -------------------------------------------------------- | ------------------------------ | ----------- | ------------------ | ------------ | ------------------- |
+| 50k                   | 0                                                        | 0                              | 14.9%       | 6.1%               | 0.8%         | −0.8%               |
+| 50k                   | 50%                                                      | 6.6%                           | 14.9%       | 5.8%               | 5.6%         | 3.5%                |
+| 50k                   | 100%                                                     | 13.3%                          | 15.6%       | 5.7%               | 11.1%        | 7.7%                |
+| **57k (my sessions)** | **18%**                                                  | **2.7%**                       | **14.3%**   | **5.6%**           | **2.2%**     | **0.7%**            |
+| 150k                  | 25%                                                      | 7.9%                           | 12.7%       | 4.3%               | 4.2%         | 2.3%                |
+| 150k                  | 50%                                                      | 15.9%                          | 13.7%       | 4.2%               | 10.5%        | 6.8%                |
+| 150k                  | 100%                                                     | 31.8%                          | 15.6%       | 4.1%               | 22.9%        | 15.1%               |
 
-| Mid-task loss u | Most efficient single threshold | Single-threshold savings | Perfect classifier | 90% accurate classifier | Accuracy needed to beat single threshold |
-| --------------- | ------------------------------- | ------------------------ | ------------------ | ----------------------- | ---------------------------------------- |
-| 5% (\$0.69)     | 397k                            | 13.7%                    | 14.5%              | 14.0%                   | 81%                                      |
-| 10% (\$1.45)    | 413k                            | 13.5%                    | 16.3%              | 15.4%                   | 67%                                      |
-| 20% (\$3.11)    | 445k                            | 13.5%                    | 19.7%              | 18.1%                   | 60%                                      |
-| 40% (\$7.07)    | 505k                            | 14.0%                    | 25.7%              | 22.8%                   | 56%                                      |
+The lead over the 400K default grows with what each of the default's
+compactions loses, and comes to most of it: compacting just after a task ends
+avoids that loss, at about the size where the default compacts. In the measured
+row, the pair is 320k where a task has just ended and 720k elsewhere. Against
+the full window, the classifier stays about 15% ahead in agent view in every
+row. That lead comes from compacting near 367k, which at β = 0.5 gets about that
+much more work per dollar even when nothing is lost; the full window compacts
+too rarely for what it loses to matter.
 
-At u = 5%, an unguided compaction loses 2.5% of its context on average, close to
-what my sessions experienced ([Parameter values](#parameter-values)). A perfect
-classifier avoids that loss altogether. The larger u is, the more a classifier
-beats a single threshold: it avoids the full loss on every correctly judged turn
-end while paying only for a check at each turn end above the floor. The single
-threshold saves roughly the same percentage across all values of u because
-the full window's compactions, at 965k, take the biggest hit from u.
+The measured row's task length is how long sparkjoy kept a context before
+compacting it, from the first verdict that kept it to the verdict that
+compacted: 57k tokens on average over 54 such stretches. For tasks that end at a
+constant rate, the rest of a task in progress is as long as a task on average.
+Its share lost comes from the 2.3% of context my sessions' compactions lost
+([Parameter values](#parameter-values)), about 6 wasted requests after
+compacting 420k: that is 18% of a task in progress at that size, with a 90%
+interval up to 55%. Those 702 compactions were mostly mine: 663 typed /compact, and the
+rest Claude Code's, with none of sparkjoy's. Since I choose when to compact,
+they may lose less than a compaction at an arbitrary moment. Claude Code's own
+compactions near 367k fall at arbitrary moments and show no more loss: in the
+20 requests after each of its 16 in my sessions since the 400K default, 0.9% of
+requests read a file the context had read before compacting, the same share as
+in stretches past 250k with no compaction.
+
+Matching the 23% would take the last row: tasks of 150k tokens that a summary
+loses entirely. Each of the default's compactions would then lose 32% of its
+context, about 117k tokens or 72 requests' work, where my sessions' compactions
+wasted 6 (90% interval up to 19). Tasks that long also don't fit how long
+sparkjoy keeps a context: more than 101k tokens only one time in ten.
 
 Although sparkjoy's prompt also states how much a compaction saves at the
 current context size, the evals show that the model's verdict tracks its
 judgment about needed detail regardless of the stated size
 ([Size](../evals/README.md#size)). In practice, sparkjoy behaves like this
-classifier, leaving history-heavy work to the compaction near the full window,
-where the replay's most efficient pair also leaves it.
+classifier, compacting after finished work and leaving history-heavy work to the
+compaction near the full window, where the replay's most efficient pairs also
+leave it.
 
 ### What the model needs measured
 
-| Model input                                | Status in measured sessions                                                                                                                                                                                                                                  |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| How widely β varies across work            | Not measured. Continuing the same task once from a compaction and once from the full context, then comparing pairs, would measure it.                                                                                                                        |
-| Share of mid-task turn ends, and u at each | My sessions' compactions lost 2.3% of context on average, but nothing separates mid-task turn ends from finished ones. The same paired runs would measure u for each.                                                                                        |
-| Extra loss of a mid-turn compaction (Δu)   | Not measured (only 1 of my sessions' 478 compactions was mid-turn). Where work differs, compacting only at turn ends pays off once Δu passes 9%. At β = 0.5, sparkjoy as it ran gets more work per dollar than the 400K default once Δu passes 1.5% to 5.5%. |
-| How often the classifier is right          | Not measured. Grading sparkjoy's verdicts against what happened next (such as whether post-compaction turns re-read dropped files) would measure it.                                                                                                         |
+| Model input                                       | Status in measured sessions                                                                                                                                                                                                                                        |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| How widely β varies across work                   | Not measured. Continuing the same task once from a compaction and once from the full context, then comparing pairs, would measure it.                                                                                                                              |
+| How much of a task in progress a compaction loses | sparkjoy kept a context for 57k tokens on average before compacting it, and my sessions' compactions lost 2.3% of context, which puts a compaction's loss at 18% of the task in progress (90% interval up to 55%). The same paired runs would measure it directly. |
+| Extra loss of a mid-turn compaction (Δu)          | Not measured (only 1 of my sessions' 478 compactions was mid-turn). Where work differs, compacting only at turn ends pays off once Δu passes 9%. At β = 0.5, sparkjoy as it ran gets more work per dollar than the 400K default once Δu passes 1.5% to 5.5%.       |
+| How often the classifier is right                 | Not measured. Grading sparkjoy's verdicts against what happened next (such as whether post-compaction turns re-read dropped files) would measure it.                                                                                                               |
 
 ## The share at a turn end
 

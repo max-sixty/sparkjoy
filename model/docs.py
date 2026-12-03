@@ -18,7 +18,8 @@ the cache lifetime most sessions used. It writes every figure to docs/figures.js
             parameter and with β; the replay's most efficient turn-end threshold and pairs of
             floors; what sparkjoy saved as the sessions ran, against Claude Code's full window and
             its 400K default; compacting mid-turn against at turn ends; work that differs, by how
-            often sparkjoy's judgment is right; and each model's prices
+            often sparkjoy's judgment is right; work that differs in lost detail; and each model's
+            prices
   context   what fills the context after a compaction (context.py)
   charts    the figures the cost model quotes from its charts (charts.py)
   replay    the figures the README quotes from its charts (replay_charts.py)
@@ -30,8 +31,10 @@ and shares and savings as fractions; a threshold never reached is null.
 """
 
 import argparse
+import json
 import tempfile
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 import charts
@@ -668,6 +671,143 @@ def mixed_work(S, p, c, ttl):
     }
 
 
+# Work that differs in lost detail: each row's share of the work in progress a compaction loses and
+# its tasks' mean length in tokens, after the row measured from my sessions.
+LOST = (
+    (0.0, 50_000),
+    (0.5, 50_000),
+    (1.0, 50_000),
+    (0.25, 150_000),
+    (0.5, 150_000),
+    (1.0, 150_000),
+)
+TASK_DRAWS = 5  # draws of where tasks end, pooled
+
+
+def lost_detail(S, p, c, ttl):
+    """Work that differs in lost detail, with β at BASE for every request. A compaction loses a share of
+    the work in progress (fit.lost_work), each token costing ρ to redo (fit.redo), and nothing just after
+    a task ends (fit.task_ends). sparkjoy's judgment sees each task end: the session compacts after any
+    request past the first of a pair of thresholds where a task has just ended, and past the second
+    elsewhere, the pair most efficient in agent view, and an idle session compacts from IDLE_FLOOR
+    where a task has just ended and from the second threshold elsewhere. Claude Code compacts at its
+    windows whatever the moment, and in a terminal also compacts idle sessions from CC_IDLE. Each row
+    gives sparkjoy's work per dollar against each window, in agent view and in a terminal, and the mean
+    share of its context each of the 400K default's compactions loses.
+
+    The measured row takes the tasks' mean length from how long sparkjoy kept a context before it
+    compacted it, from the first verdict that kept it to the verdict that compacted: the rest of a task
+    in progress, which for tasks that end at a constant rate is as long as a task on average. Its share
+    lost is what accounts for the wasted requests calibrate.py measures after compactions (its section
+    of DOC_FIGURES), as a share of the work in progress at their mean size."""
+    runs = []
+    for s in S:
+        kept = None
+        for v in sorted(s.verdicts, key=lambda v: v.t):
+            if v.tokens is None or v.kind not in ("kept", "compacted"):
+                continue
+            if v.kind == "kept":
+                kept = v.tokens if kept is None else kept
+            elif kept is not None:
+                runs.append(v.tokens - kept)
+                kept = None
+    runs = np.array(runs, float)
+    length = float(runs.mean())
+    calibrated = json.loads(fit.DOC_FIGURES.read_text())["calibrate"]
+    loss = calibrated["loss"]["user_and_claude_code"]
+    in_progress = length * -np.expm1(-(loss["context_compacted"] - p.K) / length)
+
+    def share_lost(wasted):
+        return wasted * p.g / in_progress
+
+    rho = fit.redo(p, c)
+    draws, seen = {}, {}
+
+    def replayed(length, policy, claude):
+        """Summed over the sessions and TASK_DRAWS draws of where tasks end: the cost, the tokens of
+        work in progress the compactions lost, the effectiveness, and the sum and count of what each
+        compaction lost as a share of its context. `policy` is ("window", x) for Claude Code at x,
+        or sparkjoy's pair."""
+        key = (length, policy, claude)
+        if key in seen:
+            return seen[key]
+        if length not in draws:
+            rng = np.random.default_rng(0)
+            draws[length] = [fit.task_ends(S, rng, length) for _ in range(TASK_DRAWS)]
+        cost = lost = work = shares = count = 0.0
+        for i, s in enumerate(S):
+            window = isinstance(policy[0], str)
+            if window:
+                threshold, every = fit.claude_code(policy[1])
+                _, trace, paid, at = fit.replay(s, p, c, threshold, ttl, every, claude)
+            for d in draws[length]:
+                ends = d[i]
+                if not window:
+                    idle = np.where(ends, float(IDLE_FLOOR), policy[1])
+                    if claude is not None:
+                        idle = np.minimum(idle, claude)
+                    _, trace, paid, at = fit.replay(
+                        s, p, c, np.where(ends, *policy), ttl, True, idle, asks=ASKS
+                    )
+                tokens = fit.lost_work(s, at, ends)
+                cost += paid.sum()
+                lost += tokens.sum()
+                work += fit.eta(trace, BASE).sum()
+                shares += (tokens[at > 0] / at[at > 0]).sum()
+                count += (at > 0).sum()
+        seen[key] = cost, lost, work, shares, count
+        return seen[key]
+
+    def J(policy, length, share, claude=None):
+        cost, lost, work, _, _ = replayed(length, policy, claude)
+        return (cost + rho * share * lost) / work
+
+    rows = []
+    for share, tasks in (
+        (share_lost(loss["wasted_requests"]["value"]), length),
+        *LOST,
+    ):
+        pair = fit.most_efficient(
+            partial(J, length=tasks, share=share), (350_000, np.inf)
+        )
+        _, _, _, shares, count = replayed(tasks, ("window", DEFAULT), None)
+        row = {
+            "lost": share,
+            "task_length": tasks,
+            "pair": [k(x) for x in pair],
+            "default_compaction_lost": share * shares / count,
+        }
+        for where, claude in (("agent", None), ("terminal", CC_IDLE)):
+            here = J(pair, tasks, share, claude)
+            row[where] = {
+                name: J(("window", window), tasks, share, claude) / here - 1
+                for name, window in (("default", DEFAULT), ("full_window", AUTO))
+            }
+        rows.append(row)
+    return {
+        "keep_runs": {
+            "count": len(runs),
+            "median": float(np.median(runs)),
+            "mean": length,
+            "p90": float(np.percentile(runs, 90)),
+            "max": float(runs.max()),
+        },
+        "calibrated": {
+            "compactions": sum(
+                calibrated["compactions"][by]["count"]
+                for by in ("user", "idle", "auto")
+            ),
+            "typed": calibrated["compactions"]["user"]["count"],
+            "u": loss["u"]["value"],
+            "lost": share_lost(loss["wasted_requests"]["value"]),
+            "lost_interval_90": [
+                share_lost(w) for w in loss["wasted_requests"]["interval_90"]
+            ],
+        },
+        "rows": rows,
+    }
+
+
 def models(S):
     """The base case's thresholds and savings at each model's prices, on each cache lifetime."""
     gaps = np.concatenate(
@@ -743,6 +883,7 @@ def main():
         "as_ran": saved,
         "mid_turn": mid_turn(S, p, c, ttl, cost, effectiveness),
         "mixed_work": mixed_work(S, p, c, ttl),
+        "lost_detail": lost_detail(S, p, c, ttl),
         "models": models(S),
     }
     with tempfile.TemporaryDirectory() as scratch:
