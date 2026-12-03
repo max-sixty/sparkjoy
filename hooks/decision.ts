@@ -717,9 +717,9 @@ export function formatStatusLines(
   const turnFloor = floor('FLOOR', settings.floor)
   const turn =
     asksFrom === undefined
-      ? `at no turn end, as its question's threshold is 0 at every size past its floor of ${turnFloor},`
+      ? `at no turn end, as no answer could have it compact at any size past its floor of ${turnFloor},`
       : asksFrom > figures.FLOOR
-        ? `at a turn end from ${thousands(asksFrom)}, where its question's threshold first rises above 0, past its floor of ${turnFloor},`
+        ? `at a turn end from ${thousands(asksFrom)}, where an answer could first have it compact, past its floor of ${turnFloor},`
         : `at a turn end from ${turnFloor}`
   const floors = `${turn} and in an idle session from ${floor('IDLE_FLOOR', settings.idleFloor)}`
   const { mode, lean, instructions } = settings

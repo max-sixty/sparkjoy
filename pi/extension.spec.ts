@@ -640,7 +640,7 @@ describe('pi/extension', () => {
       ])
 
       expect(await status(ctx)).toContain(
-        "at a turn end from 255k, where its question's threshold first rises above 0, past its floor of 250k (the default),",
+        'at a turn end from 255k, where an answer could first have it compact, past its floor of 250k (the default),',
       )
     } finally {
       ctx.cleanup()
@@ -669,7 +669,7 @@ describe('pi/extension', () => {
       expect(ctx.events.map(e => e.idle_minutes)).toEqual([55])
 
       expect(await status(ctx)).toContain(
-        "at no turn end, as its question's threshold is 0 at every size past its floor of 50k (the default), and in an idle session from 35k (the default)",
+        'at no turn end, as no answer could have it compact at any size past its floor of 50k (the default), and in an idle session from 35k (the default)',
       )
     } finally {
       ctx.cleanup()

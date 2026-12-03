@@ -19,7 +19,7 @@
     "floor": {
       "type": "number",
       "title": "Floor at turn ends",
-      "description": "The context, in tokens, from which sparkjoy asks at a turn end: above the context after a compaction and below 1000000. Unset, it is 250000. Above it, sparkjoy also skips a turn end where compacting can't pay."
+      "description": "The context, in tokens, from which sparkjoy asks at a turn end: above the context after a compaction and below 1000000. Unset, it is 250000."
     },
     "idle_floor": {
       "type": "number",

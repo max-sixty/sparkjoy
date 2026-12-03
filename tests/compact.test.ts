@@ -1864,7 +1864,7 @@ test(
     const { text } = await type($, 'sparkjoy')
 
     expect(text?.split('\n')[0]).toBe(
-      "Classifying. It asks whether to compact at a turn end from 318k, where its question's threshold first rises above 0, past its floor of 250k (the default), and in an idle session from 175k (the default), and shows each verdict without compacting.",
+      'Classifying. It asks whether to compact at a turn end from 318k, where an answer could first have it compact, past its floor of 250k (the default), and in an idle session from 175k (the default), and shows each verdict without compacting.',
     )
   },
 )
@@ -1879,7 +1879,7 @@ test(
     const { text } = await type($, 'sparkjoy')
 
     expect(text).toBe(
-      "Off, so it asks nothing and compacts nothing. When on, it asks at a turn end from 318k, where its question's threshold first rises above 0, past its floor of 250k (the default), and in an idle session from 175k (the default).\n" +
+      'Off, so it asks nothing and compacts nothing. When on, it asks at a turn end from 318k, where an answer could first have it compact, past its floor of 250k (the default), and in an idle session from 175k (the default).\n' +
         'Claude Code compacts this session on its own at 967k.\n' +
         'Its question carries your instructions: "Keep the context while a pull request awaits review, and…"\n' +
         '/sparkjoy on compacts when the model says to, /sparkjoy classify only shows its verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.',
@@ -1913,7 +1913,7 @@ test(
     expect(text).toBe('Asking the model to draft a bug report.')
     expect(prompts).toEqual([
       "The user typed /sparkjoy bug it compacted mid-debug. Run the sparkjoy:bug skill for them. The session's id is s1. /sparkjoy states its settings as:\n" +
-        "> On. It asks whether to compact at a turn end from 318k, where its question's threshold first rises above 0, past its floor of 250k (the default), and in an idle session from 175k (the default).\n" +
+        '> On. It asks whether to compact at a turn end from 318k, where an answer could first have it compact, past its floor of 250k (the default), and in an idle session from 175k (the default).\n' +
         '> Claude Code compacts this session on its own at 967k.\n' +
         `> Its question carries your instructions: "${INSTRUCTIONS}"`,
     ])
