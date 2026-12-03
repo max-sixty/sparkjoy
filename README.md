@@ -19,8 +19,8 @@ sparkjoy is a Claude Code plugin that lets Claude decide when to compact,
 keeping the full 1M window available for work that needs it. Since Dec 1, Claude
 Code defaults to compacting once the context passes about 370k tokens, almost
 always while Claude is still working[^window]. Against that default, sparkjoy
-gets [20% more work done per dollar](#work-per-dollar), though _per request_ it
-costs 8% more.
+gets [20% more work done per dollar](#work-per-dollar), though as my sessions
+ran it cost 8% more _per request_.
 
 The ways a Claude Code session gets compacted, with and without sparkjoy:
 
@@ -213,7 +213,8 @@ In this case, the work a request gets done grows with its context: a lot for the
 quarter of turns that need a large context, and a little for the rest. Claude
 Code compacts both kinds at the same size. sparkjoy, if it judges every turn's
 work right, compacts work that gains little once the context passes 310k, and
-leaves work that gains a lot to Claude Code's compaction near the full window.
+leaves work that gains a lot to Claude Code's compaction near the full window
+unless the session goes idle, when it compacts from 175k.
 In agent view, where most of my
 sessions ran, that gets 20% more work done per dollar than the 400K default and
 15% more than the full window. In a terminal, where Claude Code also compacts
@@ -671,7 +672,8 @@ In this case, the work a request gets done grows with its context: a lot for the
 quarter of turns that need a large context, and a little for the rest. Claude
 Code compacts both kinds at the same size. sparkjoy, if it judges every turn's
 work right, compacts work that gains little once the context passes 310k, and
-leaves work that gains a lot to Claude Code's compaction near the full window.
+leaves work that gains a lot to Claude Code's compaction near the full window
+unless the session goes idle, when it compacts from 175k.
 In agent view, where most of my
 sessions ran, that gets 20% more work done per dollar than the 400K default and
 15% more than the full window. In a terminal, where Claude Code also compacts
@@ -728,16 +730,18 @@ and contexts match agent view's:
 | Work per request                     | 83%      | 67%          | 100%           |
 | Work per dollar                      | 108%     | 91%          | 100%           |
 
-In both replays, sparkjoy compacts from 310k before work that gains little and
-leaves work that gains a lot to Claude Code's compaction at 965k. Each range
+In both replays, sparkjoy compacts from 310k before work that gains little,
+leaves work that gains a lot to Claude Code's compaction at 965k, and compacts
+any idle session from 175k. Each range
 below spans the agent-view and terminal replays. Right 9 times in 10, sparkjoy
 still gets 15% to 18% more work per dollar than the default and 5% to 13% more
 than the full window. If every request gains alike (with 250k half as effective
 as 1M), sparkjoy judging every turn right gets 1% less to 2% more work per
 dollar than the 400K default, and sparkjoy as it ran gets 1% to 4% less.
 
-sparkjoy gains whether the two kinds of work differ a little or a lot, while the
-400K default gains or loses depending on how far they differ. The chart below
+sparkjoy stays ahead of the full window however far the two kinds of work
+differ, by only 1% at twice the base case's spread, while the 400K default gains
+or loses depending on how far they differ. The chart below
 keeps three quarters of turns at one β and the quarter that need a large context
 at another, with the mean at 0.5, and replays each mix in agent view as above:
 
@@ -1152,8 +1156,10 @@ that accuracy, whereas sparkjoy asks from its 250k floor regardless.
 
 Where work differs only in how much detail a compaction loses, the classifier
 gets 3% more work per dollar than the 400K default in agent view at the losses
-my sessions measure, against 20% where work differs in β. Most of what a
-classifier gains therefore comes from β differing across work.
+my sessions measure, against 20% where work differs in β as the base case
+assumes. At that assumed spread, most of what a classifier gains comes from β
+differing across work; nothing measures the spread yet ([What the model needs
+measured](docs/cost-model.md#what-the-model-needs-measured)).
 
 Here β is 0.5 for every request. Work comes in tasks, and a compaction loses a
 share 1 − q of the task in progress: the T tokens of work since the task started
@@ -1165,8 +1171,7 @@ $`\displaystyle u = (1 - q)\,\frac{T}{x}`$
 which costs ρ u x to redo. In the replay, tasks end at random, at a constant
 rate per token the context grows. The classifier sees each task end, and the
 session compacts after any request once the context passes one threshold where a
-task has just ended and another elsewhere, using the pair most efficient in
-agent view. Idle sessions compact from 175k whatever the task's progress, as
+task has just ended and another elsewhere, using the most efficient pair. Idle sessions compact from 175k whatever the task's progress, as
 sparkjoy's idle check does. Claude Code compacts at its window whatever
 the moment, so its compactions mostly fall in the middle of a task. Values are
 extra work done per dollar compared with Claude Code's full window and 400K
@@ -1191,8 +1196,8 @@ sparkjoy's own idle compactions from 175k fall in the middle of tasks as often
 as the default's. In the measured row, the pair is 340k where a task has just
 ended and 740k elsewhere. Against the full window, the classifier's lead in
 agent view falls from 17% with nothing lost to 8% where a summary loses whole
-150k tasks. With nothing lost, compacting near 367k gets that much more work
-per dollar at β = 0.5. As the loss grows, sparkjoy's idle compactions cost more,
+150k tasks. With nothing lost, the classifier compacts near 390k whatever the
+moment, and the 17% is what that gains over 965k at β = 0.5. As the loss grows, sparkjoy's idle compactions cost more,
 while the full window compacts too rarely for what it loses to matter.
 
 The measured row's task length is how long sparkjoy kept a context before
@@ -1200,18 +1205,18 @@ compacting it, from the first verdict that kept it to the verdict that
 compacted: 57k tokens on average over 54 such stretches. For tasks that end at a
 constant rate, the rest of a task in progress is as long as a task on average.
 Its share lost comes from the 2.3% of context my sessions' compactions lost
-([Parameter values](docs/cost-model.md#parameter-values)), about 6 wasted requests after
-compacting 420k: that is 18% of a task in progress at that size, with a 90%
-interval up to 55%. Those 702 compactions were mostly mine: 663 typed /compact,
+([Parameter values](docs/cost-model.md#parameter-values)), about 6 wasted requests or 10k tokens:
+that is 18% of a task in progress, with a 90% interval up to 55%. Those 702 compactions were mostly mine: 663 typed /compact,
 and the rest Claude Code's, with none of sparkjoy's. Since I choose when to compact,
 they may lose less than a compaction at an arbitrary moment. Claude Code's own
-compactions near 367k fall at arbitrary moments and show no more loss: in the
-20 requests after each of its 16 in my sessions since the 400K default, 0.9% of
-requests read a file the context had read before compacting, the same share as
-in stretches past 250k with no compaction.
+compactions near 367k fall at arbitrary moments and show no sign of more loss:
+in the 20 requests after each of its 16 in my sessions on December 1 and 2,
+0.9% of requests read a file the context had read before compacting, the same
+share as in stretches past 250k with no compaction. That is about 3 of 320
+requests, so it rules out only a large difference.
 
 Even the last row, tasks of 150k tokens that a summary loses entirely, gets 15%
-more work per dollar than the default, short of 20%. Each of the default's
+more work per dollar than the default, short of the β model's 20%. Each of the default's
 compactions there loses 32% of its context, about 117k tokens or 72 requests'
 work, where my sessions' compactions wasted 6 (90% interval up to 19). Tasks
 that long also don't fit how long sparkjoy keeps a context: more than 101k
@@ -1225,10 +1230,12 @@ against a written rubric
 Code's near 367k, 20 of sparkjoy's and 20 of my /compact. It found 1 mistake a
 compaction caused, and the costliest mistake of any cause cost 40 requests.
 Suppose each compaction that loses work in progress causes a mistake at that
-rate, 2.6%, and each mistake costs a whole session grown to 400k, about 225
-requests. The classifier then gets 5% more work per dollar than the 400K default
-in agent view. Matching 20% would take 3 in 10 of the default's compactions
-causing a mistake.
+rate, 2.6% (1 in 56, smoothed), and each mistake costs a whole session grown to
+400k, about 225 requests. The classifier then gets 5% more work per dollar than
+the 400K default in agent view. Some of sparkjoy's 20 fell where a task had just
+ended, which loses nothing here, so counting them understates the chance where a
+compaction does lose work; leaving all 20 out gives 4.1% and 5.4%. Matching the
+β model's 20% would take 3 in 10 of the default's compactions causing a mistake.
 
 Although sparkjoy's prompt also states how much a compaction saves at the
 current context size, the evals show that the model's verdict tracks its
@@ -1474,11 +1481,13 @@ the full window:
 
 [^sessions]:
     My 163 sessions from November 18 to 22, 2026, all on the 1-hour cache. Every
-    figure here comes from them except u and the requests from a turn end to the
-    next reset (n), and measured parameters carry 90% intervals from resampling
+    figure here comes from them except u, the requests from a turn end to the
+    next reset (n), the 56 compactions judged for mistakes (September 17 to
+    December 2) and the re-reads after Claude Code's compactions near 367k
+    (December 1 and 2). Measured parameters carry 90% intervals from resampling
     sessions. [`model/docs.py`](model/docs.py) writes them all to
-    [`docs/figures.json`](docs/figures.json), and `model/calibrate.py` adds
-    u. All costs use Opus 5.5's 1-hour cache list prices unless a figure
+    [`docs/figures.json`](docs/figures.json) except the re-reads, and
+    `model/calibrate.py` adds u. All costs use Opus 5.5's 1-hour cache list prices unless a figure
     specifies the 5-minute cache. The formulas measure costs in cached reads (the price of reading one token from the prompt cache, \$0.20 per
     million tokens on Opus 5.5; [Prices by model](docs/cost-model.md#prices-by-model) lists other
     models). Replayed as sparkjoy ran, the sessions cost within 3% of what their

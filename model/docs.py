@@ -695,8 +695,11 @@ TASK_DRAWS = 5  # draws of where tasks end, pooled
 # stretches past 250k with no compaction; the costliest mistake of any cause cost MISTAKE_COSTLIEST
 # requests. MISTAKES is the Jeffreys mean of that count, the chance a compaction that loses work in
 # progress causes one, and each costs the requests of a session grown to MISTAKE_SIZE.
-MISTAKES_FOUND, MISTAKES_JUDGED = 1, 56
+# MISTAKES_OTHERS leaves out sparkjoy's, some of which compacted where a task had just ended, which
+# loses nothing here, so counting them understates the chance where a compaction does lose work.
+MISTAKES_FOUND, MISTAKES_JUDGED, MISTAKES_SPARKJOY = 1, 56, 20
 MISTAKES = (MISTAKES_FOUND + 0.5) / (MISTAKES_JUDGED + 1)
+MISTAKES_OTHERS = (MISTAKES_FOUND + 0.5) / (MISTAKES_JUDGED - MISTAKES_SPARKJOY + 1)
 MISTAKE_COSTLIEST = 40
 MISTAKE_SIZE = 400_000
 
@@ -706,7 +709,7 @@ def lost_detail(S, p, c, ttl, beta_gain):
     the work in progress (fit.lost_work), each token costing ρ to redo (fit.redo), and nothing just after
     a task ends (fit.task_ends). sparkjoy's judgment sees each task end: the session compacts after any
     request past the first of a pair of thresholds where a task has just ended, and past the second
-    elsewhere, the pair most efficient in agent view, and an idle session compacts from IDLE_FLOOR
+    elsewhere, the most efficient pair, and an idle session compacts from IDLE_FLOOR
     whatever the moment, as sparkjoy's idle question tells the model to. Claude Code compacts at its
     windows whatever the moment, and in a terminal also compacts idle sessions from CC_IDLE, which
     sparkjoy holds off in the sessions it asks about. Each row gives sparkjoy's work per dollar against
@@ -861,6 +864,11 @@ def lost_detail(S, p, c, ttl, beta_gain):
             "cost_usd": mistake * c.read,
             "pair": [k(x) for x in pair],
             **against,
+            "without_sparkjoy": {
+                "judged": MISTAKES_JUDGED - MISTAKES_SPARKJOY,
+                "chance": MISTAKES_OTHERS,
+                **compared(length, measured, MISTAKES_OTHERS)[1],
+            },
             # The chance at which sparkjoy gets the β model's lead over the 400K default, in agent
             # view, and the share of the default's compactions that would then cause a mistake.
             "needed": {
