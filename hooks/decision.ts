@@ -260,9 +260,9 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // a cache write of the context only if the user returns after that lapses too.
 // It tells the model to compact unless the next turns need detail a summary
 // drops. In docs/cost-model.md's replay, work that gains little from a large
-// context compacts an idle session from IDLE_FLOOR, and work that gains a lot
-// keeps its context through the cache write nearly up to the full window
-// ("Idle sessions"). Asked at the 13 `-idle` cases in evals/README.md, three
+// context compacts an idle session from about 190k, close to IDLE_FLOOR where
+// sparkjoy asks, and work that gains a lot keeps its context through the cache
+// write nearly up to the full window ("Idle sessions"). Asked at the 13 `-idle` cases in evals/README.md, three
 // runs each, it kept at the three mid-iteration ones in 9 of 9 runs and
 // compacted at the other ten in 29 of 30.
 //

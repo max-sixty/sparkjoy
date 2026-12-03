@@ -1031,14 +1031,15 @@ def idle_returns(S, ttl, floor=IDLE_FLOOR):
     for s in S:
         for j in np.flatnonzero(s.end & (s.size >= floor)):
             if j < len(s.size) - 1:
-                idle, gap = s.idle[j + 1], s.gap[j + 1]
+                idle, back = s.idle[j + 1], s.t[j + 1] - s.done[j]
             elif s.resumed is None:
                 never += 1
                 continue
             else:
-                idle, gap = s.resumed - s.done[j], s.resumed - s.t[j]
+                idle = back = s.resumed - s.done[j]
+            # The question comes IDLE[ttl] after the turn end, and the cache it renews lives `ttl`.
             if idle > IDLE[ttl]:
-                if gap <= IDLE[ttl] + ttl:
+                if back <= IDLE[ttl] + ttl:
                     within += 1
                 else:
                     after += 1
@@ -1121,7 +1122,9 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
             # An idle question that keeps the context refreshes the cache, which then lives `ttl`
             # from the question, IDLE[ttl] after the turn end. A rewrite the log shows within `ttl`
             # had another cause, which the question doesn't prevent.
-            cold = lapse[j] and not (asked and ttl < s.gap[j] <= IDLE[ttl] + ttl)
+            cold = lapse[j] and not (
+                asked and ttl < s.gap[j] and s.t[j] - s.done[j - 1] <= IDLE[ttl] + ttl
+            )
             if pending or (idle is not None and ctx >= idle[j - 1] and idled):
                 # The compaction reads the context from the cache, which the turn end left warm.
                 cost += ctx + c.output * p.N
