@@ -493,8 +493,9 @@ including the instruction files and recent files Claude Code reloads
 automatically after compaction, whereas K already counts those reloads. That
 choice is deliberate: what Claude Code reloads won't always match what the work
 needs, so the broader share stands in for the cost of reloading equivalent
-material. Counting reloads twice makes T(x) slightly low: K includes E, the 11k
-tokens of files re-read right after a compaction, which s can count again.
+material. Counting reloads twice leans the rule slightly toward keeping: K
+includes E, the 11k tokens of files re-read right after a compaction, which s
+can count again.
 
 T(x) takes the parameters of my sessions, or those `/sparkjoy report` fits to
 yours. The `lean` setting counts each compaction at 2^−lean of its cost, which

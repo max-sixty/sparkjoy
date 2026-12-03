@@ -18,26 +18,29 @@ PICKED = {
     852_827: 34.07,
 }
 
-# Contexts and leans at which the threshold is checked against fit.cycle.
+# Contexts, leans and windows at which the threshold is checked against fit.cycle. On a 500k window,
+# at 450k and a lean of -4, the cheapest later compaction would lie past the window, which raises the
+# threshold from 5 to 14.
 POINTS = [
-    (280_000, 0),
-    (300_000, 0),
-    (400_000, 0),
-    (604_049, 0),
-    (853_000, 0),
-    (500_000, 1),
-    (450_000, -1),
-    (700_000, 3),
+    (280_000, 0, 1_000_000),
+    (300_000, 0, 1_000_000),
+    (400_000, 0, 1_000_000),
+    (604_049, 0, 1_000_000),
+    (853_000, 0, 1_000_000),
+    (500_000, 1, 1_000_000),
+    (450_000, -1, 1_000_000),
+    (700_000, 3, 1_000_000),
+    (450_000, -4, 500_000),
 ]
 
 TS = f"""
-import {{ AUTHOR, BETA, breakEven, FADE, MEAN_SHARE, shareThreshold, terms, WINDOW }} from './hooks/decision'
+import {{ AUTHOR, BETA, breakEven, FADE, MEAN_SHARE, shareThreshold, terms }} from './hooks/decision'
 const picked = {json.dumps(list(PICKED))}
 console.log(JSON.stringify({{
   figures: AUTHOR,
   terms: terms(AUTHOR),
-  model: {{ beta: BETA, fade: FADE, mean_share: MEAN_SHARE, window: WINDOW }},
-  thresholds: {json.dumps(POINTS)}.map(([x, lean]) => breakEven(x, AUTHOR, lean)),
+  model: {{ beta: BETA, fade: FADE, mean_share: MEAN_SHARE }},
+  thresholds: {json.dumps(POINTS)}.map(([x, lean, window]) => breakEven(x, AUTHOR, lean, window)),
   picked: picked.map(x => breakEven(x, AUTHOR)),
   stated: picked.map(x => shareThreshold(x, AUTHOR)),
 }}))
@@ -70,8 +73,8 @@ def J(X, r, lean):
     return cost / effectiveness
 
 pays = []
-for x, lean in d["points"]:
-    X = np.arange(x + 100, m["window"] + 1, 100.0)
+for x, lean, window in d["points"]:
+    X = np.arange(x + 100, window + 1, 100.0)
     row = []
     for s in np.arange(0, 0.99, 0.01):
         share = m["mean_share"] + (s - m["mean_share"]) * np.exp(-(X - x) / m["fade"])
@@ -105,7 +108,9 @@ def test_the_threshold_restates_the_cost_model():
     assert abs(ts["terms"]["F0"] - py["F0"]) < 1e-6 * py["F0"]
     # Compacting now pays at every share below each point's threshold and at none above it, leaving
     # out the shares within half a point of it, where the cycle's coarser grid can't tell.
-    for (x, lean), threshold, row in zip(POINTS, ts["thresholds"], py["pays"], strict=True):
+    for (x, lean, _), threshold, row in zip(
+        POINTS, ts["thresholds"], py["pays"], strict=True
+    ):
         for i, pays in enumerate(row):
             if abs(i - threshold) >= 0.5:
                 assert pays == (i < threshold), (x, lean, i, threshold)

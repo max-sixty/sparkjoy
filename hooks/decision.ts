@@ -218,9 +218,8 @@ export type CacheUsage = {
 }
 
 // A lean is held within LEAN either way. At 20 a compaction counts at a
-// millionth of its cost, and the threshold already says to compact unless the
-// work needs nearly all of the context; far past it the cost of a compaction
-// overflows or vanishes beside the rest of the cycle's.
+// millionth of its cost; far past it the cost of a compaction overflows or
+// vanishes beside the rest of the cycle's.
 export const LEAN = 20
 
 export function settingsOf(options: Record<string, unknown> = {}): Settings {
@@ -254,10 +253,11 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // question leaves out the sentence on reloads.
 //
 // In round 27 of the evals this wording, draft A, matched the labels at 11 of
-// 14 turn ends, and draft B, which asked for the share alone and said on a
-// line of its own to keep where compacting risked a mistake, at 6. Read
-// through either draft's threshold, A's answers matched more turn ends than
-// B's.
+// 14 turn ends with the threshold it stated then, round 21's, and draft B,
+// which asked for the share alone and said on a line of its own to keep where
+// compacting risked a mistake, at 6 with this one. Read through either
+// threshold, A's answers matched more turn ends than B's. This wording with
+// this threshold hasn't been run.
 //
 // Asked of an idle session, the question says instead that the prompt cache is
 // about to lapse, so keeping costs the cache write that follows, and tells the
@@ -271,8 +271,10 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // the question keeps its figures and the format the hook parses whatever they
 // say. The user's `lean` changes only the threshold at a turn end; the idle
 // question states no cost of a compaction. `window` bounds the later
-// compactions the threshold weighs. The fork sends the turn's last request
-// with the turn's reply after it, so the question needn't quote the reply.
+// compactions the threshold weighs. A caller that records the threshold passes
+// the one it records (`threshold`), so the question states that one. The fork
+// sends the turn's last request with the turn's reply after it, so the
+// question needn't quote the reply.
 export function question(
   tokens: number,
   idleMinutes?: number,
@@ -281,6 +283,9 @@ export function question(
   lean = 0,
   harness = 'Claude Code',
   window = WINDOW,
+  threshold = idleMinutes === undefined
+    ? shareThreshold(tokens, figures, lean, window)
+    : undefined,
 ) {
   const now = thousands(tokens)
   const added = instructions
@@ -329,7 +334,7 @@ The system prompt and tools stay cached.${reloads}
 - **mistake_likely**: whether, compacted now, the work is likely to make a substantive mistake because the summary dropped something it needed: a wrong edit or result, a missed decision or constraint, or heading in the wrong direction, beyond simply re-reading a file or checking git. The more complicated the work, the more the summary loses: exact output, what was tried and failed, what the user objected to and why, a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. So it is more often true midway through complicated work, and less often when the work is near its end or has just reached a clean break.
 - **relevant_share**: the percentage of this context that might possibly be helpful for the work ahead: the instructions, files, output and conversation it could draw on. After compacting, later requests stop reading the parts of this context that the work ahead won't use, but whatever it does use, such as files, skills or what was said earlier in the transcript, has to be read back once and written to the cache again. Generally models underweigh the chance of context being helpful, so lean toward counting it as helpful if there's a foreseeable case where it could be.
 
-At ${now}, for a session that is average apart from these two estimates, our cost model says to compact when \`relevant_share < ${shareThreshold(tokens, figures, lean, window)}\` and mistake_likely is false, and to keep otherwise.
+At ${now}, for a session that is average apart from these two estimates, our cost model says to compact when \`relevant_share < ${threshold}\` and mistake_likely is false, and to keep otherwise.
 
 Here are some other qualitative factors to weigh, which could cause you to deviate from that threshold:
 

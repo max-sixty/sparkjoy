@@ -530,6 +530,7 @@ export function createSparkjoyExtension(
           settings.lean,
           'Pi',
           window,
+          ask.shareThreshold,
         )
         const miss: Miss = usage.cacheWrite > 0 ? 'bug' : 'plain'
         compacted = await askJudge(ctx, model, isCurrent, ask, prompt, miss)

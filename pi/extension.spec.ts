@@ -455,7 +455,8 @@ describe('pi/extension', () => {
       // question stated; Pi's own compaction is off here, so it names none.
       const logged = JSON.parse(lines[0]!)
       expect(logged.answer).toMatchObject({ mistake_likely: false, relevant_share: 10 })
-      expect(logged.share_threshold).toBe(verdict?.share_threshold)
+      const stated = /relevant_share < (\d+)/.exec(String(lastJudgeMsg.content))![1]
+      expect(logged.share_threshold).toBe(Number(stated))
       expect(logged.compacts_at).toBeUndefined()
     } finally {
       ctx.cleanup()

@@ -461,6 +461,9 @@ async function afterTurn(
       figures,
       settings.instructions,
       settings.lean,
+      'Claude Code',
+      WINDOW,
+      ask.shareThreshold,
     )
     // A turn that wrote to the cache left it seconds old, so a question that
     // misses it had a prompt that differed from the turn's, which is a bug. A

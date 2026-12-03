@@ -294,6 +294,7 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
     settings.lean,
     'Pi',
     window,
+    stated,
   )
 
   const view = await runtime.context(conversationId, context)

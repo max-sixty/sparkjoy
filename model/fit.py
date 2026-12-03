@@ -230,11 +230,9 @@ def jsonable(v):
 
 
 def save_figures(sections):
-    """Write `sections`, as {name: figures}, into DOC_FIGURES, replacing those sections and keeping
-    the others. A list of numbers, such as an interval, takes one line."""
-    data = json.loads(DOC_FIGURES.read_text()) if DOC_FIGURES.exists() else {}
-    data.update(jsonable(sections))
-    text = json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False)
+    """Write `sections`, as {name: figures}, to DOC_FIGURES. A list of numbers, such as an interval,
+    takes one line."""
+    text = json.dumps(jsonable(sections), indent=2, ensure_ascii=False, allow_nan=False)
     text = re.sub(
         r"\[\n\s+([-\d.e+,\snul]+?)\n\s*\]",
         lambda m: "[" + ", ".join(v.strip() for v in m[1].split(",")) + "]",

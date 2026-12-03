@@ -295,8 +295,8 @@ though from the first of them the build ran about 90 more requests before
 Claude Code compacted it. So no wording tried makes the model trade the detail
 for the context's size.
 
-The question as it stands states the `runway` wording's figures: where Claude
-Code compacts on its own, and about how many requests from now. On 2 December,
+The question before the share-only one stated the `runway` wording's figures:
+where Claude Code compacts on its own, and about how many requests from now. On 2 December,
 asked three times at each of the 13 turn-end cases sparkjoy asks at, for $66,
 it gave the same verdicts as the question without them in 38 of 39 runs. At
 853k it kept in all 3, told the compaction was about 71 requests away. Told
@@ -340,8 +340,9 @@ runs told another size ran from the prototype of `run.py`, whose requests read t
 
 ### Fields the hook doesn't read
 
-The hook reads only `compact` and `reason`, yet the question asks for `next`
-and `needs_detail` first. Without them, the earlier wording kept at the
+The hook reads only `compact` and `reason`, yet the idle question asks for
+`next` and `needs_detail` first, as the turn-end question did before the
+share-only one. Without them, the earlier wording kept at the
 mid-task cases in 3 of 16 runs against 13 of 16 with them in the same batch
 (Fisher's exact test, p = 0.001), and thought before answering in 13 of those
 16, where the version with the fields thought in 3.

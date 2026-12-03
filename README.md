@@ -711,7 +711,7 @@ a compaction cost, first in symbols and then using figures from my sessions.
 | c₀     | Fixed cost of a request (the part that doesn't scale with context size), in cached reads: output, uncached input, and the cache write for the g new tokens, minus (h − 1)(P + g) so that P isn't charged on lapses and the g new tokens aren't double-counted. |
 | F₀     | Fixed cost of a compaction, in cached reads: the compaction request's output plus the extra cache-write cost for the K − P tokens outside the shared cache, $`F_0 = oN + (w - 1)(K - P)`$.                                                                     |
 | s̄      | Mean share of the context beyond K that the work after a turn end needs.                                                                                                                                                                                       |
-| τ      | Context growth, in tokens, over which the share a later compaction reads back drifts from s to s̄.                                                                                                                                                              |
+| τ      | How fast the share a later compaction reads back drifts from s to s̄: the gap between them shrinks by a factor of e every τ tokens of new context.                                                                                                              |
 
 **Result**
 
@@ -928,15 +928,15 @@ its idle compaction, and count nothing for what a compaction drops.
 | Only at turn ends                               | 350k                | 12.8%   | 0                    |
 | At turn ends, with a backstop after any request | 350k, backstop 400k | 15.0%   | 181                  |
 
-Counting cost alone, compacting after any request saves the most, because no
-turn grows past its threshold. sparkjoy asks at turn ends anyway. In the middle
-of a turn, the summary has to carry the state of the edit or command under way,
-and the next request carries on from it. At a turn end, the work has reached a
-point the user saw, and the model can judge what the next turn needs. The 2.3
-points that compacting after any request saves over compacting at turn ends are
-the most that compacting mid-turn could gain, since the table prices nothing it
-drops. My sessions don't measure that loss: only 1 of their 478 compactions
-happened mid-turn, too few to estimate its cost.
+Compacting after any request saves the most, because no turn grows past its
+threshold. sparkjoy asks at turn ends anyway, because the table counts nothing
+for what a compaction drops. In the middle of a turn, the summary has to carry
+the state of the edit or command under way, and the next request carries on
+from it. At a turn end, the work has reached a point the user saw, and the model
+can judge what the next turn needs. So the 2.3 points that compacting after any
+request saves over compacting at turn ends are the most that compacting mid-turn
+could gain. My sessions don't measure what a mid-turn compaction loses: only 1
+of their 478 compactions happened mid-turn, too few to estimate its cost.
 
 ## A classifier
 
@@ -1069,8 +1069,9 @@ including the instruction files and recent files Claude Code reloads
 automatically after compaction, whereas K already counts those reloads. That
 choice is deliberate: what Claude Code reloads won't always match what the work
 needs, so the broader share stands in for the cost of reloading equivalent
-material. Counting reloads twice makes T(x) slightly low: K includes E, the 11k
-tokens of files re-read right after a compaction, which s can count again.
+material. Counting reloads twice leans the rule slightly toward keeping: K
+includes E, the 11k tokens of files re-read right after a compaction, which s
+can count again.
 
 T(x) takes the parameters of my sessions, or those `/sparkjoy report` fits to
 yours. The `lean` setting counts each compaction at 2^−lean of its cost, which
