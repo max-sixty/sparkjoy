@@ -74,9 +74,9 @@ To preview sparkjoy's verdicts without compacting anything, run
 `/sparkjoy classify`. Turn sparkjoy compaction back on anytime with
 `/sparkjoy on`.
 
-While on, sparkjoy decides when to compact, up to the full window. If you set a
-window with `/autocompact`, Claude Code still compacts when the context reaches
-it. `/sparkjoy off` hands compaction back to Claude Code. Subagents keep Claude
+sparkjoy decides when to compact, up to the full window. If you set a window
+with `/autocompact`, Claude Code still compacts when the context reaches it.
+`/sparkjoy off` hands compaction back to Claude Code. Subagents keep Claude
 Code's compaction ([FAQ](#faq)).
 
 On Team and Enterprise plans, Claude Code doesn't let plugins stop its
@@ -428,11 +428,11 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   sessions hold less after compaction, lower floors will save more. Run
   `/sparkjoy report` to fit the floors to your own usage, or set them manually
   in [Settings](#settings).
-- While on, sparkjoy holds off Claude Code's idle compaction[^idle] in a session
-  it checks when idle itself, so the model decides before the cache lapses. On
-  accounts where Claude Code compacts a 1M session from 367k, sparkjoy also
-  holds off its compactions within a turn until 967k, where Claude Code compacts
-  a whole 1M window, so the model decides at turn ends. From there Claude Code
+- sparkjoy holds off Claude Code's idle compaction[^idle] in a session it checks
+  when idle itself, so the model decides before the cache lapses. On accounts
+  where Claude Code compacts a 1M session from 367k, sparkjoy also holds off its
+  compactions within a turn until 967k, where Claude Code compacts a whole 1M
+  window, so the model decides at turn ends. From there Claude Code
   still compacts, mid-turn if a turn fills the window. A threshold you set with
   `/autocompact` stands, and subagents compact as they would without sparkjoy.
 - Claude Code doesn't tell plugins why it compacts, so on those accounts, below
@@ -1354,7 +1354,7 @@ the full window:
     is enabled (the default). It doesn't run in sessions started with
     `claude --bg` or from agent view (`claude agents`)
     ([#103866](https://github.com/anthropics/claude-code/issues/103866)). 144 of
-    my 163 sessions ran in agent view. While on, sparkjoy replaces idle
+    my 163 sessions ran in agent view. sparkjoy replaces idle
     compaction with its own idle check, so replaying sessions with idle
     compaction active changes only the baselines without sparkjoy.
 

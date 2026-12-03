@@ -784,7 +784,7 @@ the full window:
     is enabled (the default). It doesn't run in sessions started with
     `claude --bg` or from agent view (`claude agents`)
     ([#103866](https://github.com/anthropics/claude-code/issues/103866)). 144 of
-    my 163 sessions ran in agent view. While on, sparkjoy replaces idle
+    my 163 sessions ran in agent view. sparkjoy replaces idle
     compaction with its own idle check, so replaying sessions with idle
     compaction active changes only the baselines without sparkjoy.
 
