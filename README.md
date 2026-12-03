@@ -207,7 +207,7 @@ costs that surprised me[^prices]:
 - Compaction timing makes a large enough difference in long sessions that asking
   the model with the full context easily pays for itself. Across my sessions,
   the checks cost \$43, under 1% of what the sessions cost. After paying for them,
-  sparkjoy cost \$2,893 less than the full window and \$465 more than the 400K
+  sparkjoy cost \$2,892 less than the full window and \$467 more than the 400K
   default, which compacts earlier, mid-turn.
 - Recent cache-read price cuts made this cost shape much sharper: Fable 5.2 and
   Opus 5.5 cut cache-read prices by 80% and 60% respectively.
@@ -226,8 +226,8 @@ Code's full 1M window and at its 400K default:
 <!-- Generated from docs/cost-model.md's Results by docs/embed.py; edit that file. -->
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-dark/d76db3a74ee3.svg">
-  <img alt="What 163 sessions cost, as three bars, each with the compactions Claude Code made in the middle of a turn: $9,503 at the full 1M window, 66 of them; $6,145 at the 400K default, 386; and $6,610 with sparkjoy as the sessions ran, 1." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-light/f971103c0bf4.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-dark/55d7d8fa919c.svg">
+  <img alt="What 163 sessions cost, as three bars, each with the compactions Claude Code made in the middle of a turn: $9,503 at the full 1M window, 66 of them; $6,145 at the 400K default, 386; and $6,612 with sparkjoy as the sessions ran, 1." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-light/a982079df17d.svg">
 </picture>
 
 sparkjoy cost 30% less than the full window and 8% more than the 400K default.
@@ -243,9 +243,9 @@ differs](docs/cost-model.md#work-that-differs-in-β), a quarter of turns gain a 
 and the rest little. If sparkjoy names the kind of the next turn right every
 time, it gets 15% to 20% more work done per dollar than the 400K default, which
 compacts both kinds at 370k. If instead every request gains alike, as when a
-request at 250k gets half as much done as one at 1M, sparkjoy gets 1% to 3% less
+request at 250k gets half as much done as one at 1M, sparkjoy gets 1% to 4% less
 work done per dollar. It gets more than the default once a compaction in the
-middle of a turn loses 2% to 5% more of the context than one at a turn end
+middle of a turn loses 1.5% to 5.5% more of the context than one at a turn end
 ([Mid-turn or at a turn end](docs/cost-model.md#mid-turn-or-at-a-turn-end)).
 
 <!-- End of what sparkjoy saves. -->
@@ -661,8 +661,8 @@ requests at Claude Code's full 1M window and at its 400K default:
 <!-- What sparkjoy saves -->
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-dark/d76db3a74ee3.svg">
-  <img alt="What 163 sessions cost, as three bars, each with the compactions Claude Code made in the middle of a turn: $9,503 at the full 1M window, 66 of them; $6,145 at the 400K default, 386; and $6,610 with sparkjoy as the sessions ran, 1." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-light/f971103c0bf4.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-dark/55d7d8fa919c.svg">
+  <img alt="What 163 sessions cost, as three bars, each with the compactions Claude Code made in the middle of a turn: $9,503 at the full 1M window, 66 of them; $6,145 at the 400K default, 386; and $6,612 with sparkjoy as the sessions ran, 1." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-light/a982079df17d.svg">
 </picture>
 
 sparkjoy cost 30% less than the full window and 8% more than the 400K default.
@@ -678,9 +678,9 @@ differs](docs/cost-model.md#work-that-differs-in-β), a quarter of turns gain a 
 and the rest little. If sparkjoy names the kind of the next turn right every
 time, it gets 15% to 20% more work done per dollar than the 400K default, which
 compacts both kinds at 370k. If instead every request gains alike, as when a
-request at 250k gets half as much done as one at 1M, sparkjoy gets 1% to 3% less
+request at 250k gets half as much done as one at 1M, sparkjoy gets 1% to 4% less
 work done per dollar. It gets more than the default once a compaction in the
-middle of a turn loses 2% to 5% more of the context than one at a turn end
+middle of a turn loses 1.5% to 5.5% more of the context than one at a turn end
 ([Mid-turn or at a turn end](docs/cost-model.md#mid-turn-or-at-a-turn-end)).
 
 <!-- End of what sparkjoy saves. -->
@@ -697,8 +697,8 @@ window, as modeled below in [Cost and context](docs/cost-model.md#cost-and-conte
 Resampling sessions puts the saving as they ran at 28% to 32% against the full
 window, and the extra cost at 6% to 10% against the 400K default (90%
 intervals). Savings vary more from session to session: among the most expensive
-quarter of sessions, eight in ten saved 22% to 43% against the full window, and
-against the 400K default cost between 31% more and 3% less.
+quarter of sessions, eight in ten saved 16% to 43% against the full window, and
+against the 400K default cost between 32% more and 3% less.
 
 ## Costs
 
@@ -1120,12 +1120,12 @@ threshold).
 
 ### What the model needs measured
 
-| Model input                                | Status in measured sessions                                                                                                                                           |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| How widely β varies across work            | Not measured. Continuing the same task once from a compaction and once from the full context, then comparing pairs, would measure it.                                 |
-| Share of mid-task turn ends, and u at each | My sessions' compactions lost 2.3% of context on average, but nothing separates mid-task turn ends from finished ones. The same paired runs would measure u for each. |
-| Extra loss of a mid-turn compaction (Δu)   | Not measured: only 1 of my sessions' 478 compactions happened mid-turn. At β = 0.5, sparkjoy gets more work per dollar than the 400K default once Δu passes 2% to 5%. |
-| How often the classifier is right          | Not measured. Grading sparkjoy's verdicts against what happened next (such as whether post-compaction turns re-read dropped files) would measure it.                  |
+| Model input                                | Status in measured sessions                                                                                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| How widely β varies across work            | Not measured. Continuing the same task once from a compaction and once from the full context, then comparing pairs, would measure it.                                     |
+| Share of mid-task turn ends, and u at each | My sessions' compactions lost 2.3% of context on average, but nothing separates mid-task turn ends from finished ones. The same paired runs would measure u for each.     |
+| Extra loss of a mid-turn compaction (Δu)   | Not measured: only 1 of my sessions' 478 compactions happened mid-turn. At β = 0.5, sparkjoy gets more work per dollar than the 400K default once Δu passes 1.5% to 5.5%. |
+| How often the classifier is right          | Not measured. Grading sparkjoy's verdicts against what happened next (such as whether post-compaction turns re-read dropped files) would measure it.                      |
 
 ## The share at a turn end
 
@@ -1374,7 +1374,9 @@ the full window:
     is enabled (the default). It doesn't run in sessions started with
     `claude --bg` or from agent view (`claude agents`)
     ([#103866](https://github.com/anthropics/claude-code/issues/103866)). 144 of
-    my 163 sessions ran in agent view.
+    my 163 sessions ran in agent view. While sparkjoy is on, it holds that
+    compaction off and asks its own idle question instead, so replaying each
+    session as if it were open changes only the replays without sparkjoy.
 
 [^parts]:
     Every component except the context read is measured across the 67,388
