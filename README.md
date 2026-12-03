@@ -386,16 +386,17 @@ Each case is labeled from what the session did next. Every eval run rebuilds
 the exact forked request sparkjoy would have sent at that point from the
 session's records. The turn-end runs below (November 25–26, 2026) asked an
 earlier turn-end prompt, which told the model how many requests a compaction
-takes to pay for itself, and the idle runs (November 30) asked the idle prompt
+takes to pay for itself, and the idle runs (December 3) asked the idle prompt
 above[^evals]:
 
-| Cases                                                                                | Context   | Label   | Matching runs |
-| ------------------------------------------------------------------------------------ | --------- | ------- | ------------- |
-| Six that finished a piece of work                                                    | 294k–739k | compact | 24 of 24      |
-| One that paused to ask a question containing everything the next turn needed         | 479k      | compact | 4 of 4        |
-| Three in the middle of a task                                                        | 519k–569k | keep    | 16 of 18      |
-| One in the middle of a task, 112k short of Claude Code's compaction limit            | 853k      | compact | 0 of 2        |
-| Seven idle for 55 minutes (the six cases labeled keep, plus one after a task landed) | 210k–569k | compact | 21 of 21      |
+| Cases                                                                                             | Context   | Label   | Matching runs |
+| ------------------------------------------------------------------------------------------------- | --------- | ------- | ------------- |
+| Six that finished a piece of work                                                                 | 294k–739k | compact | 24 of 24      |
+| One that paused to ask a question containing everything the next turn needed                      | 479k      | compact | 4 of 4        |
+| Three in the middle of a task                                                                     | 519k–569k | keep    | 16 of 18      |
+| One in the middle of a task, 112k short of Claude Code's compaction limit                         | 853k      | compact | 0 of 2        |
+| Ten idle for 55 minutes (nine cases labeled keep at their turn end, plus one after a task landed) | 210k–803k | compact | 29 of 30      |
+| Three idle for 55 minutes in the middle of iterating with the user                                | 360k–569k | keep    | 9 of 9        |
 
 Because sparkjoy only checks turn ends starting at 250k tokens, the table leaves
 out a natural break at 210k labeled keep. Two keep cases added on November 30

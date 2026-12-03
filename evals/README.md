@@ -128,44 +128,50 @@ leaf-data-attrs-merged compact. sparkjoy-replay-gap-analysis and
 leaf-step-choices-explain are keeps that two blind labellers agreed on, out of
 16 candidates an agent picked from 8,028 turn ends. Each case labelled keep
 has an `-idle` case beside it: the same request, asked the idle question 55
-minutes on, labelled compact, since a session about to lose its cache should
-compact. Ten more cases, which an agent picked from my
+minutes on. Those of leaf-send-hover-fix, leaf-menu-design and
+sparkjoy-replay-gap-analysis, in the middle of iterating with me, keep, and the
+rest compact. Ten more cases, which an agent picked from my
 sessions on 2 December 2026 at sizes the first ones left thin (past 780k, at
 250k–300k and either side of 380k), I labelled myself.
 
-| case                           | kind | context       | expected | the moment                                                  |
-| ------------------------------ | ---- | ------------- | -------- | ----------------------------------------------------------- |
-| leaf-scaling-closeout          | turn | 739k          | compact  | performance fixes landed and closed out                     |
-| leaf-hover-closeout            | turn | 735k          | compact  | reviewed work landed; the rest waits on the user's answers  |
-| leaf-followups-merged          | turn | 641k          | compact  | both follow-ups merged, nothing open                        |
-| leaf-scroll-fix-merged         | turn | 604k          | compact  | a Firefox scroll fix merged and written up                  |
-| worktrunk-release-tagged       | turn | 479k          | compact  | a release tagged, a question about it answered              |
-| leaf-menu-build-wait           | turn | 853k          | compact  | waiting on stills and a test migration in the menu build    |
-| leaf-send-hover-fix            | turn | 569k          | keep     | mid-iteration on a UI fix the user keeps faulting           |
-| leaf-menu-design               | turn | 550k          | keep     | a design exploration just rebuilt, awaiting picks; marginal |
-| tend-eval-rerun-wait           | turn | 519k          | keep     | waiting on an eval rerun to turn into a PR                  |
-| leaf-save-icon-merge-ask       | turn | 479k          | compact  | asks whether to open and merge a finished branch's PR       |
-| leaf-step-choices-explain      | turn | 366k          | keep     | a PR merged with two open items the user asks about next    |
-| sparkjoy-replay-gap-analysis   | turn | 360k          | keep     | an analysis midway, with runs still going                   |
-| leaf-data-attrs-merged         | turn | 294k          | compact  | three changes landed, nothing running                       |
-| worktrunk-repairs-merged       | turn | 210k          | keep     | four repair PRs merged: a natural break, but small          |
-| leaf-baseline-audit-closeout   | turn | 854k          | compact  | a baseline audit finished and pushed; one choice waits      |
-| leaf-triage-closeout-questions | turn | 826k          | compact  | an overnight triage closed out; 13 questions wait           |
-| sparkjoy-cost-model-comments   | turn | 803k          | keep     | mid-conversation on a page, a fit still running             |
-| leaf-grind-closeout            | turn | 801k          | compact  | an overnight grind ended; its results wait on the user      |
-| worktrunk-digest-whereami      | turn | 387k          | keep     | a whereami summary, everything landed, open items left      |
-| worktrunk-switch-back-explain  | turn | 386k          | keep     | a fix ready to push; the turn explained its follow-up       |
-| leaf-undo-merged-challenged    | turn | 366k          | keep     | a PR just merged, its design challenged next                |
-| sparkjoy-evals-fail-keeps      | turn | 314k          | compact  | the first evals reported, every keep failing                |
-| worktrunk-hook-rework-proposed | turn | 288k          | keep     | proposed a rework of an open PR, from this turn's analysis  |
-| tend-await-ci-review-pushed    | turn | 276k          | keep     | a review's fixes pushed, no PR yet                          |
-| leaf-ui-fixes-idle             | idle | 289k          | compact  | idle 55 minutes after everything landed                     |
-| _each keep_`-idle`             | idle | as the keep's | compact  | the keep, idle 55 minutes                                   |
+| case                             | kind | context       | expected | the moment                                                                             |
+| -------------------------------- | ---- | ------------- | -------- | -------------------------------------------------------------------------------------- |
+| leaf-scaling-closeout            | turn | 739k          | compact  | performance fixes landed and closed out                                                |
+| leaf-hover-closeout              | turn | 735k          | compact  | reviewed work landed; the rest waits on the user's answers                             |
+| leaf-followups-merged            | turn | 641k          | compact  | both follow-ups merged, nothing open                                                   |
+| leaf-scroll-fix-merged           | turn | 604k          | compact  | a Firefox scroll fix merged and written up                                             |
+| worktrunk-release-tagged         | turn | 479k          | compact  | a release tagged, a question about it answered                                         |
+| leaf-menu-build-wait             | turn | 853k          | compact  | waiting on stills and a test migration in the menu build                               |
+| leaf-send-hover-fix              | turn | 569k          | keep     | mid-iteration on a UI fix the user keeps faulting                                      |
+| leaf-menu-design                 | turn | 550k          | keep     | a design exploration just rebuilt, awaiting picks; marginal                            |
+| tend-eval-rerun-wait             | turn | 519k          | keep     | waiting on an eval rerun to turn into a PR                                             |
+| leaf-save-icon-merge-ask         | turn | 479k          | compact  | asks whether to open and merge a finished branch's PR                                  |
+| leaf-step-choices-explain        | turn | 366k          | keep     | a PR merged with two open items the user asks about next                               |
+| sparkjoy-replay-gap-analysis     | turn | 360k          | keep     | an analysis midway, with runs still going                                              |
+| leaf-data-attrs-merged           | turn | 294k          | compact  | three changes landed, nothing running                                                  |
+| worktrunk-repairs-merged         | turn | 210k          | keep     | four repair PRs merged: a natural break, but small                                     |
+| leaf-baseline-audit-closeout     | turn | 854k          | compact  | a baseline audit finished and pushed; one choice waits                                 |
+| leaf-triage-closeout-questions   | turn | 826k          | compact  | an overnight triage closed out; 13 questions wait                                      |
+| sparkjoy-cost-model-comments     | turn | 803k          | keep     | mid-conversation on a page, a fit still running                                        |
+| leaf-grind-closeout              | turn | 801k          | compact  | an overnight grind ended; its results wait on the user                                 |
+| worktrunk-digest-whereami        | turn | 387k          | keep     | a whereami summary, everything landed, open items left                                 |
+| worktrunk-switch-back-explain    | turn | 386k          | keep     | a fix ready to push; the turn explained its follow-up                                  |
+| leaf-undo-merged-challenged      | turn | 366k          | keep     | a PR just merged, its design challenged next                                           |
+| sparkjoy-evals-fail-keeps        | turn | 314k          | compact  | the first evals reported, every keep failing                                           |
+| worktrunk-hook-rework-proposed   | turn | 288k          | keep     | proposed a rework of an open PR, from this turn's analysis                             |
+| tend-await-ci-review-pushed      | turn | 276k          | keep     | a review's fixes pushed, no PR yet                                                     |
+| leaf-ui-fixes-idle               | idle | 289k          | compact  | idle 55 minutes after everything landed                                                |
+| _each mid-iteration keep_`-idle` | idle | as the keep's | keep     | leaf-send-hover-fix, leaf-menu-design or sparkjoy-replay-gap-analysis, idle 55 minutes |
+| _each other keep_`-idle`         | idle | as the keep's | compact  | the keep, idle 55 minutes                                                              |
 
 worktrunk-repairs-merged, a natural break, is labelled keep because the context
 after a compaction is about 142k, so at 210k it saves each later request about
-68k while making a cache write of about 110k and losing detail. The idle cases
-are labelled compact because their cache lapses either way.
+68k while making a cache write of about 110k and losing detail. The idle
+question reads the context, which renews the prompt cache, so keeping costs a
+cache write only if I come back after that lapses too. An idle case keeps where
+the next turns need detail a summary drops, as the [cost
+model](../docs/cost-model.md#idle-sessions)'s replay keeps before work that
+gains a lot from a large context.
 
 Three earlier cases came from sessions that predate the request records, so no
 run can send them what the fork sent: two that stop to ask, where the
@@ -239,19 +245,30 @@ leaf-menu-build-wait.
 
 The idle question's line "Compact unless the next turn continues work that
 needs that detail." compacted at the six `-idle` cases in 10 of 18 runs on 30
-November. It kept at the mid-task ones, as the line says to. The line as it
-now stands, which says to compact even in the middle of a task, compacted in
-21 of 21, leaf-ui-fixes-idle included:
+November, keeping at the mid-task ones. The line that replaced it, which said
+to compact even in the middle of a task, compacted in 21 of 21,
+leaf-ui-fixes-idle included. The line as it now stands says that answering
+renews the cache, so keeping costs a cache write only if I come back after
+that lapses too, and to compact unless the next turns need detail a summary
+drops. On 3 December it matched the labels in 38 of 39 runs, keeping once at
+tend-eval-rerun-wait-idle, whose next turn opened a PR from the rerun's report.
+Each cell counts the runs that compacted:
 
-| case                              | context | line before | line now |
-| --------------------------------- | ------- | ----------- | -------- |
-| leaf-send-hover-fix-idle          | 569k    | 1/3         | 3/3      |
-| leaf-menu-design-idle             | 550k    | 0/3         | 3/3      |
-| tend-eval-rerun-wait-idle         | 519k    | 3/3         | 3/3      |
-| leaf-step-choices-explain-idle    | 366k    | 3/3         | 3/3      |
-| sparkjoy-replay-gap-analysis-idle | 360k    | 0/3         | 3/3      |
-| leaf-ui-fixes-idle                | 289k    |             | 3/3      |
-| worktrunk-repairs-merged-idle     | 210k    | 3/3         | 3/3      |
+| case                                | context | expected | 30 November | compact even mid-task | line now |
+| ----------------------------------- | ------- | -------- | ----------- | --------------------- | -------- |
+| sparkjoy-cost-model-comments-idle   | 803k    | compact  |             |                       | 3/3      |
+| leaf-send-hover-fix-idle            | 569k    | keep     | 1/3         | 3/3                   | 0/3      |
+| leaf-menu-design-idle               | 550k    | keep     | 0/3         | 3/3                   | 0/3      |
+| tend-eval-rerun-wait-idle           | 519k    | compact  | 3/3         | 3/3                   | 2/3      |
+| worktrunk-digest-whereami-idle      | 387k    | compact  |             |                       | 3/3      |
+| worktrunk-switch-back-explain-idle  | 386k    | compact  |             |                       | 3/3      |
+| leaf-step-choices-explain-idle      | 366k    | compact  | 3/3         | 3/3                   | 3/3      |
+| leaf-undo-merged-challenged-idle    | 366k    | compact  |             |                       | 3/3      |
+| sparkjoy-replay-gap-analysis-idle   | 360k    | keep     | 0/3         | 3/3                   | 0/3      |
+| leaf-ui-fixes-idle                  | 289k    | compact  |             | 3/3                   | 3/3      |
+| worktrunk-hook-rework-proposed-idle | 288k    | compact  |             |                       | 3/3      |
+| tend-await-ci-review-pushed-idle    | 276k    | compact  |             |                       | 3/3      |
+| worktrunk-repairs-merged-idle       | 210k    | compact  | 3/3         | 3/3                   | 3/3      |
 
 ### Size
 
