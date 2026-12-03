@@ -21,7 +21,7 @@ def ask(path: Path, *args: str) -> str:
 def test_a_scratch_copy_of_decision_ts_asks_its_own_question(tmp_path):
     variant = tmp_path / "variant.ts"
     source = (ROOT / "hooks/decision.ts").read_text()
-    old = "Decide whether to compact this session now."
+    old = "This request comes from the sparkjoy plugin, not from the user"
     assert old in source
     variant.write_text(source.replace(old, "A VARIANT QUESTION."))
     assert "A VARIANT QUESTION." in ask(variant, "500000")
@@ -31,6 +31,6 @@ def test_a_scratch_copy_of_decision_ts_asks_its_own_question(tmp_path):
 
 def test_the_checkout_asks_the_committed_question():
     asked = ask(ROOT / "hooks/register.ts", "500000")
-    assert "Decide whether to compact this session now." in asked
+    assert "This request comes from the sparkjoy plugin, not from the user" in asked
     bounds = json.loads(ask(ROOT / "hooks/register.ts", "0", "--bounds"))
     assert bounds["floor"] and bounds["idleFloor"]
