@@ -454,6 +454,17 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
     times = lambda k: "once" if k == 1 else f"{k:,} times"
     # The compactions sparkjoy made that the log shows ran.
     compacted = sum(by == "sparkjoy" for s in S for _, by, _ in s.compactions)
+    over, top, mid = past
+    # The context kept past where the 400K default compacts, which leads wherever there is any.
+    kept = over and (
+        f"**These sessions kept more than {tokens(fit.DEFAULT)} of context for {over:,} "
+        f"{'request' if over == 1 else 'requests'}**, up to {tokens(top)}. Claude Code's "
+        "400K default would have compacted the context first"
+        + (f", {times(mid)} in the middle of a turn" if mid else "")
+        + "."
+    )
+    if kept and not saving:
+        out.append(kept)
     if saving:
         ran, full, default, checks = saving
         k = sum(unpriced.values())
@@ -467,7 +478,6 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
         than = lambda x, of: (
             f"{usd(abs(x))} ({abs(x) / of:.0%}) {'less' if x >= 0 else 'more'}"
         )
-        over, top, mid = past
         compactions = (
             f"sparkjoy compacted {times(compacted)} where Claude judged the work no longer "
             "needed the detail"
@@ -479,12 +489,8 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
         # The context kept leads, then the compactions and what the sessions cost, with the
         # difference from the default last.
         out.append(
-            f"**These sessions kept more than {tokens(fit.DEFAULT)} of context for {over:,} "
-            f"{'request' if over == 1 else 'requests'}**, up to {tokens(top)}. Claude Code's "
-            "400K default would have compacted the context first"
-            + (f", {times(mid)} in the middle of a turn" if mid else "")
-            + f". {compactions}, and {cost} at the default."
-            if over
+            f"{kept} {compactions}, and {cost} at the default."
+            if kept
             else f"**{compactions}**, and {cost} at Claude Code's 400K default, which compacts "
             f"after any request from {tokens(fit.DEFAULT)}."
         )
@@ -994,14 +1000,18 @@ def main():
         if replays and any(s.model in fit.PRICES for s in compacted)
         else None
     )
-    # In those sessions: the requests that carried more than the 400K default compacts from where
-    # the request before did too, so that the default would have compacted the context first; the
-    # largest context; and the compactions the default would have made in the middle of a turn.
-    over = [s.size > fit.DEFAULT for s, *_ in priced]
+    # In every session, priced or not: the requests that carried more than the 400K default
+    # compacts from where the request before did too, so that the default would have compacted the
+    # context first; the largest context; and the compactions the default would have made in the
+    # middle of a turn, none where there is no replay.
+    over = [s.size > fit.DEFAULT for s in S]
     past = (
         sum(int((o[1:] & o[:-1]).sum()) for o in over),
-        max((int(s.size.max()) for s, *_ in priced), default=0),
-        sum(int(fit.mid_turn(s, d.compacted > 0).sum()) for s, _, _, _, d in priced),
+        max((int(s.size.max()) for s in S), default=0),
+        sum(
+            int(fit.mid_turn(s, default.compacted > 0).sum())
+            for s, (_, _, (_, default)) in sessions
+        ),
     )
     unpriced = Counter(
         model_name(s.model) for s in compacted if s.model not in fit.PRICES

@@ -827,7 +827,9 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
 
 def test_says_where_sparkjoy_held_off_claude_codes_compaction(tmp_path):
     """A session whose log records sparkjoy holding off Claude Code's compaction at 367k within a
-    turn, twice, and its idle compaction between turns at 400k, which it leaves out."""
+    turn, twice, and its idle compaction between turns at 400k, which it leaves out. sparkjoy
+    hasn't compacted it yet, and the opening still counts the request past 367k after the first,
+    which the default would have compacted before."""
     held = {"event": "session.compact", "trigger": "auto", "held": True}
     log(
         tmp_path,
@@ -851,6 +853,9 @@ def test_says_where_sparkjoy_held_off_claude_codes_compaction(tmp_path):
             request("10:01:10Z", 310_000, 70_000),
             request("10:02:10Z", 380_000, 40_000),
         ],
+    )
+    assert summary[0].startswith(
+        "These sessions kept more than 367k of context for 1 request, up to 420k."
     )
     assert (
         "sparkjoy held off Claude Code's compaction at 367k in one session." in summary
