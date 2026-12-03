@@ -262,9 +262,14 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // drops. In docs/cost-model.md's replay, work that gains little from a large
 // context compacts an idle session from about 190k, close to IDLE_FLOOR where
 // sparkjoy asks, and work that gains a lot keeps its context through the cache
-// write nearly up to the full window ("Idle sessions"). Asked at the 13 `-idle` cases in evals/README.md, three
-// runs each, it kept at the three mid-iteration ones in 9 of 9 runs and
-// compacted at the other ten in 29 of 30.
+// write nearly up to the full window ("Idle sessions"). Asked at the 13
+// `-idle` cases in evals/README.md, three runs each, it kept at the three
+// mid-iteration ones in 9 of 9 runs and compacted at the other ten in 29 of 30.
+//
+// TODO: ask the idle question for `relevant_share` and `mistake_likely`, as
+// the turn-end question does, and state a threshold for the share fitted to
+// idle sessions, where keeping costs the cache write only if the user returns
+// after the renewed cache lapses, in place of `needs_detail`.
 //
 // README.md shows both questions with the figures in `AUTHOR`, for a 500k
 // context with no lean, and `$CUSTOM_INSTRUCTIONS` where the user's
