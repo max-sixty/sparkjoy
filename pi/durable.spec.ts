@@ -227,7 +227,7 @@ describe('pi/durable', () => {
         },
         // Judge call
         {
-          text: '{"next":"start new feature","needs_detail":false,"compact":true,"reason":"migration finished"}',
+          text: '{"next":"start new feature","mistake_likely":false,"relevant_share":10,"compact":true,"reason":"migration finished"}',
           usage: { input: 200, cacheRead: 300_000 },
         },
         // Compaction summary
@@ -272,6 +272,11 @@ describe('pi/durable', () => {
       const doc = await harness.snapshot(SparkjoyDoc, root.id, BACKGROUND_CONTEXT)
       expect(doc?.verdicts.length).toBe(1)
       expect(doc?.verdicts[0]?.compactionTaskId).toBeDefined()
+      expect(doc?.verdicts[0]?.answer).toMatchObject({
+        mistake_likely: false,
+        relevant_share: 10,
+      })
+      expect(doc?.verdicts[0]?.shareThreshold).toEqual(expect.any(Number))
 
       // Judge usage is recorded in the conversation's UsageDoc (`pi.usage`)
       const usageDoc = await harness.snapshot(UsageDoc, root.id, BACKGROUND_CONTEXT)
@@ -290,7 +295,7 @@ describe('pi/durable', () => {
     }
   })
 
-  test('the question states where the conversation’s background compaction starts, by pi-durable’s layering of its settings', async () => {
+  test('the verdict’s record states where the conversation’s background compaction starts, by pi-durable’s layering of its settings', async () => {
     const { harness, root, calls } = await setupDurable({
       sparkjoy: { mode: 'classify' },
       compaction: {
@@ -321,9 +326,9 @@ describe('pi/durable', () => {
 
       // 1M less the harness's reserve for the model and the conversation's
       // background tokens.
-      expect(JSON.stringify(calls[1]!.context.messages.at(-1)!.content)).toContain(
-        'Pi compacts on its own at 910k,',
-      )
+      expect(calls.length).toBe(2)
+      const doc = await harness.snapshot(SparkjoyDoc, root.id, BACKGROUND_CONTEXT)
+      expect(doc?.verdicts[0]?.compactsAt).toBe(910_000)
     } finally {
       await harness.close(BACKGROUND_CONTEXT)
     }

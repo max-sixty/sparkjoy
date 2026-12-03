@@ -39,6 +39,8 @@ import {
   resolveFigures,
   type Settings,
   settingsOf,
+  shareThreshold,
+  type Verdict,
 } from '../hooks/decision'
 import {
   cacheUsageOf,
@@ -63,6 +65,12 @@ export type SparkjoyVerdictRecord = {
   cacheWrite?: number
   input?: number
   output?: number
+  // Where the conversation compacts on its own, and at a turn end the share
+  // threshold the question stated; and the model's whole answer, with its
+  // mistake_likely and relevant_share there.
+  compactsAt?: number
+  shareThreshold?: number
+  answer?: Verdict
 }
 
 export type SparkjoyDocState = {
@@ -134,6 +142,9 @@ type EvaluatedJudge = {
   missed: boolean
   usage?: Usage
   modelKey?: string
+  compactsAt?: number
+  shareThreshold?: number
+  answer?: Verdict
 }
 
 async function scheduleCompaction(
@@ -249,13 +260,18 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
   tokens: number,
   idleMinutes: number | undefined,
   miss: Miss,
+  turnUsage?: Usage,
 ): Promise<EvaluatedJudge> {
   const { conversationId } = runtime
   const agent = await runtime.agent(context)
   const ref = agent.model!
   const model = runtime.models.getModel(ref.provider, ref.modelId)!
   const policy = await resolveCompactionPolicy(runtime, context)
-  const defaults = modelFigures(model, policy.keepRecentTokens)
+  const defaults = modelFigures(
+    model,
+    policy.keepRecentTokens,
+    idleMinutes === undefined ? { tokens, usage: turnUsage } : undefined,
+  )
   const window = effectiveWindow(model)
   const { figures } = resolveFigures(undefined, settings, defaults, window)
   // Where the conversation compacts on its own: where its background
@@ -265,15 +281,19 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
   const compactsAt = policy.enabled
     ? window - policy.reserveTokens - policy.backgroundTokens
     : undefined
+  const stated =
+    idleMinutes === undefined
+      ? shareThreshold(tokens, figures, settings.lean, window)
+      : undefined
 
   const prompt = question(
     tokens,
-    compactsAt,
     idleMinutes,
     figures,
     settings.instructions,
     settings.lean,
     'Pi',
+    window,
   )
 
   const view = await runtime.context(conversationId, context)
@@ -312,6 +332,8 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
       reason,
       shouldCompact: false,
       missed: false,
+      compactsAt,
+      shareThreshold: stated,
     }
   }
 
@@ -336,6 +358,9 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
     missed: missedClause !== '',
     usage,
     modelKey: `${answer.provider}/${answer.model}`,
+    compactsAt,
+    shareThreshold: stated,
+    answer: outcome.verdict,
   }
 }
 
@@ -370,6 +395,11 @@ function buildVerdictRecord(
           output: usage.output,
         }
       : {}),
+    ...(evaluated.compactsAt !== undefined ? { compactsAt: evaluated.compactsAt } : {}),
+    ...(evaluated.shareThreshold !== undefined
+      ? { shareThreshold: evaluated.shareThreshold }
+      : {}),
+    ...(evaluated.answer ? { answer: evaluated.answer } : {}),
   }
 }
 
@@ -622,6 +652,7 @@ export function createSparkjoyDurableExtension(
             tokens,
             undefined,
             miss,
+            usage,
           )
         }
 

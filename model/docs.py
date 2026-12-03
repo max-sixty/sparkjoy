@@ -15,20 +15,22 @@ the cache lifetime most sessions used. It writes every figure to docs/figures.js
   window    the window, and the sessions and requests in it
   fit       the model's parameters, with 90% intervals from resampling sessions; at the base case
             fit.BASE for β, the steady state's most efficient threshold and how it moves with each
-            parameter and with β; the replay's most efficient turn-end threshold and pairs of
-            floors; what sparkjoy saved as the sessions ran; compacting mid-turn against at turn
-            ends; work that differs; and each model's prices
+            parameter and with β; the share threshold at a turn end, as hooks/decision.ts states it;
+            the replay's most efficient turn-end threshold and pairs of floors; what sparkjoy saved
+            as the sessions ran; compacting mid-turn against at turn ends; work that differs; and
+            each model's prices
   context   what fills the context after a compaction (context.py)
   charts    the figures the cost model quotes from its charts (charts.py)
   replay    the figures the README quotes from its charts (replay_charts.py)
 
-calibrate.py writes its own section, `calibrate`, which measures u over a longer window. It draws each chart in a
-light and a dark theme, and publishes them to sparkjoy-assets with sparkjoy_assets.py, which points the README's
-and docs' links at them. Figures keep their units: tokens, dollars under keys ending in `_usd`,
+It draws each chart in a light and a dark theme, and publishes them to sparkjoy-assets with
+sparkjoy_assets.py, which points the README's and docs' links at them. Figures keep their units: tokens, dollars under keys ending in `_usd`,
 and shares and savings as fractions; a threshold never reached is null.
 """
 
 import argparse
+import json
+import subprocess
 import tempfile
 from dataclasses import replace
 from pathlib import Path
@@ -38,6 +40,7 @@ import context
 import fit
 import numpy as np
 import replay_charts
+import report
 import sparkjoy_assets
 from fit import (
     ASKS,
@@ -90,6 +93,7 @@ def parameters(S, p, c, boot):
                 "rereads",
                 "g",
                 "out",
+                "inp",
                 "h",
                 "turn",
                 "turn_median",
@@ -114,7 +118,6 @@ def parameters(S, p, c, boot):
             "c0": c0,
             "F0": F0,
             "F0_usd": F0 * c.read,
-            "rho": fit.redo(p, c),
         },
         "closed_form_threshold": interval(
             fit.closed_form(p, c), [fit.closed_form(b, c) for b in boot]
@@ -125,16 +128,15 @@ def parameters(S, p, c, boot):
 
 def steady_state(p, c, boot, BX):
     """The steady state at the base case: its most efficient threshold, X*, how far it moves with each
-    parameter, and the β and u that would put it elsewhere."""
+    parameter, and the β that would put it elsewhere."""
     ib = list(CHART_BETAS).index(BASE)
     X0 = fit.steady(p, c, BASE)
 
-    def J0(x, u=0.0):  # cost per unit of effectiveness against Claude Code's default
-        return fit.per_unit(p, c, x, BASE, u) / fit.per_unit(p, c, AUTO, BASE, u)
+    def J0(x):  # cost per unit of effectiveness against Claude Code's default
+        return fit.per_unit(p, c, x, BASE) / fit.per_unit(p, c, AUTO, BASE)
 
     near = [x for x in range(150_000, AUTO, 1_000) if J0(x) <= J0(X0) + 0.01]
     x0, Xl, Jl = fit.log_steady(p, c, BASE)
-    u = fit.u_for(p, c, 700_000, BASE)
     reach = {}
     for level in (300_000, 400_000, 600_000, 700_000, AUTO):
         beta = next(
@@ -177,15 +179,38 @@ def steady_state(p, c, boot, BX):
         },
         # With η = ln(x / x0), x0 set so a request at 150k is as effective against 1M as at the base case.
         "log_effectiveness": {"x0": x0, "threshold": Xl, "saved": 1 - Jl},
-        "u_for_700k": None
-        if u is None
-        else {
-            "u": u,
-            # What a compaction at 700k then loses.
-            "usd": fit.redo(p, c) * u * 700_000 * c.read,
-            "gain_against_claude_code": 1 / J0(700_000, u) - 1,
-        },
         "beta_for_threshold": reach,
+    }
+
+
+# The contexts at which docs/cost-model.md tabulates the share threshold at a turn end.
+SHARE_SIZES = (300_000, 350_000, 400_000, 479_000, 550_000, 600_000, 700_000, 853_000)
+
+
+def share_thresholds(p, c):
+    """The share threshold at a turn end, in percent, at each of SHARE_SIZES, as `breakEven` in
+    hooks/decision.ts works it out from the figures fitted here, which report.figures names as the
+    hook does; and the mean share and fade it assumes of later compactions. The hook is the one place
+    that works out the threshold, and tests/test_decision.py checks it against fit.cycle."""
+    figures = fit.jsonable(report.figures(p, c))
+    code = (
+        "import { AUTHOR, breakEven, FADE, MEAN_SHARE } from './hooks/decision'\n"
+        f"const figures = {{ ...AUTHOR, ...{json.dumps(figures)} }}\n"
+        f"const thresholds = {json.dumps(SHARE_SIZES)}.map(x => breakEven(x, figures))\n"
+        "console.log(JSON.stringify({ mean_share: MEAN_SHARE, fade: FADE, thresholds }))"
+    )
+    run = subprocess.run(
+        ["bun", "-e", code],
+        cwd=Path(__file__).parents[1],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    out = json.loads(run.stdout)
+    return {
+        "mean_share": out["mean_share"],
+        "fade": out["fade"],
+        "thresholds": dict(zip(map(k, SHARE_SIZES), out["thresholds"], strict=True)),
     }
 
 
@@ -330,60 +355,43 @@ PLACES = {
 
 def mid_turn(S, p, c, ttl, cost, effectiveness):
     """Compacting after any request, only at turn ends, or at turn ends with a backstop after any
-    request, each at its most efficient thresholds and compacting idle sessions from IDLE_FLOOR, with
-    each mid-turn compaction losing a share Δu of its context more than one at a turn end, which
-    costs ρ Δu x (fit.redo)."""
+    request, each at its most efficient thresholds and compacting idle sessions from IDLE_FLOOR."""
     betas = (0.0, BASE)
     mo = fit.moments(S, p, c, ttl, betas)
-    rho = fit.redo(p, c)
 
-    def unit(key, i, du):  # cost per unit of work
-        cost, _, compacted, effectiveness = mo[key]
-        return (cost + rho * du * compacted) / effectiveness[i]
+    def unit(key, i):  # cost per unit of work
+        cost, _, effectiveness = mo[key]
+        return cost / effectiveness[i]
 
     nothing = [
         cost[:, -1].sum() / effectiveness[:, -1, list(CHART_BETAS).index(b)].sum()
         for b in betas
     ]
 
-    def lowest(kind, i, du):
+    def lowest(kind, i):
         return min(
-            (key for key in mo if PLACES[kind](*key)), key=lambda key: unit(key, i, du)
+            (key for key in mo if PLACES[kind](*key)), key=lambda key: unit(key, i)
         )
 
-    def policy(key, i, du):
+    def policy(key, i):
         return {
             "turn_threshold": key[0],
             "any_request_threshold": key[1],
-            "saved": 1 - unit(key, i, du) / nothing[i],
+            "saved": 1 - unit(key, i) / nothing[i],
             "mid_turn_compactions": mo[key][1],
         }
 
     out = {}
     for i, b in enumerate(betas):
-        # The Δu, to half a point, from which each costs as little as compacting after any request.
-        even = {
-            kind: next(
-                (
-                    du
-                    for du in np.arange(0, 201) / 200
-                    if unit(lowest(kind, i, du), i, du)
-                    <= unit(lowest("after_any_request", i, du), i, du)
-                ),
-                None,
-            )
-            for kind in ("turn_ends_only", "turn_ends_with_backstop")
-        }
         out[f"beta_{b:g}"] = {
-            "policies": {kind: policy(lowest(kind, i, 0), i, 0) for kind in PLACES},
-            "break_even_u": even,
+            "policies": {kind: policy(lowest(kind, i), i) for kind in PLACES},
             "backstops_from_floor": {
-                k(y): policy((t, y), i, 0)
+                k(y): policy((t, y), i)
                 for t, y in mo
                 if t == FLOOR and FLOOR < y < np.inf
             },
             "after_any_request_by_threshold": {
-                k(t): policy((t, y), i, 0)
+                k(t): policy((t, y), i)
                 for t, y in mo
                 if t == y and t % 50_000 == 0 and t >= 200_000
             },
@@ -537,6 +545,7 @@ def main():
         },
         **parameters(S, p, c, boot),
         "steady": steady_state(p, c, boot, BX),
+        "share": share_thresholds(p, c),
         "replay": replayed(p, c, cost, effectiveness, cost_r, work_r, BT),
         "floors": pairs_of_floors(S, p, c, ttl, cost, effectiveness),
         "as_ran": as_ran(runs, draws),

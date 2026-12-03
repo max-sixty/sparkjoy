@@ -5,6 +5,7 @@
 import {
   type Api,
   type AssistantMessage,
+  calculateCost,
   getCacheWarmingDelayMs,
   getPromptCacheTtlMs,
   type Model,
@@ -33,11 +34,13 @@ export function effectiveWindow(model: Model<Api> | undefined): number {
 }
 
 // Derives default cost-model figures for a Pi `Model` from its context window,
-// catalog prices, and configured `keepRecentTokens`. User-configured floors
-// override these through `resolveFigures()`.
+// its prices at the turn end the question is asked at (`prices`), and
+// configured `keepRecentTokens`. User-configured floors override these through
+// `resolveFigures()`.
 export function modelFigures(
   model: Model<Api>,
   keepRecentTokens = 20_000,
+  at?: TurnEnd,
   systemTokens = 4_000,
 ): Figures {
   const window = effectiveWindow(model)
@@ -49,26 +52,59 @@ export function modelFigures(
       : Math.max(1, Math.round(window * IDLE_FLOOR_SHARE))
 
   // Pi keeps a compact system prompt + `keepRecentTokens` verbatim after
-  // compaction; clamp K and P strictly below floor so payback() stays valid.
+  // compaction; clamp K and P strictly below floor, so every context the
+  // question is asked at lies above K.
   const rawK = Math.min(AUTHOR.K, keepRecentTokens + systemTokens + AUTHOR.SUMMARY)
   const k = Math.max(1, Math.min(rawK, Math.floor(floor * 0.75)))
   const p = Math.max(0, Math.min(systemTokens, Math.floor(k * 0.5)))
 
-  const { input, output, cacheRead, cacheWrite } = model.cost
-  const writePrice = cacheWrite > 0 ? cacheWrite : input
-  const write =
-    cacheRead > 0 && writePrice > cacheRead ? writePrice / cacheRead : AUTHOR.WRITE
-  const outputRatio = cacheRead > 0 && output > 0 ? output / cacheRead : AUTHOR.OUTPUT
-
+  const priced = at && prices(model, at)
   return {
     ...AUTHOR,
+    ...priced,
     FLOOR: floor,
     IDLE_FLOOR: idleFloor,
-    WRITE: write,
-    OUTPUT: outputRatio,
     K: k,
     P: p,
-    READ: Math.min(AUTHOR.READ, write),
+    READ: Math.min(AUTHOR.READ, priced?.WRITE ?? AUTHOR.WRITE),
+  }
+}
+
+// A turn end to price: the context the question's threshold is stated at, and
+// the usage of the turn's last request, whose cache writes give the mix of
+// five-minute and one-hour writes.
+export type TurnEnd = { tokens: number; usage?: Usage }
+
+// What an uncached input token, a cache write and an output token cost in
+// cached reads at turn end `at`, as pi-ai's `calculateCost` prices a request
+// holding its context, with the turn's mix of cache writes: at the model's
+// price tier for that size, and a one-hour write at twice the input price. A
+// model that prices no cache read bills each request's whole context as input,
+// so the input price stands in for a read; one that prices no cache write is
+// charged its input price for one, as pi-ai's cache warming does. A model with
+// no prices at all leaves the author's.
+function prices(model: Model<Api>, { tokens, usage }: TurnEnd) {
+  // A thousand of each kind but cached reads, which make up the rest of the
+  // context, so `calculateCost` picks the tier for its size.
+  const each = 1_000
+  const cacheRead = Math.max(each, tokens - 2 * each)
+  const writes = usage?.cacheWrite ?? 0
+  const hours = writes > 0 ? (usage?.cacheWrite1h ?? 0) / writes : 0
+  const cost = calculateCost(model, {
+    input: each,
+    output: each,
+    cacheRead,
+    cacheWrite: each,
+    cacheWrite1h: hours * each,
+    totalTokens: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  })
+  const read = cost.cacheRead > 0 ? cost.cacheRead / cacheRead : cost.input / each
+  if (!(read > 0)) return undefined
+  return {
+    INPUT: cost.input / each / read,
+    WRITE: (cost.cacheWrite > 0 ? cost.cacheWrite : cost.input) / each / read,
+    OUTPUT: cost.output / each / read,
   }
 }
 
