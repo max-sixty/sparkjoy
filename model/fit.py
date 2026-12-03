@@ -188,6 +188,9 @@ class Session:
     failed: list  # each request's tool calls whose result was an error, as the result's opening text
     said: list  # what the user typed, as (seconds since the epoch, text, whether it came mid-turn)
     compactions: list  # (seconds since the epoch, its origin (`origin`), tokens before)
+    # Claude Code's own compactions within a turn that sparkjoy held off, as (seconds since the
+    # epoch, the threshold Claude Code compacts at), from sparkjoy's log since it records them.
+    held: list
     summaries: (
         list  # the characters of each compaction's summary, as its request wrote it
     )
@@ -582,6 +585,11 @@ def transcript(path, since=None, until=None):
         lines=lines,
         said=sorted(said),
         summaries=summaries,
+        held=[
+            (epoch(r["t"]), r["auto_compact_threshold"])
+            for r in records
+            if r["event"] == "session.compact" and r["held"] and not r["between_turns"]
+        ],
     )
 
 

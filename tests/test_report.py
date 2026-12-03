@@ -787,3 +787,38 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
     assert "the fix is half done" in page
     assert "as recorded first" in page and "as recorded last" in page
     assert "as the line said" not in page
+
+
+def test_counts_the_requests_sparkjoy_kept_past_claude_codes_threshold(tmp_path):
+    """A session whose log records sparkjoy holding off Claude Code's compaction at 367k within a
+    turn, twice, and its idle compaction between turns, which the count leaves out. The two
+    requests past 367k are the ones Claude Code would have compacted before."""
+    held = {"event": "session.compact", "trigger": "auto", "held": True}
+    log(
+        tmp_path,
+        [
+            logged(
+                "10:01:05", **held, between_turns=False, auto_compact_threshold=367_000
+            ),
+            logged(
+                "10:02:05", **held, between_turns=False, auto_compact_threshold=367_000
+            ),
+            logged(
+                "12:00:00", **held, between_turns=True, auto_compact_threshold=400_000
+            ),
+        ],
+    )
+    summary, page = report(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "go on"),
+            request("10:00:10Z", 300_000, 10_000),
+            request("10:01:10Z", 310_000, 70_000),
+            request("10:02:10Z", 380_000, 40_000),
+        ],
+    )
+    assert (
+        "sparkjoy held off Claude Code's compaction at 367k in one session. 2 of its requests "
+        "carried more than 367k, up to 420k." in summary
+    )
+    assert "compaction at 367k in one session</b>. 2 of its requests" in page

@@ -510,6 +510,24 @@ def summary(found, S, verdicts, saving, unpriced, rows, fitted, saved, projects)
             f"sparkjoy gave {len(verdicts):,} {'verdict' if len(verdicts) == 1 else 'verdicts'} in "
             "this window and compacted nothing."
         )
+    if held := [s for s in S if s.held]:
+        # Each session's requests past the threshold Claude Code would have compacted it at.
+        past = [s.size[s.size > s.held[0][1]] for s in held]
+        k = sum(map(len, past))
+        at = [t for s in held for _, t in s.held]
+        lo, hi = min(at), max(at)
+        threshold = tokens(lo) if lo == hi else f"{tokens(lo)} to {tokens(hi)}"
+        out.append(
+            f"**sparkjoy held off Claude Code's compaction at {threshold} in "
+            f"{'one session' if len(held) == 1 else f'{len(held):,} sessions'}**."
+            + (
+                f" {k:,} of {'its' if len(held) == 1 else 'their'} requests carried more than "
+                f"{tokens(lo) if lo == hi else 'that'}, up to "
+                f"{tokens(max(p.max() for p in past if len(p)))}."
+                if k
+                else ""
+            )
+        )
     # Claude Code compacting before SMALL shows a 200k window, or auto-compact set to start
     # earlier, which looks the same in the log.
     cause = (
