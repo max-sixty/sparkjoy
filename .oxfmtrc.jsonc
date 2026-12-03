@@ -8,7 +8,7 @@
   "ignorePatterns": [
     // TOML keeps its authors' layout: Ruff's rule selections are grouped by line.
     "**/*.toml",
-    // model/docs.py and model/calibrate.py write it.
+    // model/docs.py writes it.
     "docs/figures.json",
     // `uvx tend init` writes them, and Tend's install test compares them byte for byte.
     ".github/workflows/tend-*.yaml",

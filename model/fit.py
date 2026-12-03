@@ -214,8 +214,7 @@ def prices(model, ttl):
     return Prices(i / r, o / r, (w5 if ttl == 300 else w1) / r, r * 1e-6)
 
 
-# Every figure the README and docs/cost-model.md quote, by section: docs.py writes all but the
-# section calibrate.py writes.
+# Every figure the README and docs/cost-model.md quote, by section, as docs.py writes them.
 DOC_FIGURES = Path(__file__).parents[1] / "docs" / "figures.json"
 
 
@@ -237,11 +236,9 @@ def jsonable(v):
 
 
 def save_figures(sections):
-    """Write `sections`, as {name: figures}, into DOC_FIGURES, replacing those sections and keeping
-    the others. A list of numbers, such as an interval, takes one line."""
-    data = json.loads(DOC_FIGURES.read_text()) if DOC_FIGURES.exists() else {}
-    data.update(jsonable(sections))
-    text = json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False)
+    """Write `sections`, as {name: figures}, to DOC_FIGURES. A list of numbers, such as an interval,
+    takes one line."""
+    text = json.dumps(jsonable(sections), indent=2, ensure_ascii=False, allow_nan=False)
     text = re.sub(
         r"\[\n\s+([-\d.e+,\snul]+?)\n\s*\]",
         lambda m: "[" + ", ".join(v.strip() for v in m[1].split(",")) + "]",
@@ -894,30 +891,21 @@ def terms(p, c):
     return p.h, c0, F0
 
 
-def redo(p, c):
-    """ρ, what redoing one token of the work a compaction lost costs, in cached reads: a request just
-    after a compaction costs c(K) and adds g tokens, so ρ = c(K) / g. A compaction at context x that
-    loses u, the share of x that is unfinished state its summary can't carry, then costs ρ u x more."""
-    h, c0, _ = terms(p, c)
-    return (h * p.K + c0) / p.g
-
-
 def eta(x, beta):
     """The effectiveness of a request with context x, (x / WINDOW)^β: 1 at the full window, and at any x
     where β is 0."""
     return (np.asarray(x, float) / WINDOW) ** beta
 
 
-def cycle(p, c, X, beta, u=0.0, asks=None):
+def cycle(p, c, X, beta, asks=None):
     """A cycle that compacts at X, as integrals over its context from K to X, so each is g times the sum
-    over its (X - K) / g requests: its cost, the requests' c(x) plus g (F(X) + ρ u X) for the compaction,
-    and its effectiveness, the requests' η(x) with exponent β. `u` is the share of the context a
-    compaction loses (`redo`). With `asks`, sparkjoy's turn-end floor, the cost also counts its
-    questions: one at each turn end from the floor, a turn growing the context by its measured mean
-    growth per turn, and the one that compacts at X short of AUTO."""
+    over its (X - K) / g requests: its cost, the requests' c(x) plus g F(X) for the compaction, and its
+    effectiveness, the requests' η(x) with exponent β. With `asks`, sparkjoy's turn-end floor, the cost
+    also counts its questions: one at each turn end from the floor, a turn growing the context by its
+    measured mean growth per turn, and the one that compacts at X short of AUTO."""
     h, c0, F0 = terms(p, c)
     K, X = p.K, np.asarray(X, float)
-    cost = p.g * (X + F0 + redo(p, c) * u * X) + h * (X**2 - K**2) / 2 + c0 * (X - K)
+    cost = p.g * (X + F0) + h * (X**2 - K**2) / 2 + c0 * (X - K)
     if asks is not None:
         q0 = c.output * CHECK_OUTPUT
         a = np.minimum(asks, X)
@@ -933,41 +921,26 @@ def cycle(p, c, X, beta, u=0.0, asks=None):
     return cost, effectiveness
 
 
-def per_unit(p, c, X, beta, u=0.0, asks=None):
+def per_unit(p, c, X, beta, asks=None):
     """J(X), the long-run cost per unit of effectiveness of compacting at X; at β = 0, a request's mean cost
     over the cycle, its share of the compaction included, and with `asks`, sparkjoy's questions."""
-    cost, effectiveness = cycle(p, c, X, beta, u, asks)
+    cost, effectiveness = cycle(p, c, X, beta, asks)
     return cost / effectiveness
 
 
-def curve(p, c, beta, u=0.0, step=1_000, asks=None):
+def curve(p, c, beta, step=1_000, asks=None):
     """J on a grid of X from K, or with `asks`, from sparkjoy's floor, below which it can't compact, to
     AUTO, every `step` tokens."""
     start = p.K + step if asks is None else asks
     X = np.append(np.arange(start, AUTO, float(step)), AUTO)
-    return X, per_unit(p, c, X, beta, u, asks)
+    return X, per_unit(p, c, X, beta, asks)
 
 
-def steady(p, c, beta, u=0.0):
+def steady(p, c, beta):
     """The compaction threshold that minimises cost per unit of effectiveness, to 100 tokens, which at β = 0
     is the closed form's; AUTO means not before Claude Code."""
-    X, J = curve(p, c, beta, u, step=100)
+    X, J = curve(p, c, beta, step=100)
     return float(X[J.argmin()])
-
-
-def u_for(p, c, X, beta):
-    """The u that puts the steady-state most efficient threshold at X, or None where none does. At the
-    most efficient threshold the cost of compacting one request later, c(X) + g (1 + ρ u), per unit of
-    that request's effectiveness η(X), equals J(X), which solved for u gives this; it is negative where
-    the threshold lies beyond X when a compaction loses nothing. Near β = 1 that condition marks J's
-    maximum rather than its minimum, and no u puts the threshold at X."""
-    h, c0, _ = terms(p, c)
-    cost, effectiveness = cycle(p, c, X, beta)
-    n = eta(X, beta)
-    u = (cost * n - (h * X + c0 + p.g) * effectiveness) / (
-        p.g * redo(p, c) * (effectiveness - X * n)
-    )
-    return u if abs(steady(p, c, beta, u) - X) < 1_000 else None
 
 
 def points(p, c):
@@ -1031,47 +1004,6 @@ def idle_break_even(p, c):
     return (c.output * p.N + c.write * p.K) / (c.write - 1)
 
 
-# The decision at a turn end, given the share of the context the work ahead needs.
-
-
-def to_reset(S, low=200_000):
-    """Each turn end at a context of `low` or more, as arrays of its context, the requests until its
-    session's next reset (the next compaction, or the session's end), and the session's index. A turn
-    end a compaction ended at once is left out: how long its session would have run on had it kept is
-    unobserved, not zero."""
-    x, n, k = [], [], []
-    for i, s in enumerate(S):
-        resets = np.flatnonzero((s.kind == USER) | (s.kind == POLICY))
-        for j in np.flatnonzero(s.end & (s.size >= low)):
-            later = resets[resets > j]
-            left = (later[0] if len(later) else len(s.size)) - (j + 1)
-            if len(later) and left == 0:
-                continue
-            x.append(s.size[j])
-            n.append(left)
-            k.append(i)
-    return np.array(x, float), np.array(n, float), np.array(k)
-
-
-def share_threshold(p, c, x, n):
-    """s*(x), the share of a context x that the work ahead needs under which compacting at a turn end
-    costs less over the n requests to the session's next reset, when the compaction loses nothing
-    beyond what is read back. Keeping, they read x each, n h x. Compacting costs F(x) = x + F0, and
-    they read K and what the work reads back, the share s of x, written once:
-    x + F0 + n h K + s x (n h + w - 1). With one n, s*(x) = A (1 - FLOOR / x), with
-    A = (n h - 1) / (n h + w - 1) and FLOOR = (n h K + F0) / (n h - 1). A compaction that also loses u
-    (`redo`) costs ρ u x more, so it pays when s + λ u < s*(x) (`weight`)."""
-    h, _, F0 = terms(p, c)
-    return (n * h * (x - p.K) - x - F0) / (x * (n * h + c.write - 1))
-
-
-def weight(p, c, n):
-    """λ = ρ / (n h + w - 1), what a share u lost weighs against the share s read back at a turn end
-    with n requests to the session's next reset: ρ u x against s x (n h + w - 1)."""
-    h, _, _ = terms(p, c)
-    return redo(p, c) / (n * h + c.write - 1)
-
-
 CHECK_OUTPUT = 100  # output tokens of a question
 
 
@@ -1089,8 +1021,7 @@ def question(size, c, read=None):
 def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO):
     """One session's cost under a policy, with the context each request then carried, what each
     request cost, a compaction before it included, and the context each compaction the policy or
-    Claude Code made before a request compacted (0 where none did), from which a caller prices
-    what the compactions lost (`redo`).
+    Claude Code made before a request compacted (0 where none did).
     The policy compacts at the end of any turn (or with `every`, after any request) whose
     context reaches `threshold`, and with `idle`, at any turn end from that size after which
     the session sits idle for IDLE[ttl] seconds, as sparkjoy's timer does. Each of `threshold`
@@ -1333,24 +1264,20 @@ MOMENTS = (
 
 def moments(S, p, c, ttl, betas, policies=MOMENTS):
     """For each policy, keyed (turn-end threshold, any-request threshold): the cost summed over the
-    sessions; the compactions made in the middle of a turn, Claude Code's own included, and the
-    contexts they compacted, summed; and the effectiveness at each β in `betas`, all also compacting
-    idle sessions from IDLE_FLOOR. A mid-turn compaction at x that loses Δu more than one at a turn
-    end costs ρ Δu x more (`redo`), so a caller charges Δu as cost + ρ Δu * compacted."""
+    sessions, the compactions made in the middle of a turn, Claude Code's own included, and the
+    effectiveness at each β in `betas`, all also compacting idle sessions from IDLE_FLOOR."""
     out = {}
     for turn, anywhere in policies:
-        cost = mid = compacted = 0.0
+        cost = mid = 0.0
         effectiveness = np.zeros(len(betas))
         for s in S:
             threshold = np.where(s.end, min(turn, anywhere), anywhere)
             spent, trace, _, at = replay(
                 s, p, c, threshold, ttl, every=True, idle=IDLE_FLOOR
             )
-            during = mid_turn(s, at > 0)
-            cost, mid = cost + spent, mid + during.sum()
-            compacted += at[during].sum()
+            cost, mid = cost + spent, mid + mid_turn(s, at > 0).sum()
             effectiveness += [eta(trace, b).sum() for b in betas]
-        out[turn, anywhere] = cost, mid, compacted, effectiveness
+        out[turn, anywhere] = cost, mid, effectiveness
     return out
 
 
@@ -1399,7 +1326,6 @@ def mixed(
     every=False,
     idle=IDLE_FLOOR,
     asks=None,
-    du=0.0,
 ):
     """Each kind of work's cost and effectiveness, summed over the sessions and `draws` of `kinds`,
     a request's cost going to its own kind, with the questions `asks` makes as `replay` counts them,
@@ -1407,23 +1333,15 @@ def mixed(
     With `judged`, a turn end, or with `every` any request, compacts from threshold[k] where the
     judgment names kind k for the work of the request after it. Either way, every idle session
     compacts from `idle`, as sparkjoy's idle question tells the model to whatever the work ahead
-    (hooks/decision.ts). Otherwise every turn end compacts from `threshold`, or with `every`, every request, as
-    `/autocompact` does, and every idle session from `idle`. A compaction in the middle of a turn,
-    Claude Code's included, loses a share `du` of its context more than one at a turn end, which the
-    request after it pays for (`redo`)."""
+    (hooks/decision.ts). Otherwise every turn end compacts from `threshold`, or with `every`, every
+    request, as `/autocompact` does, and every idle session from `idle`."""
     betas = np.array([beta for _, beta in mix])
     out = Mixed(*np.zeros((4, len(mix))), compactions=0)
-    rho = redo(p, c)
-
-    def lost(s, compacted):
-        return rho * du * np.where(mid_turn(s, compacted > 0), compacted, 0)
-
     for i, s in enumerate(S):
         if not judged:
             _, trace, paid, made = replay(
                 s, p, c, threshold, ttl, every, idle, asks=asks
             )
-            paid = paid + lost(s, made)
         for draw in draws:
             kind, said = draw[i]
             if judged:
@@ -1431,7 +1349,6 @@ def mixed(
                 _, trace, paid, made = replay(
                     s, p, c, at[said], ttl, every, idle, asks=asks
                 )
-                paid = paid + lost(s, made)
             out.cost += np.bincount(kind, paid, len(mix))
             out.effectiveness += np.bincount(kind, eta(trace, betas[kind]), len(mix))
             out.requests += np.bincount(kind, minlength=len(mix))
@@ -1497,27 +1414,3 @@ def most_efficient(J, start):
     pair = search(tuple(start), [*options[options % 50_000 == 0], np.inf])
     near = [x for x in options if min(abs(x - y) for y in pair) <= 40_000]
     return search(pair, [*near, np.inf])
-
-
-def task_ends(S, rng, length):
-    """One draw of where each session's tasks end: per session, whether a task ends with each
-    request. Tasks end at a constant rate, one per `length` tokens the context grows, so a request
-    that grows it by g tokens ends one with probability 1 - exp(-g / length)."""
-    return [rng.random(len(s.size)) < -np.expm1(-s.grew / length) for s in S]
-
-
-def lost_work(s, compacted, ends):
-    """The work in progress each compaction lost, in tokens, at the request after it (0 where none
-    compacted): what the context grew since the later of the task's start and the last compaction,
-    or nothing where a task ended with the request before. `compacted` is `replay`'s, `ends` a
-    session's `task_ends`."""
-    out = np.zeros(len(s.size))
-    start = 0
-    for j in np.flatnonzero(compacted > 0):
-        done = np.flatnonzero(ends[:j])
-        if len(done):
-            start = max(start, done[-1] + 1)
-        if not ends[j - 1]:
-            out[j] = s.grew[start:j].sum()
-        start = j
-    return out
