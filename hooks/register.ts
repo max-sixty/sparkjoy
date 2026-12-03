@@ -453,7 +453,7 @@ async function afterTurn(
       tokens,
       compactsAt,
       figures,
-      shareThreshold: shareThreshold(tokens, figures, settings.lean),
+      shareThreshold: shareThreshold(tokens, figures, settings.lean, context.window),
     }
     const prompt = question(
       tokens,
@@ -462,7 +462,7 @@ async function afterTurn(
       settings.instructions,
       settings.lean,
       'Claude Code',
-      WINDOW,
+      context.window,
       ask.shareThreshold,
     )
     // A turn that wrote to the cache left it seconds old, so a question that

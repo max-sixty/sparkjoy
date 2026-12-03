@@ -967,6 +967,24 @@ test('near the context window the model still decides, at a turn end and in an i
   ])
 })
 
+// The threshold weighs later compactions up to the session's own window. Were
+// they to end at 1M, a turn end at 1M on a 2M window would have no later
+// compaction to weigh, and the question would say to compact at any share.
+test('on a window past 1M, the threshold weighs later compactions up to it', async ($, on) => {
+  const { begin, forks, turn } = engine(on, {
+    tokens: 1_000_000,
+    window: 2_000_000,
+    verdict: KEEP,
+  })
+  await begin($)
+
+  await turn($, 't1')
+
+  expect(forks[0]).toContain(
+    'our cost model says to compact when `relevant_share < 41`',
+  )
+})
+
 // Claude Code 2.1.334's 400k window, which an experiment sets for 1M models,
 // so that it compacts at 367k, and the store once a compaction has reached the
 // mod's `session.compact` hook.
