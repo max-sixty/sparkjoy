@@ -47,8 +47,8 @@ def areas(colors, t, draw):
         draw(key, color, False)
 
 
-def session_chart(traces, checks, made, total, t, path):
-    """The first requests of a session of `total`: its context per request with sparkjoy, keyed
+def session_chart(traces, checks, made, t, path):
+    """The first requests of a session: its context per request with sparkjoy, keyed
     "with", against each of BASELINES, a panel each, with a dot at each question sparkjoy asked, as
     (request, whether it compacted), and at each request after which Claude Code compacted, `made`
     by baseline."""
@@ -132,7 +132,7 @@ def session_chart(traces, checks, made, total, t, path):
         columnspacing=1.1,
     )
     axes[1].set_xlabel(
-        f"Requests: the first {len(ys):,} of the session's {total:,}",
+        "Requests",
         color=t["muted"],
         fontsize=10,
     )
@@ -312,7 +312,6 @@ def draw(out, S, runs, session, mixed):
             {k: v[:shown] for k, v in traces.items()},
             seen,
             seen_made,
-            len(one.t),
             t,
             out / f"session-{theme}.svg",
         )
