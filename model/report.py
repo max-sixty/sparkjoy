@@ -9,10 +9,12 @@
     uv run --script model/report.py --since 2026-11-01 --until 2026-11-08
     uv run --script model/report.py --no-open                        # write it without opening it
 
-The page opens on what sparkjoy's compactions saved against keeping the full window, and
-then against Claude Code's 400K default, or, before it has compacted, on what compacting
-from the floors fitted to these sessions would have saved, or on why it had nothing to do. It shows every verdict sparkjoy logged in the window, the thresholds the
-cost model of docs/cost-model.md fits to the same sessions, and the returns to a large
+The page opens on the context these sessions kept past where Claude Code's 400K default
+compacts, and what they cost against that default and against keeping the full window, or,
+before sparkjoy has compacted, on what compacting from the floors fitted to these sessions
+would have saved, or on why it had nothing to do. It shows every verdict sparkjoy logged in
+the window, the thresholds the cost model of docs/cost-model.md fits to the same sessions,
+and the returns to a large
 context after an hour or more idle. It leaves out the sessions Claude Code compacted
 before 200k, as in a 200k context window, where sparkjoy doesn't act. It reads, replays
 and fits with fit.py, so it opens only the transcripts modified since --since, at low
@@ -435,12 +437,12 @@ td.wrap { white-space: normal; min-width: 160px; }
 CSS += f".more:not([open]) + .scroll tbody tr:nth-child(n+{ROWS + 1}) {{ display: none; }}\n"
 
 
-def summary(found, S, verdicts, saving, unpriced, rows, fitted, saved, projects):
+def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, projects):
     """The paragraphs that open the page and make up the summary the script prints, with what
-    reads in bold between **. The first states the result: what sparkjoy's compactions saved
-    against keeping the full window, with the difference from Claude Code's 400K default after it;
-    or, where it made none, what compacting from the fitted floors would have saved; or why it had
-    nothing to do."""
+    reads in bold between **. The first states the result: the context these sessions kept past
+    where Claude Code's 400K default compacts, and then what they cost against that default and
+    against keeping the full window; or, where it made none, what compacting from the fitted floors
+    would have saved; or why it had nothing to do."""
     if not found:
         return [
             f"**No sessions to report.** No interactive Claude Code session of more than one "
@@ -462,16 +464,29 @@ def summary(found, S, verdicts, saving, unpriced, rows, fitted, saved, projects)
             else ""
         )
         d, e = full - ran, default - ran
+        than = lambda x, of: (
+            f"{usd(abs(x))} ({abs(x) / of:.0%}) {'less' if x >= 0 else 'more'}"
+        )
+        over, top, mid = past
+        compactions = (
+            f"sparkjoy compacted {times(compacted)} where Claude judged the work no longer "
+            "needed the detail"
+        )
+        cost = (
+            f"these sessions cost {than(d, full)} than keeping the full window and "
+            f"{than(e, default)} than"
+        )
+        # The context kept leads, then the compactions and what the sessions cost, with the
+        # difference from the default last.
         out.append(
-            (
-                f"**Saved {usd(d)}**, {d / full:.0%} of what these sessions would have cost"
-                if d >= 0
-                else f"**Cost {usd(-d)} more**, {-d / full:.0%} more than these sessions would have cost"
-            )
-            + " keeping the full window without sparkjoy's compactions. "
-            f"Against Claude Code's 400K default, which compacts after any request from "
-            f"{tokens(fit.DEFAULT)}, these sessions cost {usd(abs(e))} ({abs(e) / default:.0%}) "
-            f"{'less' if e >= 0 else 'more'} with sparkjoy's compactions."
+            f"**These sessions kept more than {tokens(fit.DEFAULT)} of context for {over:,} "
+            f"{'request' if over == 1 else 'requests'}**, up to {tokens(top)}. Claude Code's "
+            "400K default would have compacted the context first"
+            + (f", {times(mid)} in the middle of a turn" if mid else "")
+            + f". {compactions}, and {cost} at the default."
+            if over
+            else f"**{compactions}**, and {cost} at Claude Code's 400K default, which compacts "
+            f"after any request from {tokens(fit.DEFAULT)}."
         )
         out.append(
             f"Replayed at the list prices of each session's model, these sessions cost {usd(ran)} as "
@@ -511,22 +526,12 @@ def summary(found, S, verdicts, saving, unpriced, rows, fitted, saved, projects)
             "this window and compacted nothing."
         )
     if held := [s for s in S if s.held]:
-        # Each session's requests past the threshold Claude Code would have compacted it at.
-        past = [s.size[s.size > s.held[0][1]] for s in held]
-        k = sum(map(len, past))
         at = [t for s in held for _, t in s.held]
         lo, hi = min(at), max(at)
         threshold = tokens(lo) if lo == hi else f"{tokens(lo)} to {tokens(hi)}"
         out.append(
             f"**sparkjoy held off Claude Code's compaction at {threshold} in "
             f"{'one session' if len(held) == 1 else f'{len(held):,} sessions'}**."
-            + (
-                f" {k:,} of {'its' if len(held) == 1 else 'their'} requests carried more than "
-                f"{tokens(lo) if lo == hi else 'that'}, up to "
-                f"{tokens(max(p.max() for p in past if len(p)))}."
-                if k
-                else ""
-            )
         )
     # Claude Code compacting before SMALL shows a 200k window, or auto-compact set to start
     # earlier, which looks the same in the log.
@@ -970,17 +975,33 @@ def main():
         else [(s, (None, unreplayed(s), [unreplayed(s)] * 2)) for s in S]
     )
     compacted = [s for s in S if (s.made == "sparkjoy").any()]
-    # As they ran, at the full window and at the default, and the checks, summed over the sessions
-    # with a price.
     priced = [
-        (ran.usd, full.usd, default.usd, checks)
-        for _, (checks, ran, (full, default)) in sessions
+        (s, checks, ran, full, default)
+        for s, (checks, ran, (full, default)) in sessions
         if ran.usd is not None
     ]
+    # As they ran, at the full window and at the default, and the checks, summed over the sessions
+    # with a price.
     saving = (
-        tuple(map(sum, zip(*priced, strict=True)))
+        tuple(
+            map(
+                sum,
+                zip(
+                    *((r.usd, f.usd, d.usd, c) for _, c, r, f, d in priced), strict=True
+                ),
+            )
+        )
         if replays and any(s.model in fit.PRICES for s in compacted)
         else None
+    )
+    # In those sessions: the requests that carried more than the 400K default compacts from where
+    # the request before did too, so that the default would have compacted the context first; the
+    # largest context; and the compactions the default would have made in the middle of a turn.
+    over = [s.size > fit.DEFAULT for s, *_ in priced]
+    past = (
+        sum(int((o[1:] & o[:-1]).sum()) for o in over),
+        max((int(s.size.max()) for s, *_ in priced), default=0),
+        sum(int(fit.mid_turn(s, d.compacted > 0).sum()) for s, _, _, _, d in priced),
     )
     unpriced = Counter(
         model_name(s.model) for s in compacted if s.model not in fit.PRICES
@@ -988,7 +1009,7 @@ def main():
     rows = returns(S)
     missed = misses(found, verdicts)
     opening = summary(
-        found, S, verdicts, saving, unpriced, rows, fitted, saved, a.projects
+        found, S, verdicts, saving, past, unpriced, rows, fitted, saved, a.projects
     )
 
     # A file of its own, readable by this user alone: the page quotes prompts and reasons.

@@ -221,9 +221,9 @@ def test_counts_verdicts_and_returns(tmp_path):
     summary, page = report(tmp_path, session_with_compactions())
     # The page opens on the same paragraphs, with the counts of each kind of verdict after the first.
     assert summary == [
-        "Cost $5.35 more, 90% more than these sessions would have cost keeping the full window "
-        "without sparkjoy's compactions. Against Claude Code's 400K default, which compacts after "
-        "any request from 367k, these sessions cost $3.79 (50%) more with sparkjoy's compactions.",
+        "sparkjoy compacted 2 times where Claude judged the work no longer needed the detail, and "
+        "these sessions cost $5.35 (90%) more than keeping the full window and $3.79 (50%) more "
+        "than at Claude Code's 400K default, which compacts after any request from 367k.",
         "7 verdicts in 1 of 1 sessions: 3 compacted, 1 would compact, 1 kept, 0 unreadable, "
         "1 no verdict, 0 dropped, 1 failed; 2 missed the prompt cache, 0 while another session lost "
         "its cache too",
@@ -239,7 +239,10 @@ def test_counts_verdicts_and_returns(tmp_path):
         "been compacted in between (1 by /compact, 1 by sparkjoy). The other 1 wrote 230k tokens to "
         "the cache again, for $1.84.",
     ]
-    assert '<p class="lead"><b>Cost $5.35 more</b>, 90% more' in page
+    assert (
+        '<p class="lead"><b>sparkjoy compacted 2 times where Claude judged the work no longer '
+        "needed the detail</b>, and" in page
+    )
     assert '<span class="mark would-compact"' in page
     assert "Fix the parser" in page
     assert "hooks.json" not in page
@@ -303,9 +306,9 @@ def test_a_compaction_after_the_last_request_ends_its_session_and_costs_its_summ
             compact_summary("17:01:00Z"),
         ],
     )
-    assert summary[0].startswith(
-        "Cost $5.45 more, 92% more than these sessions would have cost keeping the full window "
-        "without sparkjoy's compactions."
+    assert (
+        "these sessions cost $5.45 (92%) more than keeping the full window"
+        in summary[0]
     )
     assert (
         "1 of sparkjoy's 3 compactions ended a session, with no request after it by the window's "
@@ -421,6 +424,39 @@ def test_compares_with_claude_codes_400k_default_beside_the_full_window(tmp_path
         " ".join(summary),
     ).groups()
     assert full != default
+    # No request passed 367k, so the opening has no context kept to lead with.
+    assert summary[0].startswith("sparkjoy compacted once")
+
+
+def test_leads_with_the_context_kept_past_claude_codes_400k_default(tmp_path):
+    """After sparkjoy's compaction at 300k, the context passes 367k mid-turn and stays past it for
+    two more requests. Claude Code's 400K default would have compacted after the first, so the
+    opening counts the two after it."""
+    summary, page = report(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "fix the parser"),
+            request("10:00:10Z", 290_000, 10_000),
+            line("10:00:20Z", "sparkjoy: Compacting at 300k tokens: the fix landed"),
+            boundary("10:00:59Z"),
+            compact_summary("10:00:59Z"),
+            prompt("10:02:00Z", "next, the lexer"),
+            request("10:02:10Z", 30_000, 340_000, text=""),
+            request("10:03:10Z", 370_000, 30_000, text=""),
+            request("10:04:10Z", 400_000, 20_000),
+        ],
+    )
+    assert summary[0].startswith(
+        "These sessions kept more than 367k of context for 2 requests, up to 420k. Claude Code's "
+        "400K default would have compacted the context first"
+    )
+    assert re.search(
+        r"sparkjoy compacted once where Claude judged the work no longer needed the detail, and "
+        r"these sessions cost \$[\d,.]+ \(\d+%\) (less|more) than keeping the full window and "
+        r"\$[\d,.]+ \(\d+%\) (less|more) than at the default\.$",
+        summary[0],
+    )
+    assert "<b>These sessions kept more than 367k of context for 2 requests</b>" in page
 
 
 def test_keeps_claude_codes_own_compactions_where_they_ran(tmp_path):
@@ -789,10 +825,9 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
     assert "as the line said" not in page
 
 
-def test_counts_the_requests_sparkjoy_kept_past_claude_codes_threshold(tmp_path):
+def test_says_where_sparkjoy_held_off_claude_codes_compaction(tmp_path):
     """A session whose log records sparkjoy holding off Claude Code's compaction at 367k within a
-    turn, twice, and its idle compaction between turns, which the count leaves out. The two
-    requests past 367k are the ones Claude Code would have compacted before."""
+    turn, twice, and its idle compaction between turns at 400k, which it leaves out."""
     held = {"event": "session.compact", "trigger": "auto", "held": True}
     log(
         tmp_path,
@@ -818,7 +853,6 @@ def test_counts_the_requests_sparkjoy_kept_past_claude_codes_threshold(tmp_path)
         ],
     )
     assert (
-        "sparkjoy held off Claude Code's compaction at 367k in one session. 2 of its requests "
-        "carried more than 367k, up to 420k." in summary
+        "sparkjoy held off Claude Code's compaction at 367k in one session." in summary
     )
-    assert "compaction at 367k in one session</b>. 2 of its requests" in page
+    assert "compaction at 367k in one session</b>." in page

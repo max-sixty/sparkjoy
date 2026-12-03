@@ -158,7 +158,8 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
   and uninstalling sparkjoy deletes the data folder along with them.
 
 - **`/sparkjoy report`** opens a local page for your sessions over the last 14
-  days, showing every verdict and what sparkjoy's compactions saved. It also
+  days: the context they kept past Claude Code's 400K default, what that cost
+  against the default and against the full window, and every verdict. It also
   fits the [cost model](#cost-model) to those sessions and saves the parameters
   for future checks. Everything runs locally via
   [uv](https://docs.astral.sh/uv/), and transcripts never leave the machine.
@@ -167,8 +168,8 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
 <summary>Sample report</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-dark/0a2669438e57.png">
-  <img alt="A sparkjoy report for 18 November to 2 December, under the sparkjoy logo: saved $7,283, 33% of what the sessions would have cost keeping the full window without its compactions, and cost $678 (5%) more than at Claude Code's 400K default; 1,686 verdicts, 1,195 compacted and 451 kept; the floors that cost least for these sessions; then a table of sessions, each with its context per request with and without sparkjoy's compactions, its verdicts and its cost." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-light/3dbc7ed1f607.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-dark/c7ac8b35bf2f.png">
+  <img alt="A sparkjoy report for 18 November to 2 December, under the sparkjoy logo: the sessions kept more than 367k of context for 27,396 requests, up to 958k, where Claude Code's 400K default would have compacted the context first, 903 times in the middle of a turn; sparkjoy compacted 1,180 times, and the sessions cost $7,278 (33%) less than keeping the full window and $678 (5%) more than at the default; 1,709 verdicts, 1,196 compacted and 468 kept; the floors that cost least for these sessions; then a table of sessions, each with its context per request with and without sparkjoy's compactions, its verdicts and its cost." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-light/38a44b709c2a.png">
 </picture>
 
 </details>
