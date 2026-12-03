@@ -23,11 +23,12 @@ The requests are published, in the evals' data repository
 (`sparkjoy_assets.py`), so before writing one the build (`published`)
 removes:
 
-- each sentence that names my work outside open source or holds Claude
-  Code's own source, and the whole list item where that sentence opens one,
-  such as a skill in Claude Code's listing. The terms are in a file of mine
-  outside the repository (`TERMS`), one to a line, since a list here would
-  name them, hashed or not;
+- each sentence that names my work outside open source, and the whole list
+  item where that sentence opens one, such as a skill in Claude Code's
+  listing. The terms are in a file of mine outside the repository (`TERMS`),
+  one to a line, since a list here would name them, hashed or not;
+- each line that holds Claude Code's own source, as a grep of its binary
+  prints it;
 - email addresses, other than those that name no person, private hostnames,
   page tokens and credentials;
 - the images `OMITTED_IMAGES` names;
@@ -36,11 +37,11 @@ removes:
   drop it anyway.
 
 It then searches every string again for the terms, Claude Code's source and
-email addresses, and stops on any it finds. It prints
-how many sentences it removed from each request and how many images the
-request holds. It can't read images, so each request waits, named for the hash
-of its JSON, until `sparkjoy_assets.py publish` publishes it after a look at
-each new image.
+email addresses, and stops on any it finds. It prints how many sentences and
+lines it removed from each request and how many images the request holds. It
+can't read images, so each request waits, named for the hash of its JSON,
+until `sparkjoy_assets.py publish` publishes it after a look at each new
+image.
 """
 
 import base64
@@ -95,6 +96,10 @@ SCRUB = [
 CLAUDE_CODE_SOURCE = re.compile(
     r"\btengu_\w+|\bfunction [A-Za-z_$][\w$]{0,2}\([\w$,]{0,20}\)\{"
 )
+# The line that holds it goes whole, with its newline: grep prints a line of
+# the binary for each match, and a sentence there would end wherever one of
+# the bundle's strings holds ". ".
+SOURCE_LINE = re.compile(rf"^.*(?:{CLAUDE_CODE_SOURCE.pattern}).*\n?", re.MULTILINE)
 
 WORD = re.compile(r"[a-z0-9]+")
 PARAGRAPH = re.compile(r"\n[ \t]*\n")
@@ -127,18 +132,18 @@ def term_pattern() -> re.Pattern:
 
 def private_spans(text: str) -> list[tuple[int, int]]:
     """Where in `text` the private terms are, but for those inside an opaque
-    id, and Claude Code's source."""
+    id."""
     lower = text.lower()
     return [
         m.span()
         for m in term_pattern().finditer(lower)
         if not is_id(lower, m.start(), m.end())
-    ] + [m.span() for m in CLAUDE_CODE_SOURCE.finditer(text)]
+    ]
 
 
 def unit(text: str, start: int, end: int) -> tuple[int, int]:
-    """The span to remove for a private term or Claude Code's source at
-    `start:end`: its sentence, or the list item that sentence opens."""
+    """The span to remove for a private term at `start:end`: its sentence, or
+    the list item that sentence opens."""
     paragraph = max([0] + [m.end() for m in PARAGRAPH.finditer(text, 0, start)])
     # The text past `start` is searched too, as a sentence ends only where a
     # space or the end of the text follows.
@@ -163,8 +168,11 @@ def unit(text: str, start: int, end: int) -> tuple[int, int]:
 
 
 def scrub_text(text: str, removed: list[str]) -> str:
-    """`text` without its private sentences, which go on `removed`, and with
-    emails, hostnames, tokens and credentials replaced."""
+    """`text` without its lines of Claude Code's source and its private
+    sentences, which go on `removed`, and with emails, hostnames, tokens and
+    credentials replaced."""
+    removed.extend(SOURCE_LINE.findall(text))
+    text = SOURCE_LINE.sub("", text)
     while spans := private_spans(text):
         left, right = unit(text, *spans[0])
         removed.append(text[left:right])
@@ -179,7 +187,8 @@ def scrub_text(text: str, removed: list[str]) -> str:
 
 
 def published(request: dict) -> tuple[dict, list[str]]:
-    """`request` as it can be published, and the sentences taken out of it."""
+    """`request` as it can be published, and the sentences and lines taken out
+    of it."""
     removed = []
     return scrub(request, removed), removed
 
@@ -377,7 +386,7 @@ def write(case: str, request: dict) -> Path:
         ".json.gz",
     )
     print(
-        f"{case}: {target.stat().st_size / 1e6:.1f} MB, {len(removed)} sentences"
+        f"{case}: {target.stat().st_size / 1e6:.1f} MB, {len(removed)} sentences and lines"
         f" ({sum(map(len, removed))} characters) removed, {images(request)} images"
     )
     return target
