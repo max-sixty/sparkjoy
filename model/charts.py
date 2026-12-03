@@ -8,7 +8,7 @@ draws each of these as model-<name>-{light,dark}.svg, from one read of the sessi
                  the context, the cache write after a compaction split by what fills the context
                  (context.py's measurement)
   payback        how many later requests a compaction takes to pay for itself, against the context it
-                 compacts, for the README's Cost saving
+                 compacts, for the cost model's What a request and a compaction cost
   lapse          a compaction's cost by part after the prompt cache lapses, against the context, in the form
                  of inputs' compaction panel
   average        a request's mean cost over a cycle against the compaction threshold, with the marginal cost,
@@ -17,11 +17,17 @@ draws each of these as model-<name>-{light,dark}.svg, from one read of the sessi
                  at half and twice it, and at β = 0
   cost           the steady state's cost per unit of effectiveness against the compaction threshold, at the
                  same four β, with each one's lowest point, under a request's mean cost and mean
-                 effectiveness, the averages it is the ratio of, on one panel, all relative to Claude Code's default
+                 effectiveness, the averages it is the ratio of, on one panel, all relative to the full window
   sensitivity    how far the most efficient threshold moves with each measured parameter and with β, at the
                  base case
   threshold      the most efficient threshold against β, in the steady state and the replay
   voi            the expected value of a classifier's information, on three mixes of work
+  accuracy       how much more work per dollar sparkjoy's judgment gets where work differs than Claude
+                 Code's full window and its 400K default, against how often the judgment is right, from
+                 the replay docs.py's mixed_work runs at each accuracy; docs.py draws it apart from `draw`
+  spread         work per dollar of sparkjoy's judgment and of Claude Code's 400K default, each against
+                 the full window's, as β varies more or less across turns, from the replay docs.py's
+                 mixed_work runs on each mix; docs.py draws it apart from `draw`
 
 It also returns, drawing nothing, what a classifier saves where work differs in the detail a
 compaction loses rather than in β (voi_lost).
@@ -54,9 +60,10 @@ plt.rcParams.update(
 # ramp against its page (validate_palette.js --ordinal). "parts" are the steps, faint to strong, that
 # `parts` takes from the page toward "cost" to colour a cost's parts. "lapse" colours the part a lapse of the
 # cache adds, the cache write of the context, apart from the parts that are there anyway; it is a step of "beta"'s
-# hue, validated against its neighbouring parts (validate_palette.js). "with" is sparkjoy, in the logo's pink,
-# and "without" is Claude Code's default, in Anthropic's orange (#d97757, a step darker on the dark page
-# to stay in its lightness band), validated as a categorical pair against each page.
+# hue, validated against its neighbouring parts (validate_palette.js). "with" is sparkjoy, in the logo's pink;
+# "full_window" is Claude Code without it at its full window, in Anthropic's orange (#d97757, a step darker
+# on the dark page to stay in its lightness band); and "default" is Claude Code at its 400K default, in the
+# dataviz reference palette's blue; the three validated as categorical colours against each page.
 THEMES = {
     "light": {
         "ink": "#0b0b0b",
@@ -71,7 +78,8 @@ THEMES = {
         "lapse": "#5799e9",
         "band": 0.14,
         "with": "#bf397a",
-        "without": "#d97757",
+        "full_window": "#d97757",
+        "default": "#257de0",
     },
     "dark": {
         "ink": "#f0efec",
@@ -86,7 +94,8 @@ THEMES = {
         "lapse": "#2c64a7",
         "band": 0.18,
         "with": "#bf397a",
-        "without": "#d57353",
+        "full_window": "#d57353",
+        "default": "#338ced",
     },
 }
 RAMP = (0, 0.3, 0.6, 1, 2)  # the β each step of the "beta" ramp stands for
@@ -235,7 +244,7 @@ def cycles(out, p, c):
         "Compact early",
         "Compact at X*(0)",
         "Compact late",
-        "Claude Code's default",
+        "The full window",
     )
     for theme, t in THEMES.items():
         fig, axes = plt.subplots(
@@ -492,7 +501,7 @@ def payback(out, p, c):
     """How many later requests a compaction takes to pay for itself, against the context x it compacts:
     its cost, x + F0 cached reads, over what each later request saves, h (x - K), with every request
     alike (β = 0). Each later request reads x - K less, so the curve rises without bound as x falls to
-    K, which a line marks. Dots mark the three sizes the README's Cost saving names. Returns, for each
+    K, which a line marks. Dots mark the three sizes the cost model's What a request and a compaction cost names. Returns, for each
     size the docs name, the requests a compaction there takes to pay for itself, what it costs, how much
     less each later request reads, and how many requests the context takes to grow back."""
     h, _, F0 = fit.terms(p, c)
@@ -638,7 +647,7 @@ def average(out, p, c):
     ]  # exactly, as the cycles chart computes it, rather than off the 1k grid
     default = cycle(p, c, fit.AUTO)[
         1
-    ]  # Claude Code's default, compacting near the window's end
+    ]  # the full window, Claude Code compacting near its end
 
     for theme, t in THEMES.items():
         fig, ax = plt.subplots(figsize=(9, 3.4))
@@ -677,7 +686,7 @@ def average(out, p, c):
         ax.text(
             fit.AUTO - 10_000,
             default - 150_000,
-            "Claude Code's default,\nnear the window's end",
+            "the full window,\nnear its end",
             ha="right",
             va="top",
             fontsize=9,
@@ -739,12 +748,12 @@ def effectiveness_curve(out):
 def cost_curve(out, p, c):
     """The steady state's cost per unit of effectiveness against the compaction threshold, relative to Claude Code's
     default, at the β the effectiveness chart draws, the base case thicker, under the two averages it is
-    the ratio of, on one panel and relative to Claude Code's default too: a request's mean cost over a cycle, its
+    the ratio of, on one panel and relative to the full window too: a request's mean cost over a cycle, its
     share of the compaction included, which no β changes, and its mean effectiveness, at each β. Dividing
-    both by Claude Code's default compares an average with an average, and puts the cost line below a β's line
-    wherever compacting there costs less per unit than Claude Code's default. A dot marks the lowest point of
+    both by the full window compares an average with an average, and puts the cost line below a β's line
+    wherever compacting there costs less per unit than the full window. A dot marks the lowest point of
     each β's cost per unit (fit.steady), and each line is named by its β alone, since the axes give the
-    points' values. Returns, relative to Claude Code's default, the cost's lowest point, and for each β
+    points' values. Returns, relative to the full window, the cost's lowest point, and for each β
     the effectiveness at K, the threshold from which the cost line is below the effectiveness line, and
     the lowest cost per unit, where a threshold short of fit.AUTO pays."""
     betas = (0, fit.BASE / 2, fit.BASE, fit.BASE * 2)
@@ -775,7 +784,7 @@ def cost_curve(out, p, c):
             style(ax, t)
 
         # A request's mean effectiveness at each β, the cycle's effectiveness over its requests, and its mean
-        # cost, the same at every β, each relative to Claude Code's default.
+        # cost, the same at every β, each relative to the full window.
         X, A = fit.curve(p, c, 0)
         for b in betas:
             base = b == fit.BASE
@@ -807,11 +816,11 @@ def cost_curve(out, p, c):
         top.set_yticks([0, 0.25, 0.5, 0.75, 1, 1.25])
         axis_name(
             top,
-            "Cost and effectiveness per request, averaged over a cycle, relative to Claude Code's default",
+            "Cost and effectiveness per request, averaged over a cycle, relative to the full window",
             t,
         )
 
-        # Their ratio, relative to Claude Code's default.
+        # Their ratio, relative to the full window.
         for b in betas:
             color = shade(t, b)
             base = b == fit.BASE
@@ -874,9 +883,7 @@ def cost_curve(out, p, c):
         low.set_ylim(0.4, 1.3)
         low.set_yticks([0.4, 0.6, 0.8, 1, 1.2])
         low.set_xlabel("Compaction threshold X (tokens)", color=t["muted"], fontsize=10)
-        axis_name(
-            low, "Cost per unit of effectiveness, relative to Claude Code's default", t
-        )
+        axis_name(low, "Cost per unit of effectiveness, relative to the full window", t)
         save(fig, out / f"model-cost-{theme}.svg")
     return figures
 
@@ -1060,7 +1067,7 @@ def thresholds(out, cost, effectiveness, BT, BX, p, c):
         ax.text(
             bs[0] + 0.01,
             fit.AUTO + 15_000,
-            f"Claude Code compacts at {tokens(fit.AUTO)}",
+            f"the full window: Claude Code compacts at {tokens(fit.AUTO)}",
             ha="left",
             fontsize=9,
             color=t["muted"],
@@ -1134,7 +1141,7 @@ def voi(out, p, c):
     the work at one β > 0, the rest at β = 0, where the context doesn't help. For each mix and each
     accuracy, the classifier splits the work into a group to keep and a group to compact, each
     compacting at its own most efficient threshold, no lower than fit.FLOOR, where sparkjoy starts asking;
-    the saving is against Claude Code's default, compacting at fit.AUTO, after the questions sparkjoy asks
+    the saving is against the full window, compacting at fit.AUTO, after the questions sparkjoy asks
     from fit.FLOOR, as fit.cycle counts them, and the x axis is the mutual
     information between the classifier's verdict and the kind of work, as a share of a perfect
     classifier's. With no information it compacts all the work at the most efficient single
@@ -1177,7 +1184,7 @@ def voi(out, p, c):
         info = (H(share * A + (1 - share) * (1 - A)) - H(A)) / H(share)
         lines.append((share, beta, step, saved, info))
         at = [int(np.abs(A - a).argmin()) for a in (0.8, 0.9, 0.99, 1.0)]
-        # Saved against Claude Code's default.
+        # Saved against the full window.
         figures[f"{share:g}_at_beta_{beta:g}"] = {
             "single_threshold": X[single.argmin()],
             "single_saved": 1 - single.min() / default,
@@ -1207,7 +1214,7 @@ def voi(out, p, c):
             color=t["muted"],
             fontsize=10,
         )
-        axis_name(ax, "Saved against Claude Code's default (% of cost)", t)
+        axis_name(ax, "Saved against the full window (% of cost)", t)
         save(fig, out / f"model-voi-{theme}.svg")
     return figures
 
@@ -1232,7 +1239,7 @@ def voi_lost(p, c):
     threshold makes up for. Claude Code's own compaction at fit.AUTO falls in the middle of a turn, and
     so of a task, and loses u. Returns, for each u, the most efficient single threshold, what a
     compaction there loses, and what it saves, what a perfect classifier and one right 9 times in 10
-    save after the questions they ask from fit.FLOOR, all against Claude Code's default, and the
+    save after the questions they ask from fit.FLOOR, all against the full window, and the
     accuracy from which a classifier saves more than the single threshold."""
     A = np.round(np.linspace(0.5, 1, 501), 4)
 
@@ -1260,6 +1267,130 @@ def voi_lost(p, c):
             "beats_single_from": A[np.argmax(saved > 1 - single / default)],
         }
     return figures
+
+
+def accuracy(out, mixed):
+    """How much more work per dollar sparkjoy's judgment gets where work differs than each of Claude
+    Code's windows, against how often the judgment names the next turn's kind right: from `mixed`,
+    docs.py's mixed_work, whose replay re-fits the pair of thresholds at each accuracy. Each line is the
+    mean of the sessions as if all were in the background and as if all were open, its band the two."""
+    by = mixed["replay"]["by_accuracy"]
+    A = np.array([float(a) for a in by])
+    lines = {
+        base: np.array(
+            [
+                [by[a][where]["judgment"][base] for where in ("background", "open")]
+                for a in by
+            ]
+        )
+        for base in ("default", "full_window")
+    }
+    names = {
+        "default": "than the 400K default",
+        "full_window": "than the full window",
+    }
+    for theme, t in THEMES.items():
+        colors = {
+            "default": t["default"],
+            "full_window": t["muted"],
+        }
+        fig, ax = plt.subplots(figsize=(8, 3.8))
+        style(ax, t)
+        ax.axhline(0, color=t["muted"], lw=0.8, zorder=1)
+        ends = []
+        for base, v in lines.items():
+            ax.fill_between(
+                A,
+                v.min(1),
+                v.max(1),
+                color=tint(colors[base], t["page"], t["band"]),
+                lw=0,
+            )
+            ax.plot(
+                A, v.mean(1), color=colors[base], lw=2, marker="o", ms=4, clip_on=False
+            )
+            ends.append((v[-1].mean(), names[base], colors[base]))
+        label_ends(ax, ends, gap=0.02)
+        ax.set_xlim(A[0], A[-1])
+        ax.set_xticks(A)
+        ax.xaxis.set_major_formatter(percent)
+        ax.yaxis.set_major_formatter(percent)
+        ax.set_xlabel(
+            "How often sparkjoy names the next turn's kind right",
+            color=t["muted"],
+            fontsize=10,
+        )
+        axis_name(ax, "More work per dollar", t)
+        save(fig, out / f"model-accuracy-{theme}.svg")
+    return {
+        a: {base: v[i].mean() for base, v in lines.items()} for i, a in enumerate(by)
+    }
+
+
+def spread(out, mixed):
+    """Work per dollar against the full window's, in agent view, of sparkjoy's judgment, always
+    right, and of Claude Code's 400K default, against how far β varies across turns: from `mixed`,
+    docs.py's mixed_work, whose replay re-fits the pair of thresholds on each mix. Each mix keeps the
+    base case's shares and mean β, so at the left every request gains alike and the base case is the
+    middle. Returns, for each mix, how much more work per dollar sparkjoy gets than each of Claude
+    Code's windows and the default than the full window, without and with idle compaction."""
+    by = mixed["replay"]["by_spread"]
+    D = np.array([float(d) for d in by])
+    base = D[np.argmin([abs(by[d]["mix"][0][1] - fit.MIX[0][1]) for d in by])]
+    entries = list(by.values())
+    lines = {
+        "with": np.array(
+            [1 + e["background"]["judgment"]["full_window"] for e in entries]
+        ),
+        "default": np.array(
+            [1 + e["background"]["default_against_full_window"] for e in entries]
+        ),
+    }
+    names = {"with": "sparkjoy", "default": "400K default"}
+    ticks = D[::2]
+    labels = [f"{e['mix'][0][1]:g} / {e['mix'][1][1]:g}" for e in entries[::2]]
+    for theme, t in THEMES.items():
+        fig, ax = plt.subplots(figsize=(8, 4.2))
+        style(ax, t)
+        ax.axvline(base, color=tint(t["muted"], t["page"], 0.28), lw=1.0, zorder=1)
+        ax.annotate(
+            "base case",
+            (base, 1),
+            xycoords=("data", "axes fraction"),
+            xytext=(4, -2),
+            textcoords="offset points",
+            ha="left",
+            va="top",
+            fontsize=9,
+            color=t["muted"],
+        )
+        ax.axhline(1, color=t["full_window"], lw=1.5, zorder=2)
+        ends = [(1, "Full 1M window", t["full_window"])]
+        for key, v in lines.items():
+            ax.plot(D, v, color=t[key], lw=2, marker="o", ms=4, clip_on=False, zorder=3)
+            ends.append((v[-1], names[key], t[key]))
+        label_ends(ax, ends, gap=0.02)
+        ax.set_xlim(D[0], D[-1])
+        ax.set_xticks(ticks, labels)
+        ax.yaxis.set_major_formatter(percent)
+        ax.set_xlabel(
+            "β of most turns / of the quarter that need a large context",
+            color=t["muted"],
+            fontsize=10,
+        )
+        axis_name(ax, "Work per dollar (% of full window)", t)
+        save(fig, out / f"model-spread-{theme}.svg")
+    return {
+        d: {
+            where: {
+                "judgment": e[where]["judgment"],
+                "default_against_full_window": e[where]["default_against_full_window"],
+            }
+            for where in ("background", "open")
+        }
+        | {"mix": e["mix"], "pair": e["pair"]}
+        for d, e in by.items()
+    }
 
 
 def draw(out, p, c, boot, cost, effectiveness, BT, BX, parts):

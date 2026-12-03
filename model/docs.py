@@ -16,8 +16,9 @@ the cache lifetime most sessions used. It writes every figure to docs/figures.js
   fit       the model's parameters, with 90% intervals from resampling sessions; at the base case
             fit.BASE for β, the steady state's most efficient threshold and how it moves with each
             parameter and with β; the replay's most efficient turn-end threshold and pairs of
-            floors; what sparkjoy saved as the sessions ran; compacting mid-turn against at turn
-            ends; work that differs; and each model's prices
+            floors; what sparkjoy saved as the sessions ran, against Claude Code's full window and
+            its 400K default; compacting mid-turn against at turn ends; work that differs, by how
+            often sparkjoy's judgment is right; and each model's prices
   context   what fills the context after a compaction (context.py)
   charts    the figures the cost model quotes from its charts (charts.py)
   replay    the figures the README quotes from its charts (replay_charts.py)
@@ -45,6 +46,7 @@ from fit import (
     BASE,
     CC_IDLE,
     CHART_BETAS,
+    DEFAULT,
     FLOOR,
     IDLE,
     IDLE_FLOOR,
@@ -99,6 +101,8 @@ def parameters(S, p, c, boot):
         },
         "compactions": {
             "count": p.compactions,
+            # Of them, those that came in the middle of a turn.
+            "mid_turn": int(sum(fit.mid_turn(s, s.made != "").sum() for s in S)),
             "median_seconds": p.duration,
             # N is the median summary's characters at fit.SUMMARY_TOKENS output tokens each.
             "summary_chars_median": chars,
@@ -129,7 +133,7 @@ def steady_state(p, c, boot, BX):
     ib = list(CHART_BETAS).index(BASE)
     X0 = fit.steady(p, c, BASE)
 
-    def J0(x, u=0.0):  # cost per unit of effectiveness against Claude Code's default
+    def J0(x, u=0.0):  # cost per unit of effectiveness against the full window
         return fit.per_unit(p, c, x, BASE, u) / fit.per_unit(p, c, AUTO, BASE, u)
 
     near = [x for x in range(150_000, AUTO, 1_000) if J0(x) <= J0(X0) + 0.01]
@@ -197,7 +201,7 @@ def replayed(p, c, cost, effectiveness, cost_r, work_r, BT):
     Tr, _ = fit.best(cost_r, work_r)
     at = {x: list(THRESHOLDS).index(x) for x in THRESHOLDS}
     J = cost.sum(0)[:, None] / effectiveness.sum(0)
-    Jb = J[:, ib] / J[-1, ib]  # at the base case, against Claude Code's default
+    Jb = J[:, ib] / J[-1, ib]  # at the base case, against the full window
     X0 = fit.steady(p, c, BASE)
     near = THRESHOLDS[Jb[:-1] <= Jb[:-1].min() + 0.01]
     return {
@@ -230,7 +234,7 @@ def replayed(p, c, cost, effectiveness, cost_r, work_r, BT):
 
 def pairs_of_floors(S, p, c, ttl, cost, effectiveness):
     """Turn-end and idle floors chosen together at the base case, the turn-end floors running to
-    compacting only idle sessions, against Claude Code's default; and the pair `floors` fits by cost
+    compacting only idle sessions, against the full window; and the pair `floors` fits by cost
     alone, as the report does."""
     ib = list(CHART_BETAS).index(BASE)
     turns, idles = (*range(100_000, 600_001, 50_000), np.inf), (None, *IDLE_FLOORS)
@@ -293,32 +297,121 @@ def pairs_of_floors(S, p, c, ttl, cost, effectiveness):
     }
 
 
-def as_ran(runs, draws):
-    """The README's Cost saving: sparkjoy's compactions as they ran, against Claude Code alone, with
-    each session as it ran and as if every session were in the background or open, with the saving's
-    90% interval over the sessions resampled, and how much each of the costliest quarter saved."""
-    out = {}
+# The README's arms: Claude Code at its full window and at its 400K default, each without sparkjoy,
+# and sparkjoy as the sessions ran.
+WINDOWS = ("full_window", "default", "sparkjoy")
+
+
+def windows(S, p, draws):
+    """The README's Work per dollar: what the sessions cost at Claude Code's full window, at its 400K
+    default, and with sparkjoy's compactions as they ran, its questions included. Each window's replay
+    takes each session as it ran, and then as if every session were in the background or open, which
+    changes only whether Claude Code compacts its idle context. Against each window: sparkjoy's
+    saving, with its 90% interval over the sessions resampled, and how much each of the quarter of
+    sessions that cost most with sparkjoy saved; how much more work per dollar sparkjoy gets at β = 0
+    and the base case; and the share Δu of its context a mid-turn compaction must lose beyond one at a
+    turn end, at a cost of ρ Δu x (fit.redo), for sparkjoy to get as much work per dollar. With them,
+    each arm's compactions, those of them in the middle of a turn, and its share of requests from
+    400k. Returns those figures and, for the README's charts, each arm's fit.Run in each session as it
+    ran."""
+    betas = (0.0, BASE)
+    rho = fit.redo(p, fit.prices(fit.MODEL, fit.usual(s.ttl for s in S)))
+    out, charted = {}, None
     for opened, name in ((None, "as_ran"), (False, "background"), (True, "open")):
-        ran, without, checks = np.array([r[0] for r in runs[opened]]).T
-        costly = without > np.percentile(without, 75)
-        each = 1 - ran[costly] / without[costly]
-        out[name] = {
-            "saved": interval(
-                1 - ran.sum() / without.sum(),
-                [1 - ran[d].sum() / without[d].sum() for d in draws],
-            ),
+        # Per arm and session: dollars, work at each of `betas`, the context its mid-turn compactions
+        # compacted in dollars at a cached read a token, and how many they were.
+        rows = {arm: [] for arm in WINDOWS}
+        runs = {arm: [] for arm in WINDOWS}
+        made = dict.fromkeys(WINDOWS, 0)  # each arm's compactions
+        questions = []
+        for s in S:
+            read = fit.prices(fit.MODEL, s.ttl).read
+            checks, ran, (full, default) = fit.as_run(s, p, opened, fit.MODEL)
+            questions.append(checks)
+            for arm, run in (
+                ("full_window", full),
+                ("default", default),
+                ("sparkjoy", ran),
+            ):
+                during = fit.mid_turn(s, run.compacted > 0)
+                rows[arm].append(
+                    [
+                        run.usd,
+                        *(fit.eta(run.trace, b).sum() for b in betas),
+                        run.compacted[during].sum() * read,
+                        during.sum(),
+                    ]
+                )
+                runs[arm].append(run)
+                # sparkjoy's arm keeps every compaction the log has, its own among them, while its
+                # Run.compacted holds only Claude Code's.
+                made[arm] += int(
+                    (
+                        np.isin(s.made, fit.DECIDED)
+                        if arm == "sparkjoy"
+                        else run.compacted > 0
+                    ).sum()
+                )
+        a = {arm: np.array(v) for arm, v in rows.items()}
+        ran = a["sparkjoy"][:, 0]
+        entry = {
             "with_usd": ran.sum(),
-            "without_usd": without.sum(),
-            "saved_usd": without.sum() - ran.sum(),
-            "questions_usd": checks.sum(),
-            "questions_share": checks.sum() / ran.sum(),
-            "costliest_quarter_saved": {
-                "median": np.median(each),
-                "p10": np.percentile(each, 10),
-                "p90": np.percentile(each, 90),
+            "questions_usd": sum(questions),
+            "questions_share": sum(questions) / ran.sum(),
+            "compactions": made,
+            "mid_turn_compactions": {arm: int(a[arm][:, -1].sum()) for arm in WINDOWS},
+            "share_from_400k": {
+                arm: float(
+                    (np.concatenate([r.trace for r in runs[arm]]) >= 400_000).mean()
+                )
+                for arm in WINDOWS
             },
         }
-    return out
+
+        # Dollars per unit of work, each mid-turn compaction losing Δu more.
+        def J(arm, i, du, a=a):
+            v = a[arm].sum(0)
+            return (v[0] + rho * du * v[-2]) / v[1 + i]
+
+        # The quarter of sessions that cost most with sparkjoy, one set against both windows.
+        costly = ran > np.percentile(ran, 75)
+        for base in ("full_window", "default"):
+            without = a[base][:, 0]
+            each = 1 - ran[costly] / without[costly]
+            # The Δu, to a twentieth of a point, from which sparkjoy gets as much work per dollar.
+            even = {
+                f"beta_{b:g}": next(
+                    (
+                        du
+                        for du in np.arange(0, 1001) / 2000
+                        if J("sparkjoy", i, du) <= J(base, i, du)
+                    ),
+                    None,
+                )
+                for i, b in enumerate(betas)
+            }
+            entry[base] = {
+                "without_usd": without.sum(),
+                "saved": interval(
+                    1 - ran.sum() / without.sum(),
+                    [1 - ran[d].sum() / without[d].sum() for d in draws],
+                ),
+                "saved_usd": without.sum() - ran.sum(),
+                "costliest_quarter_saved": {
+                    "median": np.median(each),
+                    "p10": np.percentile(each, 10),
+                    "p90": np.percentile(each, 90),
+                },
+                "more_work_per_dollar": {
+                    f"beta_{b:g}": J(base, i, 0) / J("sparkjoy", i, 0) - 1
+                    for i, b in enumerate(betas)
+                },
+                "break_even_u": even,
+            }
+        out[name] = entry
+        if opened is None:
+            charted = runs
+    return out, charted
 
 
 PLACES = {
@@ -391,14 +484,36 @@ def mid_turn(S, p, c, ttl, cost, effectiveness):
     return out
 
 
+# How often the judgment names the next turn's kind rightly, from a coin flip to always, for the
+# chart of how the replay where work differs moves with it.
+ACCURACIES = (0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
+# How far β varies across turns, for the chart of how the replay moves with it: each mix keeps MIX's
+# shares and its mean β, BASE, with most of the work at BASE − d and the rest so far above BASE that
+# the mean holds. MIX is d = 0.25; at 0, every request gains alike.
+SPREADS = (0, 0.0625, 0.125, 0.1875, 0.25, 0.3125, 0.375, 0.4375, 0.5)
+
+
+def spread(d):
+    """The mix of SPREADS at d: MIX's shares, the larger at BASE − d and the smaller above BASE by as
+    much as keeps the mean at BASE."""
+    (most, _), (rest, _) = MIX
+    return ((most, BASE - d), (rest, BASE + d * most / rest))
+
+
 def mixed_work(S, p, c, ttl):
-    """Work that differs: MIX's kinds of turns, the judgment naming each turn end's next kind. Every
-    saving is against Claude Code's default, which compacts near the window, and in a session someone
-    has open on the one-hour cache, also every idle context from CC_IDLE, the judgment's included. The
-    judgment doesn't know which kind of session it is in, so it compacts from the same pair of
-    thresholds in both. Every policy of sparkjoy's pays the questions it asks from FLOOR."""
+    """Work that differs: MIX's kinds of turns, the judgment naming the kind of the work ahead at
+    each request, and the session compacting after any request from that kind's threshold. Each
+    policy is set against Claude Code's full window and its 400K default, the latter compacting after
+    any request from DEFAULT; in a session someone has open on the one-hour cache, Claude Code also
+    compacts every idle context from CC_IDLE, the judgment's included. The judgment doesn't know which
+    kind of session it is in, so it compacts from the same pair of thresholds in both. Every policy of
+    sparkjoy's pays the questions it asks from FLOOR, at turn ends, as sparkjoy asks them. The replay
+    runs at each of ACCURACIES, each with its own most efficient pair of thresholds, with the base
+    case's judgment in longer stretches, on each mix of SPREADS, and compacting only at turn ends, as
+    sparkjoy does, where it finds the Δu, the share of its context a mid-turn compaction loses beyond
+    one at a turn end, from which waiting for turn ends gets as much work done per dollar."""
     # The steady state on the same mix, each kind running whole cycles, as under "Work that differs
-    # in β", where Claude Code's default compacts at AUTO, the last point of `curve`.
+    # in β", where the full window compacts at AUTO, the last point of `curve`.
     X = fit.curve(p, c, 0)[0]
     Js = np.array([fit.curve(p, c, b)[1] for _, b in MIX])
     Jq = np.array(
@@ -414,39 +529,112 @@ def mixed_work(S, p, c, ttl):
         ).min()
 
     at_floor = sum(share * fit.per_unit(p, c, FLOOR, b, asks=FLOOR) for share, b in MIX)
-    replays = {}
-    for name, stretch, right in (
-        ("base", STRETCH, RIGHT),
-        ("always_right", STRETCH, 1.0),
-        ("long_stretches", 20, RIGHT),
-    ):
+
+    def replay(stretch, right, mix=MIX, anywhere=True, against=None):
+        """The replay's entry; with `against`, the pair of thresholds compacting after any request,
+        also the Δu from which this pair of thresholds gets as much work per dollar."""
         rng = np.random.default_rng(0)
-        draws = [fit.kinds(S, rng, MIX, stretch, right) for _ in range(MIX_DRAWS)]
-        pair, _ = fit.judging(S, p, c, ttl, draws, (400_000, 800_000))
+        draws = [fit.kinds(S, rng, mix, stretch, right) for _ in range(MIX_DRAWS)]
+        pair, _ = fit.judging(
+            S, p, c, ttl, draws, (400_000, 800_000), mix, every=anywhere
+        )
         at_floors = fit.shared(
-            *fit.mixed(S, p, c, ttl, draws, FLOOR, idle=IDLE_FLOOR, asks=ASKS)
+            *fit.mixed(
+                S,
+                p,
+                c,
+                ttl,
+                draws,
+                FLOOR,
+                mix,
+                every=anywhere,
+                idle=IDLE_FLOOR,
+                asks=ASKS,
+            ),
+            mix,
         )
         entry = {"stretch": stretch, "right": right, "pair": list(pair)}
         for where, claude in (("background", None), ("open", CC_IDLE)):
-            default = fit.shared(*fit.mixed(S, p, c, ttl, draws, np.inf, idle=claude))
-            Jj = fit.shared(
-                *fit.mixed(
+            full, default = (
+                fit.mixed(S, p, c, ttl, draws, threshold, mix, every=every, idle=claude)
+                for threshold, every in map(fit.claude_code, (AUTO, DEFAULT))
+            )
+
+            def judgment(pair, anywhere, du=0.0, claude=claude):
+                return fit.shared(
+                    *fit.mixed(
+                        S,
+                        p,
+                        c,
+                        ttl,
+                        draws,
+                        pair,
+                        mix,
+                        judged=True,
+                        every=anywhere,
+                        claude_idle=claude,
+                        asks=ASKS,
+                        du=du,
+                    ),
+                    mix,
+                )
+
+            arms = {
+                "full_window": full,
+                "default": default,
+                "judgment": fit.mixed(
                     S,
                     p,
                     c,
                     ttl,
                     draws,
                     pair,
+                    mix,
                     judged=True,
+                    every=anywhere,
                     claude_idle=claude,
                     asks=ASKS,
-                )
-            )
-            entry[where] = {
-                "judgment_saved": 1 - Jj / default,
-                "floors_saved": 1 - at_floors / default,
+                ),
             }
-        replays[name] = entry
+            J = {arm: fit.shared(*v, mix) for arm, v in arms.items()}
+            # What each arm's sessions cost, and the work they get done, its cost over its cost per
+            # unit of work, each as a share of the full window's.
+            cost = {arm: v[0].sum() for arm, v in arms.items()}
+            # How much more work per dollar each gets than each of Claude Code's windows.
+            entry[where] = {
+                "judgment": {
+                    "full_window": J["full_window"] / J["judgment"] - 1,
+                    "default": J["default"] / J["judgment"] - 1,
+                },
+                "floors": {
+                    "full_window": J["full_window"] / at_floors - 1,
+                    "default": J["default"] / at_floors - 1,
+                },
+                "default_against_full_window": J["full_window"] / J["default"] - 1,
+                "against_full_window": {
+                    arm: {
+                        "cost": cost[arm] / cost["full_window"],
+                        "work": cost[arm]
+                        / J[arm]
+                        / (cost["full_window"] / J["full_window"]),
+                    }
+                    for arm in arms
+                },
+            }
+            if against is not None:
+                # Cost per unit of work is linear in Δu, so the two lines cross where
+                # J_here(0) + Δu·slope_here = J_there(0) + Δu·slope_there.
+                here0, there0 = J["judgment"], judgment(against, True)
+                here1 = judgment(pair, anywhere, 1.0)
+                there1 = judgment(against, True, 1.0)
+                entry[where]["anywhere"] = here0 / there0 - 1
+                entry[where]["break_even_u"] = (here0 - there0) / (
+                    (there1 - there0) - (here1 - here0)
+                )
+        return entry
+
+    by_accuracy = {f"{a:g}": replay(STRETCH, a) for a in ACCURACIES}
+    base = by_accuracy[f"{RIGHT:g}"]
     return {
         "mix": [{"share": share, "beta": b} for share, b in MIX],
         "stretch": STRETCH,
@@ -457,13 +645,26 @@ def mixed_work(S, p, c, ttl):
             "best_single_threshold": X[single.argmin()],
             "saved_best_single": 1 - single.min() / single[-1],
             "judgment_saved": 1 - judged(RIGHT) / single[-1],
-            "judgment_saved_always_right": 1 - judged(1) / single[-1],
+            "judgment_saved_nine_in_ten": 1 - judged(0.9) / single[-1],
             # How often the judgment must be right to save more than the best single threshold.
             "judgment_beats_single_from": next(
                 a for a in np.arange(0.5, 1.0001, 0.005) if judged(a) < single.min()
             ),
         },
-        "replay": replays,
+        "replay": {
+            "base": base,
+            # sparkjoy as it runs, compacting only at turn ends, against compacting after any
+            # request: "anywhere" is how much more work per dollar compacting after any request gets.
+            "turn_ends": replay(
+                STRETCH, RIGHT, anywhere=False, against=tuple(base["pair"])
+            ),
+            "long_stretches": replay(20, RIGHT),
+            "by_accuracy": by_accuracy,
+            "by_spread": {
+                f"{d:g}": {"mix": spread(d)} | replay(STRETCH, RIGHT, spread(d))
+                for d in SPREADS
+            },
+        },
     }
 
 
@@ -524,7 +725,7 @@ def main():
     cost, effectiveness = fit.grid(S, p, c, ttl)
     cost_r, work_r = fit.grid(S, p, c, ttl, betas=(BASE,), every=True)
     BT = np.array([fit.best(cost, effectiveness, d)[0] for d in draws])
-    runs = {o: [fit.as_run(s, p, o, fit.MODEL) for s in S] for o in (None, False, True)}
+    saved, charted = windows(S, p, draws)
 
     parts = context.measure(S, p)
     fitted = {
@@ -539,7 +740,7 @@ def main():
         "steady": steady_state(p, c, boot, BX),
         "replay": replayed(p, c, cost, effectiveness, cost_r, work_r, BT),
         "floors": pairs_of_floors(S, p, c, ttl, cost, effectiveness),
-        "as_ran": as_ran(runs, draws),
+        "as_ran": saved,
         "mid_turn": mid_turn(S, p, c, ttl, cost, effectiveness),
         "mixed_work": mixed_work(S, p, c, ttl),
         "models": models(S),
@@ -547,10 +748,14 @@ def main():
     with tempfile.TemporaryDirectory() as scratch:
         drawn = Path(scratch)
         drawings = {
-            "charts": charts.draw(
-                drawn, p, c, boot, cost, effectiveness, BT, BX, parts
+            "charts": charts.draw(drawn, p, c, boot, cost, effectiveness, BT, BX, parts)
+            | {
+                "accuracy": charts.accuracy(drawn, fitted["mixed_work"]),
+                "spread": charts.spread(drawn, fitted["mixed_work"]),
+            },
+            "replay": replay_charts.draw(
+                drawn, S, charted, SESSION, fitted["mixed_work"]["replay"]["base"]
             ),
-            "replay": replay_charts.draw(drawn, S, runs, SESSION),
         }
         for chart in sorted(drawn.glob("*.svg")):
             sparkjoy_assets.image(chart)
