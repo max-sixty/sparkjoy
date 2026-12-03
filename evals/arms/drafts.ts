@@ -21,6 +21,8 @@
 //                     1.25, the rest near 0.25) in place of "averages 0.5"
 //   beta-alone.ts     beta, with no threshold stated, which measures how far
 //                     a stated threshold pulls the estimate
+//   beta-no-lean.ts   beta, without the line that says to take the higher
+//                     value when torn between two
 //
 // Each differs from beta.ts by the one change its line names. An idle session
 // is asked the question in hooks/decision.ts, unchanged. The drafts go once
@@ -35,7 +37,15 @@ import {
   thousands,
 } from '../../hooks/decision.ts'
 
-export type Arm = 'beta' | 'veto' | 'retained' | 'map' | 'levels' | 'mix' | 'alone'
+export type Arm =
+  | 'beta'
+  | 'veto'
+  | 'retained'
+  | 'map'
+  | 'levels'
+  | 'mix'
+  | 'alone'
+  | 'nolean'
 
 const MISTAKE = 'a substantive mistake because the summary dropped something it needed'
 
@@ -49,8 +59,9 @@ const LEAN_HIGH =
   'Models generally underrate how much the work leans on its context, so when torn between two values, take the higher.'
 
 // The considerations in estimating beta, as beta.ts lists them; `average`
-// replaces the first, and `mistake` says whether the third is there.
-function considerations(average: string, mistake: boolean) {
+// replaces the first, `mistake` says whether the third is there, and `lean`
+// whether the last is.
+function considerations(average: string, mistake: boolean, lean: boolean) {
   return [
     average,
     `It is higher the more complicated the work and the more of this context it draws on. ${DETAIL} So β is higher midway through complicated work, and lower at a clean break.`,
@@ -60,9 +71,9 @@ function considerations(average: string, mistake: boolean) {
         ]
       : []),
     'Whatever the work can find again by re-reading files, checking git or opening a page, it gets back after a compaction, so that adds little to β; count what would be hard to find again.',
-    'If the current task is about to finish, give β for the requests that finish it, which still draw on this context, rather than for what follows: compacting once it finishes means the summary only has to cover finished work.',
+    "If the current task isn't finished yet but only a few requests remain to finish it, give β for those requests, which still draw on this context, rather than for what follows: compacting once the task is finished means the summary only has to cover finished work.",
     'If the work is all finished, with nothing about it left open, or what comes next only reports a result or starts something new, β is close to 0, since the summary carries all it needs. Open items the user may take up next keep it nearer the average.',
-    LEAN_HIGH,
+    ...(lean ? [LEAN_HIGH] : []),
   ]
     .map(line => `- ${line}`)
     .join('\n')
@@ -144,7 +155,7 @@ const SCHEMA = (mistake: boolean) => {
       : []),
     [
       'beta',
-      '{"type": "number", "minimum": 0, "maximum": 3, "description": "how much the work ahead gets out of a larger context: doubling the context makes a request 2^β times as effective"}',
+      '{"type": "number", "description": "how much the work ahead gets out of a larger context: doubling the context makes a request 2^β times as effective"}',
     ],
     ['compact', '{"type": "boolean", "description": "whether to compact now"}'],
     ['reason', '{"type": "string", "description": "one short line saying why"}'],
@@ -183,7 +194,7 @@ export function draft(
     : '**The most important estimate is beta (β): how much the work ahead gets out of a larger context.**'
   const list = `Some considerations in estimating β:
 
-${considerations(arm === 'mix' ? MIX : AVERAGE, !veto)}${arm === 'levels' ? `\n\n${LEVELS}` : ''}`
+${considerations(arm === 'mix' ? MIX : AVERAGE, !veto, arm !== 'nolean')}${arm === 'levels' ? `\n\n${LEVELS}` : ''}`
   const average = `for a session that is average in everything but ${veto ? 'these two estimates' : 'β'}`
   const rule =
     arm === 'alone'
