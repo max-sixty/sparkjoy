@@ -15,13 +15,13 @@
 >
 > — Marie Kondo, _The Life-Changing Magic of Tidying Up_
 
-A small Claude Code plugin that lets Claude decide when to compact. Claude Code
-recently started compacting whenever the context passes about 370k tokens,
-almost always while Claude is still working[^window]. sparkjoy lets the context
-grow to the full 1M window. At the end of a turn, it asks Claude whether the
-work ahead still needs that context, and if not, compacts before you return.
-Against Claude Code's default, that gets [20% more work done per
-dollar](#work-per-dollar), though _per request_ it costs 8% more.
+sparkjoy lets Claude Code use its full 1M window and compacts between turns
+whenever Claude says the context is no longer needed. Claude Code recently
+started compacting whenever the context passes about 370k tokens, almost always
+while Claude is still working[^window]. sparkjoy asks at the end of each turn,
+so a compaction is done before you return. Against Claude Code's default,
+sparkjoy gets [20% more work done per dollar](#work-per-dollar), though _per
+request_ it costs 8% more.
 
 Without sparkjoy, you either let Claude Code compact at a fixed size or when
 idle, whether the context is still useful or not, or run `/compact` yourself and
