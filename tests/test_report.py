@@ -231,8 +231,9 @@ def test_counts_verdicts_and_returns(tmp_path):
         "with sparkjoy's compactions, $3.70 of it for its checks. Without them, with Claude Code "
         "compacting on its own near the full window and, in a session you had open, an idle context "
         "from 200k, they would have cost $5.95, and $7.51 at its 400K default.",
-        "Asking from 350k at turn ends and 250k in idle sessions costs least in this session's "
-        "replay, of the floors it tried.",
+        "Asking from 125k in idle sessions costs least in this session's replay, of the idle floors "
+        "it tried, with turn ends asked from 651k, where this session's figures raise its "
+        "question's threshold above 0.",
         "None of sparkjoy's 2 compactions ended a session. Of the 2, the next request came once "
         "before the prompt cache lapsed, and once after it lapsed.",
         "3 returns after an hour or more idle to sessions left with 175k or more in context; 2 had "
@@ -565,10 +566,10 @@ def test_a_first_run_leads_with_what_the_fitted_floors_would_have_saved(tmp_path
         ],
     )
     assert summary[:2] == [
-        "Compacting at every turn end from 350k and in every idle session from 250k would have left "
+        "Compacting at every turn end from 651k and in every idle session from 250k would have left "
         "this session's cost at $7.60, the cost of keeping the full window, replayed at Opus 5.5 list "
         "prices.",
-        "sparkjoy logged no verdict in this session, which reached one of its default floors: 250k "
+        "sparkjoy logged no verdict in this session, which reached where it asks by default: 318k "
         "at a turn end, or 175k before the session sat idle.",
     ]
     assert "<b>$7.60</b>" in page and "Verdicts" not in page
@@ -620,7 +621,7 @@ def test_a_session_below_the_floor_had_nothing_to_ask(tmp_path):
         ],
     )
     assert summary == [
-        "No session reached sparkjoy's default floors: 250k at a turn end, or 175k before the "
+        "No session reached where sparkjoy asks by default: 318k at a turn end, or 175k before the "
         "session sat idle."
     ]
 
@@ -636,13 +637,14 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     # past the cache's lifetime, so READ is a read blended with a write to the hour-long cache, 40
     # reads on Opus 5.5, at one request in five. The request at 15:00 also came after an hour, but as
     # the first after a compaction, whose cache write the compaction's cost already counts.
-    # The floors are the replay's cheapest pair on fit.py's grids, counting the questions each asks.
+    # The idle floor is the replay's cheapest on fit.py's grid, counting the questions each asks,
+    # with turn ends asked from 651k, where these figures raise the question's threshold above 0;
+    # the report saves no floor at turn ends.
     # G is the 150k the context grew from 300k to 450k, the one request the fit counts growth at.
     # Every request outputs 500 tokens and reads 2 uncached, and an uncached input token costs 20
     # reads on Opus 5.5.
     assert json.loads(figures.read_text()) == {
-        "FLOOR": 350_000,
-        "IDLE_FLOOR": 250_000,
+        "IDLE_FLOOR": 125_000,
         "K": 225_002,
         "P": 30_000,
         "SUMMARY": 2_160,
@@ -655,17 +657,17 @@ def test_saves_the_figures_the_question_uses(tmp_path):
         "OUTPUT": 100,
     }
     assert (
-        "Asking from 350k at turn ends and 250k in idle sessions costs least in this session's "
-        "replay, of the floors it tried, and sparkjoy asks from them from the next turn end, "
-        "except where you set your own."
+        "Asking from 125k in idle sessions costs least in this session's replay, of the idle floors "
+        "it tried, with turn ends asked from 651k, where this session's figures raise its "
+        "question's threshold above 0. sparkjoy asks from both from the next turn end, except "
+        "where you set a floor of your own."
     ) in summary
     assert summary[-1].startswith(
-        "Fitted figures: floor at turn ends 350k; floor in idle sessions 250k; context after a "
-        "compaction 225k;"
+        "Fitted figures: floor in idle sessions 125k; context after a compaction 225k;"
     )
     assert (
-        "sparkjoy asks from these floors, except where you set a floor of your own, and its question"
-        in page
+        "sparkjoy asks in idle sessions from this floor, except where you set one of your own, and "
+        "its question" in page
     )
 
 

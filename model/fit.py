@@ -68,8 +68,12 @@ DRAWS = 200  # bootstrap resamples of sessions
 FLOOR, IDLE_FLOOR = (
     250_000,
     175_000,
-)  # where sparkjoy asks, at a turn end and in an idle session (hooks/decision.ts)
+)  # sparkjoy's floors, at a turn end and in an idle session (hooks/decision.ts)
 ASKS = (FLOOR, IDLE_FLOOR)  # as the arms that model sparkjoy pass to `replay`
+# Where sparkjoy starts asking at a turn end with its default figures: from FLOOR where the share
+# threshold its question states is above 0 (`firstAsked` in hooks/decision.ts, which
+# tests/test_decision.py checks this against).
+TURN_START = 317_607
 IDLE = {
     3600: 55 * 60,
     300: 4 * 60,
@@ -998,6 +1002,50 @@ def closed_form(p, c):
     return p.K + np.sqrt(2 * p.g * (F0 + p.K) / h)
 
 
+# What a later compaction reads back of the context, as `readBack` in hooks/decision.ts says: the
+# share the work ahead needs at the turn end, drifting to MEAN_SHARE over FADE tokens of new context.
+# tests/test_decision.py checks these agree with that file's.
+MEAN_SHARE = 0.2558
+FADE = 200_000
+
+
+def pays(p, c, x, share, lean=0, window=WINDOW):
+    """Whether compacting at a turn end with `x` tokens of context, where the work ahead needs `share`
+    of it, costs no more per unit of work than the cheapest later compaction up to `window`, every
+    100 tokens: `cycle` at β = BASE with K + r for K, which makes the cache write of r, what the
+    compaction reads back, and a lean taking 1 - 2^-lean of each compaction's g F(X) off. The share
+    threshold `breakEven` in hooks/decision.ts restates this rule, which tests/test_decision.py
+    checks."""
+    X = np.arange(x + 100, window + 1, 100.0)
+    later = MEAN_SHARE + (share - MEAN_SHARE) * np.exp(-(X - x) / FADE)
+
+    def J(X, r):
+        q = replace(p, K=p.K + r)
+        cost, effectiveness = cycle(q, c, X, BASE)
+        cost = cost - (1 - 2.0**-lean) * q.g * (X + terms(q, c)[2])
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return np.where(X > q.K, cost / effectiveness, np.inf)
+
+    return bool(J(x, share * (x - p.K)) <= J(X, later * (X - p.K)).min())
+
+
+def asks_from(p, c, window=WINDOW):
+    """The least context at a turn end at which the share threshold sparkjoy's question states,
+    rounded to a whole percent, is above 0: where compacting pays when the work needs half a percent
+    of the context (`pays`), found every 1,000 tokens and then by bisection within the step, as
+    `firstAsked` in hooks/decision.ts finds it; None where the threshold is 0 short of `window`.
+    sparkjoy asks at a turn end from there or from its floor, whichever is larger."""
+    asks = lambda x: pays(p, c, x, 0.005, window=window)
+    for x in range(1_000, window, 1_000):
+        if asks(x):
+            lo, hi = x - 1_000, x
+            while hi - lo > 1:
+                mid = (lo + hi) // 2
+                lo, hi = (lo, mid) if asks(mid) else (mid, hi)
+            return hi
+    return None
+
+
 def idle_break_even(p, c):
     """The context above which compacting just before the cache lapses costs less than a
     cache write of the context, counting only the next request."""
@@ -1145,32 +1193,37 @@ def best(cost, effectiveness, rows=slice(None)):
     return np.append(THRESHOLDS, np.inf)[t], J[t, np.arange(J.shape[1])] / J[-1]
 
 
-# The floors sparkjoy can ask from, at a turn end and in an idle session.
-TURN_FLOORS = range(100_000, 400_001, 50_000)
+# The idle floors sparkjoy can ask from.
 IDLE_FLOORS = range(100_000, 250_001, 25_000)
 
 
-def pairs(S, p, c, ttl, turns=TURN_FLOORS, idles=IDLE_FLOORS, betas=(BASE,)):
+def pairs(S, p, c, ttl, turns, idles=IDLE_FLOORS, betas=(BASE,)):
     """Each pair of floors' cost and effectiveness at each β in `betas`, summed over the sessions,
-    compacting wherever they allow and paying the questions they ask, keyed (turn-end floor, idle floor);
-    an idle floor of None compacts no idle session."""
+    compacting wherever sparkjoy asks and paying its questions, keyed (turn-end floor, idle floor):
+    at a turn end from the floor where the share threshold its question states is above 0
+    (`asks_from`), and in an idle session from the idle floor, None compacting none."""
+    start = asks_from(p, c) or np.inf
     return {
         (t, i): tuple(
-            v.sum(0) for v in arm(S, p, c, ttl, t, betas, idle=i, asks=(t, i))
+            v.sum(0)
+            for v in arm(
+                S, p, c, ttl, max(t, start), betas, idle=i, asks=(max(t, start), i)
+            )
         )
         for t in turns
         for i in idles
     }
 
 
-def floors(S, p, c, ttl):
-    """The pair of floors, at a turn end and in an idle session, that costs least in the replay,
-    compacting wherever they allow, and every pair's cost. A floor is where sparkjoy starts asking,
-    and the question decides above it, so it is fitted by cost alone, which puts it at the lowest best
-    point any β gives. `/sparkjoy report` fits it to the user's sessions; sparkjoy's FLOOR and IDLE_FLOOR
-    are the defaults it falls back on."""
-    cost = {key: v[0] for key, v in pairs(S, p, c, ttl, betas=()).items()}
-    return min(cost, key=cost.get), cost
+def idle_floor(S, p, c, ttl):
+    """The idle floor that costs least in the replay, compacting wherever sparkjoy asks from it and
+    from its turn-end floor (`pairs`). A floor is where sparkjoy starts asking, and the question
+    decides past it, so it is fitted by cost alone, which puts it at the lowest best point any β
+    gives. At a turn end, the share threshold the question states decides where sparkjoy starts
+    asking, so no turn-end floor is fitted. `/sparkjoy report` fits it to the user's sessions;
+    sparkjoy's IDLE_FLOOR is the default it falls back on."""
+    cost = {i: v[0] for (_, i), v in pairs(S, p, c, ttl, (FLOOR,), betas=()).items()}
+    return min(cost, key=cost.get)
 
 
 # Where Claude Code compacts an idle session on its own: from 200k, just before a one-hour cache

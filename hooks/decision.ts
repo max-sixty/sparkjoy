@@ -5,10 +5,10 @@
 
 // The floors sparkjoy asks from and the figures the question's threshold
 // takes, as docs/cost-model.md fits them to my sessions of 18-22 Nov 2026
-// ("Parameter values"). `/sparkjoy report` fits the same figures to the user's
-// own sessions and saves them (`FIGURES`), and sparkjoy uses those instead
-// (`fitted`), falling back to these figure by figure. A floor the user set in
-// their settings wins over both. The costs follow that page's model and its
+// ("Parameter values"). `/sparkjoy report` fits the same figures but FLOOR to
+// the user's own sessions and saves them (`FIGURES`), and sparkjoy uses those
+// instead (`fitted`), falling back to these figure by figure. A floor the user
+// set in their settings wins over both. The costs follow that page's model and its
 // table of symbols ("Costs"), which are those of `terms()` in model/fit.py,
 // and each key is the name model/report.py saves its figure under: a figure
 // whose meaning changes takes a new name, so a file an older report saved
@@ -16,12 +16,14 @@
 export const AUTHOR = {
   // The judge is asked at a turn end only from FLOOR context tokens, and only
   // where its question's threshold is above 0 (`turnEnd`), and in an idle
-  // session from IDLE_FLOOR. In docs/cost-model.md's replay of my
-  // sessions of 18-22 Nov 2026 ("Floors"), the pair that costs least counting cost alone is
-  // 250k and 150k; this one saves as much at the model's base case for β,
-  // 1.1 points short of the most efficient pair. The pair is fitted by cost
-  // alone, since the question decides above it. The report finds the pair
-  // that minimizes the cost of the user's sessions (`floors` in
+  // session from IDLE_FLOOR. With these figures the threshold first rises
+  // above 0 at 318k, past FLOOR, which binds only where a user's own figures
+  // raise it above 0 lower. In docs/cost-model.md's replay of my sessions of
+  // 18-22 Nov 2026 ("Floors"), asking at turn ends from 318k, the idle floor
+  // that costs least counting cost alone is 150k; this one saves as much at
+  // the model's base case for β, 0.2 points short of the most efficient pair.
+  // The idle floor is fitted by cost alone, since the question decides above
+  // it. The report fits it to the user's sessions (`idle_floor` in
   // model/fit.py). Compacting just before the cache lapses pays from about
   // 159k on a one-hour cache and 171k on a five-minute one, counting only the
   // next request, whose cache write it
@@ -524,8 +526,11 @@ export function leaned(lean: number) {
 }
 
 // The floors and figures sparkjoy uses, and where each floor comes from. A
-// floor the user set wins over the one `/sparkjoy report` last saved, and each
-// figure the report saved wins over `defaults`. A source whose value the
+// floor the user set wins over `defaults`, and so does each figure
+// `/sparkjoy report` last saved, the idle floor among them, which the user's
+// still wins over. The report saves no floor at a turn end, where the
+// threshold its figures give decides where asking starts (`turnEnd`), so a
+// turn-end floor in its file counts for nothing. A source whose value the
 // question's threshold can't use gives way to the next: a floor outside the
 // window, a cache write no dearer than a read, a context after a compaction no
 // larger than the cached system prompt and tools or at least the FLOOR the
@@ -576,7 +581,6 @@ export function resolveFigures(
     value('K', below(floor), 'report') ?? defaults.K
   // FLOOR before K, and K before P, so each is held below the one before; the
   // user's FLOOR is held above its K.
-  take('FLOOR', inWindow)
   take('FLOOR', v => inWindow(v) && v > contextAfter(v), 'setting')
   take('IDLE_FLOOR', inWindow)
   take('IDLE_FLOOR', inWindow, 'setting')

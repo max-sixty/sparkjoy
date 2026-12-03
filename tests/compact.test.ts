@@ -649,31 +649,33 @@ test('an idle session’s question states the fitted figures too', async ($, on)
   )
 })
 
-test('the floors the report fitted decide where sparkjoy asks', async ($, on) => {
+// The report fits no floor at a turn end, where the question's threshold
+// decides where sparkjoy starts asking, so one in its file counts for nothing.
+test('the idle floor the report fitted decides where sparkjoy asks an idle session, and a turn-end floor in its file counts for nothing', async ($, on) => {
   const saved = JSON.stringify({ FLOOR: 400_000, IDLE_FLOOR: 120_000 })
-  const { begin, clock, forks, turn, resize } = engine(on, {
+  const { begin, clock, forks, turn, resize, type } = engine(on, {
     verdict: KEEP,
-    tokens: 450_000,
+    tokens: 350_000,
     saved,
   })
   await begin($)
 
-  // Above the fitted 400k at a turn end.
+  // Below the file's 400k at a turn end, past the author's 250k, where the
+  // question's threshold is above 0.
   await turn($, 't1')
-  expect(forks.length).toBe(1)
-
-  // Below the fitted floor at a turn end, though past the author's 250k and
-  // where the question's threshold is above 0.
-  resize(350_000)
-  await turn($, 't2')
   expect(forks.length).toBe(1)
 
   // Below the author's idle floor, above the fitted one.
   resize(130_000)
-  await turn($, 't3')
+  await turn($, 't2')
   await clock.advance(IDLE)
   await clock.settle()
   expect(forks.length).toBe(2)
+
+  const { text } = await type($, 'sparkjoy')
+  expect(text).toContain(
+    "past its floor of 250k (the default), and in an idle session from 120k (the report's fit)",
+  )
 })
 
 test('a report saved mid-session counts from the next question', async ($, on) => {
@@ -728,10 +730,10 @@ for (const [name, options] of [
 }
 
 test(
-  'the floors the user set win over the ones the report fitted',
+  'the floors the user set win over the default and the report’s idle floor',
   { options: { floor: 400_000, idle_floor: 250_000 } },
   async ($, on) => {
-    const saved = JSON.stringify({ FLOOR: 150_000, IDLE_FLOOR: 120_000 })
+    const saved = JSON.stringify({ IDLE_FLOOR: 120_000 })
     const { begin, clock, forks, turn, resize } = engine(on, {
       verdict: KEEP,
       idleVerdict: KEEP,
@@ -740,7 +742,7 @@ test(
     })
     await begin($)
 
-    // Above the fitted floor at a turn end and below the set one, where the
+    // Above the default floor at a turn end and below the set one, where the
     // question's threshold is above 0; above the set idle floor.
     await turn($, 't1')
     expect(forks).toEqual([])

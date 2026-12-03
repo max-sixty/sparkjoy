@@ -110,9 +110,9 @@ const HEARS = 'hears-compactions'
 
 // The floors sparkjoy asks from and the figures the question's threshold takes
 // live in `AUTHOR` (hooks/decision.ts), which says where each comes from.
-// `/sparkjoy report` fits the same figures to the user's own sessions and
-// saves them (`FIGURES`), and sparkjoy uses those instead (`fitted`), falling
-// back figure by figure. A floor the user set in their
+// `/sparkjoy report` fits the same figures but FLOOR to the user's own
+// sessions and saves them (`FIGURES`), and sparkjoy uses those instead
+// (`fitted`), falling back figure by figure. A floor the user set in their
 // settings wins over both. Each key is the name model/report.py saves its
 // figure under: a figure whose meaning changes takes a new name, so a file an
 // older report saved falls back for it.
