@@ -227,7 +227,7 @@ describe('pi/durable', () => {
         },
         // Judge call
         {
-          text: '{"next":"start new feature","needs_detail":false,"compact":true,"reason":"migration finished"}',
+          text: '{"next":"start new feature","mistake_likely":false,"relevant_share":10,"compact":true,"reason":"migration finished"}',
           usage: { input: 200, cacheRead: 300_000 },
         },
         // Compaction summary
@@ -266,12 +266,19 @@ describe('pi/durable', () => {
 
       expect(verdicts.length).toBe(1)
       expect(verdicts[0]?.kind).toBe('Compacting')
+      // The context the question is asked at counts the turn's reply.
+      expect(verdicts[0]?.tokens).toBe(5_000 + 295_000 + 3_000 + 20)
       expect(verdicts[0]?.compacted).toBe(true)
       expect(verdicts[0]?.missed).toBe(false)
 
       const doc = await harness.snapshot(SparkjoyDoc, root.id, BACKGROUND_CONTEXT)
       expect(doc?.verdicts.length).toBe(1)
       expect(doc?.verdicts[0]?.compactionTaskId).toBeDefined()
+      expect(doc?.verdicts[0]?.answer).toMatchObject({
+        mistake_likely: false,
+        relevant_share: 10,
+      })
+      expect(doc?.verdicts[0]?.shareThreshold).toEqual(expect.any(Number))
 
       // Judge usage is recorded in the conversation's UsageDoc (`pi.usage`)
       const usageDoc = await harness.snapshot(UsageDoc, root.id, BACKGROUND_CONTEXT)
@@ -290,7 +297,7 @@ describe('pi/durable', () => {
     }
   })
 
-  test('the question states where the conversation’s background compaction starts, by pi-durable’s layering of its settings', async () => {
+  test('the verdict’s record states where the conversation’s background compaction starts, by pi-durable’s layering of its settings', async () => {
     const { harness, root, calls } = await setupDurable({
       sparkjoy: { mode: 'classify' },
       compaction: {
@@ -321,9 +328,9 @@ describe('pi/durable', () => {
 
       // 1M less the harness's reserve for the model and the conversation's
       // background tokens.
-      expect(JSON.stringify(calls[1]!.context.messages.at(-1)!.content)).toContain(
-        'Pi compacts on its own at 910k,',
-      )
+      expect(calls.length).toBe(2)
+      const doc = await harness.snapshot(SparkjoyDoc, root.id, BACKGROUND_CONTEXT)
+      expect(doc?.verdicts[0]?.compactsAt).toBe(910_000)
     } finally {
       await harness.close(BACKGROUND_CONTEXT)
     }
@@ -425,6 +432,46 @@ describe('pi/durable', () => {
       expect(verdicts[1]?.idleMinutes).toBe(55)
       const view = await root.context(BACKGROUND_CONTEXT)
       expect(view.entries.some(e => CompactionEntry.is(e))).toBe(true)
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT)
+    }
+  })
+
+  test('asks nothing at a turn end where the question’s threshold is 0, and asks once the conversation sits idle', async () => {
+    // On a 200k window the test model's threshold is 0 at every size, though
+    // the turn end lies past the 50k floor.
+    const { harness, root, calls, verdicts, clock } = await setupDurable({
+      contextWindow: 200_000,
+      replies: [
+        {
+          text: 'Read the module.',
+          usage: {
+            input: 5_000,
+            cacheRead: 145_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 3_000,
+          },
+        },
+        {
+          text: '{"compact":false,"reason":"mid-task"}',
+          usage: { input: 200, cacheRead: 153_000 },
+        },
+      ],
+    })
+    try {
+      const sub = await root.submit(
+        { type: 'input', content: 'Read the module.' },
+        BACKGROUND_CONTEXT,
+      )
+      await sub.wait(BACKGROUND_CONTEXT)
+      await root.waitForIdle(BACKGROUND_CONTEXT)
+      expect(calls.length).toBe(1)
+      expect(verdicts).toEqual([])
+
+      await clock.advance(55 * 60_000)
+      await root.waitForIdle(BACKGROUND_CONTEXT)
+      expect(calls.length).toBe(2)
+      expect(verdicts.map(v => v.idleMinutes)).toEqual([55])
     } finally {
       await harness.close(BACKGROUND_CONTEXT)
     }

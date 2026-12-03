@@ -8,10 +8,12 @@
 // uniformly, this imports a copy of register.ts that re-exports `question()`,
 // written beside the original so relative imports resolve, and removed once
 // imported. It passes each parameter by name: `reply`, `tokens` (the context's
-// size), `compactsAt`, `idleMinutes`, `figures`, `instructions` and `lean`, so
-// a checkout whose question takes fewer of them is called with just those.
-// `figures` and `lean` are left out, so the question states the figures in
-// `AUTHOR`, which come from my sessions, as the cases do, with no lean.
+// size), `compactsAt`, `idleMinutes`, `figures`, `instructions`, `lean`,
+// `harness`, `window` and `threshold`, so a checkout whose question takes
+// fewer of them is called with just those. `figures`, `lean`, `harness`,
+// `window` and `threshold` are left out, so the question is Claude Code's on
+// a 1M window and states the figures in `AUTHOR`, which come from my
+// sessions, as the cases do, with no lean, and the threshold they give.
 // `compactsAt`, where the question says Claude Code compacts on its own, is
 // 967k unless told otherwise: where it compacts a 1M model while sparkjoy is
 // on, and where it compacted every case's session.
@@ -42,16 +44,19 @@ writeFileSync(
   `${source}
 export { question }
 export const BOUNDS = {
-  floor: ${has('AUTHOR') ? 'AUTHOR.FLOOR' : 'null'},
-  idleFloor: ${has('AUTHOR') ? 'AUTHOR.IDLE_FLOOR' : 'null'},
+  turnEnd: ${has('firstAsked') ? 'firstAsked(() => AUTHOR) ?? WINDOW' : has('AUTHOR') ? 'AUTHOR.FLOOR' : 'null'},
+  idle: ${has('AUTHOR') ? 'AUTHOR.IDLE_FLOOR' : 'null'},
 }
 `,
 )
 const { question, BOUNDS } = await import(copy).finally(() => unlinkSync(copy))
 
-// With --bounds, the sizes from which the checkout asks at all, as JSON:
-// `floor` at a turn end and `idleFloor` in an idle session. A bound the
-// checkout doesn't have is null.
+// With --bounds, the sizes from which the checkout asks at all, as JSON, with
+// the figures in `AUTHOR`, no lean and a 1M window: `turnEnd`, the least
+// context at which it asks at a turn end (`firstAsked`, or the window where it
+// asks at none short of it), or its floor in a checkout from before that, and
+// `idle`, its floor in an idle session. A bound the checkout doesn't have is
+// null.
 if (bounds) {
   process.stdout.write(JSON.stringify(BOUNDS))
   process.exit(0)
@@ -68,6 +73,8 @@ const values: Record<string, unknown> = {
   instructions,
   lean: undefined,
   harness: undefined,
+  window: undefined,
+  threshold: undefined,
 }
 const unknown = names.filter(name => !(name in values))
 if (unknown.length > 0)

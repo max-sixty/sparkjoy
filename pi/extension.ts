@@ -1,7 +1,8 @@
 // Pi (`@earendil-works/pi-coding-agent`) extension for sparkjoy.
 //
-// At the end of each settled run (`agent_settled`), and before an idle
-// session's prompt cache lapses, asks the session's own model over its
+// At the end of each settled run (`agent_settled`) past the floor where its
+// question's threshold is above 0 (`turnEnd`), and before an idle session's
+// prompt cache lapses, asks the session's own model over its
 // prompt-cached transcript whether to compact, and compacts via `ctx.compact()`
 // if it says to. Because Pi persists the system prompt and active tool
 // declarations inline as `SystemMessage` entries in the session projection,
@@ -32,6 +33,7 @@ import {
   type Ask,
   classifyVerdict,
   type Figures,
+  firstAsked,
   formatStatusLines,
   LATE_MS,
   type Miss,
@@ -43,6 +45,8 @@ import {
   type Settings,
   settingsOf,
   thousands,
+  turnEnd,
+  type Verdict,
 } from '../hooks/decision'
 import {
   cacheUsageOf,
@@ -52,6 +56,7 @@ import {
   idleWaitMs,
   judgeStreamOptions,
   modelFigures,
+  type TurnEnd,
 } from './shared'
 
 const ENTRY_TYPE = 'sparkjoy'
@@ -66,6 +71,11 @@ export interface SparkjoyPiVerdict {
   phase?: 'start' | 'end'
   error?: string
   line?: string
+  // Where Pi compacts on its own, and at a turn end the share threshold the
+  // question stated; and the model's whole answer.
+  compacts_at?: number
+  share_threshold?: number
+  answer?: Verdict
 }
 
 export interface SparkjoyPiOptions {
@@ -254,11 +264,11 @@ export function createSparkjoyExtension(
       }
     }
 
-    // The figures for `model`, and where Pi compacts on its own
-    // (`compactsAt`, absent where its automatic compaction is off), by its
-    // compaction settings as Pi resolves them: the model's override, then the
-    // general setting, then Pi's default.
-    const resolveFor = (model: Model<Api> | undefined) => {
+    // The figures for `model`, priced at turn end `at` where there is one, its
+    // window, and where Pi compacts on its own (`compactsAt`, absent where its
+    // automatic compaction is off), by its compaction settings as Pi resolves
+    // them: the model's override, then the general setting, then Pi's default.
+    const resolveFor = (model: Model<Api> | undefined, at?: TurnEnd) => {
       const compaction = pi.getSettings().compaction
       const key = model ? `${model.provider}/${model.id}` : undefined
       const override = key ? compaction?.modelOverrides?.[key] : undefined
@@ -272,11 +282,12 @@ export function createSparkjoyExtension(
         DEFAULT_COMPACTION_SETTINGS.reserveTokens
       const isAuto = compaction?.enabled ?? DEFAULT_COMPACTION_SETTINGS.enabled
       const defaults: Figures | undefined = model
-        ? modelFigures(model, keepRecent)
+        ? modelFigures(model, keepRecent, at)
         : undefined
       const window = effectiveWindow(model)
       return {
         ...resolveFigures(readSavedFigures(dataDir), settings, defaults, window),
+        window,
         compactsAt: isAuto ? window - reserve : undefined,
       }
     }
@@ -365,6 +376,8 @@ export function createSparkjoyExtension(
           reason,
           tokens: ask.tokens,
           idle_minutes: ask.idleMinutes,
+          compacts_at: ask.compactsAt,
+          share_threshold: ask.shareThreshold,
         })
         return false
       }
@@ -389,7 +402,9 @@ export function createSparkjoyExtension(
           reason,
           tokens: ask.tokens,
           idle_minutes: ask.idleMinutes,
+          compacts_at: ask.compactsAt,
           figures: ask.figures,
+          share_threshold: ask.shareThreshold,
           lean: settings.lean,
           usage,
           missed: missed !== '',
@@ -475,7 +490,6 @@ export function createSparkjoyExtension(
       }
       const prompt = question(
         tokens,
-        compactsAt,
         minutes,
         figures,
         settings.instructions,
@@ -498,25 +512,29 @@ export function createSparkjoyExtension(
       const tokens = ctx.getContextUsage()?.tokens ?? contextTokensOf(usage)
       if (tokens == null || tokens <= 0) return
 
-      const { figures, compactsAt } = resolveFor(model)
+      const { figures, window, compactsAt } = resolveFor(model, { tokens, usage })
       const wait = idleWaitMs(usage, model, streamBaseOptions())
       let compacted = false
 
-      if (tokens >= figures.FLOOR) {
+      // Pi logs no turn end it asks nothing of.
+      const { threshold, skipped } = turnEnd(tokens, figures, settings.lean, window)
+      if (skipped === undefined) {
         const ask: Ask = {
           at: `${thousands(tokens)} tokens`,
           tokens,
           compactsAt,
           figures,
+          shareThreshold: threshold,
         }
         const prompt = question(
           tokens,
-          compactsAt,
           undefined,
           figures,
           settings.instructions,
           settings.lean,
           'Pi',
+          window,
+          threshold,
         )
         const miss: Miss = usage.cacheWrite > 0 ? 'bug' : 'plain'
         compacted = await askJudge(ctx, model, isCurrent, ask, prompt, miss)
@@ -554,11 +572,19 @@ export function createSparkjoyExtension(
       setTimer(() => void afterTurn(ctx, changes, last), 0)
     })
 
+    // Where sparkjoy first asks at a turn end, priced as a turn end with the
+    // last turn's mix of cache writes would be.
     const formatStatus = (ctx: ExtensionContext) => {
-      const model = resolvePhysicalModel(ctx, lastAssistantMessage(ctx))
-      const { figures, from } = resolveFor(model)
+      const last = lastAssistantMessage(ctx)
+      const model = resolvePhysicalModel(ctx, last)
+      const { figures, from, window } = resolveFor(model)
+      const asksFrom = firstAsked(
+        tokens => resolveFor(model, { tokens, usage: last?.usage }).figures,
+        settings.lean,
+        window,
+      )
       return [
-        ...formatStatusLines(settings, figures, from, [], true),
+        ...formatStatusLines(settings, figures, from, asksFrom, [], true),
         '/sparkjoy on | classify | off | floor <n|default> | idle-floor <n|default> | lean <n> | instructions <text|clear>',
       ].join('\n')
     }
@@ -610,9 +636,11 @@ export function createSparkjoyExtension(
             notify('Usage: /sparkjoy lean <number>')
             return
           }
-          settings = { ...settings, lean: parsed }
+          // Held within the bounds `settingsOf` reads a lean with.
+          const { lean } = settingsOf({ lean: parsed })
+          settings = { ...settings, lean }
           writeSettingsFile(dataDir, settings)
-          notify(`Set lean to ${parsed}.`)
+          notify(`Set lean to ${lean}.`)
           return
         }
         if (word === 'instructions') {

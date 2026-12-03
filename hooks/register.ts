@@ -2,9 +2,10 @@
 // rather than only where the context fills.
 //
 // After each main-loop turn that answered with the context at FLOOR or more,
-// the session's own model judges, over its prompt-cached transcript
-// (`$.model.fork`), whether to compact, weighing what a compaction costs
-// against the parts of the transcript the work ahead no longer needs, and
+// where the cost model's threshold for the share is above 0 (`turnEnd`), so
+// from 318k by default, the session's own model judges, over its prompt-cached
+// transcript (`$.model.fork`), whether to compact, weighing what a compaction
+// costs against the parts of the transcript the work ahead no longer needs, and
 // the mod compacts if it says to. A session left idle at IDLE_FLOOR or more is
 // asked again just before its prompt cache lapses, whether the cache lives an
 // hour or five minutes, told that the next request would otherwise write the
@@ -20,17 +21,19 @@
 // the model's whole window, 967k (`autoCompaction`). From there Claude Code
 // still compacts a context the judge keeps, or one that fills within a turn. A
 // window the user set stands, as do subagents' compactions, which the mod
-// can't judge. The question states where the session will compact on its own
-// (`ownCompaction`).
+// can't judge. `/sparkjoy` states where the session will compact on its own
+// (`ownCompaction`), and the log records it with each verdict.
 //
 // The judge is the session's model over the whole transcript rather than a
 // small model over the last reply: which parts the work ahead still needs
-// depends on the work, and the fork reads it from cache. The question gives
-// the judge what a compaction would save at the context it holds and what a
-// summary drops, and never names the floor. Its figures are the user's own
-// once `/sparkjoy report` has fitted them. The mod runs only where a person is
-// at the prompt: a `-p` run or an SDK host keeps the engine's own compaction, so
-// no script pays for a judge or finds its conversation changed.
+// depends on the work, and the fork reads it from cache. The question asks the
+// judge whether compacting now would likely lead to a mistake and what share
+// of the context the work ahead needs, states the cost model's threshold for
+// the share at the context it holds, and never names the floor. Its figures
+// are the user's own once `/sparkjoy report` has fitted them. The mod runs
+// only where a person is at the prompt: a `-p` run or an SDK host keeps the
+// engine's own compaction, so no script pays for a judge or finds its
+// conversation changed.
 //
 // The user's settings (`userConfig` in .claude-plugin/plugin.json) set the mod's
 // mode, the floors it asks from, how far it leans toward compacting, and
@@ -62,6 +65,7 @@ import {
   type Ask,
   AUTHOR,
   classifyVerdict,
+  firstAsked,
   formatStatusLines,
   IDLE_MS,
   LATE_MS,
@@ -73,6 +77,7 @@ import {
   type Settings,
   settingsOf,
   thousands,
+  turnEnd,
   WINDOW,
 } from './decision'
 import { checkForUpdate, installOf } from './update'
@@ -93,20 +98,20 @@ const IMPOSED: ReadonlySet<ContextWindowSource> = new Set(['clientdata', 'experi
 // compactions reaches the mod's `session.compact` hook. Where cc-plugin-sec-default@builtin is seated,
 // for organization accounts such as Team and Enterprise plans and on machines
 // whose managed settings seat it, Claude Code passes that event by every user
-// plugin. There the mod can't hold Claude Code's compaction off, and the
-// question states Claude Code's own threshold. Only such a compaction reaching
-// the hook tells the mod which case it is in, so until one does, such as Claude
-// Code's first at its threshold, the question states that threshold too. The
-// flag stands for every account on the machine, since Claude Code tells a
-// user's plugin nothing of the account (`$.session.identity`), so a switch to
-// an account where sec-default is seated leaves the question stating 967k
-// where Claude Code compacts at 367k.
+// plugin. There the mod can't hold Claude Code's compaction off, and
+// `/sparkjoy` and the log state Claude Code's own threshold. Only such a
+// compaction reaching the hook tells the mod which case it is in, so until one
+// does, such as Claude Code's first at its threshold, they state that
+// threshold too. The flag stands for every account on the machine, since
+// Claude Code tells a user's plugin nothing of the account
+// (`$.session.identity`), so a switch to an account where sec-default is
+// seated leaves them stating 967k where Claude Code compacts at 367k.
 const HEARS = 'hears-compactions'
 
-// The floors sparkjoy asks from and the figures the question's sums use live
-// in `AUTHOR` (hooks/decision.ts), measured on my sessions of 7-15 Nov 2026
-// (docs/cost-model.md). `/sparkjoy report` fits the same figures to the user's
-// own sessions and saves them (`FIGURES`), and sparkjoy uses those instead
+// The floors sparkjoy asks from and the figures the question's threshold takes
+// live in `AUTHOR` (hooks/decision.ts), which says where each comes from.
+// `/sparkjoy report` fits the same figures but FLOOR to the user's own
+// sessions and saves them (`FIGURES`), and sparkjoy uses those instead
 // (`fitted`), falling back figure by figure. A floor the user set in their
 // settings wins over both. Each key is the name model/report.py saves its
 // figure under: a figure whose meaning changes takes a new name, so a file an
@@ -126,9 +131,11 @@ const FIGURES = 'figures.json'
 //   null where it asked).
 // - `idle`: each idle question's wait ending, and why it asked nothing.
 // - `verdict`: each question's answer, with what the transcript's line drops:
-//   the figures the question stated, the model's whole answer and what its
-//   fork read. Its `kind` is the line's word for the verdict, and one without
-//   `usage` was reached with no request.
+//   the figures the question took, at a turn end the share threshold it
+//   stated (`share_threshold`), the model's whole answer, with its
+//   mistake_likely and relevant_share there, and what its fork read. Its `kind`
+//   is the line's word for the verdict, and one without `usage` was reached
+//   with no request.
 // - `compaction`: the start and end of each compaction the mod makes, which
 //   model/fit.py tells from another by the time between them.
 // - `session.compact`: each compaction that reaches the mod's hook, Claude
@@ -440,17 +447,31 @@ async function afterTurn(
         () => void idle($, settings, isCurrent, say, tokens, due, wait / 60_000),
       )
     }
-    if (tokens < figures.FLOOR) return skip('below floor')
+    const { threshold, skipped } = turnEnd(
+      tokens,
+      figures,
+      settings.lean,
+      context.window,
+    )
+    if (skipped !== undefined) return skip(skipped)
     void record($, { ...facts, skipped: null })
     const { at: compactsAt } = await ownCompaction($, settings)
-    const ask: Ask = { at: `${thousands(tokens)} tokens`, tokens, compactsAt, figures }
-    const prompt = question(
+    const ask: Ask = {
+      at: `${thousands(tokens)} tokens`,
       tokens,
       compactsAt,
+      figures,
+      shareThreshold: threshold,
+    }
+    const prompt = question(
+      tokens,
       undefined,
       figures,
       settings.instructions,
       settings.lean,
+      'Claude Code',
+      context.window,
+      ask.shareThreshold,
     )
     // A turn that wrote to the cache left it seconds old, so a question that
     // misses it had a prompt that differed from the turn's, which is a bug. A
@@ -496,7 +517,6 @@ async function idle(
     const ask: Ask = { at, tokens, compactsAt, idleMinutes: minutes, figures }
     const prompt = question(
       tokens,
-      compactsAt,
       minutes,
       figures,
       settings.instructions,
@@ -549,10 +569,12 @@ async function judge(
       compacts_at: ask.compactsAt,
       idle_minutes: ask.idleMinutes,
       figures: ask.figures,
+      share_threshold: ask.shareThreshold,
       lean,
       usage,
       missed: missed !== '',
-      // The whole answer, `next` and `needs_detail` with what the mod reads.
+      // The whole answer: at a turn end its mistake_likely and relevant_share,
+      // in an idle session `needs_detail`, with `next` and what the mod reads.
       answer: outcome.verdict,
     })
   }
@@ -799,7 +821,8 @@ async function command(
 }
 
 // What `/sparkjoy` says of the mod's settings, a line each: its mode and the
-// floors it asks from, with where each comes from, the share of its cost a
+// floors it asks from, with where each comes from, and where it first asks at a
+// turn end on a 1M window or this session's larger one, the share of its cost a
 // compaction counts at when the user set a lean, whether this session's window
 // leaves it nothing to ask or else where the session compacts on its own, and
 // whether the question carries the user's instructions, quoting their start
@@ -827,7 +850,8 @@ async function status($: EngineInterface, settings: Settings, isWhole = false) {
       : at === undefined
         ? "Claude Code's automatic compaction is off for this session."
         : `Claude Code compacts this session on its own at ${thousands(at)}${held}.${advice}`
-  return formatStatusLines(settings, figures, from, [sessionLine], isWhole)
+  const asksFrom = firstAsked(() => figures, settings.lean, Math.max(window, WINDOW))
+  return formatStatusLines(settings, figures, from, asksFrom, [sessionLine], isWhole)
 }
 
 // How to change the settings, the last line of what `/sparkjoy` says bare.

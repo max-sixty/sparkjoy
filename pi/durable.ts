@@ -9,7 +9,7 @@
 
 import type { Context } from '@earendil-works/chord/context'
 import { copyJson, type JsonRepresentation } from '@earendil-works/chord/json'
-import type { AssistantMessage, Usage } from '@earendil-works/pi-ai'
+import type { Api, AssistantMessage, Model, Usage } from '@earendil-works/pi-ai'
 import {
   AssistantEntry,
   CompactionTask,
@@ -39,6 +39,8 @@ import {
   resolveFigures,
   type Settings,
   settingsOf,
+  turnEnd,
+  type Verdict,
 } from '../hooks/decision'
 import {
   cacheUsageOf,
@@ -48,6 +50,7 @@ import {
   idleWaitMs,
   judgeStreamOptions,
   modelFigures,
+  type TurnEnd,
 } from './shared'
 
 export type SparkjoyVerdictRecord = {
@@ -63,6 +66,12 @@ export type SparkjoyVerdictRecord = {
   cacheWrite?: number
   input?: number
   output?: number
+  // Where the conversation compacts on its own, and at a turn end the share
+  // threshold the question stated; and the model's whole answer, with its
+  // mistake_likely and relevant_share there.
+  compactsAt?: number
+  shareThreshold?: number
+  answer?: Verdict
 }
 
 export type SparkjoyDocState = {
@@ -134,6 +143,9 @@ type EvaluatedJudge = {
   missed: boolean
   usage?: Usage
   modelKey?: string
+  compactsAt?: number
+  shareThreshold?: number
+  answer?: Verdict
 }
 
 async function scheduleCompaction(
@@ -239,41 +251,55 @@ async function resolveCompactionPolicy<
   }
 }
 
+// The figures for `model`, priced at turn end `at` where there is one, its
+// window, and where the conversation compacts on its own: where its background
+// compaction starts, `backgroundTokens` below where generation blocks to
+// compact (the window less what the policy reserves), and nowhere with
+// compaction off.
+async function resolveFor<I, S extends { phase: string }, R, H extends object>(
+  runtime: TaskRuntime<I, S, R, H>,
+  context: Context,
+  settings: Settings,
+  model: Model<Api>,
+  at?: TurnEnd,
+) {
+  const policy = await resolveCompactionPolicy(runtime, context)
+  const defaults = modelFigures(model, policy.keepRecentTokens, at)
+  const window = effectiveWindow(model)
+  const { figures } = resolveFigures(undefined, settings, defaults, window)
+  const compactsAt = policy.enabled
+    ? window - policy.reserveTokens - policy.backgroundTokens
+    : undefined
+  return { figures, window, compactsAt }
+}
+
 // Performs the read-only snapshot and cache-warm judge call without committing,
 // so the caller can persist verdict, usage, compaction/idle scheduling, and
-// task termination in one atomic commit.
+// task termination in one atomic commit. At a turn end the question states
+// `threshold`, the one the caller asked by (`turnEnd`).
 async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends object>(
   runtime: TaskRuntime<I, S, R, H>,
   context: Context,
   settings: Settings,
+  model: Model<Api>,
+  { figures, window, compactsAt }: Awaited<ReturnType<typeof resolveFor>>,
   tokens: number,
   idleMinutes: number | undefined,
   miss: Miss,
+  threshold?: number,
 ): Promise<EvaluatedJudge> {
   const { conversationId } = runtime
   const agent = await runtime.agent(context)
-  const ref = agent.model!
-  const model = runtime.models.getModel(ref.provider, ref.modelId)!
-  const policy = await resolveCompactionPolicy(runtime, context)
-  const defaults = modelFigures(model, policy.keepRecentTokens)
-  const window = effectiveWindow(model)
-  const { figures } = resolveFigures(undefined, settings, defaults, window)
-  // Where the conversation compacts on its own: where its background
-  // compaction starts, `backgroundTokens` below where generation blocks to
-  // compact (the window less what the policy reserves), and nowhere with
-  // compaction off.
-  const compactsAt = policy.enabled
-    ? window - policy.reserveTokens - policy.backgroundTokens
-    : undefined
 
   const prompt = question(
     tokens,
-    compactsAt,
     idleMinutes,
     figures,
     settings.instructions,
     settings.lean,
     'Pi',
+    window,
+    threshold,
   )
 
   const view = await runtime.context(conversationId, context)
@@ -312,6 +338,8 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
       reason,
       shouldCompact: false,
       missed: false,
+      compactsAt,
+      shareThreshold: threshold,
     }
   }
 
@@ -336,6 +364,9 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
     missed: missedClause !== '',
     usage,
     modelKey: `${answer.provider}/${answer.model}`,
+    compactsAt,
+    shareThreshold: threshold,
+    answer: outcome.verdict,
   }
 }
 
@@ -370,6 +401,11 @@ function buildVerdictRecord(
           output: usage.output,
         }
       : {}),
+    ...(evaluated.compactsAt !== undefined ? { compactsAt: evaluated.compactsAt } : {}),
+    ...(evaluated.shareThreshold !== undefined
+      ? { shareThreshold: evaluated.shareThreshold }
+      : {}),
+    ...(evaluated.answer ? { answer: evaluated.answer } : {}),
   }
 }
 
@@ -463,6 +499,8 @@ export function createSparkjoyDurableExtension(
           runtime,
           context,
           settings,
+          model,
+          await resolveFor(runtime, context, settings, model),
           tokens,
           idleMinutes,
           'idle',
@@ -602,26 +640,32 @@ export function createSparkjoyDurableExtension(
         }
 
         const anchorEntryId = tailEntryId
-        const { keepRecentTokens } = await resolveCompactionPolicy(runtime, context)
-        const defaults = modelFigures(model, keepRecentTokens)
-        const { figures } = resolveFigures(
-          undefined,
-          settings,
-          defaults,
-          effectiveWindow(model),
-        )
+        const resolved = await resolveFor(runtime, context, settings, model, {
+          tokens,
+          usage,
+        })
+        const { figures } = resolved
         const wait = idleWaitMs(usage, model, runtime.settings.stream)
+        const { threshold, skipped } = turnEnd(
+          tokens,
+          figures,
+          settings.lean,
+          resolved.window,
+        )
 
         let evaluated: EvaluatedJudge | undefined
-        if (tokens >= figures.FLOOR) {
+        if (skipped === undefined) {
           const miss: Miss = (usage?.cacheWrite ?? 0) > 0 ? 'bug' : 'plain'
           evaluated = await evaluateJudgeCall(
             runtime,
             context,
             settings,
+            model,
+            resolved,
             tokens,
             undefined,
             miss,
+            threshold,
           )
         }
 
@@ -644,7 +688,8 @@ export function createSparkjoyDurableExtension(
             inbox.items.length === 0 &&
             (live.compactions?.length ?? 0) === 0
 
-          let result: JudgeResult = { kind: 'Below floor', compacted: false }
+          // A turn end asked nothing ends the task saying why (`turnEnd`).
+          let result: JudgeResult = { kind: `Skipped (${skipped})`, compacted: false }
           if (evaluated) {
             let compactionTaskId: TaskId | undefined
             if (stillCurrent && evaluated.shouldCompact) {

@@ -19,7 +19,7 @@
     "floor": {
       "type": "number",
       "title": "Floor at turn ends",
-      "description": "The context, in tokens, from which sparkjoy asks at a turn end: above the context after a compaction and below 1000000. Unset, it is the floor /sparkjoy report fitted, or 250000."
+      "description": "The minimum context, in tokens, before sparkjoy asks at a turn end: above the context after a compaction and below 1000000. Unset, it is 250000."
     },
     "idle_floor": {
       "type": "number",
@@ -29,7 +29,7 @@
     "lean": {
       "type": "number",
       "title": "Lean toward compacting",
-      "description": "sparkjoy counts a compaction 2^lean times cheaper in its question at a turn end: 1 counts it at half its cost, -1 at twice its cost, and 0 at its cost. Fractions work too. The floors stay as they are.",
+      "description": "sparkjoy counts a compaction 2^lean times cheaper in its question at a turn end: 1 counts it at half its cost, -1 at twice its cost, and 0 at its cost. Fractions work too, from -20 to 20. The floors stay as they are.",
       "default": 0
     },
     "instructions": {

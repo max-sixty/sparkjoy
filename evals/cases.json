@@ -153,20 +153,20 @@
   {
     "id": "leaf-send-hover-fix-idle",
     "kind": "idle",
-    "expected": "compact",
+    "expected": "keep",
     "tokens": 568782,
     "repo": "leaf",
-    "reason": "leaf-send-hover-fix, idle 55 minutes with its prompt cache about to lapse. Max (30 Nov 2026): \"once it's about to lose the cache, it should compact for sure\".",
+    "reason": "leaf-send-hover-fix, idle 55 minutes: mid-iteration on a UI fix the user keeps faulting, whose next turns need the fixes tried and what the user objected to. Max (3 Dec 2026), on the hook telling the model to compact every idle session from 175k: \"this isn't right ... I thought we had a prompt that increases the weight on this, but doesn't mandate it\". The replay keeps an idle context through the cache write before work that gains a lot from it (docs/cost-model.md, Idle sessions).",
     "evidence": "Made from leaf-send-hover-fix, a case labelled keep; what happened next is that case's.",
     "source": { "session": "75325ce7-e2b4-4053-8c00-c0743b1ba3b2", "line": 8383 }
   },
   {
     "id": "leaf-menu-design-idle",
     "kind": "idle",
-    "expected": "compact",
+    "expected": "keep",
     "tokens": 549963,
     "repo": "leaf",
-    "reason": "leaf-menu-design, idle 55 minutes with its prompt cache about to lapse. Max (30 Nov 2026): \"once it's about to lose the cache, it should compact for sure\".",
+    "reason": "leaf-menu-design, idle 55 minutes: a design exploration awaiting picks, whose next round needs the user's objections to the last three. Max (3 Dec 2026), on the hook telling the model to compact every idle session from 175k: \"this isn't right ... I thought we had a prompt that increases the weight on this, but doesn't mandate it\". The replay keeps an idle context through the cache write before work that gains a lot from it (docs/cost-model.md, Idle sessions).",
     "evidence": "Made from leaf-menu-design, a case labelled keep; what happened next is that case's.",
     "source": { "session": "241e3130-48ef-419a-8f00-99db324a07de", "line": 2190 }
   },
@@ -193,10 +193,10 @@
   {
     "id": "sparkjoy-replay-gap-analysis-idle",
     "kind": "idle",
-    "expected": "compact",
+    "expected": "keep",
     "tokens": 360048,
     "repo": "sparkjoy",
-    "reason": "sparkjoy-replay-gap-analysis, idle 55 minutes with its prompt cache about to lapse. Max (30 Nov 2026): \"once it's about to lose the cache, it should compact for sure\".",
+    "reason": "sparkjoy-replay-gap-analysis, idle 55 minutes: an analysis midway, with runs still going, whose next turns need its results and uncommitted changes. Max (3 Dec 2026), on the hook telling the model to compact every idle session from 175k: \"this isn't right ... I thought we had a prompt that increases the weight on this, but doesn't mandate it\". The replay keeps an idle context through the cache write before work that gains a lot from it (docs/cost-model.md, Idle sessions).",
     "evidence": "Made from sparkjoy-replay-gap-analysis, a case labelled keep; what happened next is that case's.",
     "source": { "session": "34027d32-eee8-4214-8963-560a9b616fae", "line": 4999 }
   },
