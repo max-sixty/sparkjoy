@@ -645,7 +645,7 @@ test('an idle session’s question states the fitted figures too', async ($, on)
   await clock.settle()
 
   expect(forks[0]).toContain(
-    'the next request will write all but 20k of it to the cache again, against about 100k after a compaction',
+    'the next request writes all but 20k of the context to the cache again, against about 100k after a compaction',
   )
 })
 
@@ -1486,7 +1486,7 @@ test('a session left idle is asked again before its prompt cache lapses', async 
   await clock.settle()
   expect(forks.length).toBe(1)
   expect(forks[0]).toContain(
-    'the next request will write all but 33k of it to the cache again, against about 105k after a compaction',
+    'the next request writes all but 33k of the context to the cache again, against about 105k after a compaction',
   )
   expect(forks[0]).not.toContain('relevant_share')
   expect(compactions).toEqual([''])
@@ -1658,7 +1658,9 @@ test('an idle session on a five-minute cache is asked after 4 minutes', async ($
   await clock.settle()
   expect(forks.length).toBe(1)
   expect(forks[0]).toContain('Your turn ended 4 minutes ago')
-  expect(forks[0]).toContain('the prompt cache holding it lapses within a few minutes')
+  expect(forks[0]).toContain(
+    'Answering this reads them from the prompt cache, which renews it.',
+  )
 
   // Kept, the context stays as it was, and nothing asks again at 55 minutes.
   await clock.advance(IDLE)
