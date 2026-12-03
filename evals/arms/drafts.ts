@@ -21,8 +21,6 @@
 //                     1.25, the rest near 0.25) in place of "averages 0.5"
 //   beta-alone.ts     beta, with no threshold stated, which measures how far
 //                     a stated threshold pulls the estimate
-//   beta-no-lean.ts   beta, without the line that says to take the higher
-//                     value when torn between two
 //
 // Each differs from beta.ts by the one change its line names. Four more
 // reshape it as a whole, with what it says kept (`shape`):
@@ -54,7 +52,6 @@ export type Arm =
   | 'levels'
   | 'mix'
   | 'alone'
-  | 'nolean'
   | 'sections'
   | 'steps'
   | 'terse'
@@ -68,13 +65,9 @@ const KINDS =
 const DETAIL =
   'A summary drops exact output, what was tried and failed, what the user objected to and why, and a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest.'
 
-const LEAN_HIGH =
-  'Models generally underrate how much the work leans on its context, so when torn between two values, take the higher.'
-
 // The considerations in estimating beta, as beta.ts lists them; `average`
-// replaces the first, `mistake` says whether the third is there, and `lean`
-// whether the last is.
-function considerations(average: string, mistake: boolean, lean: boolean) {
+// replaces the first, and `mistake` says whether the third is there.
+function considerations(average: string, mistake: boolean) {
   return [
     average,
     `It is higher the more complicated the work and the more of this context it draws on. ${DETAIL} So β is higher midway through complicated work, and lower at a clean break.`,
@@ -86,7 +79,6 @@ function considerations(average: string, mistake: boolean, lean: boolean) {
     'Whatever the work can find again by re-reading files, checking git or opening a page, it gets back after a compaction, so that adds little to β; count what would be hard to find again.',
     "If the current task isn't finished yet but only a few requests remain to finish it, give β for those requests, which still draw on this context, rather than for what follows: compacting once the task is finished means the summary only has to cover finished work.",
     'If the work is all finished, with nothing about it left open, or what comes next only reports a result or starts something new, β is close to 0, since the summary carries all it needs. Open items the user may take up next keep it nearer the average.',
-    ...(lean ? [LEAN_HIGH] : []),
   ]
     .map(line => `- ${line}`)
     .join('\n')
@@ -231,8 +223,6 @@ ${COMPACTING}
 - What the work can find again by re-reading files, checking git or opening a page, which it gets back after a compaction. Count what would be hard to find again.
 - A clean break in the work.
 
-When torn between two values, take the higher: ${LEAN_HIGH.replace(', so when torn between two values, take the higher.', '.').replace(/^M/, 'm')}
-
 ## The rule
 
 ${rule}
@@ -257,7 +247,7 @@ Work through these steps, then answer.
    - The work is all finished, with nothing about it left open, or what comes next only reports a result or starts something new. Then β is close to 0, since the summary carries all it needs. Open items the user may take up next keep it nearer the average.
    - Otherwise β is near the average.
 
-   Whatever the work can find again by re-reading files, checking git or opening a page, it gets back after a compaction, so that adds little to β; count what would be hard to find again. ${LEAN_HIGH}
+   Whatever the work can find again by re-reading files, checking git or opening a page, it gets back after a compaction, so that adds little to β; count what would be hard to find again.
 3. **Apply the rule** (\`compact\`). ${rule}
 4. **Say why** (\`reason\`), in one short line.
 
@@ -275,7 +265,6 @@ Compacting replaces the conversation with a summary of about 5k tokens, keeps yo
 - If the current task isn't finished but only a few requests remain to finish it, give β for those requests.
 - It is close to 0 if the work is all finished with nothing left open, or what comes next only reports a result or starts something new.
 - What re-reading files or checking git recovers adds little.
-- When torn between two values, take the higher.
 
 ${rule}
 
@@ -283,7 +272,7 @@ ${answer}`
   return `${OPENING}
 Your turn just ended with ${now} tokens of context. Decide whether to compact the session now into a summary of about 5k tokens.
 
-Estimate beta (β): doubling the context makes the work ahead 2^β times as effective. It averages about 0.5. It is near 0 when the work is all finished or what comes next is new, higher in complicated work that needs detail a summary drops, and above 1 if compacting now risks a substantive mistake. When torn, take the higher value.
+Estimate beta (β): doubling the context makes the work ahead 2^β times as effective. It averages about 0.5. It is near 0 when the work is all finished or what comes next is new, higher in complicated work that needs detail a summary drops, and above 1 if compacting now risks a substantive mistake.
 
 At ${now}, compact when \`β < ${threshold}\`.
 
@@ -314,7 +303,7 @@ export function draft(
     : '**The most important estimate is beta (β): how much the work ahead gets out of a larger context.**'
   const list = `Some considerations in estimating β:
 
-${considerations(arm === 'mix' ? MIX : AVERAGE, !veto, arm !== 'nolean')}${arm === 'levels' ? `\n\n${LEVELS}` : ''}`
+${considerations(arm === 'mix' ? MIX : AVERAGE, !veto)}${arm === 'levels' ? `\n\n${LEVELS}` : ''}`
   const average = `for a session that is average in everything but ${veto ? 'these two estimates' : 'β'}`
   const rule =
     arm === 'alone'
