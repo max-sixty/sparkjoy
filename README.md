@@ -21,9 +21,7 @@ almost always while Claude is still working[^window]. sparkjoy lets the context
 grow to the full 1M window. At the end of a turn, it asks Claude whether the
 work ahead still needs that context, and if not, compacts before you return.
 Against Claude Code's default, that gets [18% more work done per
-dollar](#work-per-dollar), though _per request_ it costs about 10% more. Against
-keeping the full window, it gets [9% more work done per dollar](#work-per-dollar)
-and costs 24% less per request.
+dollar](#work-per-dollar), though _per request_ it costs about 10% more.
 
 Without sparkjoy, you either let Claude Code compact at a fixed size or when
 idle, whether the context is still useful or not, or run `/compact` yourself and
