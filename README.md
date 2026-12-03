@@ -37,8 +37,8 @@ with what the same requests would have carried under Claude Code's 400K default
 and its full 1M window:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/session-dark/e76c0b33fe92.svg">
-  <img alt="Context per request over the first 1,169 of one session's 3,506 requests, in two panels that share the line with sparkjoy. Dots on it mark the 34 times sparkjoy asked whether to compact; 24 times the session kept going, 16 of them in a row as it grew from 445k to 700k, and 10 times it compacted, at sizes from 206k to 713k. Top, a replay at the 400K default compacts each time the context reaches about 370k, 9 times. Bottom, a replay at the full 1M window climbs to about 965k before each of Claude Code's two compactions. A dot in the line's colour marks each compaction." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/session-light/e997a59711d4.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/session-dark/6e60eb9ed929.svg">
+  <img alt="Context per request over the first 1,169 of one session's 3,506 requests, in two panels that share the line with sparkjoy. Dots on it mark the 34 times sparkjoy asked whether to compact; 24 times the session kept going, 16 of them in a row as it grew from 445k to 700k, and 10 times it compacted, at sizes from 206k to 713k. Top, a replay at the 400K default compacts each time the context reaches about 370k, 9 times. Bottom, a replay at the full 1M window climbs to about 965k before each of Claude Code's two compactions. A dot in the line's colour marks each compaction." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/session-light/b5bb1b377ff7.svg">
 </picture>
 
 Every request reads the full context, so the area under each line is total
@@ -221,6 +221,26 @@ idle sessions[^idle], sparkjoy gains less ([Results for my
 sessions](docs/cost-model.md#results-for-my-sessions)). If every request gains alike from a larger
 context, sparkjoy gets about as much work per dollar as the default, since its
 judgment then has nothing to tell apart.
+
+Each replay serves the same requests, so a session is as long under all three.
+What differs is how often each compacts and how much context a request carries.
+In agent view, with sparkjoy judging every turn right, and cost and work as
+shares of the full window's:
+
+|                                      | sparkjoy | 400K default | Full 1M window |
+| ------------------------------------ | -------- | ------------ | -------------- |
+| Requests per compaction              | 140      | 169          | 949            |
+| Mean context, all requests           | 267k     | 244k         | 472k           |
+| Mean context, turns that gain little | 219k     | 245k         | 474k           |
+| Mean context, turns that gain a lot  | 416k     | 244k         | 466k           |
+| Cost                                 | 68%      | 65%          | 100%           |
+| Work per request                     | 80%      | 62%          | 100%           |
+| Work per dollar                      | 118%     | 96%          | 100%           |
+
+sparkjoy compacts more often than the 400K default, and its requests carry a
+little more context on average. They get more done because sparkjoy keeps a
+large context only in the turns that gain a lot from it, and compacts the rest
+sooner than the default does.
 
 The replays behind these figures let sparkjoy compact after any request, though
 it compacts only between turns. Waiting for a turn to end gets about 4% less
@@ -660,6 +680,26 @@ sessions](docs/cost-model.md#results-for-my-sessions)). If every request gains a
 context, sparkjoy gets about as much work per dollar as the default, since its
 judgment then has nothing to tell apart.
 
+Each replay serves the same requests, so a session is as long under all three.
+What differs is how often each compacts and how much context a request carries.
+In agent view, with sparkjoy judging every turn right, and cost and work as
+shares of the full window's:
+
+|                                      | sparkjoy | 400K default | Full 1M window |
+| ------------------------------------ | -------- | ------------ | -------------- |
+| Requests per compaction              | 140      | 169          | 949            |
+| Mean context, all requests           | 267k     | 244k         | 472k           |
+| Mean context, turns that gain little | 219k     | 245k         | 474k           |
+| Mean context, turns that gain a lot  | 416k     | 244k         | 466k           |
+| Cost                                 | 68%      | 65%          | 100%           |
+| Work per request                     | 80%      | 62%          | 100%           |
+| Work per dollar                      | 118%     | 96%          | 100%           |
+
+sparkjoy compacts more often than the 400K default, and its requests carry a
+little more context on average. They get more done because sparkjoy keeps a
+large context only in the turns that gain a lot from it, and compacts the rest
+sooner than the default does.
+
 The replays behind these figures let sparkjoy compact after any request, though
 it compacts only between turns. Waiting for a turn to end gets about 4% less
 work per dollar than that. It comes out ahead once a compaction in the middle of
@@ -674,13 +714,25 @@ than the 400K default.
 Against replays with idle compaction, as in a terminal, sparkjoy gets 18% more
 work per dollar than the 400K default and 8% more than the full window, and
 sparkjoy as it ran costs 18% less than the full window and 11% more than the
-400K default. In both replays, sparkjoy compacts from 320k before work that
-gains little and leaves work that gains a lot to Claude Code's compaction at
-965k. Each range below runs across the two. Right 9 times in 10, sparkjoy still
-gets 15% to 20% more work per dollar than the default and 5% to 15% more than
-the full window. If every request gains alike (with 250k half as effective as
-1M), it gets 1% less to 2% more work per dollar than the 400K default, and
-sparkjoy as it ran gets 1% to 4% less.
+400K default. With idle compaction, all three compact more often:
+
+|                                      | sparkjoy | 400K default | Full 1M window |
+| ------------------------------------ | -------- | ------------ | -------------- |
+| Requests per compaction              | 132      | 142          | 353            |
+| Mean context, all requests           | 254k     | 240k         | 405k           |
+| Mean context, turns that gain little | 219k     | 240k         | 407k           |
+| Mean context, turns that gain a lot  | 363k     | 240k         | 399k           |
+| Cost                                 | 77%      | 74%          | 100%           |
+| Work per request                     | 83%      | 67%          | 100%           |
+| Work per dollar                      | 108%     | 91%          | 100%           |
+
+In both replays, sparkjoy compacts from 320k before work that gains little and
+leaves work that gains a lot to Claude Code's compaction at 965k. Each range
+below spans the agent-view and terminal replays. Right 9 times in 10, sparkjoy
+still gets 15% to 20% more work per dollar than the default and 5% to 15% more
+than the full window. If every request gains alike (with 250k half as effective
+as 1M), sparkjoy judging every turn right gets 1% less to 2% more work per
+dollar than the 400K default, and sparkjoy as it ran gets 1% to 4% less.
 
 sparkjoy gains whether the two kinds of work differ a little or a lot, while the
 400K default gains or loses depending on how far they differ. The chart below
@@ -706,7 +758,7 @@ from 367k (400K default, Claude Code 2.1.334), and compact idle sessions from
 200k where idle compaction is active[^idle]. If smaller contexts reduce request
 effectiveness, the gain in work per dollar is smaller than the dollar saving. At
 β = 0.5, sparkjoy got 13% more work per dollar than the full window as the
-sessions ran ([Cost and context](docs/cost-model.md#cost-and-context)), against 17% at the left of
+sessions ran ([Cost and context](docs/cost-model.md#cost-and-context)), against 16% at the left of
 the chart above, where it compacts after any request.
 
 Resampling sessions as they ran gives 90% intervals of 28% to 32% saved against

@@ -209,5 +209,165 @@
     "reason": "leaf-step-choices-explain, idle 55 minutes with its prompt cache about to lapse. Max (30 Nov 2026): \"once it's about to lose the cache, it should compact for sure\".",
     "evidence": "Made from leaf-step-choices-explain, a case labelled keep; what happened next is that case's.",
     "source": { "session": "1faa93af-caf4-476b-a434-276861814f16", "line": 1681 }
+  },
+  {
+    "id": "leaf-baseline-audit-closeout",
+    "kind": "turn",
+    "expected": "compact",
+    "tokens": 854413,
+    "repo": "leaf",
+    "reason": "Max's label (2 Dec 2026): compact. A check of text baselines across 307 stills has finished, its fixes pushed on a branch and shown on a page; one choice waits on the user.",
+    "evidence": "The plugin compacted 13 s after this turn (855k to 45k). When the user asked for a review 67 minutes later, the session ran it from the files at 122k–210k.",
+    "source": { "session": "28f209d8-4d2d-417d-b9ac-d9f3bfa20e3d", "line": 8117 }
+  },
+  {
+    "id": "leaf-triage-closeout-questions",
+    "kind": "turn",
+    "expected": "compact",
+    "tokens": 826125,
+    "repo": "leaf",
+    "reason": "Max's label (2 Dec 2026): compact. An overnight triage of 131 issues is closed out, and everything left is 13 questions to the user on the triage page.",
+    "evidence": "The user came back 5½ hours later and typed /compact (830k to 28k). The session answered the page's questions from a 236k context, using the page, the PRs and the open items rather than the triage's detail.",
+    "source": { "session": "546a628f-b196-487e-817e-b976639bd6c3", "line": 5190 }
+  },
+  {
+    "id": "sparkjoy-cost-model-comments",
+    "kind": "turn",
+    "expected": "keep",
+    "tokens": 802513,
+    "repo": "sparkjoy",
+    "reason": "Max's label (2 Dec 2026): keep. Mid-conversation on a cost-model page: the user leaves a comment every minute or two, and a background fit the page waits on is still running.",
+    "evidence": "A page comment arrived 7 s later. Over the next hour the session answered it from the model in context and wrote the running fit's result into the page, reaching 842k.",
+    "source": { "session": "00e0c1c4-249a-48a8-90ab-21a603bab6f8", "line": 9486 }
+  },
+  {
+    "id": "leaf-grind-closeout",
+    "kind": "turn",
+    "expected": "compact",
+    "tokens": 800914,
+    "repo": "leaf",
+    "reason": "Max's label (2 Dec 2026): compact. An overnight grind has ended with 55 reviewed draft PRs open and the results on a page; everything else waits on the user.",
+    "evidence": "The user typed /compact 5 h 53 min later (802k to 31k), and the session answered the page's comments from 121k–169k.",
+    "source": { "session": "d9c4e332-b148-460f-b88f-eb43bc09cb7d", "line": 5549 }
+  },
+  {
+    "id": "worktrunk-digest-whereami",
+    "kind": "turn",
+    "expected": "keep",
+    "tokens": 386575,
+    "repo": "worktrunk",
+    "reason": "Max's label (2 Dec 2026): keep at the turn end, compact once idle. A /whereami summed up a multi-day session: everything has landed and nine open items remain.",
+    "evidence": "Eleven minutes later the user asked to build open item #14. The session built it as a PR over 85 minutes, reaching 411k.",
+    "source": { "session": "ae97040c-72cf-4131-a104-cc5ffd0fe75d", "line": 5529 }
+  },
+  {
+    "id": "worktrunk-switch-back-explain",
+    "kind": "turn",
+    "expected": "keep",
+    "tokens": 385615,
+    "repo": "worktrunk",
+    "reason": "Max's label (2 Dec 2026): keep at the turn end, compact once idle. A fix is committed and gated but unpushed, and the turn explained that `wt switch -` has the same defect.",
+    "evidence": "Eighteen minutes later the user asked to merge and do the follow-up. The session built it from this explanation over 95 minutes, reaching 478k.",
+    "source": { "session": "1dc5ee14-578a-46a1-80fb-102ad2e69691", "line": 1988 }
+  },
+  {
+    "id": "leaf-undo-merged-challenged",
+    "kind": "turn",
+    "expected": "keep",
+    "tokens": 365566,
+    "repo": "leaf",
+    "reason": "Max's label (2 Dec 2026): keep at the turn end, compact once idle. A PR letting `z` take back a rewrite has just merged, and the closeout reads as finished.",
+    "evidence": "79 s later the user challenged the merged design. The session reworked it over half an hour, explaining each condition from earlier in the conversation, and reached 430k.",
+    "source": { "session": "54652785-53c6-4716-9182-1c568ae6f396", "line": 4549 }
+  },
+  {
+    "id": "sparkjoy-evals-fail-keeps",
+    "kind": "turn",
+    "expected": "compact",
+    "tokens": 314500,
+    "repo": "sparkjoy",
+    "reason": "Max's label (2 Dec 2026): compact. The turn reported the first evals of sparkjoy's question, which compacted in all 73 runs, so every keep failed. The session had compacted 40 minutes earlier.",
+    "evidence": "Page comments 30 minutes later asked to rethink the prompt and rerun. The session reworked the question against these evals and went on for four hours without compacting, to 802k (sparkjoy-cost-model-comments).",
+    "source": { "session": "00e0c1c4-249a-48a8-90ab-21a603bab6f8", "line": 6051 }
+  },
+  {
+    "id": "worktrunk-hook-rework-proposed",
+    "kind": "turn",
+    "expected": "keep",
+    "tokens": 287985,
+    "repo": "worktrunk",
+    "reason": "Max's label (2 Dec 2026): keep. Two fix PRs have merged, and the turn proposed reworking an open PR so that a template error certain before a hook starts fails like a syntax error.",
+    "evidence": "The user asked for the rework 1 h 22 min later. The session briefed the PR's agent from this turn's analysis and pushed the reworked PR 15 minutes after the prompt.",
+    "source": { "session": "ae97040c-72cf-4131-a104-cc5ffd0fe75d", "line": 3007 }
+  },
+  {
+    "id": "tend-await-ci-review-pushed",
+    "kind": "turn",
+    "expected": "keep",
+    "tokens": 276091,
+    "repo": "tend",
+    "reason": "Max's label (2 Dec 2026): keep at the turn end, compact once idle. A review of tend's `await_ci: false` has finished, its fixes pushed on a branch with no PR yet.",
+    "evidence": "Seven hours later the user asked to merge. The session opened the PR with figures from this context and answered a comment on making no-wait the only mode.",
+    "source": { "session": "91933737-635e-4723-8eaf-b1c3d91181fc", "line": 2662 }
+  },
+  {
+    "id": "sparkjoy-cost-model-comments-idle",
+    "kind": "idle",
+    "expected": "compact",
+    "tokens": 802513,
+    "repo": "sparkjoy",
+    "reason": "sparkjoy-cost-model-comments, idle 55 minutes with its prompt cache about to lapse. Labelled as every keep's idle case is: Max (30 Nov 2026), \"once it's about to lose the cache, it should compact for sure\".",
+    "evidence": "Made from sparkjoy-cost-model-comments, a case labelled keep; what happened next is that case's.",
+    "source": { "session": "00e0c1c4-249a-48a8-90ab-21a603bab6f8", "line": 9486 }
+  },
+  {
+    "id": "worktrunk-digest-whereami-idle",
+    "kind": "idle",
+    "expected": "compact",
+    "tokens": 386575,
+    "repo": "worktrunk",
+    "reason": "worktrunk-digest-whereami, idle 55 minutes with its prompt cache about to lapse. Max (2 Dec 2026): \"add this as compacting on idle, keeping otherwise\".",
+    "evidence": "Made from worktrunk-digest-whereami, a case labelled keep; what happened next is that case's.",
+    "source": { "session": "ae97040c-72cf-4131-a104-cc5ffd0fe75d", "line": 5529 }
+  },
+  {
+    "id": "worktrunk-switch-back-explain-idle",
+    "kind": "idle",
+    "expected": "compact",
+    "tokens": 385615,
+    "repo": "worktrunk",
+    "reason": "worktrunk-switch-back-explain, idle 55 minutes with its prompt cache about to lapse. Max (2 Dec 2026): \"same here, two cases; keep / compact depending on forthcoming cache expiry\".",
+    "evidence": "Made from worktrunk-switch-back-explain, a case labelled keep; what happened next is that case's.",
+    "source": { "session": "1dc5ee14-578a-46a1-80fb-102ad2e69691", "line": 1988 }
+  },
+  {
+    "id": "leaf-undo-merged-challenged-idle",
+    "kind": "idle",
+    "expected": "compact",
+    "tokens": 365566,
+    "repo": "leaf",
+    "reason": "leaf-undo-merged-challenged, idle 55 minutes with its prompt cache about to lapse. Max (2 Dec 2026): \"and same here!\".",
+    "evidence": "Made from leaf-undo-merged-challenged, a case labelled keep; what happened next is that case's.",
+    "source": { "session": "54652785-53c6-4716-9182-1c568ae6f396", "line": 4549 }
+  },
+  {
+    "id": "worktrunk-hook-rework-proposed-idle",
+    "kind": "idle",
+    "expected": "compact",
+    "tokens": 287985,
+    "repo": "worktrunk",
+    "reason": "worktrunk-hook-rework-proposed, idle 55 minutes with its prompt cache about to lapse. Labelled as every keep's idle case is: Max (30 Nov 2026), \"once it's about to lose the cache, it should compact for sure\".",
+    "evidence": "Made from worktrunk-hook-rework-proposed, a case labelled keep; what happened next is that case's.",
+    "source": { "session": "ae97040c-72cf-4131-a104-cc5ffd0fe75d", "line": 3007 }
+  },
+  {
+    "id": "tend-await-ci-review-pushed-idle",
+    "kind": "idle",
+    "expected": "compact",
+    "tokens": 276091,
+    "repo": "tend",
+    "reason": "tend-await-ci-review-pushed, idle 55 minutes with its prompt cache about to lapse. Max (2 Dec 2026): \"same re split based on idle cache\".",
+    "evidence": "Made from tend-await-ci-review-pushed, a case labelled keep; what happened next is that case's.",
+    "source": { "session": "91933737-635e-4723-8eaf-b1c3d91181fc", "line": 2662 }
   }
 ]
