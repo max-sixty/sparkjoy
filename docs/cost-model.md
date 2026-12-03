@@ -49,8 +49,8 @@ default:
 <!-- What sparkjoy saves -->
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-dark/55d7d8fa919c.svg">
-  <img alt="What 163 sessions cost, as three bars, each with the compactions Claude Code made in the middle of a turn: $9,503 at the full 1M window, 66 of them; $6,145 at the 400K default, 386; and $6,612 with sparkjoy as the sessions ran, 1." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-light/a982079df17d.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-dark/4c15cde7d5f2.svg">
+  <img alt="What 163 sessions cost, as three bars, each with the compactions Claude Code made in the middle of a turn: $9,503 at the full 1M window, 66 of them; $6,145 at the 400K default, 386; and $6,612 with sparkjoy as the sessions ran, 1." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/savings-light/80b48bfa415a.svg">
 </picture>
 
 sparkjoy cost 30% less than the full window and 8% more than the 400K default,
@@ -456,8 +456,8 @@ window because it compacts β = 1.25 work at 367k, far below that work's most
 efficient threshold.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-dark/a28f3483cc34.svg">
-  <img alt="More work per dollar where work differs, against how often the classifier names the next turn's kind right, from 50% to 100%, each point with its own most efficient pair of thresholds; each line is the mean of the replays without and with Claude Code's idle compaction, its band the two. Against the 400K default it rises from 10.0% at 50% to 17.6% at 100%; against the full window, from 2.1% to 9.2%." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-light/e05e121afad9.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-dark/b730a43180a4.svg">
+  <img alt="More work per dollar where work differs, against how often the classifier names the next turn's kind right, from 50% to 100%, each point with its own most efficient pair of thresholds; each line is the mean of the replays without and with Claude Code's idle compaction, its band the two. Against the 400K default it rises from 10.0% at 50% to 17.6% at 100%; against the full window, from 2.1% to 9.2%." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-light/38036313eb04.svg">
 </picture>
 
 The chart sweeps accuracy from 100% down to a 50% coin flip, finding the most

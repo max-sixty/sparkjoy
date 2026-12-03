@@ -20,11 +20,8 @@ import numpy as np
 from charts import plt
 
 PLUGIN = "sparkjoy"
-ARMS = (
-    ("without", "full window (replayed)"),
-    ("with", f"with {PLUGIN}"),
-)
-# Claude Code's two windows, as docs.py's `windows` names them, and how the charts name them.
+# Claude Code's two windows, as docs.py's `windows` and charts.THEMES' colours name them, and how
+# the charts name them.
 BASELINES = (
     ("full_window", "Full 1M window"),
     ("default", "400K default"),
@@ -41,24 +38,27 @@ def marker(t, compacted):
     return {"marker": "o", "ms": 5, "mew": 1, "mec": t["page"], "mfc": t["with"]}
 
 
-def areas(t, draw):
-    """Each arm's fill, then each arm's line, so neither fill covers a line."""
-    for key, _ in ARMS:
-        draw(key, charts.tint(t[key], t["page"], t["band"]), True)
-    for key, _ in ARMS:
-        draw(key, t[key], False)
+def areas(colors, t, draw):
+    """Each line's fill, then each line, so neither fill covers a line, in `colors` by line."""
+    for key, color in colors.items():
+        draw(key, charts.tint(color, t["page"], t["band"]), True)
+    for key, color in colors.items():
+        draw(key, color, False)
 
 
-def cut(t):
-    """A compaction Claude Code made in the middle of a turn, on the line of the replay it is in."""
-    return {"marker": "o", "ms": 7, "mew": 1.2, "mec": t["page"], "mfc": t["without"]}
+def compaction(color, t, mid_turn):
+    """A compaction Claude Code made, on the line of the replay it is in, in `color`: a dot in the
+    middle of a turn, a ring at a turn end."""
+    if mid_turn:
+        return {"marker": "o", "ms": 7, "mew": 1.2, "mec": t["page"], "mfc": color}
+    return {"marker": "o", "ms": 6.5, "mew": 1.6, "mec": color, "mfc": t["page"]}
 
 
-def session_chart(traces, checks, cuts, total, t, path):
+def session_chart(traces, checks, made, cuts, total, t, path):
     """The first requests of a session of `total`: its context per request with sparkjoy, keyed
     "with", against each of BASELINES, a panel each, with a dot at each question sparkjoy asked, as
-    (request, whether it compacted), and at each request after which Claude Code compacted in the
-    middle of a turn, `cuts` by baseline."""
+    (request, whether it compacted), and a mark at each request after which Claude Code compacted,
+    `made` by baseline, of them `cuts` in the middle of a turn."""
     fig, axes = plt.subplots(
         2, 1, figsize=(9, 5.8), sharex=True, gridspec_kw={"hspace": 0.32}
     )
@@ -81,11 +81,12 @@ def session_chart(traces, checks, cuts, total, t, path):
             else:
                 ax.plot(line, color=color, lw=1.6, solid_joinstyle="round")
 
-        areas(t, draw)
+        areas({"without": t[base], "with": t["with"]}, t, draw)
         for i, compacted in checks:
             ax.plot([i], [ys[i]], zorder=3, clip_on=False, **marker(t, compacted))
-        for i in cuts[base]:
-            ax.plot([i], [traces[base][i]], zorder=3, clip_on=False, **cut(t))
+        for i in made[base]:
+            mark = compaction(t[base], t, i in cuts[base])
+            ax.plot([i], [traces[base][i]], zorder=3, clip_on=False, **mark)
         ax.set_ylim(0, 1_020_000)
         ax.set_xlim(0, len(ys) - 1)
         ax.yaxis.set_major_formatter(charts.tokens)
@@ -99,18 +100,35 @@ def session_chart(traces, checks, cuts, total, t, path):
             ha="right",
             va="bottom",
             fontsize=10,
-            color=t["without"],
+            color=t[base],
         )
         charts.axis_name(ax, "Context (tokens)", t)
-    # The line ends sit close together, so a legend names the marks, each beside a swatch.
+    # The line ends sit close together, so a legend names the lines in its first row and the marks
+    # in its second, each beside a swatch; Claude Code's marks take each line's colour, so theirs are
+    # grey. The legend fills column by column, so the two rows interleave, a blank closing the first.
     lines = [
         (plt.Line2D([], [], color=t["with"], lw=2), f"with {PLUGIN}"),
-        (plt.Line2D([], [], color=t["without"], lw=2), "without, replayed"),
+        *(
+            (plt.Line2D([], [], color=t[base], lw=2), f"{name}, replayed")
+            for base, name in BASELINES
+        ),
+        (plt.Line2D([], [], ls=""), ""),
+    ]
+    marks = [
         (plt.Line2D([], [], ls="", **marker(t, False)), "asked, kept going"),
         (plt.Line2D([], [], ls="", **marker(t, True)), "asked, compacted"),
-        (plt.Line2D([], [], ls="", **cut(t)), "compacted mid-turn"),
+        (
+            plt.Line2D([], [], ls="", **compaction(t["muted"], t, True)),
+            "Claude Code compacted mid-turn",
+        ),
+        (
+            plt.Line2D([], [], ls="", **compaction(t["muted"], t, False)),
+            "at a turn end",
+        ),
     ]
-    handles, labels = zip(*lines, strict=True)
+    handles, labels = zip(
+        *(e for pair in zip(lines, marks, strict=True) for e in pair), strict=True
+    )
     axes[1].legend(
         handles,
         labels,
@@ -119,7 +137,7 @@ def session_chart(traces, checks, cuts, total, t, path):
         labelcolor=t["ink"],
         loc="upper center",
         bbox_to_anchor=(0.5, -0.2),
-        ncols=5,
+        ncols=4,
         handlelength=1.3,
         handletextpad=0.4,
         columnspacing=1.1,
@@ -134,7 +152,7 @@ def session_chart(traces, checks, cuts, total, t, path):
 
 def savings_chart(bars, t, path):
     """What the sessions cost, one bar each for `bars`, as (name, dollars, compactions in the middle of
-    a turn, arm): Claude Code's bars in "without", sparkjoy's last in "with"."""
+    a turn, colour): Claude Code's bars in their window's colour, sparkjoy's last in "with"."""
     fig, ax = plt.subplots(figsize=(9, 2.2))
     charts.style(ax, t)
     ax.grid(axis="y", visible=False)
@@ -191,13 +209,14 @@ def draw(out, S, runs, session):
     seen = [(j, c) for j, c in checks if j < shown]
     seen_made = {base: v[v < shown] for base, v in made.items()}
     seen_cuts = {base: v[v < shown] for base, v in cuts.items()}
-    bars = [(name, usd[base], mid[base], "without") for base, name in BASELINES]
+    bars = [(name, usd[base], mid[base], base) for base, name in BASELINES]
     bars.append((PLUGIN, usd["sparkjoy"], mid["sparkjoy"], "with"))
     out.mkdir(parents=True, exist_ok=True)
     for theme, t in charts.THEMES.items():
         session_chart(
             {k: v[:shown] for k, v in traces.items()},
             seen,
+            seen_made,
             seen_cuts,
             len(one.t),
             t,

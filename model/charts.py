@@ -57,9 +57,10 @@ plt.rcParams.update(
 # ramp against its page (validate_palette.js --ordinal). "parts" are the steps, faint to strong, that
 # `parts` takes from the page toward "cost" to colour a cost's parts. "lapse" colours the part a lapse of the
 # cache adds, the cache write of the context, apart from the parts that are there anyway; it is a step of "beta"'s
-# hue, validated against its neighbouring parts (validate_palette.js). "with" is sparkjoy, in the logo's pink,
-# and "without" is Claude Code without it, in Anthropic's orange (#d97757, a step darker on the dark page
-# to stay in its lightness band), validated as a categorical pair against each page.
+# hue, validated against its neighbouring parts (validate_palette.js). "with" is sparkjoy, in the logo's pink;
+# "full_window" is Claude Code without it at its full window, in Anthropic's orange (#d97757, a step darker
+# on the dark page to stay in its lightness band); and "default" is Claude Code at its 400K default, in the
+# dataviz reference palette's blue; the three validated as categorical colours against each page.
 THEMES = {
     "light": {
         "ink": "#0b0b0b",
@@ -74,7 +75,8 @@ THEMES = {
         "lapse": "#5799e9",
         "band": 0.14,
         "with": "#bf397a",
-        "without": "#d97757",
+        "full_window": "#d97757",
+        "default": "#257de0",
     },
     "dark": {
         "ink": "#f0efec",
@@ -89,7 +91,8 @@ THEMES = {
         "lapse": "#2c64a7",
         "band": 0.18,
         "with": "#bf397a",
-        "without": "#d57353",
+        "full_window": "#d57353",
+        "default": "#338ced",
     },
 }
 RAMP = (0, 0.3, 0.6, 1, 2)  # the β each step of the "beta" ramp stands for
@@ -1285,7 +1288,7 @@ def accuracy(out, mixed):
     }
     for theme, t in THEMES.items():
         colors = {
-            "default": t["without"],
+            "default": t["default"],
             "full_window": t["muted"],
         }
         fig, ax = plt.subplots(figsize=(8, 3.8))
