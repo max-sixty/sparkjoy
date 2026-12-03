@@ -2841,7 +2841,24 @@
           "mid_turn": 24
         }
       },
-      "mid_turn_with": 0
+      "mid_turn_with": 0,
+      "shown": {
+        "requests": 1169,
+        "kept_going": 24,
+        "compacted_at": [456341.0, 712610.0, 537737.0, 250834.0, 287512.0, 289852.0, 293840.0, 261175.0, 261715.0, 205832.0],
+        "claude_code": {
+          "full_window": {
+            "peak": 962879.5390782235,
+            "compactions": 2,
+            "mid_turn": 2
+          },
+          "default": {
+            "peak": 367380.0,
+            "compactions": 9,
+            "mid_turn": 7
+          }
+        }
+      }
     }
   }
 }

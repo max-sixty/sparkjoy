@@ -7,8 +7,9 @@ happened and sparkjoy's questions, and without sparkjoy's compactions at Claude 
 near fit.AUTO, and at its 400K default, after any request from fit.DEFAULT. Without them, in a
 session someone had open, Claude Code also compacts an idle context from fit.CC_IDLE. The charts:
 
-  session.svg   one session's context per request with sparkjoy, against the full window above and
-                the 400K default below, with Claude Code's compactions in the middle of a turn marked
+  session.svg   the first third of one session's context per request with sparkjoy, against the full
+                window above and the 400K default below, with Claude Code's compactions in the middle
+                of a turn marked
   savings.svg   what the window's sessions cost at the full window, at the 400K default and with
                 sparkjoy, each with its compactions in the middle of a turn
 """
@@ -28,6 +29,8 @@ BASELINES = (
     ("full_window", "Full 1M window"),
     ("default", "400K default"),
 )
+# The session chart shows the session's first third, at a scale where the three lines part clearly.
+SHOWN = 1 / 3
 
 
 def marker(t, compacted):
@@ -51,10 +54,11 @@ def cut(t):
     return {"marker": "o", "ms": 7, "mew": 1.2, "mec": t["page"], "mfc": t["without"]}
 
 
-def session_chart(traces, checks, cuts, t, path):
-    """One session's context per request with sparkjoy, keyed "with", against each of BASELINES, a
-    panel each, with a dot at each question sparkjoy asked, as (request, whether it compacted), and
-    at each request after which Claude Code compacted in the middle of a turn, `cuts` by baseline."""
+def session_chart(traces, checks, cuts, total, t, path):
+    """The first requests of a session of `total`: its context per request with sparkjoy, keyed
+    "with", against each of BASELINES, a panel each, with a dot at each question sparkjoy asked, as
+    (request, whether it compacted), and at each request after which Claude Code compacted in the
+    middle of a turn, `cuts` by baseline."""
     fig, axes = plt.subplots(
         2, 1, figsize=(9, 5.8), sharex=True, gridspec_kw={"hspace": 0.32}
     )
@@ -120,7 +124,11 @@ def session_chart(traces, checks, cuts, t, path):
         handletextpad=0.4,
         columnspacing=1.1,
     )
-    axes[1].set_xlabel("Requests in one session", color=t["muted"], fontsize=10)
+    axes[1].set_xlabel(
+        f"Requests: the first {len(ys):,} of the session's {total:,}",
+        color=t["muted"],
+        fontsize=10,
+    )
     charts.save(fig, path)
 
 
@@ -178,11 +186,23 @@ def draw(out, S, runs, session):
     checks = [
         (int(np.searchsorted(one.t, v.t)) - 1, v.kind == "compacted") for v in asked
     ]
+    # What the session chart shows: the requests in the session's first SHOWN, and the marks among them.
+    shown = round(len(one.t) * SHOWN)
+    seen = [(j, c) for j, c in checks if j < shown]
+    seen_made = {base: v[v < shown] for base, v in made.items()}
+    seen_cuts = {base: v[v < shown] for base, v in cuts.items()}
     bars = [(name, usd[base], mid[base], "without") for base, name in BASELINES]
     bars.append((PLUGIN, usd["sparkjoy"], mid["sparkjoy"], "with"))
     out.mkdir(parents=True, exist_ok=True)
     for theme, t in charts.THEMES.items():
-        session_chart(traces, checks, cuts, t, out / f"session-{theme}.svg")
+        session_chart(
+            {k: v[:shown] for k, v in traces.items()},
+            seen,
+            seen_cuts,
+            len(one.t),
+            t,
+            out / f"session-{theme}.svg",
+        )
         savings_chart(bars, t, out / f"savings-{theme}.svg")
 
     logged = 0.0
@@ -232,5 +252,19 @@ def draw(out, S, runs, session):
                 for base, _ in BASELINES
             },
             "mid_turn_with": int(during["sparkjoy"][i].sum()),
+            # The same, within the requests the session chart shows.
+            "shown": {
+                "requests": shown,
+                "kept_going": sum(not c for _, c in seen),
+                "compacted_at": [traces["with"][j] for j, c in seen if c],
+                "claude_code": {
+                    base: {
+                        "peak": traces[base][:shown].max(),
+                        "compactions": len(seen_made[base]),
+                        "mid_turn": len(seen_cuts[base]),
+                    }
+                    for base, _ in BASELINES
+                },
+            },
         },
     }

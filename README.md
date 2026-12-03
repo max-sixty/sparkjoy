@@ -16,21 +16,19 @@
 > — Marie Kondo, _The Life-Changing Magic of Tidying Up_
 
 A small Claude Code plugin that lets Claude decide when to compact. Claude Code
-compacts 1M sessions at about 370k tokens, usually mid-turn[^window]. sparkjoy
-replaces that limit in the main conversation[^owns]. At each turn end from 250k,
-it asks Claude whether the work still needs the detail, compacts if not, and
-otherwise keeps context up to the full 1M window. Sessions cost [18% to 30%
-less](#cost-saving) than keeping the full window. Against Claude Code's default,
-they get [15% to 20% more work done per dollar](#cost-saving) when tasks vary in
-how much context helps, while costing 8% to 11% more.
-
-Compaction finishes before you return, leaving the session ready for your next
-prompt. The question is [a small prompt](#how-it-decides) appended to the cached
-context, so asking is [very cheap](#faq).
+now compacts whenever the context passes about 370k tokens, almost always while
+Claude is still working[^window]. sparkjoy lets the context grow to the full 1M
+window while the work needs it. Once Claude judges it doesn't, sparkjoy
+compacts at the end of a turn, before you return. Against Claude Code's
+default, that gets [15% to 20% more work done per dollar](#cost-saving), though
+_per request_ it costs about 10% more. Against keeping the full window, it costs
+[18% to 30% less](#cost-saving).
 
 Without sparkjoy, you either run `/compact` yourself and wait, or let Claude
-Code compact at fixed sizes or when idle, whether the context is still useful or
-not:
+Code compact at a fixed size or when idle, whether the context is still useful
+or not. Claude Code keeps changing that size. In October it added separate
+windows per model and per subagent, and on December 1 it cut its default from
+near 1M to about 370k.
 
 |                     | When it compacts                                                              |
 | ------------------- | ----------------------------------------------------------------------------- |
@@ -40,33 +38,25 @@ not:
 | **sparkjoy**        | at a turn end from 250k, if the model says to (Claude Code fallback at ~965k) |
 | **sparkjoy** (idle) | from 175k, just before the cache expires, if the model says to                |
 
-Context size across one real session with sparkjoy, compared with what the same
-requests would have carried under Claude Code's full 1M window and its 400K
-default:
+Context size over the first third of one real session with sparkjoy, compared
+with what the same requests would have carried under Claude Code's full 1M
+window and its 400K default:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/session-dark/f6a576543aa1.svg">
-  <img alt="Context per request across one session of 3,506 requests, in two panels that share the line with sparkjoy. Dots on it mark the 68 times sparkjoy asked whether to compact; 32 times the session kept going, 16 of them in a row as it grew from 445k to 700k, and 36 times it compacted, at sizes from 154k to 713k. Top, a replay at the full 1M window climbs to about 965k before each of Claude Code's seven compactions, all of them mid-turn. Bottom, a replay at the 400K default compacts each time the context reaches about 370k, 27 times, 24 of them mid-turn." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/session-light/3532808a047d.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/session-dark/dd759064181f.svg">
+  <img alt="Context per request over the first 1,169 of one session's 3,506 requests, in two panels that share the line with sparkjoy. Dots on it mark the 34 times sparkjoy asked whether to compact; 24 times the session kept going, 16 of them in a row as it grew from 445k to 700k, and 10 times it compacted, at sizes from 206k to 713k. Top, a replay at the full 1M window climbs to about 965k before each of Claude Code's two compactions, both mid-turn. Bottom, a replay at the 400K default compacts each time the context reaches about 370k, 9 times, 7 of them mid-turn." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/session-light/9484c46468d7.svg">
 </picture>
 
 Every request reads the full context, so the area under each line is total
-tokens read. In this session, sparkjoy cost 37% less than the full window and 7%
-more than the 400K default. The 400K default triggered 24 mid-turn compactions;
-sparkjoy had none and kept context past 370k while the model judged it still
-needed.
-
-Claude Code hasn't settled on a size either. In October it added separate
-windows per model and per subagent, and on December 1 it cut its default from
-near 1M to about 370k. sparkjoy decides at each turn end instead.
+tokens read. Over the whole session, sparkjoy cost 37% less than the full window
+and 7% more than the 400K default. The 400K default triggered 24 mid-turn
+compactions; sparkjoy had none and kept context past 370k while the model judged
+it still needed.
 
 [^window]:
-    Claude Code 2.1.334 set the auto-compact window on most 1M models to about
+    Claude Code 2.1.334 set the auto-compact window on most models to about
     400K tokens (compacting at ~370k), and is rolling the change out across
     accounts. `/config` shows it as Auto-compact window.
-
-[^owns]:
-    On Team and Enterprise plans, Claude Code doesn't let plugins stop its
-    compactions, so run `/autocompact 1M` too ([Install](#install)).
 
 ## Install
 
@@ -85,10 +75,9 @@ claude plugin install sparkjoy --marketplace max-sixty/sparkjoy
 To preview sparkjoy's verdicts without compacting anything, run
 `/sparkjoy classify`. Turn compaction back on anytime with `/sparkjoy on`.
 
-While on, sparkjoy owns compaction in the main conversation up to 1M. Any
-`/autocompact` window you set still applies, and `/sparkjoy off` hands
-compaction back to Claude Code. Subagents keep Claude Code's compaction
-([FAQ](#faq)).
+While on, sparkjoy owns compaction. Any `/autocompact` window you set still
+applies, and `/sparkjoy off` hands compaction back to Claude Code. Subagents
+keep Claude Code's compaction ([FAQ](#faq)).
 
 On Team and Enterprise plans, Claude Code doesn't let plugins stop its
 compactions, so run `/autocompact 1M` too ([Limits](#limits)).
