@@ -343,7 +343,15 @@ def windows(S, p, draws):
                     ]
                 )
                 runs[arm].append(run)
-                made[arm] += int((run.compacted > 0).sum())
+                # sparkjoy's arm keeps every compaction the log has, its own among them, while its
+                # Run.compacted holds only Claude Code's.
+                made[arm] += int(
+                    (
+                        np.isin(s.made, fit.DECIDED)
+                        if arm == "sparkjoy"
+                        else run.compacted > 0
+                    ).sum()
+                )
         a = {arm: np.array(v) for arm, v in rows.items()}
         ran = a["sparkjoy"][:, 0]
         entry = {

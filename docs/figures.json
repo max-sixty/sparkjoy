@@ -884,7 +884,7 @@
         "compactions": {
           "full_window": 80,
           "default": 404,
-          "sparkjoy": 8
+          "sparkjoy": 471
         },
         "mid_turn_compactions": {
           "full_window": 66,
@@ -946,7 +946,7 @@
         "compactions": {
           "full_window": 71,
           "default": 398,
-          "sparkjoy": 8
+          "sparkjoy": 471
         },
         "mid_turn_compactions": {
           "full_window": 66,
@@ -1008,7 +1008,7 @@
         "compactions": {
           "full_window": 191,
           "default": 473,
-          "sparkjoy": 8
+          "sparkjoy": 471
         },
         "mid_turn_compactions": {
           "full_window": 29,
