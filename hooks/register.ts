@@ -54,8 +54,9 @@ import type {
   EngineInterface,
   ModelUsage,
   Register,
+  SessionCompactInput,
   SessionMessage,
-  TurnUsage,
+  TurnCompleteInput,
 } from 'claude-code'
 import {
   type Ask,
@@ -112,16 +113,36 @@ const HEARS = 'hears-compactions'
 // older report saved falls back for it.
 const FIGURES = 'figures.json'
 
-// sparkjoy's log, beside FIGURES: a JSON line for each verdict and for each
-// compaction the mod starts and ends, in a file a session and a day,
-// `<LOG>/<session>/<day>.jsonl`, the day in UTC. The transcript's line says
-// what a person reads; the record keeps what model/fit.py and the report read
-// back, which that line drops: the context in tokens, the figures the question
-// stated, the model's whole answer and what its fork read. A record's `kind`
-// is the line's word for the verdict, and a verdict without `usage` was
-// reached with no request. `$.fs` writes only whole files, so each record
-// reads its file and writes it back a line longer, one record at a time; a
-// day's records stay far under the 4 MiB a read returns.
+// sparkjoy's log, beside FIGURES: a JSON line for each event the mod sees and
+// each decision it makes in a session a person is at, whether or not it acts,
+// in a file a session and a day, `<LOG>/<session>/<day>.jsonl`, the day in
+// UTC. A record's `event` says what it reports:
+//
+// - `session.start`: the settings the mod runs with, at each start or reload.
+// - `turn.complete`: each main-loop turn's end, with its usage, the context's
+//   size, the floors, how many of Claude Code's compactions the mod held off
+//   during it, by trigger (`holds`), the wait the mod set before its idle question
+//   (`idle_wait_minutes`, null for none), and why it asked nothing (`skipped`,
+//   null where it asked).
+// - `idle`: each idle question's wait ending, and why it asked nothing.
+// - `verdict`: each question's answer, with what the transcript's line drops:
+//   the figures the question stated, the model's whole answer and what its
+//   fork read. Its `kind` is the line's word for the verdict, and one without
+//   `usage` was reached with no request.
+// - `compaction`: the start and end of each compaction the mod makes, which
+//   model/fit.py tells from another by the time between them.
+// - `session.compact`: each compaction that reaches the mod's hook, Claude
+//   Code's own, a subagent's, a typed `/compact` or a plugin's, whether it came
+//   between turns (`between_turns`), as Claude Code's idle compaction does,
+//   whether the mod held it off (`held`), and what it came to, or the error it
+//   failed with. Claude Code asks again before each request, so of the holds
+//   of each trigger within a turn only the first has a record of its own, and
+//   the turn's record counts them all.
+// - `session.end`: each end, with its reason.
+//
+// `$.fs` writes only whole files, so each record reads its file and writes it
+// back a line longer, one record at a time; a day's records stay under the 4
+// MiB a read returns.
 const LOG = 'log'
 
 // sparkjoy's data folder, ${CLAUDE_PLUGIN_DATA}, which Claude Code keeps across
@@ -139,24 +160,35 @@ type Facts = Record<string, unknown>
 // The records waiting to be written, in order, since each rewrites the file.
 let logging = Promise.resolve()
 
-// Appends a record of `facts` to the session's log, timed when it was asked
-// for rather than when its turn to be written came. A failure goes to the
-// debug log, since the transcript's line already says what happened.
+// Appends a record of `facts` to the session's log, with what held when it was
+// asked for rather than when its turn to be written came, such as the session
+// a `session.end` record ends. A failure goes to the debug log, since the
+// transcript's line already says what happened.
 function record($: EngineInterface, facts: Facts) {
-  const now = $.clock.now()
+  // A read that fails, as one can while a session ends, leaves its field null.
+  const optional = <T>(read: Promise<T>) => read.catch(() => undefined)
+  const asked = Promise.all([
+    $.clock.now(),
+    $.session.id(),
+    optional($.session.info()),
+    optional($.session.version()),
+    optional(autoCompaction($)),
+  ])
+  // Rejects when written, not before.
+  asked.catch(() => undefined)
   logging = logging
     .then(async () => {
+      const [now, session, info, version, auto] = await asked
       const data = await dataDir($)
-      const t = new Date(await now).toISOString()
-      const session = await $.session.id()
+      const t = new Date(now).toISOString()
       const path = `${data}/${LOG}/${session}/${t.slice(0, 10)}.jsonl`
       const line = JSON.stringify({
         t,
         session,
-        transcript: (await $.session.info()).transcriptPath,
+        transcript: info?.transcriptPath ?? null,
         version: installOf($.plugin.root)?.commit ?? null,
-        claude_code: (await $.session.version()).version,
-        auto_compact_threshold: (await autoCompaction($)).threshold ?? null,
+        claude_code: version?.version ?? null,
+        auto_compact_threshold: auto?.threshold ?? null,
         ...facts,
       })
       const before = (await $.fs.exists(path)) ? await $.fs.read(path) : ''
@@ -178,7 +210,12 @@ const COMMAND = {
 // it runs on, says.
 const BUG = 'That looks like a bug: /sparkjoy bug drafts a report of it.'
 
+// Claude Code's compactions the mod held off, counted by trigger.
+type Holds = { auto: number; precompute: number }
+
 type Watch = {
+  // Whether a person is at the prompt, which the log (LOG) needs.
+  isInteractive: boolean
   // Whether the mod asks in this session: it is on or classifying, and a
   // person is at the prompt.
   isActive: boolean
@@ -191,6 +228,9 @@ type Watch = {
   // The main-loop turn running, by its id, cleared when that turn completes,
   // so a completion that lands after the next turn's start leaves it set.
   turn?: string
+  // How many of Claude Code's compactions the mod has held off since the
+  // main-loop turn began, by trigger.
+  holds: Holds
   // The count of changes at which the mod set its idle question: while the
   // count stands, the idle session is the mod's to compact.
   idle?: number
@@ -198,11 +238,19 @@ type Watch = {
 
 export const register: Register = (on, options) => {
   const settings = settingsOf(options)
-  const watch: Watch = { isActive: false, changes: 0, hears: false }
+  const watch: Watch = {
+    isInteractive: false,
+    isActive: false,
+    changes: 0,
+    holds: { auto: 0, precompute: 0 },
+    hears: false,
+  }
 
   on('session.start', async ($, e, next) => {
+    watch.isInteractive = e.isInteractive
     watch.isActive = settings.mode !== 'off' && e.isInteractive
     const result = await next(e)
+    if (e.isInteractive) void record($, { event: 'session.start', settings })
     if (watch.isActive && settings.mode === 'on') $.clock.after(0, () => void resume($))
     if (e.isInteractive) $.clock.after(0, () => void checkForUpdate($))
     await $.command.register(COMMAND)
@@ -215,6 +263,7 @@ export const register: Register = (on, options) => {
     if (e.agentId === undefined) {
       watch.changes++
       watch.turn = e.turnId
+      watch.holds = { auto: 0, precompute: 0 }
     }
     return next(e)
   })
@@ -243,25 +292,50 @@ export const register: Register = (on, options) => {
   // classifier's window, or one where Claude Code counts a context past what
   // the window holds while its estimate (`tokens`) stays below the limit. Any of
   // these that reaches this hook shows that Claude Code lets the mod hold it off
-  // (HEARS).
+  // (HEARS). Each compaction that reaches it is logged (LOG), with its outcome.
   on('session.compact', async ($, e, next) => {
-    const isClaudeCodes = e.trigger === 'auto' || e.trigger === 'precompute'
-    if (isClaudeCodes && !watch.hears) {
+    if ((e.trigger === 'auto' || e.trigger === 'precompute') && !watch.hears) {
       watch.hears = true
       await $.store.set(HEARS, true)
     }
-    const isAsking = watch.isActive && settings.mode === 'on' && e.agentId === undefined
-    if (!isClaudeCodes || !isAsking) return next(e)
-    const { tokens, window, threshold, limit } = await autoCompaction($)
-    if (window < WINDOW || limit === undefined || tokens >= limit) return next(e)
-    const isIdle = e.trigger === 'auto' && watch.turn === undefined
-    const isDecided = isIdle ? watch.idle === watch.changes : limit !== threshold
-    if (!isDecided) return next(e)
-    return { skip: `sparkjoy decides when to compact, below ${thousands(limit)}` }
+    if (!watch.isInteractive) return next(e)
+    // A read that fails holds nothing off, and leaves the record's sizes null.
+    const auto = await autoCompaction($).catch(() => undefined)
+    const held = auto && holds(e, watch, settings, auto)
+    const isMain = e.agentId === undefined
+    const log = (outcome: Facts) =>
+      void record($, {
+        event: 'session.compact',
+        trigger: e.trigger,
+        agent_id: e.agentId,
+        // The main conversation's, which a subagent's compaction leaves as
+        // they were.
+        tokens: isMain ? (auto?.tokens ?? null) : undefined,
+        between_turns: isMain ? watch.turn === undefined : undefined,
+        limit: auto?.limit ?? null,
+        held: held !== undefined,
+        ...outcome,
+      })
+    if (held !== undefined) {
+      const trigger = e.trigger === 'precompute' ? 'precompute' : 'auto'
+      if (watch.turn === undefined || watch.holds[trigger]++ === 0) log({ skip: held })
+      return { skip: held }
+    }
+    const result = await next(e).catch(error => {
+      log({ error: `${error}` })
+      throw error
+    })
+    log(
+      result.skip === undefined
+        ? { tokens_before: result.tokensBefore, tokens_after: result.tokensAfter }
+        : { skip: result.skip },
+    )
+    return result
   })
 
   on('session.end', ($, e, next) => {
     watch.changes++
+    if (watch.isInteractive) void record($, { event: 'session.end', reason: e.reason })
     return next(e)
   })
 
@@ -269,23 +343,46 @@ export const register: Register = (on, options) => {
     // Counted before the hooks beneath run: the engine can start queued work,
     // such as a notification's turn, while they do.
     const changes = watch.changes
+    // Null where the next turn began before this one's end reached the mod.
+    const holds = watch.turn === e.turnId ? watch.holds : null
     if (e.agentId === undefined && watch.turn === e.turnId) watch.turn = undefined
     const result = await next(e)
     // The judge runs outside the turn, on a timer of its own, so the turn
     // ends without waiting for it.
-    if (watch.isActive && e.agentId === undefined && e.reason === 'answer') {
-      $.clock.after(0, () => void afterTurn($, settings, watch, changes, e.usage))
+    if (watch.isInteractive && e.agentId === undefined) {
+      $.clock.after(0, () => void afterTurn($, settings, watch, changes, e, holds))
     }
     return result
   })
 }
 
+// The reason the mod holds off compaction `e`, as Claude Code shows it, or
+// undefined where it lets the compaction go ahead (`session.compact`).
+function holds(
+  e: SessionCompactInput,
+  watch: Watch,
+  settings: Settings,
+  { tokens, window, threshold, limit }: Awaited<ReturnType<typeof autoCompaction>>,
+) {
+  const isClaudeCodes = e.trigger === 'auto' || e.trigger === 'precompute'
+  const isAsking = watch.isActive && settings.mode === 'on' && e.agentId === undefined
+  if (!isClaudeCodes || !isAsking) return
+  if (window < WINDOW || limit === undefined || tokens >= limit) return
+  const isIdle = e.trigger === 'auto' && watch.turn === undefined
+  const isDecided = isIdle ? watch.idle === watch.changes : limit !== threshold
+  if (isDecided) return `sparkjoy decides when to compact, below ${thousands(limit)}`
+}
+
+// Decides what follows a main-loop turn's end, `turn`, during which the mod
+// held off `holds` of Claude Code's compactions, and logs it (LOG): whether to
+// ask at the turn end, and whether to ask again once the session has sat idle.
 async function afterTurn(
   $: EngineInterface,
   settings: Settings,
   watch: Watch,
   changes: number,
-  usage?: TurnUsage,
+  turn: TurnCompleteInput,
+  holds: Holds | null,
 ) {
   // A line about a conversation that has moved on would land inside the turn
   // now running, so it goes to the debug log.
@@ -295,8 +392,26 @@ async function afterTurn(
   try {
     const { context } = await $.session.usage()
     const tokens = context.tokens
-    if (tokens === undefined || context.window < WINDOW || !isCurrent()) return
     const { figures } = await fitted($, settings)
+    const facts = {
+      event: 'turn.complete',
+      turn_id: turn.turnId,
+      reason: turn.reason,
+      duration_ms: turn.durationMs,
+      usage: turn.usage,
+      tokens,
+      window: context.window,
+      floor: figures.FLOOR,
+      idle_floor: figures.IDLE_FLOOR,
+      holds,
+      idle_wait_minutes: null as number | null,
+    }
+    const skip = (why: string) => void record($, { ...facts, skipped: why })
+    if (!watch.isActive) return skip('off')
+    if (turn.reason !== 'answer') return skip(turn.reason)
+    if (tokens === undefined) return skip('no size')
+    if (context.window < WINDOW) return skip('window')
+    if (!isCurrent()) return skip('moved on')
 
     // An idle session is asked after a turn whose cache writes all had one
     // lifetime, an hour or five minutes, once it has sat idle for the wait
@@ -307,6 +422,7 @@ async function afterTurn(
     // lifetimes, or whose provider names no lifetime, leaves the session
     // alone. The wait starts at the turn's end, whatever the judge does
     // meanwhile.
+    const usage = turn.usage
     const hour = usage?.ephemeral_1h_input_tokens ?? 0
     const fiveMinutes = usage?.ephemeral_5m_input_tokens ?? 0
     const wait =
@@ -317,13 +433,15 @@ async function afterTurn(
           : undefined
     if (tokens >= figures.IDLE_FLOOR && wait !== undefined) {
       watch.idle = changes
+      facts.idle_wait_minutes = wait / 60_000
       const due = (await $.clock.now()) + wait
       $.clock.after(
         wait,
         () => void idle($, settings, isCurrent, say, tokens, due, wait / 60_000),
       )
     }
-    if (tokens < figures.FLOOR) return
+    if (tokens < figures.FLOOR) return skip('below floor')
+    void record($, { ...facts, skipped: null })
     const { at: compactsAt } = await ownCompaction($, settings)
     const ask: Ask = { at: `${thousands(tokens)} tokens`, tokens, compactsAt, figures }
     const prompt = question(
@@ -340,7 +458,10 @@ async function afterTurn(
     const miss = (usage?.cache_creation_input_tokens ?? 0) > 0 ? 'bug' : 'plain'
     await judge($, settings, say, async () => isCurrent(), ask, prompt, miss)
   } catch (error) {
-    fail($, say, error)
+    // At a turn end the mod asks nothing about, it only logs, so a failure
+    // there is the log's (`record`).
+    if (watch.isActive && turn.reason === 'answer') fail($, say, error)
+    else $.ui.log(`Logging failed: ${error}`, { to: 'debug' })
   }
 }
 
@@ -361,7 +482,14 @@ async function idle(
   const isUntouched = async () =>
     isCurrent() && (await $.session.usage()).context.tokens === tokens
   try {
-    if ((await $.clock.now()) > due + LATE_MS || !(await isUntouched())) return
+    const skipped =
+      (await $.clock.now()) > due + LATE_MS
+        ? 'late'
+        : !(await isUntouched())
+          ? 'moved on'
+          : null
+    void record($, { event: 'idle', tokens, idle_minutes: minutes, skipped })
+    if (skipped !== null) return
     const { figures } = await fitted($, settings)
     const { at: compactsAt } = await ownCompaction($, settings)
     const at = `${thousands(tokens)} tokens, idle ${minutes} minutes`

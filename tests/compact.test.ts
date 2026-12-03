@@ -94,6 +94,7 @@ function engine(
     autoWindow = undefined as number | null | undefined,
     autoSource = 'model-default' as ContextWindowSource,
     pending = 0,
+    isUsageBroken = false,
   } = {},
 ) {
   const clock = mock.clock(on)
@@ -155,6 +156,7 @@ function engine(
   })
   // Claude Code compacts 33k short of its window, as 2.1.334 does.
   on('session.usage', (_, e) => {
+    if (isUsageBroken) throw new Error('usage unavailable')
     const raw = autoWindow ?? window
     const breakdown = {
       totalTokens: (size ?? 0) + pending,
@@ -309,7 +311,9 @@ test('each verdict and compaction is logged outside the transcript, with what it
   resize(400_000)
   await turn($, 't2')
 
-  const [kept, start, end, ...rest] = records('1970-01-01')
+  const [kept, start, end, ...rest] = records('1970-01-01').filter(
+    r => r.event === 'verdict' || r.event === 'compaction',
+  )
   expect(rest.length).toBe(3)
   expect(kept).toEqual({
     t: '1970-01-01T00:00:00.000Z',
@@ -342,6 +346,204 @@ test('each verdict and compaction is logged outside the transcript, with what it
   expect(end.error).toBeUndefined()
   expect(rest[0]).toEqual(
     expect.objectContaining({ kind: 'Compacting', tokens: 400_000 }),
+  )
+})
+
+test('sparkjoy logs each session start and turn end, with why it asked nothing', async ($, on) => {
+  const { begin, clock, turn, resize, records } = engine(on, {
+    tokens: 200_000,
+    verdict: KEEP,
+  })
+  await begin($)
+
+  await turn($, 't1')
+  resize(300_000)
+  await turn($, 't2')
+  await $.turn.start({ text: 'go', turnId: 't3' })
+  await $.turn.complete({
+    answer: '',
+    durationMs: 1,
+    isAborted: true,
+    turnId: 't3',
+    reason: 'aborted',
+  })
+  await clock.settle()
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: '' } })
+  await clock.settle()
+
+  const logged = records('1970-01-01').filter(r => r.event !== 'verdict')
+  expect(logged).toEqual([
+    expect.objectContaining({
+      event: 'session.start',
+      settings: { mode: 'on', lean: 0, instructions: '' },
+    }),
+    expect.objectContaining({
+      event: 'turn.complete',
+      turn_id: 't1',
+      reason: 'answer',
+      usage: HOUR,
+      tokens: 200_000,
+      window: 1_000_000,
+      floor: 250_000,
+      idle_floor: 175_000,
+      idle_wait_minutes: 55,
+      skipped: 'below floor',
+    }),
+    expect.objectContaining({ turn_id: 't2', tokens: 300_000, skipped: null }),
+    expect.objectContaining({ turn_id: 't3', reason: 'aborted', skipped: 'aborted' }),
+    expect.objectContaining({ event: 'session.end', reason: 'clear' }),
+  ])
+})
+
+test('sparkjoy logs each idle question as its wait ends, with why it asked nothing', async ($, on) => {
+  const { begin, clock, turn, resize, records } = engine(on, {
+    tokens: 200_000,
+    verdict: KEEP,
+  })
+  await begin($)
+
+  await turn($, 't1')
+  await clock.advance(IDLE)
+  await clock.settle()
+  // t2's idle question finds t3 has ended since.
+  resize(200_000)
+  await turn($, 't2')
+  await turn($, 't3')
+  await clock.advance(IDLE)
+  await clock.settle()
+
+  const idles = records('1970-01-01').filter(r => r.event === 'idle')
+  expect(idles).toEqual([
+    expect.objectContaining({ tokens: 200_000, idle_minutes: 55, skipped: null }),
+    expect.objectContaining({ skipped: 'moved on' }),
+    expect.objectContaining({ skipped: null }),
+  ])
+})
+
+test(
+  'off, sparkjoy logs each turn end and asks nothing',
+  { options: { mode: 'off' } },
+  async ($, on) => {
+    const { begin, turn, records } = engine(on)
+    await begin($)
+
+    await turn($, 't1')
+
+    expect(records('1970-01-01')[1]).toEqual(
+      expect.objectContaining({
+        event: 'turn.complete',
+        tokens: 500_000,
+        skipped: 'off',
+      }),
+    )
+  },
+)
+
+test('with nobody at the prompt, sparkjoy logs nothing', async ($, on) => {
+  const { begin, clock, turn, records } = engine(on, { ...EXPERIMENT, tokens: 380_000 })
+  await begin($, false)
+
+  await turn($, 't1')
+  await auto($)
+  await clock.settle()
+
+  expect(records('1970-01-01')).toEqual([])
+})
+
+test('sparkjoy logs each compaction that reaches it, held off or not, with what it came to', async ($, on) => {
+  const { begin, clock, resize, records } = engine(on, {
+    ...EXPERIMENT,
+    tokens: 380_000,
+    pending: 10_000,
+  })
+  await begin($)
+
+  // Claude Code asks before each request while the context is past its
+  // threshold.
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await auto($)
+  await auto($, 'precompute')
+  await auto($)
+  await auto($, 'auto', 'a1')
+  resize(960_000)
+  await auto($)
+  await $.turn.complete({
+    answer: 'done',
+    durationMs: 1,
+    isAborted: false,
+    turnId: 't1',
+    reason: 'answer',
+    usage: HOUR,
+  })
+  await clock.settle()
+
+  const logged = records('1970-01-01')
+  expect(logged.filter(r => r.event === 'session.compact')).toEqual([
+    expect.objectContaining({
+      auto_compact_threshold: 367_000,
+      trigger: 'auto',
+      tokens: 390_000,
+      between_turns: false,
+      limit: 967_000,
+      held: true,
+      skip: 'sparkjoy decides when to compact, below 967k',
+    }),
+    expect.objectContaining({ trigger: 'precompute', held: true }),
+    expect.objectContaining({ trigger: 'auto', agent_id: 'a1', held: false }),
+    expect.objectContaining({ trigger: 'auto', tokens: 970_000, held: false }),
+  ])
+  expect(logged.find(r => r.event === 'turn.complete')).toEqual(
+    expect.objectContaining({ turn_id: 't1', holds: { auto: 2, precompute: 1 } }),
+  )
+})
+
+test('where the context’s size can’t be read, Claude Code’s compaction goes ahead and is logged', async ($, on) => {
+  const { begin, clock, own, records } = engine(on, {
+    ...EXPERIMENT,
+    tokens: 380_000,
+    isUsageBroken: true,
+  })
+  await begin($)
+
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await auto($)
+  await clock.settle()
+
+  expect(own).toEqual(['auto'])
+  expect(records('1970-01-01').find(r => r.event === 'session.compact')).toEqual(
+    expect.objectContaining({ tokens: null, limit: null, held: false }),
+  )
+})
+
+test(
+  'off, a turn end whose size can’t be read says nothing in the transcript',
+  { options: { mode: 'off' } },
+  async ($, on) => {
+    const { begin, logs, records, turn } = engine(on, { isUsageBroken: true })
+    await begin($)
+
+    await turn($, 't1')
+
+    expect(logs).toEqual([])
+    expect(records('1970-01-01').map(r => r.event)).toEqual(['session.start'])
+  },
+)
+
+test('a compaction that fails is logged with its error', async ($, on) => {
+  const { begin, clock, records } = engine(on, { compactFailures: 1 })
+  await begin($)
+
+  await auto($).catch(() => undefined)
+  await clock.settle()
+
+  expect(records('1970-01-01').find(r => r.event === 'session.compact')).toEqual(
+    expect.objectContaining({
+      trigger: 'auto',
+      between_turns: true,
+      held: false,
+      // The test engine skips a hook that throws and rejects with its own error.
+      error: expect.any(String),
+    }),
   )
 })
 
@@ -408,7 +610,9 @@ test('a lean is logged with each verdict', { options: { lean: 1 } }, async ($, o
 
   await turn($, 't1')
 
-  expect(records('1970-01-01')[0]).toEqual(expect.objectContaining({ lean: 1 }))
+  expect(records('1970-01-01').find(r => r.event === 'verdict')).toEqual(
+    expect.objectContaining({ lean: 1 }),
+  )
 })
 
 test('an idle session’s question states the fitted figures too', async ($, on) => {
@@ -758,7 +962,7 @@ const HEARD = { 'hears-compactions': true }
 
 // Claude Code's own compaction of the main conversation, or of agent `agentId`'s.
 const auto = ($: Engine, trigger: 'auto' | 'precompute' = 'auto', agentId?: string) =>
-  $.session.compact({ trigger, messages: [], ...(agentId && { agentId }) })
+  $.session.compact({ trigger, messages: [said('m0')], ...(agentId && { agentId }) })
 
 test('on, Claude Code’s compaction of the main conversation waits for the turn end, up to where it would compact on the model’s whole window', async ($, on) => {
   const { begin, own, resize } = engine(on, {
@@ -1066,7 +1270,8 @@ test('a compaction the engine refuses says why, and is tried again once the sess
   expect(logs[1]).toStartWith("Didn't compact at 500k tokens: ")
   // The log's end of the compaction carries the same error.
   const refused = logs[1] ?? ''
-  expect(records('1970-01-01')[2]?.error).toBe(refused.slice(refused.indexOf(': ') + 2))
+  const end = records('1970-01-01').find(r => r.phase === 'end')
+  expect(end?.error).toBe(refused.slice(refused.indexOf(': ') + 2))
 
   await clock.advance(IDLE)
   await clock.settle()

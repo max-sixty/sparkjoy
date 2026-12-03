@@ -116,11 +116,10 @@ KINDS = {
     "Dropped the verdict": "dropped",
     "Failed": "failed",
 }
-# sparkjoy's log in its data folder (LOG in hooks/register.ts): a JSON line for each
-# verdict, its `kind` the line's word for it, and for each compaction it starts and ends, in a file
-# a session and a day. Where a session has one, it is what `transcript` reads sparkjoy's verdicts
-# and compactions from; the lines and marks above stand for it in sessions from before it, and a
-# line for a verdict whose record was never written.
+# sparkjoy's log in its data folder, whose records LOG in hooks/register.ts describes. Where a
+# session has one, it is what `transcript` reads sparkjoy's verdicts and compactions from; the lines
+# and marks above stand for it in sessions from before it, and a line for a verdict whose record
+# was never written.
 LOG = DATA / "log"
 
 # Where a session's name comes from, in order of preference: one the user gave it, then
