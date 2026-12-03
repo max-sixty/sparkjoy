@@ -192,7 +192,6 @@ def thresholds(S, p, model, ttl):
         "cost": {name: cost * c.read for name, (cost, _) in arms.items()},
         "saved": 1 - unit["fitted"] / unit["never"],
         "saved_author": 1 - unit["author"] / unit["never"],
-        "idle": fit.idle_break_even(p, c),
         "compactions": p.compactions,
     }
 
@@ -848,8 +847,7 @@ def page(
                 f"β = {fit.BASE:g}.</p>"
                 f"<p class=note>Fitted to {len(S):,} sessions and the {f['compactions']:,} compactions in "
                 f"them, with a {'5-minute' if f['ttl'] == 300 else '1-hour'} cache. The floors are fitted "
-                f"by cost alone, since sparkjoy only starts asking at them. In an idle session, compacting "
-                f"before the cache lapses breaks even from {tokens(f['idle'])}. The "
+                f"by cost alone, since sparkjoy only starts asking at them. The "
                 f'<a href="{DOC}">cost model</a> explains these figures.</p>'
             )
         else:

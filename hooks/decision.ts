@@ -21,10 +21,7 @@ export const AUTHOR = {
   // 1.1 points short of the most efficient pair. The pair is fitted by cost
   // alone, since the question decides above it. The report finds the pair
   // that minimizes the cost of the user's sessions (`floors` in
-  // model/fit.py). Compacting just before the cache lapses pays from about
-  // 159k on a one-hour cache and 171k on a five-minute one, counting only the
-  // next request, whose cache write it
-  // shrinks. Claude Code's own idle compaction acts only from 200k, only on a
+  // model/fit.py). Claude Code's own idle compaction acts only from 200k, only on a
   // one-hour cache, and only in a session someone is attending (a terminal, VS
   // Code, the desktop app), so a five-minute cache or a background session
   // (`claude --bg`, agent view) is left to this.
@@ -258,11 +255,16 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // risked a mistake matched 6. This wording with this threshold hasn't been
 // run.
 //
-// Asked of an idle session, the question says instead that the prompt cache is
-// about to lapse, so keeping costs the cache write that follows, and tells the
-// model to compact even in the middle of a task. An idle line that said to
-// compact unless the next turn continued work needing the detail kept at three
-// of the six `-idle` cases in evals/README.md, in 8 of 18 runs.
+// Asked of an idle session, the question says instead what keeping costs: the
+// question reads the context, which renews the prompt cache, so keeping costs
+// a cache write of the context only if the user returns after that lapses too.
+// It tells the model to compact unless the next turns need detail a summary
+// drops. In docs/cost-model.md's replay, work that gains little from a large
+// context compacts an idle session from IDLE_FLOOR, and work that gains a lot
+// keeps its context through the cache write nearly up to the full window
+// ("Idle sessions"). Asked at the 13 `-idle` cases in evals/README.md, three
+// runs each, it kept at the three mid-iteration ones in 9 of 9 runs and
+// compacted at the other ten in 29 of 30.
 //
 // README.md shows both questions with the figures in `AUTHOR`, for a 500k
 // context with no lean, and `$CUSTOM_INSTRUCTIONS` where the user's
@@ -294,11 +296,11 @@ export function question(
     const { K, P } = figures
     return `Decide whether to compact this session now, before its prompt cache lapses. This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
 
-Your turn ended ${idleMinutes} minutes ago, and nothing has happened since. The context holds ${now} tokens, and the prompt cache holding it lapses within a few minutes, so the next request will write all but ${thousands(P)} of it to the cache again, against about ${thousands(K - P)} after a compaction.
+Your turn ended ${idleMinutes} minutes ago, and nothing has happened since. The context holds ${now} tokens. Answering this reads them from the prompt cache, which renews it. If the user returns before the cache lapses again, keeping costs nothing more. If they return after that, the next request writes all but ${thousands(P)} of the context to the cache again, against about ${thousands(K - P)} after a compaction.
 
 A summary drops detail: exact output, what was tried and failed, what the user objected to and why, the state of a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. Nearly every long transcript is mostly finished work, so that alone is no reason to compact.
 
-Compact: once the cache lapses, keeping makes the next request write the whole context to the cache again, which costs more than recovering what a summary drops, even in the middle of a task.${added}
+Compact unless the next turns need detail a summary drops: for work that needs it, the context is worth the cache write, and for the rest, a smaller context costs less on every later request.${added}
 
 Answer with nothing but one JSON object that matches this schema, filling its fields in the order listed:
 

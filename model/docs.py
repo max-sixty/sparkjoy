@@ -51,7 +51,6 @@ from fit import (
     CHART_BETAS,
     DEFAULT,
     FLOOR,
-    IDLE,
     IDLE_FLOOR,
     IDLE_FLOORS,
     MIX,
@@ -126,7 +125,6 @@ def parameters(S, p, c, boot):
         "closed_form_threshold": interval(
             fit.closed_form(p, c), [fit.closed_form(b, c) for b in boot]
         ),
-        "idle_break_even": fit.idle_break_even(p, c),
     }
 
 
@@ -494,12 +492,13 @@ def mixed_work(S, p, c, ttl):
     policy is set against Claude Code's full window and its 400K default, the latter compacting after
     any request from DEFAULT; in a session someone has open on the one-hour cache, Claude Code also
     compacts each of its own windows' idle contexts from CC_IDLE, a compaction sparkjoy holds off in
-    the sessions it asks about (hooks/register.ts). The judgment doesn't know which kind of session
-    it is in, so it compacts from the same pair of thresholds in both. Every policy of sparkjoy's
-    pays the questions it asks from FLOOR, at turn ends, as sparkjoy asks them. The replay runs at
-    each of ACCURACIES, each with its own most efficient pair of thresholds, with the base case's
-    judgment in longer stretches, on each mix of SPREADS, and compacting only at turn ends, as
-    sparkjoy does."""
+    the sessions it asks about (hooks/register.ts). The judgment also names the kind of the work
+    ahead in an idle session, which compacts from that kind's idle threshold. It doesn't know which
+    kind of session it is in, so it compacts from the same thresholds in both. Every policy of
+    sparkjoy's pays the questions it asks from FLOOR at turn ends and IDLE_FLOOR in idle sessions,
+    as sparkjoy asks them. The replay runs at each of ACCURACIES, each with its own most efficient
+    thresholds, with the base case's judgment in longer stretches, on each mix of SPREADS, and
+    compacting only at turn ends, as sparkjoy does."""
     # The steady state on the same mix, each kind running whole cycles, as under "Work that differs
     # in β", where the full window compacts at AUTO, the last point of `curve`.
     X = fit.curve(p, c, 0)[0]
@@ -518,13 +517,24 @@ def mixed_work(S, p, c, ttl):
 
     at_floor = sum(share * fit.per_unit(p, c, FLOOR, b, asks=FLOOR) for share, b in MIX)
 
-    def replay(stretch, right, mix=MIX, anywhere=True, against=None):
-        """The replay's entry; with `against`, the pair of thresholds compacting after any request,
-        also how much more work per dollar that pair gets than this one."""
+    def replay(
+        stretch, right, mix=MIX, anywhere=True, against=None, idle_policies=False
+    ):
+        """The replay's entry; with `against`, the thresholds compacting after any request, also how
+        much more work per dollar they get than these. The judgment's thresholds are one per kind of
+        work at a turn end, or after any request, then one per kind in an idle session."""
         rng = np.random.default_rng(0)
         draws = [fit.kinds(S, rng, mix, stretch, right) for _ in range(MIX_DRAWS)]
-        pair, _ = fit.judging(
-            S, p, c, ttl, draws, (400_000, 800_000), mix, every=anywhere
+        n = len(mix)
+        at, _ = fit.judging(
+            S,
+            p,
+            c,
+            ttl,
+            draws,
+            (400_000, 800_000, IDLE_FLOOR, IDLE_FLOOR),
+            mix,
+            every=anywhere,
         )
         at_floors = fit.shared(
             fit.mixed(
@@ -541,14 +551,37 @@ def mixed_work(S, p, c, ttl):
             ),
             mix,
         )
-        entry = {"stretch": stretch, "right": right, "pair": list(pair)}
+        entry = {
+            "stretch": stretch,
+            "right": right,
+            "pair": list(at[:n]),
+            "idle": list(at[n:]),
+        }
+        # Other idle policies, each with its own most efficient turn-end thresholds: compacting every
+        # idle session from IDLE_FLOOR, as sparkjoy's idle question did until it weighed the work
+        # ahead; only before work that gains little; and never.
+        policies = {
+            name: fit.judging(
+                S, p, c, ttl, draws, (*at[:n], *idle), mix, every=anywhere, idle=idle
+            )
+            for name, idle in (
+                ("every", (IDLE_FLOOR, IDLE_FLOOR)),
+                ("gains_little", (IDLE_FLOOR, np.inf)),
+                ("never", (np.inf, np.inf)),
+            )
+            if idle_policies
+        }
+        if policies:
+            entry["idle_policies"] = {
+                name: {"pair": list(t[:n])} for name, (t, _) in policies.items()
+            }
         for where, claude in (("background", None), ("open", CC_IDLE)):
             full, default = (
                 fit.mixed(S, p, c, ttl, draws, threshold, mix, every=every, idle=claude)
                 for threshold, every in map(fit.claude_code, (AUTO, DEFAULT))
             )
 
-            def judgment(pair, anywhere):
+            def judgment(at, anywhere):
                 return fit.shared(
                     fit.mixed(
                         S,
@@ -556,10 +589,11 @@ def mixed_work(S, p, c, ttl):
                         c,
                         ttl,
                         draws,
-                        pair,
+                        at[:n],
                         mix,
                         judged=True,
                         every=anywhere,
+                        idle=at[n:],
                         asks=ASKS,
                     ),
                     mix,
@@ -574,10 +608,11 @@ def mixed_work(S, p, c, ttl):
                     c,
                     ttl,
                     draws,
-                    pair,
+                    at[:n],
                     mix,
                     judged=True,
                     every=anywhere,
+                    idle=at[n:],
                     asks=ASKS,
                 ),
             }
@@ -613,9 +648,19 @@ def mixed_work(S, p, c, ttl):
             }
             if against is not None:
                 entry[where]["anywhere"] = J["judgment"] / judgment(against, True) - 1
+            if policies:
+                entry[where]["idle_policies"] = {
+                    name: {
+                        "full_window": J["full_window"] / Ji - 1,
+                        "default": J["default"] / Ji - 1,
+                    }
+                    for name, (_, Ji) in policies.items()
+                }
         return entry
 
-    by_accuracy = {f"{a:g}": replay(STRETCH, a) for a in ACCURACIES}
+    by_accuracy = {
+        f"{a:g}": replay(STRETCH, a, idle_policies=a == RIGHT) for a in ACCURACIES
+    }
     base = by_accuracy[f"{RIGHT:g}"]
     return {
         "mix": [{"share": share, "beta": b} for share, b in MIX],
@@ -638,7 +683,7 @@ def mixed_work(S, p, c, ttl):
             # sparkjoy as it runs, compacting only at turn ends, against compacting after any
             # request: "anywhere" is how much more work per dollar compacting after any request gets.
             "turn_ends": replay(
-                STRETCH, RIGHT, anywhere=False, against=tuple(base["pair"])
+                STRETCH, RIGHT, anywhere=False, against=(*base["pair"], *base["idle"])
             ),
             "long_stretches": replay(20, RIGHT),
             "by_accuracy": by_accuracy,
@@ -652,9 +697,6 @@ def mixed_work(S, p, c, ttl):
 
 def models(S):
     """The base case's thresholds and savings at each model's prices, on each cache lifetime."""
-    gaps = np.concatenate(
-        [np.append(s.gap[1:], 0)[s.end] for s in S]
-    )  # from each turn end to the next request
     out = {}
     for model in (
         "claude-opus-5-5",
@@ -680,10 +722,7 @@ def models(S):
                 "lapse_turn_end": q.lapse_turn_end,
                 "h": q.h,
                 "F0_usd": F0 * cq.read,
-                "idle_break_even": fit.idle_break_even(q, cq),
                 "idle_turns": q.idle_turns,
-                # Of the pauses past the idle wait before sparkjoy asks, the share the cache doesn't outlive.
-                "pauses_outliving_cache": np.mean(gaps[gaps > IDLE[t]] > t),
                 "steady_threshold": fit.steady(q, cq, BASE),
                 "replay_threshold": tt,
                 "replay_saved": 1 - sv,
@@ -725,6 +764,7 @@ def main():
         "floors": pairs_of_floors(S, p, c, ttl, cost, effectiveness),
         "as_ran": saved,
         "mid_turn": mid_turn(S, p, c, ttl, cost, effectiveness),
+        "idle_returns": {f"{t // 60}m": fit.idle_returns(S, t) for t in (3600, 300)},
         "mixed_work": mixed_work(S, p, c, ttl),
         "models": models(S),
     }
