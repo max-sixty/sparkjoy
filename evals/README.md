@@ -225,7 +225,7 @@ turn-end cases, 11 runs each, with the recorded adaptive thinking and xhigh
 effort. That wording asks whether compacting now would likely lead to a mistake
 (`mistake_likely`) and the share of the context the work ahead needs
 (`relevant_share`). Its runs stated round 21's threshold, 0 to 2 below 390k and
-45 to 47 past 800k, not the share fading over 100k that the question states
+45 to 47 past 800k, not the share fading over 200k that the question states
 now. A case matches when most of its runs give the label:
 
 | round | question                                       | cases | runs per case | cases matched | runs matched |

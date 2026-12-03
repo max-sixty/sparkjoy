@@ -528,16 +528,16 @@ compaction. For my sessions:
 
 | Context | Compact below |
 | ------- | ------------- |
-| 300k    | 8%            |
-| 350k    | 20%           |
+| 300k    | 0%            |
+| 350k    | 14%           |
 | 400k    | 25%           |
-| 479k    | 30%           |
-| 550k    | 32%           |
-| 600k    | 33%           |
-| 700k    | 34%           |
-| 853k    | 34%           |
+| 479k    | 33%           |
+| 550k    | 37%           |
+| 600k    | 38%           |
+| 700k    | 40%           |
+| 853k    | 41%           |
 
-Below about 280k, compacting doesn't pay even where the work needs none of the
+Below about 317k, compacting doesn't pay even where the work needs none of the
 context: a later compaction, nearer the most efficient threshold of 380k, costs
 less per unit of work after reading back more.
 
@@ -550,7 +550,7 @@ R(X) = \left[\bar s + (s - \bar s)\,e^{-(X - x)/\tau}\right](X - K)
 ```
 
 of its context, the context added since x included. s̄ is 26%, the mean share
-Claude estimated across the evals' turn ends, and τ is 100k tokens, a guess that
+Claude estimated across the evals' turn ends, and τ is 200k tokens, a guess that
 nothing measures yet. A longer τ keeps the current share for longer, which
 raises T(x) past about 400k and lowers it below. With J(X; k) the cost per unit
 of effectiveness of a cycle that restarts at k and compacts at X, the read-back
@@ -643,7 +643,7 @@ minutes from 175k raises that to 20.2%.
 | o, price of an output token                         | 100 cached reads            | List price.                                                                                                                                                                                                                                                                                                                                                                                                  |
 | β, context-effectiveness exponent                   | 0.5                         | Assumed, since no session measures it: a request at 250k is half as effective as one at 1M.                                                                                                                                                                                                                                                                                                                  |
 | s̄, mean share the work after a turn end needs       | 26%                         | The mean relevant_share Claude gave across 65 eval runs at 13 turn ends from my sessions, each labelled compact or keep from what the session did next, in the evals.                                                                                                                                                                                                                                        |
-| τ, drift of the share a later compaction reads back | 100k tokens                 | Assumed, since nothing measures it yet.                                                                                                                                                                                                                                                                                                                                                                      |
+| τ, drift of the share a later compaction reads back | 200k tokens                 | Assumed, since nothing measures it yet.                                                                                                                                                                                                                                                                                                                                                                      |
 | c₀, fixed cost of a request                         | 131k cached reads (\$0.026) | Derived.                                                                                                                                                                                                                                                                                                                                                                                                     |
 | F₀, fixed cost of a compaction                      | 4.75M cached reads (\$0.95) | Derived.                                                                                                                                                                                                                                                                                                                                                                                                     |
 

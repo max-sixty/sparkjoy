@@ -252,12 +252,11 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // stands in for reloading something like it. Pi reloads none of them, so its
 // question leaves out the sentence on reloads.
 //
-// In round 27 of the evals this wording, draft A, matched the labels at 11 of
-// 14 turn ends with the threshold it stated then, round 21's, and draft B,
-// which asked for the share alone and said on a line of its own to keep where
-// compacting risked a mistake, at 6 with this one. Read through either
-// threshold, A's answers matched more turn ends than B's. This wording with
-// this threshold hasn't been run.
+// In round 27 of the evals this wording matched the labels at 11 of 14 turn
+// ends, stating an earlier threshold than this one; a wording that asked for
+// the share alone and said on a line of its own to keep where compacting
+// risked a mistake matched 6. This wording with this threshold hasn't been
+// run.
 //
 // Asked of an idle session, the question says instead that the prompt cache is
 // about to lapse, so keeping costs the cache write that follows, and tells the
@@ -362,7 +361,7 @@ Answer with nothing but one JSON object that matches this schema:
 }
 
 // What a compaction at X reads back beyond K when the work ahead at a turn
-// end with `x` tokens of context needs the share `s` of it (sparkjoy#95):
+// end with `x` tokens of context needs the share `s` of it:
 // compacting at the turn end, X = x, reads back s (x - K), and a later
 // compaction the share of all its context, the context added since included,
 // starting at s and drifting to MEAN_SHARE over FADE tokens of new context.
@@ -371,7 +370,7 @@ Answer with nothing but one JSON object that matches this schema:
 // yet measures how fast what the work needs stops depending on what it needs
 // now. This is the one place that says what later compactions read back.
 export const MEAN_SHARE = 0.2558
-export const FADE = 100_000
+export const FADE = 200_000
 
 export function readBack(s: number, x: number, X: number, K: number) {
   return (MEAN_SHARE + (s - MEAN_SHARE) * Math.exp(-(X - x) / FADE)) * (X - K)

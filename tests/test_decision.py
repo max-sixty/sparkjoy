@@ -7,20 +7,22 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 
-# Turn ends from the evals' cases, each with the threshold, in percent, that the computation behind
-# sparkjoy#95 gave for the share fading to its mean over 100k, which Max picked there.
+# Contexts at a turn end, each with the threshold, in percent and to the tenth, that a separate
+# computation gave for the share fading to its mean over 200k, which Max picked.
 PICKED = {
-    294_005: 5.57,
-    314_500: 12.43,
-    366_447: 22.02,
-    478_741: 29.86,
-    604_049: 32.77,
-    852_827: 34.07,
+    316_000: 0.0,
+    350_000: 14.4,
+    400_000: 25.3,
+    480_000: 33.2,
+    500_000: 34.4,
+    600_000: 38.1,
+    800_000: 40.5,
+    855_000: 40.7,
 }
 
-# Contexts, leans and windows at which the threshold is checked against fit.cycle. On a 500k window,
-# at 450k and a lean of -4, the cheapest later compaction would lie past the window, which raises the
-# threshold from 5 to 14.
+# Contexts, leans and windows at which the threshold is checked against fit.cycle. On a 600k window,
+# at 500k and a lean of -6, the cheapest later compaction would lie past the window, which raises the
+# threshold from 2 to 6.
 POINTS = [
     (280_000, 0, 1_000_000),
     (300_000, 0, 1_000_000),
@@ -30,7 +32,7 @@ POINTS = [
     (500_000, 1, 1_000_000),
     (450_000, -1, 1_000_000),
     (700_000, 3, 1_000_000),
-    (450_000, -4, 500_000),
+    (500_000, -6, 600_000),
 ]
 
 TS = f"""
@@ -116,10 +118,10 @@ def test_the_threshold_restates_the_cost_model():
                 assert pays == (i < threshold), (x, lean, i, threshold)
 
 
-def test_the_threshold_is_the_one_picked_for_sparkjoy_95():
+def test_the_threshold_is_the_one_picked():
     ts = decision()
     for (x, picked), threshold, stated in zip(
         PICKED.items(), ts["picked"], ts["stated"], strict=True
     ):
-        assert abs(threshold - picked) < 0.05, x
-        assert stated == round(picked)
+        assert abs(threshold - picked) < 0.06, x
+        assert stated == round(threshold)

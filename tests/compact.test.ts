@@ -287,9 +287,9 @@ const FITTED = JSON.stringify({
 })
 
 // The threshold the question states at 500k with the author's figures, and
-// with FITTED's. With FITTED's but the author's G and OUT it would be 37.
-const AUTHORS = 'our cost model says to compact when `relevant_share < 31`'
-const FITTEDS = 'our cost model says to compact when `relevant_share < 35`'
+// with FITTED's. With FITTED's but the author's G and OUT it would be 44.
+const AUTHORS = 'our cost model says to compact when `relevant_share < 34`'
+const FITTEDS = 'our cost model says to compact when `relevant_share < 42`'
 
 test('a finished turn compacts with no instructions and no /compact row', async ($, on) => {
   const { begin, forks, compactions, commands, logs, turn } = engine(on)
@@ -328,7 +328,7 @@ test('each verdict and compaction is logged outside the transcript, with what it
     tokens: 500_000,
     compacts_at: 967_000,
     figures: expect.objectContaining({ FLOOR: 250_000, K: 138_730 }),
-    share_threshold: 31,
+    share_threshold: 34,
     lean: 0,
     usage: { ...USAGE, cache_read_input_tokens: 500_000 },
     missed: false,
@@ -553,9 +553,9 @@ test('a compaction that fails is logged with its error', async ($, on) => {
   )
 })
 
-// The threshold at each size is the one the evals asked with: at 604,049
-// tokens, the size of the case leaf-scroll-fix-merged, it is draft B's 33. At
-// 250k compacting never pays, whatever the share.
+// At 604,049 tokens, the size of the case leaf-scroll-fix-merged, the
+// question says to compact below 38. At 250k compacting never pays, whatever
+// the share.
 test('the question states the cost model’s threshold at the context it asks about', async ($, on) => {
   const { begin, forks, turn, resize } = engine(on, { verdict: KEEP })
   await begin($)
@@ -569,7 +569,7 @@ test('the question states the cost model’s threshold at the context it asks ab
   expect(forks[0]).toContain('Your turn just ended, with 500k tokens of context.')
   expect(forks[0]).toContain(AUTHORS)
   expect(forks[1]).toContain(
-    'At 604k, for a session that is average apart from these two estimates, our cost model says to compact when `relevant_share < 33` and mistake_likely is false, and to keep otherwise.',
+    'At 604k, for a session that is average apart from these two estimates, our cost model says to compact when `relevant_share < 38` and mistake_likely is false, and to keep otherwise.',
   )
   expect(forks[2]).toContain('our cost model says to compact when `relevant_share < 0`')
 })
@@ -583,23 +583,23 @@ test('the question states the threshold the report’s figures give', async ($, 
   expect(forks[0]).toContain(FITTEDS)
 })
 
-// The threshold at 300k at each lean, with the author's figures. A lean counts
+// The threshold at 350k at each lean, with the author's figures. A lean counts
 // each compaction at 2^-lean of its cost, so a positive one compacts on more
 // of the context, and an unset one (Claude Code's "") counts it at its whole
 // cost. A lean past 20 either way counts as 20: at -2000 a compaction would
 // cost more than a number holds, and compacting would seem to pay at any share.
 for (const [lean, threshold] of [
-  [1, 19],
-  [0.5, 13],
+  [1, 31],
+  [0.5, 23],
   [-1, 0],
   [-2000, 0],
-  ['', 8],
+  ['', 14],
 ] as const) {
   test(
-    `${lean === '' ? 'an unset lean' : `a lean of ${lean}`} has the question at 300k compact below ${threshold}`,
+    `${lean === '' ? 'an unset lean' : `a lean of ${lean}`} has the question at 350k compact below ${threshold}`,
     { options: { lean } },
     async ($, on) => {
-      const { begin, forks, turn } = engine(on, { verdict: KEEP, tokens: 300_000 })
+      const { begin, forks, turn } = engine(on, { verdict: KEEP, tokens: 350_000 })
       await begin($)
 
       await turn($, 't1')
@@ -674,7 +674,7 @@ test('each figure the file lacks, or holds where the threshold can’t use it, s
   // P above the author's K; the summary as text; a token held for more than
   // a cache write; a negative count of a request's output tokens; the growth
   // per request kept, which alone moves the author's threshold at 500k from
-  // 31 to 24.
+  // 34 to 23.
   const saved = JSON.stringify({
     K: 250_000,
     P: 150_000,
@@ -689,7 +689,7 @@ test('each figure the file lacks, or holds where the threshold can’t use it, s
   await turn($, 't1')
 
   expect(forks[0]).toContain(
-    'our cost model says to compact when `relevant_share < 24`',
+    'our cost model says to compact when `relevant_share < 23`',
   )
 })
 

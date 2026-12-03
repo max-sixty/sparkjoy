@@ -255,7 +255,7 @@ ahead: whether compacting now would likely lead to a mistake, such as a wrong
 edit or a lost decision, and what share of the context the work might draw on.
 It states the share below which the [cost
 model](docs/cost-model.md#the-share-at-a-turn-end) says compacting pays at the
-current context size, from 8% at 300k to 34% from 700k, and says to compact
+current context size, from 14% at 350k to 41% past 800k, and says to compact
 below it only where no mistake is likely. Just before an idle session's cache
 expires, the prompt says instead that keeping means writing the whole context
 to the cache again, and tells the model to compact even in the middle of a
@@ -282,7 +282,7 @@ The system prompt and tools stay cached. On top of the summary, Claude Code relo
 - **mistake_likely**: whether, compacted now, the work is likely to make a substantive mistake because the summary dropped something it needed: a wrong edit or result, a missed decision or constraint, or heading in the wrong direction, beyond simply re-reading a file or checking git. The more complicated the work, the more the summary loses: exact output, what was tried and failed, what the user objected to and why, a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. So it is more often true midway through complicated work, and less often when the work is near its end or has just reached a clean break.
 - **relevant_share**: the percentage of this context that might possibly be helpful for the work ahead: the instructions, files, output and conversation it could draw on. After compacting, later requests stop reading the parts of this context that the work ahead won't use, but whatever it does use, such as files, skills or what was said earlier in the transcript, has to be read back once and written to the cache again. Generally models underweigh the chance of context being helpful, so lean toward counting it as helpful if there's a foreseeable case where it could be.
 
-At 500k, for a session that is average apart from these two estimates, our cost model says to compact when `relevant_share < 31` and mistake_likely is false, and to keep otherwise.
+At 500k, for a session that is average apart from these two estimates, our cost model says to compact when `relevant_share < 34` and mistake_likely is false, and to keep otherwise.
 
 Here are some other qualitative factors to weigh, which could cause you to deviate from that threshold:
 
@@ -1132,16 +1132,16 @@ compaction. For my sessions:
 
 | Context | Compact below |
 | ------- | ------------- |
-| 300k    | 8%            |
-| 350k    | 20%           |
+| 300k    | 0%            |
+| 350k    | 14%           |
 | 400k    | 25%           |
-| 479k    | 30%           |
-| 550k    | 32%           |
-| 600k    | 33%           |
-| 700k    | 34%           |
-| 853k    | 34%           |
+| 479k    | 33%           |
+| 550k    | 37%           |
+| 600k    | 38%           |
+| 700k    | 40%           |
+| 853k    | 41%           |
 
-Below about 280k, compacting doesn't pay even where the work needs none of the
+Below about 317k, compacting doesn't pay even where the work needs none of the
 context: a later compaction, nearer the most efficient threshold of 380k, costs
 less per unit of work after reading back more.
 
@@ -1152,7 +1152,7 @@ mean, s̄, over τ tokens of new context, so a compaction at a later X reads bac
 $`\displaystyle R(X) = \left[\bar s + (s - \bar s)\,e^{-(X - x)/\tau}\right](X - K)`$
 
 of its context, the context added since x included. s̄ is 26%, the mean share
-Claude estimated across the evals' turn ends, and τ is 100k tokens, a guess that
+Claude estimated across the evals' turn ends, and τ is 200k tokens, a guess that
 nothing measures yet. A longer τ keeps the current share for longer, which
 raises T(x) past about 400k and lowers it below. With J(X; k) the cost per unit
 of effectiveness of a cycle that restarts at k and compacts at X, the read-back
@@ -1243,7 +1243,7 @@ minutes from 175k raises that to 20.2%.
 | o, price of an output token                         | 100 cached reads            | List price.                                                                                                                                                                                                                                                                                                                                                                                                  |
 | β, context-effectiveness exponent                   | 0.5                         | Assumed, since no session measures it: a request at 250k is half as effective as one at 1M.                                                                                                                                                                                                                                                                                                                  |
 | s̄, mean share the work after a turn end needs       | 26%                         | The mean relevant_share Claude gave across 65 eval runs at 13 turn ends from my sessions, each labelled compact or keep from what the session did next, in the evals.                                                                                                                                                                                                                                        |
-| τ, drift of the share a later compaction reads back | 100k tokens                 | Assumed, since nothing measures it yet.                                                                                                                                                                                                                                                                                                                                                                      |
+| τ, drift of the share a later compaction reads back | 200k tokens                 | Assumed, since nothing measures it yet.                                                                                                                                                                                                                                                                                                                                                                      |
 | c₀, fixed cost of a request                         | 131k cached reads (\$0.026) | Derived.                                                                                                                                                                                                                                                                                                                                                                                                     |
 | F₀, fixed cost of a compaction                      | 4.75M cached reads (\$0.95) | Derived.                                                                                                                                                                                                                                                                                                                                                                                                     |
 
