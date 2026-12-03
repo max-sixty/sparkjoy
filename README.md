@@ -69,8 +69,8 @@ instead.
     out across accounts. `/config` shows it as Auto-compact window.
 
 [^owns]:
-    Except on Team and Enterprise plans, where Claude Code doesn't let plugins
-    stop its compactions ([Install](#install)).
+    On Team and Enterprise plans, Claude Code doesn't let plugins stop its
+    compactions, so run `/autocompact 1M` too ([Install](#install)).
 
 ## Install
 
@@ -93,9 +93,9 @@ While sparkjoy is on, it owns compaction in the main conversation: Claude Code
 no longer compacts it at 370k, and compacts it only near the full window, if the
 work never reaches a turn end where sparkjoy does. A window you set yourself
 with `/autocompact` still applies. On Team and Enterprise plans, Claude Code
-doesn't let plugins stop its compactions, so it still compacts at about 370k;
-sparkjoy still asks at each turn end from 250k, and can compact there first
-([Limits](#limits)). `/sparkjoy off`
+doesn't let plugins stop its compactions, so it still compacts at about 370k
+unless you set the window yourself: `/autocompact 1M` gives sparkjoy the full
+window there too ([Limits](#limits)). `/sparkjoy off`
 hands compaction back to Claude Code. Subagents keep Claude Code's own
 compaction ([FAQ](#faq)).
 
@@ -456,7 +456,8 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   the context limit is reached, run `/compact`.
 - On organization accounts such as Team and Enterprise plans, and on some
   machines with managed settings, Claude Code doesn't let plugins hold off its
-  compaction, so it compacts as it would without sparkjoy.
+  compaction, so it compacts as it would without sparkjoy: at about 370k, unless
+  `/autocompact` sets a larger window.
 - I run sparkjoy without `/autocompact`. If you enable it, keep its threshold
   above sparkjoy's turn-end floor; at or below the floor, Claude Code compacts
   mid-turn whenever the context hits that limit, so the context is always below
