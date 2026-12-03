@@ -21,10 +21,6 @@ Code now compacts once the context passes about 370k tokens, almost always while
 Claude is still working[^window]. Against that default, sparkjoy gets [23% more
 work done per dollar](#work-per-dollar), though _per request_ it costs 8% more.
 
-Without sparkjoy, you either run `/compact` yourself and wait, or let Claude
-Code compact at a fixed size or when idle, whether or not the context is still
-useful.
-
 |                     | When it compacts                                                              |
 | ------------------- | ----------------------------------------------------------------------------- |
 | `/compact`          | when you run it                                                               |
