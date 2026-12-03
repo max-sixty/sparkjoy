@@ -113,7 +113,7 @@ from 367k (400K default, Claude Code 2.1.334), and compact idle sessions from
 200k where idle compaction is active[^idle]. If smaller contexts reduce request
 effectiveness, the gain in work per dollar is smaller than the dollar saving. At
 β = 0.5, sparkjoy got 13% more work per dollar than the full window as the
-sessions ran ([Cost and context](#cost-and-context)), against 17% at the left of
+sessions ran ([Cost and context](#cost-and-context)), against 16% at the left of
 the chart above, where it compacts after any request.
 
 Resampling sessions as they ran gives 90% intervals of 28% to 32% saved against
