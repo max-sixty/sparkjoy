@@ -171,8 +171,8 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
 <summary>Sample report</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-dark/1c7b750cd3af.png">
-  <img alt="A sparkjoy report for 18 November to 2 December, under the sparkjoy logo: saved $7,326, 33% of what the sessions would have cost keeping the full window without its compactions, and cost $682 (5%) more than at Claude Code's 400K default; 1,685 verdicts, 1,199 compacted and 446 kept; the floors that cost least for these sessions; then a table of sessions, each with its context per request with and without sparkjoy's compactions, its verdicts and its cost." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-light/0f00fa2edf11.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-dark/0a2669438e57.png">
+  <img alt="A sparkjoy report for 18 November to 2 December, under the sparkjoy logo: saved $7,283, 33% of what the sessions would have cost keeping the full window without its compactions, and cost $678 (5%) more than at Claude Code's 400K default; 1,686 verdicts, 1,195 compacted and 451 kept; the floors that cost least for these sessions; then a table of sessions, each with its context per request with and without sparkjoy's compactions, its verdicts and its cost." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-light/3dbc7ed1f607.png">
 </picture>
 
 </details>

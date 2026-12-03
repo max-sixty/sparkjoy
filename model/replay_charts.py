@@ -2,10 +2,10 @@
 quotes from them, which docs.py writes to docs/figures.json's `replay` section.
 
 The replay is docs.py's `windows`: it prices each session as it ran three times from its logged
-requests, at fit.MODEL's list prices: "with" sparkjoy's compactions where they happened and its
-questions, and without them at Claude Code's full window, near fit.AUTO, and at its 400K default,
-after any request from fit.DEFAULT. In each, in a session someone had open, Claude Code also compacts
-an idle context from fit.CC_IDLE. The charts:
+requests, at fit.MODEL's list prices: "with" sparkjoy's compactions and Claude Code's where they
+happened and sparkjoy's questions, and without sparkjoy's compactions at Claude Code's full window,
+near fit.AUTO, and at its 400K default, after any request from fit.DEFAULT. Without them, in a
+session someone had open, Claude Code also compacts an idle context from fit.CC_IDLE. The charts:
 
   session.svg   one session's context per request with sparkjoy, against the full window above and
                 the 400K default below, with Claude Code's compactions in the middle of a turn marked
@@ -170,7 +170,9 @@ def draw(out, S, runs, session):
         base: runs[base][i].trace for base, _ in BASELINES
     }
     # The requests after which Claude Code compacted, and those in the middle of a turn.
-    made = {base: np.flatnonzero(runs[base][i].compacted > 0) - 1 for base, _ in BASELINES}
+    made = {
+        base: np.flatnonzero(runs[base][i].compacted > 0) - 1 for base, _ in BASELINES
+    }
     cuts = {base: np.flatnonzero(during[base][i]) - 1 for base, _ in BASELINES}
     asked = [v for v in one.verdicts if v.kind in ("compacted", "kept")]
     checks = [

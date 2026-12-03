@@ -221,9 +221,9 @@ def test_counts_verdicts_and_returns(tmp_path):
     summary, page = report(tmp_path, session_with_compactions())
     # The page opens on the same paragraphs, with the counts of each kind of verdict after the first.
     assert summary == [
-        "Cost $5.32 more, 89% more than these sessions would have cost keeping the full window "
+        "Cost $5.35 more, 90% more than these sessions would have cost keeping the full window "
         "without sparkjoy's compactions. Against Claude Code's 400K default, which compacts after "
-        "any request from 367k, these sessions cost $3.76 (50%) more with sparkjoy's compactions.",
+        "any request from 367k, these sessions cost $3.79 (50%) more with sparkjoy's compactions.",
         "7 verdicts in 1 of 1 sessions: 3 compacted, 1 would compact, 1 kept, 0 unreadable, "
         "1 no verdict, 0 dropped, 1 failed; 2 missed the prompt cache, 0 while another session lost "
         "its cache too",
@@ -239,7 +239,7 @@ def test_counts_verdicts_and_returns(tmp_path):
         "been compacted in between (1 by /compact, 1 by sparkjoy). The other 1 wrote 230k tokens to "
         "the cache again, for $1.84.",
     ]
-    assert '<p class="lead"><b>Cost $5.32 more</b>, 89% more' in page
+    assert '<p class="lead"><b>Cost $5.35 more</b>, 90% more' in page
     assert '<span class="mark would-compact"' in page
     assert "Fix the parser" in page
     assert "hooks.json" not in page
@@ -304,7 +304,7 @@ def test_a_compaction_after_the_last_request_ends_its_session_and_costs_its_summ
         ],
     )
     assert summary[0].startswith(
-        "Cost $5.41 more, 91% more than these sessions would have cost keeping the full window "
+        "Cost $5.45 more, 92% more than these sessions would have cost keeping the full window "
         "without sparkjoy's compactions."
     )
     assert (
@@ -436,7 +436,9 @@ def test_keeps_claude_codes_own_compactions_where_they_ran(tmp_path):
             [
                 prompt("10:00:00Z", "fix the parser"),
                 request("10:00:10Z", 290_000, 10_000),
-                line("10:00:20Z", "sparkjoy: Compacting at 300k tokens: the fix landed"),
+                line(
+                    "10:00:20Z", "sparkjoy: Compacting at 300k tokens: the fix landed"
+                ),
                 boundary("10:00:59Z"),
                 compact_summary("10:00:59Z"),
                 prompt("10:02:00Z", "next, the lexer"),
@@ -447,9 +449,71 @@ def test_keeps_claude_codes_own_compactions_where_they_ran(tmp_path):
                 request("10:04:10Z", 30_000, 40_000),
             ],
         )
-        return re.search(r"these sessions cost (\$[\d,.]+) as they ran", " ".join(summary))[1]
+        return re.search(
+            r"these sessions cost (\$[\d,.]+) as they ran", " ".join(summary)
+        )[1]
 
     assert ran("auto", 370_000) == ran("manual")
+
+
+def compacted_then(*entries):
+    """A session sparkjoy compacted at 300k, then `entries`."""
+    return [
+        prompt("10:00:00Z", "fix the parser"),
+        request("10:00:10Z", 290_000, 10_000),
+        line("10:00:20Z", "sparkjoy: Compacting at 300k tokens: the fix landed"),
+        boundary("10:00:59Z"),
+        compact_summary("10:00:59Z"),
+        *entries,
+    ]
+
+
+def test_adds_no_compaction_the_log_lacks_to_the_session_as_it_ran(tmp_path):
+    """After its compaction, sparkjoy held Claude Code's off until 967k, so the session ran on past
+    965k, from which Claude Code compacts without sparkjoy, and ended at 976k. The replay as it ran
+    keeps the 966k context to the end, and prices each request at the context the log gives it."""
+    summary, _ = report(
+        tmp_path,
+        compacted_then(
+            prompt("10:02:00Z", "next, the lexer"),
+            request("10:02:10Z", 30_000, 200_000, text=""),
+            request("10:03:10Z", 230_000, 400_000, text=""),
+            request("10:04:10Z", 630_000, 336_000, text=""),
+            request("10:05:10Z", 966_000, 10_000),
+        ),
+    )
+    assert "these sessions cost $9.85 as they ran" in " ".join(summary)
+
+
+def test_models_no_idle_compaction_in_the_session_as_it_ran(tmp_path):
+    """An open session sat idle for 70 minutes at 450k on a one-hour cache, and Claude Code logged
+    no compaction, as where sparkjoy's idle question holds Claude Code's off. The replay as it ran
+    follows the log whether or not the session was open; only the replays without sparkjoy model
+    Claude Code compacting an open session's idle context."""
+
+    def ran(kind):
+        tmp = tmp_path / kind
+        tmp.mkdir()
+        summary, _ = report(
+            tmp,
+            [
+                {**e, "sessionKind": kind}
+                for e in compacted_then(
+                    prompt("10:02:00Z", "next, the lexer"),
+                    request("10:02:10Z", 30_000, 420_000),
+                    prompt("11:12:00Z", "and the tests"),
+                    request("11:12:10Z", 450_000, 10_000),
+                )
+            ],
+        )
+        return re.search(
+            r"these sessions cost (\$[\d,.]+) as they ran.*they would have cost (\$[\d,.]+)",
+            " ".join(summary),
+        ).groups()
+
+    (open_ran, open_without), (bg_ran, bg_without) = ran("interactive"), ran("bg")
+    assert open_ran == bg_ran
+    assert open_without != bg_without
 
 
 def test_a_first_run_leads_with_what_the_fitted_floors_would_have_saved(tmp_path):

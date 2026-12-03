@@ -304,8 +304,9 @@ WINDOWS = ("full_window", "default", "sparkjoy")
 
 def windows(S, p, draws):
     """The README's Cost saving: what the sessions cost at Claude Code's full window, at its 400K
-    default, and with sparkjoy's compactions as they ran, its questions included, with each session as
-    it ran and as if every session were in the background or open. Against each window: sparkjoy's
+    default, and with sparkjoy's compactions as they ran, its questions included. Each window's replay
+    takes each session as it ran, and then as if every session were in the background or open, which
+    changes only whether Claude Code compacts its idle context. Against each window: sparkjoy's
     saving, with its 90% interval over the sessions resampled, and how much each of the quarter of
     sessions that cost most with sparkjoy saved; how much more work per dollar sparkjoy gets at β = 0
     and the base case; and the share Δu of its context a mid-turn compaction must lose beyond one at a
@@ -327,7 +328,11 @@ def windows(S, p, draws):
             read = fit.prices(fit.MODEL, s.ttl).read
             checks, ran, (full, default) = fit.as_run(s, p, opened, fit.MODEL)
             questions.append(checks)
-            for arm, run in (("full_window", full), ("default", default), ("sparkjoy", ran)):
+            for arm, run in (
+                ("full_window", full),
+                ("default", default),
+                ("sparkjoy", ran),
+            ):
                 during = fit.mid_turn(s, run.compacted > 0)
                 rows[arm].append(
                     [

@@ -638,7 +638,7 @@ def spans(records):
 
 
 # The origins of the compactions each replayed arm decides for itself (POLICY); the rest, "user"
-# and "other", every arm keeps (USER).
+# and "other", every arm keeps (USER), and the replay as the session ran keeps all (`as_logged`).
 DECIDED = ("sparkjoy", "auto", "idle")
 
 
@@ -1079,7 +1079,7 @@ def question(size, c, read=None):
 # and only the compactions move.
 
 
-def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None):
+def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO):
     """One session's cost under a policy, with the context each request then carried, what each
     request cost, a compaction before it included, and the context each compaction the policy or
     Claude Code made before a request compacted (0 where none did), from which a caller prices
@@ -1092,7 +1092,8 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None):
     turn end and in an idle session (None for no idle floor), each request's cost also counts the
     `question` sparkjoy asks after it: at a turn end from the first floor, and once the session has
     sat idle, from the second, unless the turn end compacted. An idle question that keeps the
-    context keeps its cache alive for `ttl` more."""
+    context keeps its cache alive for `ttl` more. Claude Code compacts on its own before sending
+    any request whose context reaches `auto`."""
     K, P = p.K, p.P
     threshold = np.broadcast_to(threshold, len(s.size))
     idle = None if idle is None else np.broadcast_to(idle, len(s.size))
@@ -1147,7 +1148,7 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None):
             else:
                 ctx += grew
                 written = ctx - P if cold else grew
-            if ctx >= AUTO:
+            if ctx >= auto:
                 # Claude Code compacts before sending, so after a lapse its summary reads uncached input.
                 cost += (P + c.input * (ctx - P) if cold else ctx) + c.output * p.N
                 compacted[j] += ctx
@@ -1247,27 +1248,22 @@ def check(v, c):
     return question(size, c, read)
 
 
-# The compactions a replay of a session as it ran keeps where the log has them, as the user's and
-# the rest's (USER): sparkjoy's, and Claude Code's on reaching its threshold, wherever sparkjoy held
-# those off or didn't. Claude Code's idle compactions every arm models alike (`as_run`).
-LOGGED = ("sparkjoy", "auto")
-
-
 def as_logged(s):
-    """The session as it ran, with the LOGGED compactions kept where the log has them, as compactions
-    the user typed, and the threshold `replay` takes to keep them: one after the session's last
-    request has no request after it to mark, so a threshold of 0 after that request stands in for it,
-    and the replay prices its summary."""
+    """The session as it ran, with the compactions sparkjoy and Claude Code made (DECIDED) kept where
+    the log has them, wherever sparkjoy held Claude Code's off or didn't, as compactions the user
+    typed, and the threshold `replay` takes to keep them: one after the session's last request has
+    no request after it to mark, so a threshold of 0 after that request stands in for it, and the
+    replay prices its summary."""
     last = np.full(len(s.size), np.inf)
-    if any(by in LOGGED and t > s.t[-1] for t, by, _ in s.compactions):
+    if any(by in DECIDED and t > s.t[-1] for t, by, _ in s.compactions):
         last[-1] = 0
-    return replace(s, kind=np.where(np.isin(s.made, LOGGED), USER, s.kind)), last
+    return replace(s, kind=np.where(np.isin(s.made, DECIDED), USER, s.kind)), last
 
 
 def claude_code(window):
     """`replay`'s threshold and `every` for Claude Code compacting on its own at `window`: after any
     request from it, where it is short of the full window, as its 400K default does, and otherwise near
-    AUTO, which every replay does."""
+    AUTO, where `replay` compacts by default."""
     return (window, True) if window < AUTO else (np.inf, False)
 
 
@@ -1288,12 +1284,13 @@ class Run:
 
 
 def as_run(s, p, opened=None, model=None, windows=(AUTO, DEFAULT)):
-    """The session replayed as it ran, with sparkjoy's compactions and its questions (`as_logged`), and
-    then without them, with Claude Code compacting on its own at each of `windows` (`claude_code`), at
-    the list prices of its model, or of `model`. In every arm, on a one-hour cache in a session
-    someone has open, Claude Code compacts an idle context from CC_IDLE; `opened` says whether the
-    session was open, and by default it is where it ran in the foreground. Returns the questions'
-    cost in dollars, the Run as it ran, its questions included, and a Run for each of `windows`."""
+    """The session replayed as it ran, with its compactions where the log has them and sparkjoy's
+    questions (`as_logged`), and then without sparkjoy's compactions, with Claude Code compacting on
+    its own at each of `windows` (`claude_code`), at the list prices of its model, or of `model`.
+    Without sparkjoy, on a one-hour cache in a session someone has open, Claude Code also compacts an
+    idle context from CC_IDLE; `opened` says whether the session was open, and by default it is
+    where it ran in the foreground. Returns the questions' cost in dollars, the Run as it ran, its
+    questions included, and a Run for each of `windows`."""
     model = model or s.model
     priced = model in PRICES
     c = prices(model if priced else "claude-opus-5-5", s.ttl)
@@ -1302,9 +1299,10 @@ def as_run(s, p, opened=None, model=None, windows=(AUTO, DEFAULT)):
     idle = CC_IDLE if opened and s.ttl == 3600 else None
     checks = sum(check(v, c) for v in s.verdicts if v.tokens)
     logged, last = as_logged(s)
-    cost, trace, _, compacted = replay(logged, p, c, last, s.ttl, idle=idle)
-    # Claude Code's compactions the replay keeps, each of the context the request before it carried.
-    compacted = compacted + np.where(s.made == "auto", np.append(0, trace[:-1]), 0)
+    # The log holds every compaction Claude Code made, so the replay as it ran makes none of its own.
+    cost, trace, _, _ = replay(logged, p, c, last, s.ttl, auto=np.inf)
+    # Claude Code's compactions, each of the context the request before it carried.
+    compacted = np.where(np.isin(s.made, ("auto", "idle")), np.append(0, trace[:-1]), 0)
     ran = Run(usd(cost + checks), trace, compacted)
     without = []
     for window in windows:

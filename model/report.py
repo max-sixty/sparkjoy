@@ -964,7 +964,9 @@ def main():
         if replays and any(s.model in fit.PRICES for s in compacted)
         else None
     )
-    unpriced = Counter(model_name(s.model) for s in compacted if s.model not in fit.PRICES)
+    unpriced = Counter(
+        model_name(s.model) for s in compacted if s.model not in fit.PRICES
+    )
     rows = returns(S)
     missed = misses(found, verdicts)
     opening = summary(
