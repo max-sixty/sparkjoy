@@ -265,13 +265,77 @@ describe('pi/shared', () => {
       contextWindow: 272_000,
       maxTokens: 128_000,
     }
-    const figs = modelFigures(luna, 20_000)
+    // A turn end at `tokens` whose last request read `read` tokens from the
+    // cache and wrote 1,000 to it, `hour` of them for an hour.
+    const turn = (tokens: number, hour = 0, read = tokens - 1_000) => ({
+      tokens,
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: read,
+        cacheWrite: 1_000,
+        cacheWrite1h: hour,
+        totalTokens: read + 1_000,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+    })
+    const figs = modelFigures(luna, 20_000, turn(150_000))
     expect(figs.FLOOR).toBe(68_000)
     expect(figs.IDLE_FLOOR).toBe(47_600)
+    expect(figs.INPUT).toBeCloseTo(10)
     expect(figs.WRITE).toBeCloseTo(12.5)
     expect(figs.OUTPUT).toBeCloseTo(50)
     expect(figs.K).toBeLessThan(figs.FLOOR)
     expect(figs.P).toBeLessThan(figs.K)
+
+    // pi-ai's own prices: a one-hour write at twice the input price, and the
+    // tier for the request's size.
+    const sonnet: Model<Api> = {
+      ...luna,
+      id: 'claude-sonnet-4-5',
+      api: 'anthropic-messages',
+      provider: 'anthropic',
+      cost: {
+        input: 3,
+        output: 15,
+        cacheRead: 0.3,
+        cacheWrite: 3.75,
+        tiers: [
+          {
+            inputTokensAbove: 200_000,
+            input: 6,
+            output: 22.5,
+            cacheRead: 0.6,
+            cacheWrite: 7.5,
+          },
+        ],
+      },
+      contextWindow: 1_000_000,
+    }
+    expect(modelFigures(sonnet, 20_000, turn(180_000, 1_000)).WRITE).toBeCloseTo(20)
+    expect(modelFigures(sonnet, 20_000, turn(180_000)).WRITE).toBeCloseTo(12.5)
+    // Half the writes for an hour: (3.75 + 6) / 2 / 0.3.
+    expect(modelFigures(sonnet, 20_000, turn(180_000, 500)).WRITE).toBeCloseTo(16.25)
+    expect(modelFigures(sonnet, 20_000, turn(300_000)).OUTPUT).toBeCloseTo(37.5)
+    // The tier is the one for the context the threshold is stated at, though
+    // the last request read below the tier's threshold.
+    expect(modelFigures(sonnet, 20_000, turn(201_000, 0, 198_000)).OUTPUT).toBeCloseTo(
+      37.5,
+    )
+
+    // A model that prices no cache read bills the whole context as input, so
+    // a read costs an input token, as a cache write does.
+    const uncached: Model<Api> = {
+      ...luna,
+      id: 'o3-pro',
+      cost: { input: 20, output: 80, cacheRead: 0, cacheWrite: 0 },
+    }
+    expect(modelFigures(uncached, 20_000, turn(180_000))).toMatchObject({
+      INPUT: 1,
+      WRITE: 1,
+      OUTPUT: 4,
+      READ: 1,
+    })
   })
 
   test('idleWaitMs detects Anthropic 1h/5m cache writes and falls back to model TTL', () => {
@@ -325,7 +389,7 @@ describe('pi/extension', () => {
         },
         // Judge call
         {
-          text: '{"next":"new task","needs_detail":false,"compact":true,"reason":"PR merged"}',
+          text: '{"next":"new task","mistake_likely":false,"relevant_share":10,"compact":true,"reason":"PR merged"}',
           usage: { input: 200, cacheRead: 300_000 },
         },
         // Compaction summary call
@@ -359,10 +423,12 @@ describe('pi/extension', () => {
       )
       const lastJudgeMsg = judgeCall.context.messages.at(-1)!
       expect(lastJudgeMsg.role).toBe('user')
-      // Pi's own compaction is off here.
+      // The question states the threshold, and leaves out what only Claude
+      // Code reloads after a compaction.
       expect(String(lastJudgeMsg.content)).toContain(
-        "Pi's automatic compaction is off, so once the context fills the window, the session stops until it is compacted.",
+        'our cost model says to compact when `relevant_share < ',
       )
+      expect(String(lastJudgeMsg.content)).not.toContain('reloads')
 
       // Compaction landed in session tree and verdict was logged outside LLM context
       const branch = ctx.sessionManager.getBranch()
@@ -373,6 +439,7 @@ describe('pi/extension', () => {
 
       const verdict = ctx.events.find(e => e.event === 'verdict')
       expect(verdict?.kind).toBe('Compacting')
+      expect(verdict?.share_threshold).toEqual(expect.any(Number))
       expect(verdict?.missed).toBe(false)
       expect(ctx.events.some(e => e.event === 'compaction' && e.phase === 'end')).toBe(
         true,
@@ -384,12 +451,19 @@ describe('pi/extension', () => {
       expect(files.length).toBe(1)
       const lines = readFileSync(join(logDir, files[0]!), 'utf8').trim().split('\n')
       expect(lines.length).toBe(3) // verdict + compaction start + compaction end
+      // The verdict's record keeps both estimates and the threshold the
+      // question stated; Pi's own compaction is off here, so it names none.
+      const logged = JSON.parse(lines[0]!)
+      expect(logged.answer).toMatchObject({ mistake_likely: false, relevant_share: 10 })
+      const stated = /relevant_share < (\d+)/.exec(String(lastJudgeMsg.content))![1]
+      expect(logged.share_threshold).toBe(Number(stated))
+      expect(logged.compacts_at).toBeUndefined()
     } finally {
       ctx.cleanup()
     }
   })
 
-  test('the question states where Pi compacts on its own: the window less what its settings reserve', async () => {
+  test('the verdict’s record states where Pi compacts on its own: the window less what its settings reserve', async () => {
     const ctx = await setupPi({
       sparkjoy: { settings: { mode: 'classify' } },
       reserveTokens: 50_000,
@@ -408,10 +482,8 @@ describe('pi/extension', () => {
       await ctx.session.prompt('Run work.')
       await ctx.clock.flush()
 
-      const judge = ctx.calls[1]!.context.messages.at(-1)!
-      expect(String(judge.content)).toContain(
-        'Pi compacts on its own at 950k, about 399 requests from now,',
-      )
+      const verdict = ctx.events.find(e => e.event === 'verdict')
+      expect(verdict?.compacts_at).toBe(950_000)
     } finally {
       ctx.cleanup()
     }

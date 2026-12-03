@@ -1,6 +1,6 @@
 ---
 name: report
-description: Shows a page of what sparkjoy did in the user's Claude Code sessions, with each verdict, what its compactions saved, and the thresholds fitted to them. Use for "sparkjoy report", "what has sparkjoy done", or "how much did compacting save".
+description: Shows a page of what sparkjoy did in the user's Claude Code sessions, with each verdict, the context it kept and what that cost, and the thresholds fitted to them. Use for "sparkjoy report", "what has sparkjoy done", or "how much did compacting save".
 user-invocable: false
 ---
 
@@ -15,9 +15,9 @@ SPARKJOY_DATA="${CLAUDE_PLUGIN_DATA}" uv run --script --locked "${CLAUDE_PLUGIN_
 ```
 
 With `--figures` it also saves the floors sparkjoy asks from and the figures its
-question states, such as the context after a compaction and the requests in a
-turn, fitted to the same sessions, to `figures.json` in sparkjoy's data folder,
-where it also reads sparkjoy's log. From the next turn end, the plugin uses them
+question's threshold takes, such as the context after a compaction and the
+tokens a request adds, fitted to the same sessions, to `figures.json` in
+sparkjoy's data folder, where it also reads sparkjoy's log. From the next turn end, the plugin uses them
 in place of its defaults, except for a floor the user set in sparkjoy's
 settings.
 
@@ -32,9 +32,11 @@ every transcript modified in the window at low priority, which takes about half
 a minute for two weeks of heavy use, and longer for a longer window.
 
 Reply with the summary it printed and the page's path. Both open on the
-result: what sparkjoy's compactions saved; or, where it made none, such as on
-a first run, what compacting from the floors fitted to the same sessions would
-have saved; or why it had nothing to do. The page then shows:
+result: the context the sessions kept past where Claude Code's 400K default
+compacts, and what they cost against that default and against keeping the full
+window; or, where sparkjoy made no compaction, such as on a first run, what
+compacting from the floors fitted to the same sessions would have saved; or why
+it had nothing to do. The page then shows:
 
 - **Sessions**: for each session where sparkjoy gave a verdict, its context per
   request with and without sparkjoy's compactions, and the cost of each.
@@ -62,7 +64,11 @@ have saved; or why it had nothing to do. The page then shows:
 
 The savings come from replaying each session's logged requests with sparkjoy's
 compactions where it made them and without them, at list prices for the
-session's model, so they are estimates; on a subscription the same tokens count
-against usage limits rather than a bill. The page leaves out sessions that
-Claude Code compacted before 200k, as it does in a 200k context window, since
-sparkjoy acts only in sessions with a 1M window, and says so.
+session's model, so they are estimates. As the sessions ran, Claude Code's own
+compactions stay where they ran. Without sparkjoy's, Claude Code compacts on its
+own near the full 1M window, which the headline compares against, and after any
+request from about 367k at its 400K default, which the line after it compares
+against. On a subscription the same
+tokens count against usage limits rather than a bill. The page leaves out
+sessions that Claude Code compacted before 200k, as it does in a 200k context
+window, since sparkjoy acts only in sessions with a 1M window, and says so.
