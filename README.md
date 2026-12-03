@@ -18,18 +18,19 @@
 sparkjoy is a Claude Code plugin that lets Claude decide when to compact,
 keeping the full 1M window available for work that needs it. Since December 1,
 2026, Claude Code defaults to compacting once the context passes about 370k
-tokens, almost always while Claude is still working[^window]. Against that default, sparkjoy gets [23% more
-work done per dollar](#work-per-dollar), though _per request_ it costs 8% more.
+tokens, almost always while Claude is still working[^window]. Against that
+default, sparkjoy gets [23% more work done per dollar](#work-per-dollar), though
+_per request_ it costs 8% more.
 
 The ways a Claude Code session gets compacted, with and without sparkjoy:
 
-|                     | When it compacts                                                              |
-| ------------------- | ----------------------------------------------------------------------------- |
-| `/compact`          | when you run it                                                               |
-| Claude Code         | at ~370k tokens (~965k with `/autocompact 1M`), usually mid-turn              |
-| Claude Code (idle)  | from 200k, just before the 1-hour cache expires[^idle]                        |
-| **sparkjoy**        | at a turn end from 250k, if the model says to (Claude Code fallback at ~965k) |
-| **sparkjoy** (idle) | from 175k, just before the cache expires, if the model says to                |
+|                     | When it compacts                                                 |
+| ------------------- | ---------------------------------------------------------------- |
+| `/compact`          | when you run it                                                  |
+| Claude Code         | at ~370k tokens (~965k with `/autocompact 1M`), usually mid-turn |
+| Claude Code (idle)  | from 200k, just before the 1-hour cache expires[^idle]           |
+| **sparkjoy**        | at a turn end from 250k, if the model says to                    |
+| **sparkjoy** (idle) | from 175k, just before the cache expires, if the model says to   |
 
 Context size over a session with sparkjoy, compared
 with what the same requests would have carried under Claude Code's 400K default
