@@ -29,9 +29,6 @@ BASELINES = (
 )
 # The session chart shows the session's first third, at a scale where the three lines part clearly.
 SHOWN = 1 / 3
-# The replays of the work chart, as docs.py's `mixed_work` names them: in the background (agent view),
-# where Claude Code compacts no idle session, and open, as in a terminal, where it does.
-REPLAYS = ("background", "open")
 
 
 def marker(color, t, compacted):
@@ -143,19 +140,20 @@ def session_chart(traces, checks, made, total, t, path):
 
 
 def work_chart(against, t, path):
-    """The work the sessions get done against what they cost, each a share of the full window's, from
-    `against`, by replay of REPLAYS, each arm's {"cost", "work"}: a point for each replay, filled for
-    agent view and hollow for a terminal. The full window sits at the corner both replays share, and a
-    point above the diagonal through it gets more work per dollar."""
-    fig, ax = plt.subplots(figsize=(9, 4.6))
+    """The work the sessions get done against what they cost in agent view, each a share of the full
+    window's, from `against`, each arm's {"cost", "work"}, on square axes so that the two shares
+    read alike. The full window sits at the corner, and a point above the diagonal through it gets
+    more work per dollar. Each arm's label gives its work per dollar against Claude Code's windows."""
+    fig, ax = plt.subplots(figsize=(6.4, 6.4))
     charts.style(ax, t)
     ax.grid(axis="x", color=t["grid"], lw=0.8)
-    lo, hi = 0.5, 1.05
-    ax.plot([lo, hi], [lo, hi], color=t["muted"], lw=1, zorder=1)
+    lo, hi = 0.5, 1.0
+    ax.set_aspect("equal")
+    ax.plot([lo, hi], [lo, hi], color=t["grid"], lw=1, zorder=1)
     # Named along the diagonal, just under it.
     ax.text(
-        0.9,
-        0.9,
+        0.93,
+        0.93,
         "same work per dollar as the full window",
         rotation=45,
         rotation_mode="anchor",
@@ -165,50 +163,69 @@ def work_chart(against, t, path):
         fontsize=9,
         color=t["muted"],
     )
+    # From the diagonal and square to it, toward more work for less cost, named at its head.
+    tail, head = (0.605, 0.615), (0.56, 0.66)
+    ax.annotate(
+        "",
+        xy=head,
+        xytext=tail,
+        arrowprops={
+            "arrowstyle": "-|>,head_width=0.3",
+            "color": t["muted"],
+            "lw": 1.2,
+            "shrinkA": 0,
+            "shrinkB": 0,
+        },
+    )
+    ax.annotate(
+        "more efficient",
+        head,
+        xytext=(0, 4),
+        textcoords="offset points",
+        ha="center",
+        va="bottom",
+        fontsize=10,
+        color=t["muted"],
+    )
+    per_dollar = {key: v["work"] / v["cost"] for key, v in against.items()}
+
+    def versus(key, base):
+        """How much more or less work per dollar `key` gets than `base`, as "20% more"."""
+        x = per_dollar[key] / per_dollar[base] - 1
+        return f"{abs(x):.0%} " + ("more" if x > 0 else "less")
+
     arms = (
         ("default", "400K default", t["default"]),
         ("judgment", PLUGIN, t["with"]),
         ("full_window", "Full 1M window", t["full_window"]),
     )
-    # Work per dollar, each a share of the full window's, by arm and replay.
-    per_dollar = {
-        key: [against[w][key]["work"] / against[w][key]["cost"] for w in REPLAYS]
-        for key, _, _ in arms
-    }
-
-    def span(key, base):
-        """How much more or less work per dollar `key` gets than `base` in each replay, the nearer
-        to even first, as "5% to 14% more"."""
-        v = sorted(
-            (a / b - 1 for a, b in zip(per_dollar[key], per_dollar[base], strict=True)),
-            key=abs,
-        )
-        return " to ".join(f"{abs(x):.0%}" for x in v) + (
-            " more" if v[0] > 0 else " less"
-        )
-
     against_arms = {
         "default": [
-            f"{span('default', 'full_window')} work per dollar",
+            f"{versus('default', 'full_window')} work per dollar",
             "than the full window",
         ],
         "judgment": [
-            f"{span('judgment', 'default')} work per dollar",
+            f"{versus('judgment', 'default')} work per dollar",
             "than the 400K default, and",
-            f"{span('judgment', 'full_window')} than the full window",
+            f"{versus('judgment', 'full_window')} than the full window",
         ],
     }
     for key, name, color in arms:
-        xs = [against[w][key]["cost"] for w in REPLAYS]
-        ys = [against[w][key]["work"] for w in REPLAYS]
-        # Agent view's point last, so it covers a terminal's where the two coincide, as the full
-        # window's do.
-        for x, y, filled in zip(xs[::-1], ys[::-1], (False, True), strict=True):
-            ax.plot([x], [y], zorder=3, clip_on=False, **point(color, t, filled))
-        # The name and the work per dollar against Claude Code's windows, on the side of the points
-        # away from the diagonal: left of the cheaper point above it, right of the costlier one below.
-        below = ys[0] < xs[0]
-        i = int(np.argmax(xs) if below else np.argmin(xs))
+        x, y = against[key]["cost"], against[key]["work"]
+        ax.plot(
+            [x],
+            [y],
+            marker="o",
+            ms=10,
+            mew=1.5,
+            mec=t["page"],
+            mfc=color,
+            zorder=3,
+            clip_on=False,
+        )
+        # The name and the work per dollar against Claude Code's windows, on the side of the point
+        # away from the diagonal: left of a point above it, right of one below.
+        below = y < x
         side = {
             "xytext": (12 if below else -12, 0),
             "textcoords": "offset points",
@@ -216,7 +233,7 @@ def work_chart(against, t, path):
         }
         ax.annotate(
             name,
-            (xs[i], ys[i]),
+            (x, y),
             va="bottom",
             fontsize=10,
             color=t["ink"],
@@ -225,7 +242,7 @@ def work_chart(against, t, path):
         if key in against_arms:
             ax.annotate(
                 "\n".join(against_arms[key]),
-                (xs[i], ys[i]),
+                (x, y),
                 va="top",
                 fontsize=9,
                 color=t["muted"],
@@ -239,32 +256,7 @@ def work_chart(against, t, path):
         "Cost, as a share of the full window's", color=t["muted"], fontsize=10
     )
     charts.axis_name(ax, "Work done, as a share of the full window's", t)
-    ax.legend(
-        [
-            plt.Line2D([], [], ls="", **point(t["muted"], t, True)),
-            plt.Line2D([], [], ls="", **point(t["muted"], t, False)),
-        ],
-        [
-            "agent view, where Claude Code skips idle compaction",
-            "a terminal, where it compacts idle sessions",
-        ],
-        frameon=False,
-        fontsize=9,
-        labelcolor=t["ink"],
-        loc="upper center",
-        bbox_to_anchor=(0.5, -0.16),
-        ncols=2,
-        handletextpad=0.4,
-        columnspacing=1.6,
-    )
     charts.save(fig, path)
-
-
-def point(color, t, filled):
-    """A replay's point on the work chart in `color`: filled for agent view, hollow for a terminal."""
-    if filled:
-        return {"marker": "o", "ms": 9, "mew": 1.5, "mec": t["page"], "mfc": color}
-    return {"marker": "o", "ms": 8, "mew": 1.8, "mec": color, "mfc": t["page"]}
 
 
 def draw(out, S, runs, session, mixed):
@@ -303,8 +295,9 @@ def draw(out, S, runs, session, mixed):
             t,
             out / f"session-{theme}.svg",
         )
+        # In the background, as agent view ran the sessions, where Claude Code compacts no idle one.
         work_chart(
-            {w: mixed[w]["against_full_window"] for w in REPLAYS},
+            mixed["background"]["against_full_window"],
             t,
             out / f"work-{theme}.svg",
         )
