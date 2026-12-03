@@ -5,16 +5,18 @@
 // for `evals/run.py --question-from`, which labels its runs with the file's
 // name:
 //
-//   beta.ts           the lead draft: beta alone, a substantial chance of a
+//   beta.ts           the lead draft: beta alone, a significant chance of a
 //                     mistake folded into it as "likely above 1"
-//   beta-veto.ts      beta, with the chance of a mistake kept apart as
-//                     mistake_likely, which keeps whatever beta says
-//   beta-retained.ts  beta, with a table of what compacting now leaves the
-//                     next requests getting done at each beta, at this size
-//   beta-map.ts       beta, with a table of the size from which compacting
-//                     pays at each beta
-//   beta-levels.ts    beta, estimated against a table of levels in place of
-//                     the list of considerations
+//   beta-veto.ts      beta, with that chance kept apart as mistake_risk,
+//                     which keeps whatever beta says
+//   beta-retained.ts  beta, with a table of what the first request after
+//                     compacting gets done at each beta, and what it costs,
+//                     at this size
+//   beta-map.ts       beta, with the threshold given as a table of the size
+//                     from which compacting pays at each beta, in place of
+//                     the one value at this size
+//   beta-levels.ts    beta, with a table of levels of work after the
+//                     considerations
 //   beta-mix.ts       beta, with the cost model's mix of work (a quarter near
 //                     1.25, the rest near 0.25) in place of "averages 0.5"
 //   beta-alone.ts     beta, with no threshold stated, which measures how far
@@ -29,6 +31,7 @@ import {
   betaBreakEven,
   betaThreshold,
   question as current,
+  terms,
   thousands,
 } from '../../hooks/decision.ts'
 
@@ -53,46 +56,51 @@ function considerations(average: string, mistake: boolean) {
     `It is higher the more complicated the work and the more of this context it draws on. ${DETAIL} So beta is higher midway through complicated work, and lower near its end or at a clean break.`,
     ...(mistake
       ? [
-          `If compacting now brings a significant chance that the work makes ${MISTAKE}, beta is likely above 1. Such a mistake is ${KINDS}.`,
+          `If compacting now carries a significant chance that the work makes ${MISTAKE}, beta is likely above 1. Such a mistake is ${KINDS}.`,
         ]
       : []),
-    'Whatever the work can find again by re-reading files, checking git or opening a page costs only a cache write to read back, so it adds little to beta.',
-    'If the work is finished, or what comes next only reports a result or starts something new, beta is close to 0, since the summary carries all it needs.',
+    'Whatever the work can find again by re-reading files, checking git or opening a page, it gets back after a compaction, so that adds little to beta; count what it could not find again.',
+    'If the work is all finished, with nothing about it left open, or what comes next only reports a result or starts something new, beta is close to 0, since the summary carries all it needs. Open items the user may take up next keep it nearer the average.',
     LEAN_HIGH,
   ]
     .map(line => `- ${line}`)
     .join('\n')
 }
 
-const AVERAGE = 'Across sessions it averages about 0.5, and it ranges from 0 to 3.'
+const AVERAGE =
+  'We expect it to average about 0.5 across sessions, ranging from 0 to 3.'
 
 const MIX =
-  'Across sessions, about three quarters of the work gains little from a larger context, with beta near 0.25, and a quarter gains a lot, with beta near 1.25. That averages 0.5, and beta ranges from 0 to 3.'
+  "In our cost model's base case, about three quarters of the work gains little from a larger context, with beta near 0.25, and a quarter gains a lot, with beta near 1.25. That averages 0.5, and beta ranges from 0 to 3."
 
-const LEVELS = `Estimate it against these levels, and give a value between two of them where the work falls between:
+const LEVELS = `These levels describe the work at each value; give a value between two of them where the work falls between:
 
 | beta | the work ahead |
 | --- | --- |
-| 0 | finished, or something new: the summary carries all it needs |
+| 0 | all finished with nothing left open, or something new: the summary carries all it needs |
 | 0.25 | follow-ups that rest on files, commits or a page, such as reporting, merging or a routine next step |
 | 0.5 | the same task goes on, drawing now and then on detail from this conversation; the average across sessions |
 | 0.75 | complicated work goes on, coming back to exact output, what was tried and failed, or what the user objected to and why |
-| 1 or more | iterating with the user on something just shown, or a half-done fix or design, where compacting now brings a significant chance of a substantive mistake, such as a wrong edit or a missed decision |
-| 2 to 3 | work that stalls without its history |
-
-${LEAN_HIGH}`
+| 1 or more | iterating with the user on something just shown, or a half-done fix or design, where compacting now carries a significant chance of a substantive mistake, such as a wrong edit or a missed decision |
+| 2 to 3 | work that stalls without its history |`
 
 // Beside each beta, the share of the work a request gets done at K against
-// one at `tokens`: (K / tokens)^beta.
-function retained(tokens: number, K: number) {
+// one at `tokens`, (K / tokens)^beta, and after them what a request at K
+// costs against one at `tokens`, c(K) / c(tokens).
+function retained(tokens: number, figures: Figures) {
+  const { K, READ } = figures
+  const { c0 } = terms(figures)
   const rows = [0, 0.25, 0.5, 1, 2]
     .map(b => `| ${b} | ${Math.round(100 * (K / tokens) ** b)}% |`)
     .join('\n')
-  return `Compacting now takes the context from ${thousands(tokens)} to about ${thousands(K)}. Until the context grows back, each of the next requests would get done this share of what it would with the context kept:
+  const cost = Math.round((100 * (READ * K + c0)) / (READ * tokens + c0))
+  return `Compacting now takes the context from ${thousands(tokens)} to about ${thousands(K)}. The first request after it would get done this share of what it would with the context kept, and the share recovers as the context grows again:
 
 | beta | share of the work done |
 | --- | --- |
-${rows}`
+${rows}
+
+That request would also cost about ${cost}% as much as one at ${thousands(tokens)}.`
 }
 
 // Beside each beta, the size from which compacting pays: the smallest size,
@@ -109,12 +117,10 @@ function map(figures: Figures, lean: number, window: number) {
     return hi
   }
   const top = betaThreshold(window - 1000, figures, lean, window)
-  const rows = [0, 0.25, 0.5, 0.6, 0.7, 0.75]
+  const rows = [0, 0.25, 0.5, 0.6, 0.65, 0.7, 0.75]
     .map(b => `| ${b} | ${thousands(from(b))} |`)
     .join('\n')
-  return `The threshold rises with the context's size. By beta, compacting pays from these sizes:
-
-| beta | compact from |
+  return `| beta | compact from |
 | --- | --- |
 ${rows}
 | ${top.toFixed(2)} or more | never: Claude Code compacts on its own first |`
@@ -129,8 +135,8 @@ const SCHEMA = (mistake: boolean) => {
     ...(mistake
       ? [
           [
-            'mistake_likely',
-            '{"type": "boolean", "description": "whether such a mistake is likely if you compact now"}',
+            'mistake_risk',
+            '{"type": "boolean", "description": "whether compacting now carries a significant chance of such a mistake"}',
           ],
         ]
       : []),
@@ -168,19 +174,19 @@ export function draft(
   const estimate = veto
     ? `**The two most important estimates are about the work ahead:**
 
-- **mistake_likely**: whether, compacted now, the work is likely to make ${MISTAKE}: ${KINDS}.
+- **mistake_risk**: whether compacting now carries a significant chance that the work makes ${MISTAKE}: ${KINDS}.
 - **beta**: how much the work ahead gets out of a larger context.`
     : '**The most important estimate is beta: how much the work ahead gets out of a larger context.**'
-  const list =
-    arm === 'levels'
-      ? LEVELS
-      : `Some considerations in estimating beta:
+  const list = `Some considerations in estimating beta:
 
-${considerations(arm === 'mix' ? MIX : AVERAGE, !veto)}`
+${considerations(arm === 'mix' ? MIX : AVERAGE, !veto)}${arm === 'levels' ? `\n\n${LEVELS}` : ''}`
+  const average = `for a session that is average in everything but ${veto ? 'these two estimates' : 'beta'}`
   const rule =
     arm === 'alone'
       ? ''
-      : `At ${now}, for a session that is average apart from ${veto ? 'these two estimates' : 'beta'}, our cost model says to compact when \`beta < ${threshold}\`${veto ? ' and mistake_likely is false' : ''}, and to keep otherwise.${arm === 'map' ? `\n\n${map(figures, lean, window)}` : ''}\n\n`
+      : arm === 'map'
+        ? `At ${now}, ${average}, our cost model says to compact where the context has reached the size beside beta in this table, and to keep otherwise:\n\n${map(figures, lean, window)}\n\n`
+        : `At ${now}, ${average}, our cost model says to compact when \`beta < ${threshold}\`${veto ? ' and mistake_risk is false' : ''}, and to keep otherwise.\n\n`
   const factors =
     arm === 'alone'
       ? 'Here are some qualitative factors to weigh:'
@@ -195,7 +201,7 @@ The system prompt and tools stay cached. On top of the summary, Claude Code relo
 
 ${estimate}
 
-Our cost model assumes the work a request gets done is proportional to its context's size raised to the power beta. Doubling the context makes a request 2^beta times as effective: at beta = 0.5, a request with 250k of context gets half as much done as one with 1M, and at beta = 0, a request gets as much done at any size. Estimate beta for the work you can reasonably foresee from here.${arm === 'retained' ? `\n\n${retained(tokens, figures.K)}` : ''}
+Our cost model assumes the work a request gets done is proportional to its context's size raised to the power beta. Doubling the context makes a request 2^beta times as effective: at beta = 0.5, a request with 250k of context gets half as much done as one with 1M, and at beta = 0, a request gets as much done at any size. Estimate beta for the work you can reasonably foresee from here.${arm === 'retained' ? `\n\n${retained(tokens, figures)}` : ''}
 
 ${list}
 
