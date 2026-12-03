@@ -56,7 +56,7 @@ function considerations(average: string, mistake: boolean) {
     `It is higher the more complicated the work and the more of this context it draws on. ${DETAIL} So beta is higher midway through complicated work, and lower at a clean break.`,
     ...(mistake
       ? [
-          `If compacting now carries a significant chance that the work makes ${MISTAKE}, beta is likely above 1. Such a mistake is ${KINDS}.`,
+          `If compacting now carries a significant chance that the work makes ${MISTAKE}, beta is likely above 1. Such a mistake is ${KINDS}. Our cost model counts a mistake only as the work it loses, which understates what one costs, so in that case give beta a higher value still.`,
         ]
       : []),
     'Whatever the work can find again by re-reading files, checking git or opening a page, it gets back after a compaction, so that adds little to beta; count what it could not find again.',
@@ -82,8 +82,8 @@ const LEVELS = `These levels describe the work at each value; give a value betwe
 | 0.25 | follow-ups that rest on files, commits or a page, such as reporting, merging or a routine next step |
 | 0.5 | the same task goes on, drawing now and then on detail from this conversation; the average across sessions |
 | 0.75 | complicated work goes on, coming back to exact output, what was tried and failed, or what the user objected to and why |
-| 1 or more | iterating with the user on something just shown, or a half-done fix or design, where compacting now carries a significant chance of a substantive mistake, such as a wrong edit or a missed decision |
-| 2 to 3 | work that stalls without its history |`
+| 1 | iterating with the user on something just shown, or taking up a half-done fix or design |
+| 2 to 3 | progress needs a material share of this context, and that context isn't simple to collect again: it isn't just files to re-read. Or compacting now carries a significant chance of a substantive mistake, such as a wrong edit or a missed decision |`
 
 // Beside each beta, the work a request gets done at K against one at
 // `tokens`, (K / tokens)^beta, and after them what a request at K costs
