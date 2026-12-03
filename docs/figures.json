@@ -2680,7 +2680,32 @@
             "full_window": 0.1119497447625879
           }
         }
-      ]
+      ],
+      "mistakes": {
+        "found": 1,
+        "judged": 56,
+        "chance": 0.02631578947368421,
+        "costliest_requests": 40,
+        "cost_requests": 225.2493169368464,
+        "cost_usd": 16.715018026418342,
+        "pair": [
+          "320k",
+          "720k"
+        ],
+        "agent": {
+          "default": 0.048535841118963585,
+          "full_window": 0.1469424475959784
+        },
+        "terminal": {
+          "default": 0.030528876095393898,
+          "full_window": 0.05743193754376663
+        },
+        "needed": {
+          "lead": 0.2337022170981482,
+          "chance": 0.21125873766447367,
+          "per_default_compaction": 0.19618399356982277
+        }
+      }
     },
     "models": {
       "claude-opus-5-5": {

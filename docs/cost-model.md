@@ -618,6 +618,19 @@ context, about 117k tokens or 72 requests' work, where my sessions' compactions
 wasted 6 (90% interval up to 19). Tasks that long also don't fit how long
 sparkjoy keeps a context: more than 101k tokens only one time in ten.
 
+A compaction can also cause a substantial mistake, such as work built on a
+constraint the summary dropped or a fixed bug brought back, which costs as much
+however short the task. Opus read what followed 56 compactions in my sessions
+against a written rubric
+([`model/mistake_rubric.md`](../model/mistake_rubric.md)): all 16 of Claude
+Code's near 367k, 20 of sparkjoy's and 20 of my /compact. It found 1 mistake a
+compaction caused, and the costliest mistake of any cause cost 40 requests.
+Suppose each compaction that loses work in progress causes a mistake at that
+rate, 2.6%, and each mistake costs a whole session grown to 400k, about 225
+requests. The classifier then gets 5% more work per dollar than the 400K default
+in agent view. Matching 23% would take about 1 in 5 of the default's compactions
+causing a mistake.
+
 Although sparkjoy's prompt also states how much a compaction saves at the
 current context size, the evals show that the model's verdict tracks its
 judgment about needed detail regardless of the stated size
