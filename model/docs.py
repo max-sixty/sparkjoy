@@ -539,7 +539,7 @@ def mixed_work(S, p, c, ttl):
             S, p, c, ttl, draws, (400_000, 800_000), mix, every=anywhere
         )
         at_floors = fit.shared(
-            *fit.mixed(
+            fit.mixed(
                 S,
                 p,
                 c,
@@ -562,7 +562,7 @@ def mixed_work(S, p, c, ttl):
 
             def judgment(pair, anywhere, du=0.0, claude=claude):
                 return fit.shared(
-                    *fit.mixed(
+                    fit.mixed(
                         S,
                         p,
                         c,
@@ -596,10 +596,8 @@ def mixed_work(S, p, c, ttl):
                     asks=ASKS,
                 ),
             }
-            J = {arm: fit.shared(*v, mix) for arm, v in arms.items()}
-            # What each arm's sessions cost, and the work they get done, its cost over its cost per
-            # unit of work, each as a share of the full window's.
-            cost = {arm: v[0].sum() for arm, v in arms.items()}
+            J = {arm: fit.shared(v, mix) for arm, v in arms.items()}
+            cost = {arm: v.cost.sum() for arm, v in arms.items()}
             # How much more work per dollar each gets than each of Claude Code's windows.
             entry[where] = {
                 "judgment": {
@@ -611,14 +609,21 @@ def mixed_work(S, p, c, ttl):
                     "default": J["default"] / at_floors - 1,
                 },
                 "default_against_full_window": J["full_window"] / J["default"] - 1,
-                "against_full_window": {
+                # Each arm's sessions: what they cost, and the work they get done, its cost over its
+                # cost per unit of work, each as a share of the full window's; how many requests
+                # they make for each compaction; and a request's mean context, over all requests
+                # and in each kind of work in `mix`.
+                "arms": {
                     arm: {
                         "cost": cost[arm] / cost["full_window"],
                         "work": cost[arm]
                         / J[arm]
                         / (cost["full_window"] / J["full_window"]),
+                        "requests_per_compaction": v.requests.sum() / v.compactions,
+                        "context": v.context.sum() / v.requests.sum(),
+                        "context_by_kind": v.context / v.requests,
                     }
-                    for arm in arms
+                    for arm, v in arms.items()
                 },
             }
             if against is not None:
