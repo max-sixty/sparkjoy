@@ -122,13 +122,15 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
   sparkjoy: Compacting at 404k tokens: Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read
   ```
 
-- **Logs each verdict and compaction locally**, outside the transcript, as JSON
+- **Logs what it sees and decides locally**, outside the transcript, as JSON
   lines in `log/<session>/<day>.jsonl` inside its data folder
-  (`~/.claude/plugins/data/sparkjoy-sparkjoy/`). Each verdict entry records what
-  the dim transcript line leaves out: context size in tokens, the figures shown
-  in the prompt, the model's full answer, and how much the check read from the
-  prompt cache. `/sparkjoy report` reads these logs, and uninstalling sparkjoy
-  deletes the data folder along with them.
+  (`~/.claude/plugins/data/sparkjoy-sparkjoy/`): each turn end and idle check,
+  with why it asked nothing where it didn't, each verdict, and each compaction
+  it sees, including Claude Code's own and those sparkjoy holds off. Each verdict
+  entry records what the dim transcript line leaves out: context size in
+  tokens, the figures shown in the prompt, the model's full answer, and how much
+  the check read from the prompt cache. `/sparkjoy report` reads these logs,
+  and uninstalling sparkjoy deletes the data folder along with them.
 
 - **`/sparkjoy report`** opens a local page for your sessions over the last 14
   days, showing every verdict and what sparkjoy's compactions saved. It also
