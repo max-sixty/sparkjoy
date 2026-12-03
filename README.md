@@ -1032,10 +1032,10 @@ for everything. In practice it varies: some work leans heavily on its history,
 and some needs no more than a summary of it.
 
 A classifier that tells these kinds of work apart can compact each at its own
-most efficient threshold. sparkjoy works this way. At every turn end past its
-250k floor where compacting can pay
-([The share at a turn end](docs/cost-model.md#the-share-at-a-turn-end)), from 318k, it asks the
-model to read the context and decide whether to keep or compact it. Each check
+most efficient threshold. sparkjoy works this way. At every turn end where
+compacting can pay, from 318k
+([The share at a turn end](docs/cost-model.md#the-share-at-a-turn-end)), it asks the model to
+read the context and decide whether to keep or compact it. Each check
 is a request reading the context, and every saving below is net of check costs. Because an uninformative classifier can do no better than
 a single threshold for all work, each table below includes that single-threshold
 baseline.
@@ -1118,7 +1118,7 @@ efficient threshold pair at each point. Right 9 times in 10, the classifier gets
 the full window. At 50%, a coin flip carries no signal, so both thresholds
 become 800k. Even that stays 7% to 10% ahead of the 400K default because it
 avoids compacting β = 1.25 work at 367k. Each point uses the best thresholds for
-that accuracy, whereas sparkjoy asks at every turn end from 318k regardless.
+that accuracy, whereas sparkjoy asks from the same size whatever its accuracy.
 
 ### What the model needs measured
 
