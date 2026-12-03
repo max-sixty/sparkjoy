@@ -18,7 +18,8 @@ the cache lifetime most sessions used. It writes every figure to docs/figures.js
             parameter and with β; the replay's most efficient turn-end threshold and pairs of
             floors; what sparkjoy saved as the sessions ran, against Claude Code's full window and
             its 400K default; compacting mid-turn against at turn ends; work that differs, by how
-            often sparkjoy's judgment is right; and each model's prices
+            often sparkjoy's judgment is right; work that differs in lost detail; and each model's
+            prices
   context   what fills the context after a compaction (context.py)
   charts    the figures the cost model quotes from its charts (charts.py)
   replay    the figures the README quotes from its charts (replay_charts.py)
@@ -30,8 +31,10 @@ and shares and savings as fractions; a threshold never reached is null.
 """
 
 import argparse
+import json
 import tempfile
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 import charts
@@ -672,6 +675,203 @@ def mixed_work(S, p, c, ttl):
     }
 
 
+# Work that differs in lost detail: each row's share of the work in progress a compaction loses and
+# its tasks' mean length in tokens, after the row measured from my sessions.
+LOST = (
+    (0.0, 50_000),
+    (0.5, 50_000),
+    (1.0, 50_000),
+    (0.25, 150_000),
+    (0.5, 150_000),
+    (1.0, 150_000),
+)
+TASK_DRAWS = 5  # draws of where tasks end, pooled
+
+# Substantial mistakes after a compaction, such as work built on a constraint the summary dropped or
+# a fixed bug brought back. Opus read what followed 56 compactions in my sessions against
+# mistake_rubric.md, without being told who compacted: all 16 of Claude Code's own near 367k and 20
+# of sparkjoy's, from 18 November to 2 December, and 20 of my typed /compact past 200k from 17
+# September. It found one mistake a compaction caused, which cost 12 requests, and none in 20
+# stretches past 250k with no compaction; the costliest mistake of any cause cost MISTAKE_COSTLIEST
+# requests. MISTAKES is the Jeffreys mean of that count, the chance a compaction that loses work in
+# progress causes one, and each costs the requests of a session grown to MISTAKE_SIZE.
+MISTAKES_FOUND, MISTAKES_JUDGED = 1, 56
+MISTAKES = (MISTAKES_FOUND + 0.5) / (MISTAKES_JUDGED + 1)
+MISTAKE_COSTLIEST = 40
+MISTAKE_SIZE = 400_000
+
+
+def lost_detail(S, p, c, ttl, beta_gain):
+    """Work that differs in lost detail, with β at BASE for every request. A compaction loses a share of
+    the work in progress (fit.lost_work), each token costing ρ to redo (fit.redo), and nothing just after
+    a task ends (fit.task_ends). sparkjoy's judgment sees each task end: the session compacts after any
+    request past the first of a pair of thresholds where a task has just ended, and past the second
+    elsewhere, the pair most efficient in agent view, and an idle session compacts from IDLE_FLOOR
+    whatever the moment, as sparkjoy's idle question tells the model to. Claude Code compacts at its
+    windows whatever the moment, and in a terminal also compacts idle sessions from CC_IDLE, which
+    sparkjoy holds off in the sessions it asks about. Each row gives sparkjoy's work per dollar against
+    each window, in agent view and in a terminal, and the mean share of its context each of the 400K
+    default's compactions loses.
+
+    The measured row takes the tasks' mean length from how long sparkjoy kept a context before it
+    compacted it, from the first verdict that kept it to the verdict that compacted: the rest of a task
+    in progress, which for tasks that end at a constant rate is as long as a task on average. Its share
+    lost is what accounts for the wasted requests calibrate.py measures after compactions (its section
+    of DOC_FIGURES), as a share of the work in progress at their mean size.
+
+    At the measured row, it also prices substantial mistakes: each compaction that loses work in
+    progress causes one with the chance MISTAKES, at the cost of a session grown to MISTAKE_SIZE, and it
+    finds the chance at which sparkjoy would get `beta_gain`, the β model's lead over the 400K default
+    in agent view, with the pair most efficient at each chance."""
+    runs = []
+    for s in S:
+        kept = None
+        for v in sorted(s.verdicts, key=lambda v: v.t):
+            if v.tokens is None or v.kind not in ("kept", "compacted"):
+                continue
+            if v.kind == "kept":
+                kept = v.tokens if kept is None else kept
+            elif kept is not None:
+                runs.append(v.tokens - kept)
+                kept = None
+    runs = np.array(runs, float)
+    length = float(runs.mean())
+    calibrated = json.loads(fit.DOC_FIGURES.read_text())["calibrate"]
+    loss = calibrated["loss"]["user_and_claude_code"]
+    in_progress = length * -np.expm1(-(loss["context_compacted"] - p.K) / length)
+
+    def share_lost(wasted):
+        return wasted * p.g / in_progress
+
+    rho = fit.redo(p, c)
+    draws, seen = {}, {}
+
+    def replayed(length, policy):
+        """Summed over the sessions and TASK_DRAWS draws of where tasks end: the cost, the tokens of
+        work in progress the compactions lost, the effectiveness, the sum and count of what each
+        compaction lost as a share of its context, and the count of compactions that lost any.
+        `policy` is ("window", x, idle) for Claude Code at x, compacting idle sessions from `idle` or
+        None, or sparkjoy's pair."""
+        key = (length, policy)
+        if key in seen:
+            return seen[key]
+        if length not in draws:
+            rng = np.random.default_rng(0)
+            draws[length] = [fit.task_ends(S, rng, length) for _ in range(TASK_DRAWS)]
+        cost = lost = work = shares = count = losing = 0.0
+        for i, s in enumerate(S):
+            window = isinstance(policy[0], str)
+            if window:
+                threshold, every = fit.claude_code(policy[1])
+                _, trace, paid, at = fit.replay(
+                    s, p, c, threshold, ttl, every, policy[2]
+                )
+            for d in draws[length]:
+                ends = d[i]
+                if not window:
+                    _, trace, paid, at = fit.replay(
+                        s,
+                        p,
+                        c,
+                        np.where(ends, *policy),
+                        ttl,
+                        True,
+                        IDLE_FLOOR,
+                        asks=ASKS,
+                    )
+                tokens = fit.lost_work(s, at, ends)
+                cost += paid.sum()
+                lost += tokens.sum()
+                work += fit.eta(trace, BASE).sum()
+                shares += (tokens[at > 0] / at[at > 0]).sum()
+                count += (at > 0).sum()
+                losing += (tokens > 0).sum()
+        seen[key] = cost, lost, work, shares, count, losing
+        return seen[key]
+
+    h, c0, _ = fit.terms(p, c)
+    mistake = (h * (MISTAKE_SIZE**2 - p.P**2) / 2 + c0 * (MISTAKE_SIZE - p.P)) / p.g
+
+    def J(policy, length, share, mistakes=0.0):
+        cost, lost, work, _, _, losing = replayed(length, policy)
+        return (cost + rho * share * lost + mistake * mistakes * losing) / work
+
+    def compared(length, share, mistakes=0.0):
+        """sparkjoy's most efficient pair, and its work per dollar against each window."""
+        J_ = partial(J, length=length, share=share, mistakes=mistakes)
+        pair = fit.most_efficient(J_, (350_000, np.inf))
+        return pair, {
+            where: {
+                name: J_(("window", window, idle)) / J_(pair) - 1
+                for name, window in (("default", DEFAULT), ("full_window", AUTO))
+            }
+            for where, idle in (("agent", None), ("terminal", CC_IDLE))
+        }
+
+    measured = share_lost(loss["wasted_requests"]["value"])
+    rows = []
+    for share, tasks in ((measured, length), *LOST):
+        pair, against = compared(tasks, share)
+        _, _, _, shares, count, _ = replayed(tasks, ("window", DEFAULT, None))
+        rows.append(
+            {
+                "lost": share,
+                "task_length": tasks,
+                "pair": [k(x) for x in pair],
+                "default_compaction_lost": share * shares / count,
+            }
+            | against
+        )
+    pair, against = compared(length, measured, MISTAKES)
+    lo, hi = MISTAKES, 1.0
+    for _ in range(12):
+        mid = (lo + hi) / 2
+        if compared(length, measured, mid)[1]["agent"]["default"] < beta_gain:
+            lo = mid
+        else:
+            hi = mid
+    _, _, _, _, count, losing = replayed(length, ("window", DEFAULT, None))
+    return {
+        "keep_runs": {
+            "count": len(runs),
+            "median": float(np.median(runs)),
+            "mean": length,
+            "p90": float(np.percentile(runs, 90)),
+            "max": float(runs.max()),
+        },
+        "calibrated": {
+            "compactions": sum(
+                calibrated["compactions"][by]["count"]
+                for by in ("user", "idle", "auto")
+            ),
+            "typed": calibrated["compactions"]["user"]["count"],
+            "u": loss["u"]["value"],
+            "lost": share_lost(loss["wasted_requests"]["value"]),
+            "lost_interval_90": [
+                share_lost(w) for w in loss["wasted_requests"]["interval_90"]
+            ],
+        },
+        "rows": rows,
+        "mistakes": {
+            "found": MISTAKES_FOUND,
+            "judged": MISTAKES_JUDGED,
+            "chance": MISTAKES,
+            "costliest_requests": MISTAKE_COSTLIEST,
+            "cost_requests": (MISTAKE_SIZE - p.P) / p.g,
+            "cost_usd": mistake * c.read,
+            "pair": [k(x) for x in pair],
+            **against,
+            # The chance at which sparkjoy gets the β model's lead over the 400K default, in agent
+            # view, and the share of the default's compactions that would then cause a mistake.
+            "needed": {
+                "lead": beta_gain,
+                "chance": hi,
+                "per_default_compaction": hi * losing / count,
+            },
+        },
+    }
+
+
 def models(S):
     """The base case's thresholds and savings at each model's prices, on each cache lifetime."""
     gaps = np.concatenate(
@@ -732,6 +932,10 @@ def main():
     saved, charted = windows(S, p, draws)
 
     parts = context.measure(S, p)
+    mixed = mixed_work(S, p, c, ttl)
+    # The β model's lead over the 400K default in agent view, which lost_detail finds the mistake
+    # chance for.
+    beta_gain = mixed["replay"]["base"]["background"]["judgment"]["default"]
     fitted = {
         "prices": {
             "model": fit.MODEL,
@@ -746,7 +950,8 @@ def main():
         "floors": pairs_of_floors(S, p, c, ttl, cost, effectiveness),
         "as_ran": saved,
         "mid_turn": mid_turn(S, p, c, ttl, cost, effectiveness),
-        "mixed_work": mixed_work(S, p, c, ttl),
+        "mixed_work": mixed,
+        "lost_detail": lost_detail(S, p, c, ttl, beta_gain),
         "models": models(S),
     }
     with tempfile.TemporaryDirectory() as scratch:
