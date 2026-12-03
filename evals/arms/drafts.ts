@@ -106,26 +106,26 @@ A request at ${small} also costs about ${cost}% as much as one at ${large}. As t
 }
 
 // Beside each beta, the size from which compacting pays: the smallest size,
-// to the thousand, at which `betaBreakEven` passes it. Past the last row no
-// size up to the window compacts.
-function map(figures: Figures, lean: number, window: number) {
+// to the thousand, at which `betaBreakEven` passes it. Past the last row,
+// compacting pays from `last`, whatever beta.
+function map(figures: Figures, lean: number, last: number) {
   const from = (beta: number) => {
-    let [lo, hi] = [figures.K, window]
+    let [lo, hi] = [figures.K, last]
     while (hi - lo > 1000) {
       const mid = (lo + hi) / 2
-      if (betaBreakEven(mid, figures, lean, window) > beta) hi = mid
+      if (betaBreakEven(mid, figures, lean, last) > beta) hi = mid
       else lo = mid
     }
     return hi
   }
-  const top = betaThreshold(window - 1000, figures, lean, window)
+  const top = betaThreshold(last - 1000, figures, lean, last)
   const rows = [0, 0.25, 0.5, 0.6, 0.65, 0.7, 0.75]
     .map(b => `| ${b} | ${thousands(from(b))} |`)
     .join('\n')
   return `| beta | compact from |
 | --- | --- |
 ${rows}
-| ${top.toFixed(2)} or more | never: Claude Code compacts on its own first |`
+| ${top.toFixed(2)} or more | ${thousands(last)} |`
 }
 
 const SCHEMA = (mistake: boolean) => {
@@ -167,11 +167,13 @@ export function draft(
   idleMinutes: number | undefined,
   figures: Figures,
   lean = 0,
-  window = 1_000_000,
+  // The last threshold: compacting pays there whatever beta, as in the cost
+  // model, whose thresholds run up to AUTO in model/fit.py.
+  last = 965_000,
 ) {
   if (idleMinutes !== undefined) return current(tokens, idleMinutes, figures)
   const now = thousands(tokens)
-  const threshold = betaThreshold(tokens, figures, lean, window).toFixed(2)
+  const threshold = betaThreshold(tokens, figures, lean, last).toFixed(2)
   const veto = arm === 'veto'
   const estimate = veto
     ? `**The two most important estimates are about the work ahead:**
@@ -187,7 +189,7 @@ ${considerations(arm === 'mix' ? MIX : AVERAGE, !veto)}${arm === 'levels' ? `\n\
     arm === 'alone'
       ? ''
       : arm === 'map'
-        ? `\n\nAt ${now}, ${average}, our cost model says to compact where the context has reached the size beside beta in this table, and to keep otherwise:\n\n${map(figures, lean, window)}`
+        ? `\n\nAt ${now}, ${average}, our cost model says to compact where the context has reached the size beside beta in this table, and to keep otherwise:\n\n${map(figures, lean, last)}`
         : `\n\nAt ${now}, ${average}, our cost model says to compact when \`beta < ${threshold}\`${veto ? ' and mistake_risk is false' : ''}, and to keep otherwise.`
   return `This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
 Your turn just ended, with ${now} tokens of context.
