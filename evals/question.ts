@@ -37,11 +37,14 @@ const {
   },
 })
 const source = readFileSync(path, 'utf8')
-// A checkout from before the plugin's figures has no AUTHOR; newer ones import it from hooks/decision.ts.
+// Whether the file defines `name` at top level, as hooks/decision.ts does, or
+// imports it, as register.ts does. A checkout from before the plugin's figures
+// has no AUTHOR.
 const has = (name: string) =>
-  new RegExp(`^(export )?const ${name}\\b|\\b${name}\\b(?=[^}]*} from)`, 'm').test(
-    source,
-  )
+  new RegExp(
+    `^(export )?(const|function) ${name}\\b|\\b${name}\\b(?=[^}]*} from)`,
+    'm',
+  ).test(source)
 // A file that defines `question()` exported, as hooks/decision.ts does,
 // already exports it.
 const exported = /^export function question\b/m.test(source)
