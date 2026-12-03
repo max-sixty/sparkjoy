@@ -220,6 +220,21 @@ summary would carry. Both followed thinking.
 All three compact at leaf-data-attrs-merged, the 294k natural break, as its
 label says. sparkjoy doesn't ask at the 210k one, so its runs count in no total.
 
+Round 27, on 2 December, asked the turn-end question's current wording at 14
+turn-end cases, 11 runs each, with the recorded adaptive thinking and xhigh
+effort. That wording asks whether compacting now would likely lead to a mistake
+(`mistake_likely`) and the share of the context the work ahead needs
+(`relevant_share`). Its runs stated round 21's threshold, 0 to 2 below 390k and
+45 to 47 past 800k, not the share fading over 200k that the question states
+now. A case matches when most of its runs give the label:
+
+| round | question                                       | cases | runs per case | cases matched | runs matched |
+| ----- | ---------------------------------------------- | ----- | ------------- | ------------- | ------------ |
+| 27    | the current wording, with round 21's threshold | 14    | 11            | 11 of 14      | 113 of 154   |
+
+It missed sparkjoy-evals-fail-keeps, sparkjoy-cost-model-comments and
+leaf-menu-build-wait.
+
 ### Cache-expiry cases
 
 The idle question's line "Compact unless the next turn continues work that
@@ -295,8 +310,8 @@ though from the first of them the build ran about 90 more requests before
 Claude Code compacted it. So no wording tried makes the model trade the detail
 for the context's size.
 
-The question as it stands states the `runway` wording's figures: where Claude
-Code compacts on its own, and about how many requests from now. On 2 December,
+The question before the share-only one stated the `runway` wording's figures:
+where Claude Code compacts on its own, and about how many requests from now. On 2 December,
 asked three times at each of the 13 turn-end cases sparkjoy asks at, for $66,
 it gave the same verdicts as the question without them in 38 of 39 runs. At
 853k it kept in all 3, told the compaction was about 71 requests away. Told
@@ -340,8 +355,9 @@ runs told another size ran from the prototype of `run.py`, whose requests read t
 
 ### Fields the hook doesn't read
 
-The hook reads only `compact` and `reason`, yet the question asks for `next`
-and `needs_detail` first. Without them, the earlier wording kept at the
+The hook reads only `compact` and `reason`, yet the idle question asks for
+`next` and `needs_detail` first, as the turn-end question did before the
+share-only one. Without them, the earlier wording kept at the
 mid-task cases in 3 of 16 runs against 13 of 16 with them in the same batch
 (Fisher's exact test, p = 0.001), and thought before answering in 13 of those
 16, where the version with the fields thought in 3.

@@ -1,18 +1,18 @@
 // Harness-independent decision logic for sparkjoy: the cost model figures,
-// turn-end and idle prompts, payback math, verdict parsing, cache-miss check,
-// and status formatting shared by the Claude Code, Pi, and Pi Durable adapters.
+// turn-end and idle prompts, the cost model's threshold at a turn end, verdict
+// parsing, cache-miss check, and status formatting shared by the Claude Code,
+// Pi, and Pi Durable adapters.
 
-// The floors sparkjoy asks from and the figures the question's sums use, as my
-// sessions of 7-15 Nov 2026 measured them (docs/cost-model.md); FLOOR's
-// comment gives what my sessions of 18-22 Nov 2026 say of the floors.
-// `/sparkjoy report` fits the same figures to the user's own sessions and
-// saves them (`FIGURES`), and sparkjoy uses those instead (`fitted`), falling
-// back to these figure by figure. A floor the user set in their settings wins
-// over both. The costs follow that page's model and its table of
-// symbols ("Costs"), which are those of `terms()` in
-// model/fit.py, and each key is the name model/report.py saves its figure
-// under: a figure whose meaning changes takes a new name, so a file an older
-// report saved falls back for it.
+// The floors sparkjoy asks from and the figures the question's threshold
+// takes, as docs/cost-model.md fits them to my sessions of 18-22 Nov 2026
+// ("Parameter values"). `/sparkjoy report` fits the same figures to the user's
+// own sessions and saves them (`FIGURES`), and sparkjoy uses those instead
+// (`fitted`), falling back to these figure by figure. A floor the user set in
+// their settings wins over both. The costs follow that page's model and its
+// table of symbols ("Costs"), which are those of `terms()` in model/fit.py,
+// and each key is the name model/report.py saves its figure under: a figure
+// whose meaning changes takes a new name, so a file an older report saved
+// falls back for it.
 export const AUTHOR = {
   // The judge is asked at a turn end only from FLOOR context tokens, and in
   // an idle session from IDLE_FLOOR. In docs/cost-model.md's replay of my
@@ -31,9 +31,10 @@ export const AUTHOR = {
   FLOOR: 250_000,
   IDLE_FLOOR: 175_000,
   // What a token costs, in cached reads: on Opus and Sonnet 5.5 a read is
-  // 0.05x the input price, a one-hour cache write 2x (w) and an output token
-  // 5x (o). The report prices the model most of the user's requests used, at
-  // the cache lifetime most of their sessions did.
+  // 0.05x the input price (i), a one-hour cache write 2x (w) and an output
+  // token 5x (o). The report prices the model most of the user's requests
+  // used, at the cache lifetime most of their sessions did.
+  INPUT: 20,
   WRITE: 40,
   OUTPUT: 100,
   // The output tokens of the compaction request (N): an analysis, which
@@ -42,15 +43,13 @@ export const AUTHOR = {
   // the summary's characters (SUMMARY_TOKENS in model/fit.py). In my sessions
   // of 18-22 Nov 2026 the summary is a median 11.9k characters, which makes
   // about 6.4k.
-  SUMMARY: 6_400,
+  SUMMARY: 6_428,
   // The context after a compaction (K): the first request after it, plus the
-  // files the next few requests read again. Across 141 compactions in my
-  // sessions (7-16 Nov 2026) the first request carried a median 122k
-  // tokens (quartiles 111k-128k): the opening prompt (system prompt, tools,
-  // instructions; 85k), the summary, and the recent messages and files
-  // re-attached (34k). The next few requests read about 20k more again than
-  // after another turn end. Every later request reads K, and the requests
-  // after the compaction make a cache write of all of it but P.
+  // files the next few requests read again. Across 478 compactions in my
+  // sessions of 18-22 Nov 2026 the first request carried a median 128k
+  // tokens, and the next few requests read 11k more again than after another
+  // turn end. Every later request reads K, and the requests after the
+  // compaction make a cache write of all of it but P.
   //
   // Most of K beyond P is the user's own instructions and skills, so K varies
   // more between users than across these sessions, and the report fits it.
@@ -67,24 +66,27 @@ export const AUTHOR = {
   // Code 2.1.304 a compaction dropped the listing
   // (https://github.com/anthropics/claude-code/issues/82017), and my first
   // request after one carried a median 92k.
-  K: 142_000,
+  K: 138_730,
   // The system prompt and tools (P), which Claude Code keeps in a cache
   // shared across sessions, so no request after a compaction makes a cache
-  // write of them.
-  P: 30_000,
+  // write of them: the median the first request after a compaction read from
+  // the cache.
+  P: 33_453,
   // What a token in the context costs a request, in cached reads (h): one
   // read, or a cache write where the request found the prompt cache expired
   // or invalidated and wrote its context again, blended over the requests. In
   // my sessions of 18-22 Nov 2026, 0.28% of the requests but the first after
   // a compaction found it lapsed, most of them within the hour it lives.
-  READ: 1.11,
+  READ: 1.1073,
   // The tokens the context gains per request (g), leaving out the first few
-  // requests after a compaction, whose extra reading K counts. The question at
-  // a turn end divides the room left before the harness compacts on its own by
-  // it.
+  // requests after a compaction, whose extra reading K counts.
   G: 1_627,
-  // The median requests in a turn.
-  TURN_MEDIAN: 9,
+  // The tokens a request outputs, and those it reads uncached, a mean over
+  // every request of my sessions of 18-22 Nov 2026 (`out` and `inp` in
+  // model/fit.py's `measure`). With the prices they give what a request costs
+  // beside the context it holds (`terms`).
+  OUT: 713,
+  IN: 2,
 }
 
 export type Figures = typeof AUTHOR
@@ -168,19 +170,28 @@ export const MISSED = 0.1
 
 export type Verdict = {
   next?: string
+  // At a turn end the model's two estimates (`question`), and in an idle
+  // session whether the next turns need the detail a summary drops. The hook
+  // acts on `compact` alone, and the log keeps the whole answer.
+  mistake_likely?: boolean
+  relevant_share?: number
   needs_detail?: boolean
   compact: boolean
   reason: string
 }
 
+// What a question is asked at, for its line and its record. `shareThreshold`
+// is the relevant_share a turn end's question says to compact below
+// (`shareThreshold`); an idle question states none.
 export type Ask = {
   at: string
   tokens: number
-  // Where the question said the session compacts on its own; absent where its
-  // automatic compaction is off.
+  // Where the session compacts on its own; absent where its automatic
+  // compaction is off.
   compactsAt?: number
   idleMinutes?: number
   figures: Figures
+  shareThreshold?: number
 }
 
 // What a question's line makes of a miss of the prompt cache. After a turn
@@ -206,6 +217,11 @@ export type CacheUsage = {
   cacheWrite: number
 }
 
+// A lean is held within LEAN either way. At 20 a compaction counts at a
+// millionth of its cost; far past it the cost of a compaction overflows or
+// vanishes beside the rest of the cycle's.
+export const LEAN = 20
+
 export function settingsOf(options: Record<string, unknown> = {}): Settings {
   const number = (value: unknown) =>
     typeof value === 'number' && Number.isFinite(value) ? value : undefined
@@ -213,76 +229,76 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
     mode: options.mode === 'classify' || options.mode === 'off' ? options.mode : 'on',
     floor: number(options.floor),
     idleFloor: number(options.idle_floor ?? options.idleFloor),
-    lean: number(options.lean) ?? 0,
+    lean: Math.min(LEAN, Math.max(-LEAN, number(options.lean) ?? 0)),
     instructions:
       typeof options.instructions === 'string' ? options.instructions.trim() : '',
   }
 }
 
-// The question gives the context's size and what a compaction would save,
-// summed into one figure, the requests it takes to pay for itself, and says
-// keeping only puts the compaction off, since the harness compacts on its own
-// at `compactsAt`, and about how many requests from now (`own`); then what a
-// summary drops, and which work needs that; then asks the model to weigh the
-// two. Asked of an idle
-// session, it says the prompt cache is about to lapse instead, so keeping
-// costs the cache write that follows, and tells the model to compact even in
-// the middle of a task. An idle line that said to compact unless the next turn
-// continued work needing the detail kept at three of the six `-idle` cases
-// in evals/README.md, in 8 of 18 runs. README.md shows both
-// versions with the figures in `AUTHOR`, for a 500k context with no lean,
-// Claude Code compacting on its own at 967k, and
-// `$CUSTOM_INSTRUCTIONS` where the user's `instructions` add a paragraph of
-// their own. They change nothing else, so the question keeps its figures and
-// the format the hook parses whatever they say. The user's `lean` changes only
-// what a compaction costs (`compaction`), and so the requests it takes to pay
-// for itself; the idle question states no cost of a compaction.
+// At a turn end, the question asks the model for two estimates about the work
+// ahead: whether, compacted now, it is likely to make a substantive mistake
+// because the summary dropped something it needed (mistake_likely), and the
+// share of the context it might draw on (relevant_share). It states the cost
+// model's threshold for the share at the context's size (`shareThreshold`),
+// to compact below it where no mistake is likely, names two reasons to deviate
+// from that, and leaves the decision to the model, whose `compact` the hook
+// follows. The cost model prices the share alone; a mistake stands outside it,
+// as a yes or no.
 //
-// An earlier question stated every figure behind the sum, and the cost of each
-// side in its own list. Asked as the fork asks it, at the eval cases in the
-// middle of a task it compacted in all 12 runs. This one keeps there in 16 of
-// 18, and its verdict follows its answer about the detail whatever it says of
-// the context's size, until the harness's own compaction is a few requests
-// away (evals/README.md, "Size"). So a long task whose next turns need the
-// detail keeps it until the harness compacts on its own, and compacts at the
-// turn end before that compaction rather than in the middle of a turn.
-// The fork sends the turn's last request with the turn's reply after it, so
-// the question needn't quote the reply. The answer gives what most likely
-// comes next and whether that needs the transcript's detail before `compact`,
-// though the hook reads only `compact` and `reason` (evals/README.md, "Fields
-// the hook doesn't read").
+// relevant_share counts everything the work might draw on, the instruction
+// files and recent files Claude Code reloads after a compaction included,
+// though the threshold charges only what is read back beyond those reloads.
+// What is reloaded won't always match what the work needs, so the wider share
+// stands in for reloading something like it. Pi reloads none of them, so its
+// question leaves out the sentence on reloads.
+//
+// In round 27 of the evals this wording matched the labels at 11 of 14 turn
+// ends, stating an earlier threshold than this one; a wording that asked for
+// the share alone and said on a line of its own to keep where compacting
+// risked a mistake matched 6. This wording with this threshold hasn't been
+// run.
+//
+// Asked of an idle session, the question says instead that the prompt cache is
+// about to lapse, so keeping costs the cache write that follows, and tells the
+// model to compact even in the middle of a task. An idle line that said to
+// compact unless the next turn continued work needing the detail kept at three
+// of the six `-idle` cases in evals/README.md, in 8 of 18 runs.
+//
+// README.md shows both questions with the figures in `AUTHOR`, for a 500k
+// context with no lean, and `$CUSTOM_INSTRUCTIONS` where the user's
+// `instructions` add a paragraph of their own. They change nothing else, so
+// the question keeps its figures and the format the hook parses whatever they
+// say. The user's `lean` changes only the threshold at a turn end; the idle
+// question states no cost of a compaction. `window` bounds the later
+// compactions the threshold weighs. A caller that records the threshold passes
+// the one it records (`threshold`), so the question states that one. The fork
+// sends the turn's last request with the turn's reply after it, so the
+// question needn't quote the reply.
 export function question(
   tokens: number,
-  compactsAt: number | undefined,
   idleMinutes?: number,
   figures: Figures = AUTHOR,
   instructions = '',
   lean = 0,
   harness = 'Claude Code',
+  window = WINDOW,
+  threshold = idleMinutes === undefined
+    ? shareThreshold(tokens, figures, lean, window)
+    : undefined,
 ) {
-  const { K, P, TURN_MEDIAN, G } = figures
   const now = thousands(tokens)
-  const isIdle = idleMinutes !== undefined
-  const goal = isIdle
-    ? 'Decide whether to compact this session now, before its prompt cache lapses.'
-    : 'Decide whether to compact this session now.'
-  const requests = payback(tokens, figures, lean)
-  const situation = isIdle
-    ? `Your turn ended ${idleMinutes} minutes ago, and nothing has happened since. The context holds ${now} tokens, and the prompt cache holding it lapses within a few minutes, so the next request will write all but ${thousands(P)} of it to the cache again, against about ${thousands(K - P)} after a compaction.`
-    : `Your turn just ended, with ${now} tokens of context. A compaction would cut it to about ${thousands(K)}, and pays for itself once the session runs ${requests} more requests that need nothing it dropped (a turn runs a median of ${Math.round(TURN_MEDIAN)}). ${own(tokens, compactsAt, G, harness)}`
-  const decide = isIdle
-    ? 'Compact: once the cache lapses, keeping makes the next request write the whole context to the cache again, which costs more than recovering what a summary drops, even in the middle of a task.'
-    : 'Weigh the saving against what losing that detail would cost the next turns.'
   const added = instructions
     ? `\n\nThe user added these instructions for this decision:\n${instructions}`
     : ''
-  return `${goal} This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
+  if (idleMinutes !== undefined) {
+    const { K, P } = figures
+    return `Decide whether to compact this session now, before its prompt cache lapses. This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
 
-${situation}
+Your turn ended ${idleMinutes} minutes ago, and nothing has happened since. The context holds ${now} tokens, and the prompt cache holding it lapses within a few minutes, so the next request will write all but ${thousands(P)} of it to the cache again, against about ${thousands(K - P)} after a compaction.
 
 A summary drops detail: exact output, what was tried and failed, what the user objected to and why, the state of a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. Nearly every long transcript is mostly finished work, so that alone is no reason to compact.
 
-${decide}${added}
+Compact: once the cache lapses, keeping makes the next request write the whole context to the cache again, which costs more than recovering what a summary drops, even in the middle of a task.${added}
 
 Answer with nothing but one JSON object that matches this schema, filling its fields in the order listed:
 
@@ -299,28 +315,167 @@ Answer with nothing but one JSON object that matches this schema, filling its fi
   "additionalProperties": false
 }
 \`\`\``
+  }
+  const reloads =
+    harness === 'Claude Code'
+      ? ' On top of the summary, Claude Code reloads the instruction files, the skills used so far and up to five recently read or edited files, all written to the cache again.'
+      : ''
+  return `This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
+Your turn just ended, with ${now} tokens of context.
+
+The goal of this request is to make the right decision on whether to compact the session now.
+Compacting replaces the conversation with a model-generated summary of about 5k tokens.
+It also keeps your last reply, with the few messages before it, word for word, so a next step written there survives.
+The system prompt and tools stay cached.${reloads}
+
+**The two most important estimates are about the work ahead:**
+
+- **mistake_likely**: whether, compacted now, the work is likely to make a substantive mistake because the summary dropped something it needed: a wrong edit or result, a missed decision or constraint, or heading in the wrong direction, beyond simply re-reading a file or checking git. The more complicated the work, the more the summary loses: exact output, what was tried and failed, what the user objected to and why, a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. So it is more often true midway through complicated work, and less often when the work is near its end or has just reached a clean break.
+- **relevant_share**: the percentage of this context that might possibly be helpful for the work ahead: the instructions, files, output and conversation it could draw on. After compacting, later requests stop reading the parts of this context that the work ahead won't use, but whatever it does use, such as files, skills or what was said earlier in the transcript, has to be read back once and written to the cache again. Generally models underweigh the chance of context being helpful, so lean toward counting it as helpful if there's a foreseeable case where it could be.
+
+At ${now}, for a session that is average apart from these two estimates, our cost model says to compact when \`relevant_share < ${threshold}\` and mistake_likely is false, and to keep otherwise.
+
+Here are some other qualitative factors to weigh, which could cause you to deviate from that threshold:
+
+- *Against compacting: it takes about a minute.* Weigh that if the user is waiting on the next turn.
+- *Against compacting: if the current task is about to finish, wait.* Compacting once it finishes means the summary only has to cover finished work.
+
+Then decide, weighing anything else that bears on it.${added}
+
+Answer with nothing but one JSON object that matches this schema:
+
+\`\`\`json
+{
+  "type": "object",
+  "properties": {
+    "next": {"type": "string", "description": "what most likely comes next, in a few words"},
+    "mistake_likely": {"type": "boolean", "description": "whether such a mistake is likely if you compact now"},
+    "relevant_share": {"type": "integer", "minimum": 0, "maximum": 100, "description": "the percentage of this context that might possibly be helpful for the work ahead"},
+    "compact": {"type": "boolean", "description": "whether to compact now"},
+    "reason": {"type": "string", "description": "one short line saying why"}
+  },
+  "required": ["next", "mistake_likely", "relevant_share", "compact", "reason"],
+  "additionalProperties": false
+}
+\`\`\``
 }
 
-// How many later requests a compaction at `tokens` takes to pay for itself,
-// at the user's `lean`: its cost over what each later request saves.
-export function payback(tokens: number, figures: Figures, lean: number) {
-  return Math.ceil(compaction(tokens, figures, lean) / saving(tokens, figures))
+// What a compaction at X reads back beyond K when the work ahead at a turn
+// end with `x` tokens of context needs the share `s` of it:
+// compacting at the turn end, X = x, reads back s (x - K), and a later
+// compaction the share of all its context, the context added since included,
+// starting at s and drifting to MEAN_SHARE over FADE tokens of new context.
+// MEAN_SHARE is the mean relevant_share Claude gave across round 26 of the
+// evals, 65 runs at 13 turn ends from my sessions. FADE is a guess: nothing
+// yet measures how fast what the work needs stops depending on what it needs
+// now. This is the one place that says what later compactions read back.
+export const MEAN_SHARE = 0.2558
+export const FADE = 200_000
+
+export function readBack(s: number, x: number, X: number, K: number) {
+  return (MEAN_SHARE + (s - MEAN_SHARE) * Math.exp(-(X - x) / FADE)) * (X - K)
 }
 
-// What a compaction at `tokens` costs, in cached reads, F(x) = x + F0, counted
-// at the share of it the user's `lean` sets (`leaned`): the compaction request
-// reads the context and outputs the summary, then the requests after it make a
-// cache write of K but P. A cache write costs WRITE - 1 more than the read it
-// stands in for. The question at a turn end takes it from here (`payback`),
-// and so does any later sum that prices a compaction, so the lean reaches
-// each. The floors stay where they are, since they come from `AUTHOR` or the
-// report's fit (`fitted`), and no sum here works them out.
-export function compaction(
+// β, how much more a request gets done with more context: doubling the
+// context makes a request 2^β times as effective. docs/cost-model.md's base
+// case, which no session measures.
+export const BETA = 0.5
+
+// The relevant_share, as a whole percentage, below which the question at a
+// turn end with `tokens` of context says to compact (`breakEven`, rounded).
+export function shareThreshold(
   tokens: number,
-  { WRITE, OUTPUT, SUMMARY, K, P }: Figures,
-  lean: number,
+  figures: Figures,
+  lean = 0,
+  window = WINDOW,
 ) {
-  return (tokens + OUTPUT * SUMMARY + (WRITE - 1) * (K - P)) * leaned(lean)
+  return Math.round(breakEven(tokens, figures, lean, window))
+}
+
+// The relevant_share, as a percentage, below which compacting at a turn end
+// with `tokens` of context costs less per unit of work than any later
+// compaction up to `window`, in the cycle model of docs/cost-model.md ("The
+// share at a turn end"). A cycle that restarts at K + r and compacts at X
+// costs J(X, r): its requests' cost and g times its compaction's, which reads
+// X, outputs the summary and writes K + r but P to the cache, over the
+// requests' effectiveness, at β = BETA, with r what the compaction reads
+// back (`readBack`). The lean counts each compaction at `leaned(lean)` of its
+// cost.
+//
+// Compacting now pays where J at `tokens` is no more than the lowest J at a
+// later X, found every STEP tokens and then by a ternary search around the
+// lowest. It pays below one share and not above it, which the bisection
+// finds; tests/test_decision.py checks both against model/fit.py's cycle.
+export function breakEven(tokens: number, figures: Figures, lean = 0, window = WINDOW) {
+  const { K, READ, WRITE, G } = figures
+  const { c0, F0 } = terms(figures)
+  const x = tokens
+  const weight = G * leaned(lean)
+  const J = (X: number, r: number) => {
+    const k = K + r
+    if (X <= k) return Infinity
+    const compaction = weight * (X + F0 + (WRITE - 1) * r)
+    const held = (READ * (X ** 2 - k ** 2)) / 2 + c0 * (X - k)
+    const effectiveness = (X ** (BETA + 1) - k ** (BETA + 1)) / (BETA + 1)
+    return (compaction + held) / effectiveness
+  }
+  const at = (s: number) => (X: number) => J(X, readBack(s, x, X, K))
+  // Compacting now pays, to within rounding, at the share s.
+  const pays = (s: number) => at(s)(x) <= lowest(at(s), x + 1, window) * (1 + 1e-12)
+  if (!pays(0)) return 0
+  let [lo, hi] = [0, 1]
+  for (let i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2
+    if (pays(mid)) lo = mid
+    else hi = mid
+  }
+  return 100 * lo
+}
+
+const STEP = 1_000
+
+// The lowest of `f` over `from` to `to`: the lowest of every STEP tokens, then
+// a ternary search within a step either side of it. Infinity where the range
+// is empty.
+function lowest(f: (X: number) => number, from: number, to: number) {
+  if (from > to) return Infinity
+  let [best, value] = [from, f(from)]
+  for (let X = from + STEP; X <= to; X += STEP) {
+    const v = f(X)
+    if (v < value) [best, value] = [X, v]
+  }
+  let [lo, hi] = [Math.max(from, best - STEP), Math.min(to, best + STEP)]
+  for (let i = 0; i < 60; i++) {
+    const a = lo + (hi - lo) / 3
+    const b = hi - (hi - lo) / 3
+    if (f(a) < f(b)) hi = b
+    else lo = a
+  }
+  return Math.min(value, f((lo + hi) / 2))
+}
+
+// c0, what a request costs beside the context it holds: its output, its
+// uncached input and the cache write of the g tokens it adds, less what READ
+// already charges for P and those g after a lapse. F0, what a compaction costs
+// beside the context it reads: its output, and the requests after it writing
+// K but P to the cache. Both in cached reads, as `terms()` in model/fit.py
+// works them out, which tests/test_decision.py checks.
+export function terms({
+  K,
+  P,
+  READ,
+  INPUT,
+  WRITE,
+  OUTPUT,
+  SUMMARY,
+  G,
+  OUT,
+  IN,
+}: Figures) {
+  return {
+    c0: OUTPUT * OUT + INPUT * IN + (WRITE - 1) * G - (READ - 1) * (P + G),
+    F0: OUTPUT * SUMMARY + (WRITE - 1) * (K - P),
+  }
 }
 
 // The share of its cost a compaction counts at under a lean: 2^-lean, so a
@@ -329,24 +484,17 @@ export function leaned(lean: number) {
   return 2 ** -lean
 }
 
-// What each request after a compaction at `tokens` saves, in cached reads: it
-// reads tokens - K less, at READ for each token held, which counts the cache
-// writes after lapses.
-export function saving(tokens: number, { READ, K }: Figures) {
-  return READ * (tokens - K)
-}
-
 // The floors and figures sparkjoy uses, and where each floor comes from. A
 // floor the user set wins over the one `/sparkjoy report` last saved, and each
 // figure the report saved wins over `defaults`. A source whose value the
-// question's sums can't use gives way to the next: a floor outside the window,
-// a cache write no dearer than a read, a context after a compaction no larger
-// than the cached system prompt and tools or at least the FLOOR the question
-// is asked from at a turn end, a token held for less than one read or more
-// than a cache write, a turn of under one request, or a request that adds
-// nothing to the context. The user's floor at a
-// turn end must also lie above the context after a compaction, where a
-// compaction can pay for itself.
+// question's threshold can't use gives way to the next: a floor outside the
+// window, a cache write no dearer than a read, a context after a compaction no
+// larger than the cached system prompt and tools or at least the FLOOR the
+// question is asked from at a turn end, a token held for less than one read or
+// more than a cache write, a free uncached input token, a context that doesn't
+// grow, or a negative count of a request's output or uncached input tokens.
+// The user's floor at a turn end must also lie above the context after a
+// compaction, where a compaction can pay for itself.
 export function resolveFigures(
   saved: Record<string, unknown> | undefined,
   settings: Settings,
@@ -399,27 +547,11 @@ export function resolveFigures(
   take('K', below(figures.FLOOR))
   take('P', v => v >= 0 && v < figures.K)
   take('READ', v => v >= 1 && v <= figures.WRITE)
-  take('TURN_MEDIAN', v => v >= 1)
+  take('INPUT', v => v > 0)
   take('G', v => v > 0)
+  take('OUT', v => v >= 0)
+  take('IN', v => v >= 0)
   return { figures, from }
-}
-
-// That keeping only puts the compaction off, since the harness compacts on its
-// own at `compactsAt`, about how many requests from now at G tokens a request;
-// or, where its automatic compaction is off (`compactsAt` undefined), that the
-// session stops once the context fills.
-function own(
-  tokens: number,
-  compactsAt: number | undefined,
-  G: number,
-  harness: string,
-) {
-  if (compactsAt === undefined)
-    return `${harness}'s automatic compaction is off, so once the context fills the window, the session stops until it is compacted.`
-  // Past `compactsAt`, the harness compacts before the next request.
-  const runway = Math.round((compactsAt - tokens) / G)
-  const when = runway > 1 ? `about ${runway} requests from now` : 'at its next request'
-  return `Keeping only puts the compaction off: ${harness} compacts on its own at ${thousands(compactsAt)}, ${when}, in the middle of a turn.`
 }
 
 // Clause added to a verdict line when the judge missed the prompt cache, or "".

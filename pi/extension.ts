@@ -42,7 +42,9 @@ import {
   resolveFigures,
   type Settings,
   settingsOf,
+  shareThreshold,
   thousands,
+  type Verdict,
 } from '../hooks/decision'
 import {
   cacheUsageOf,
@@ -52,6 +54,7 @@ import {
   idleWaitMs,
   judgeStreamOptions,
   modelFigures,
+  type TurnEnd,
 } from './shared'
 
 const ENTRY_TYPE = 'sparkjoy'
@@ -66,6 +69,11 @@ export interface SparkjoyPiVerdict {
   phase?: 'start' | 'end'
   error?: string
   line?: string
+  // Where Pi compacts on its own, and at a turn end the share threshold the
+  // question stated; and the model's whole answer.
+  compacts_at?: number
+  share_threshold?: number
+  answer?: Verdict
 }
 
 export interface SparkjoyPiOptions {
@@ -254,11 +262,11 @@ export function createSparkjoyExtension(
       }
     }
 
-    // The figures for `model`, and where Pi compacts on its own
-    // (`compactsAt`, absent where its automatic compaction is off), by its
-    // compaction settings as Pi resolves them: the model's override, then the
-    // general setting, then Pi's default.
-    const resolveFor = (model: Model<Api> | undefined) => {
+    // The figures for `model`, priced at turn end `at` where there is one, its
+    // window, and where Pi compacts on its own (`compactsAt`, absent where its
+    // automatic compaction is off), by its compaction settings as Pi resolves
+    // them: the model's override, then the general setting, then Pi's default.
+    const resolveFor = (model: Model<Api> | undefined, at?: TurnEnd) => {
       const compaction = pi.getSettings().compaction
       const key = model ? `${model.provider}/${model.id}` : undefined
       const override = key ? compaction?.modelOverrides?.[key] : undefined
@@ -272,11 +280,12 @@ export function createSparkjoyExtension(
         DEFAULT_COMPACTION_SETTINGS.reserveTokens
       const isAuto = compaction?.enabled ?? DEFAULT_COMPACTION_SETTINGS.enabled
       const defaults: Figures | undefined = model
-        ? modelFigures(model, keepRecent)
+        ? modelFigures(model, keepRecent, at)
         : undefined
       const window = effectiveWindow(model)
       return {
         ...resolveFigures(readSavedFigures(dataDir), settings, defaults, window),
+        window,
         compactsAt: isAuto ? window - reserve : undefined,
       }
     }
@@ -365,6 +374,8 @@ export function createSparkjoyExtension(
           reason,
           tokens: ask.tokens,
           idle_minutes: ask.idleMinutes,
+          compacts_at: ask.compactsAt,
+          share_threshold: ask.shareThreshold,
         })
         return false
       }
@@ -389,7 +400,9 @@ export function createSparkjoyExtension(
           reason,
           tokens: ask.tokens,
           idle_minutes: ask.idleMinutes,
+          compacts_at: ask.compactsAt,
           figures: ask.figures,
+          share_threshold: ask.shareThreshold,
           lean: settings.lean,
           usage,
           missed: missed !== '',
@@ -475,7 +488,6 @@ export function createSparkjoyExtension(
       }
       const prompt = question(
         tokens,
-        compactsAt,
         minutes,
         figures,
         settings.instructions,
@@ -498,7 +510,7 @@ export function createSparkjoyExtension(
       const tokens = ctx.getContextUsage()?.tokens ?? contextTokensOf(usage)
       if (tokens == null || tokens <= 0) return
 
-      const { figures, compactsAt } = resolveFor(model)
+      const { figures, window, compactsAt } = resolveFor(model, { tokens, usage })
       const wait = idleWaitMs(usage, model, streamBaseOptions())
       let compacted = false
 
@@ -508,15 +520,17 @@ export function createSparkjoyExtension(
           tokens,
           compactsAt,
           figures,
+          shareThreshold: shareThreshold(tokens, figures, settings.lean, window),
         }
         const prompt = question(
           tokens,
-          compactsAt,
           undefined,
           figures,
           settings.instructions,
           settings.lean,
           'Pi',
+          window,
+          ask.shareThreshold,
         )
         const miss: Miss = usage.cacheWrite > 0 ? 'bug' : 'plain'
         compacted = await askJudge(ctx, model, isCurrent, ask, prompt, miss)
@@ -610,9 +624,11 @@ export function createSparkjoyExtension(
             notify('Usage: /sparkjoy lean <number>')
             return
           }
-          settings = { ...settings, lean: parsed }
+          // Held within the bounds `settingsOf` reads a lean with.
+          const { lean } = settingsOf({ lean: parsed })
+          settings = { ...settings, lean }
           writeSettingsFile(dataDir, settings)
-          notify(`Set lean to ${parsed}.`)
+          notify(`Set lean to ${lean}.`)
           return
         }
         if (word === 'instructions') {
