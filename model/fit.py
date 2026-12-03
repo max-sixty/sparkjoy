@@ -1373,6 +1373,20 @@ def kinds(S, rng, mix=MIX, stretch=STRETCH, right=RIGHT):
     return out
 
 
+@dataclass
+class Mixed:
+    """What `mixed` sums over the sessions and draws. Every field but `compactions` is by kind of
+    work, each request counting toward its turn's kind."""
+
+    cost: np.ndarray
+    effectiveness: np.ndarray
+    requests: np.ndarray
+    context: np.ndarray  # the context the requests carried
+    # The policy's and Claude Code's compactions. `replay` marks each at the request after it, so
+    # one after a session's last request is priced in `cost` but not counted.
+    compactions: int
+
+
 def mixed(
     S,
     p,
@@ -1389,7 +1403,8 @@ def mixed(
     du=0.0,
 ):
     """Each kind of work's cost and effectiveness, summed over the sessions and `draws` of `kinds`,
-    a request's cost going to its own kind, with the questions `asks` makes as `replay` counts them.
+    a request's cost going to its own kind, with the questions `asks` makes as `replay` counts them,
+    and the requests, the context they carried and the compactions before them (`Mixed`).
     With `judged`, a turn end, or with `every` any request, compacts from threshold[k] where the
     judgment names kind k for the work of the request after it; an idle session then compacts from
     `idle` where it names the kind with the lowest threshold, and otherwise from that kind's
@@ -1400,7 +1415,7 @@ def mixed(
     Claude Code's included, loses a share `du` of its context more than one at a turn end, which the
     request after it pays for (`redo`)."""
     betas = np.array([beta for _, beta in mix])
-    cost, effectiveness = np.zeros(len(mix)), np.zeros(len(mix))
+    out = Mixed(*np.zeros((4, len(mix))), compactions=0)
     rho = redo(p, c)
 
     def lost(s, compacted):
@@ -1408,8 +1423,10 @@ def mixed(
 
     for i, s in enumerate(S):
         if not judged:
-            _, trace, paid, at = replay(s, p, c, threshold, ttl, every, idle, asks=asks)
-            paid = paid + lost(s, at)
+            _, trace, paid, made = replay(
+                s, p, c, threshold, ttl, every, idle, asks=asks
+            )
+            paid = paid + lost(s, made)
         for draw in draws:
             kind, said = draw[i]
             if judged:
@@ -1423,15 +1440,21 @@ def mixed(
                     s, p, c, at[said], ttl, every, idles, asks=asks
                 )
                 paid = paid + lost(s, made)
-            cost += np.bincount(kind, paid, len(mix))
-            effectiveness += np.bincount(kind, eta(trace, betas[kind]), len(mix))
-    return cost, effectiveness
+            out.cost += np.bincount(kind, paid, len(mix))
+            out.effectiveness += np.bincount(kind, eta(trace, betas[kind]), len(mix))
+            out.requests += np.bincount(kind, minlength=len(mix))
+            out.context += np.bincount(kind, trace, len(mix))
+            out.compactions += int((made > 0).sum())
+    return out
 
 
-def shared(cost, effectiveness, mix=MIX):
-    """Cost per unit of work, with each kind's share of the work fixed at its share in `mix`: the
-    shares' sum of each kind's cost per unit of its effectiveness, as under "Work that differs in β"."""
-    return sum(share * cost[k] / effectiveness[k] for k, (share, _) in enumerate(mix))
+def shared(m, mix=MIX):
+    """Cost per unit of work in `mixed`'s `m`, with each kind's share of the work fixed at its share
+    in `mix`: the shares' sum of each kind's cost per unit of its effectiveness, as under "Work that
+    differs in β"."""
+    return sum(
+        share * m.cost[k] / m.effectiveness[k] for k, (share, _) in enumerate(mix)
+    )
 
 
 def judging(S, p, c, ttl, draws, start, mix=MIX, idle=IDLE_FLOOR, every=True):
@@ -1445,7 +1468,7 @@ def judging(S, p, c, ttl, draws, start, mix=MIX, idle=IDLE_FLOOR, every=True):
     def J(pair):
         if pair not in seen:
             seen[pair] = shared(
-                *mixed(
+                mixed(
                     S,
                     p,
                     c,
