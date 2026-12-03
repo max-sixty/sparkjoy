@@ -695,9 +695,10 @@ def lost_detail(S, p, c, ttl):
     request past the first of a pair of thresholds where a task has just ended, and past the second
     elsewhere, the pair most efficient in agent view, and an idle session compacts from IDLE_FLOOR
     where a task has just ended and from the second threshold elsewhere. Claude Code compacts at its
-    windows whatever the moment, and in a terminal also compacts idle sessions from CC_IDLE. Each row
-    gives sparkjoy's work per dollar against each window, in agent view and in a terminal, and the mean
-    share of its context each of the 400K default's compactions loses.
+    windows whatever the moment, and in a terminal also compacts idle sessions from CC_IDLE, which
+    sparkjoy holds off in the sessions it asks about. Each row gives sparkjoy's work per dollar against
+    each window, in agent view and in a terminal, and the mean share of its context each of the 400K
+    default's compactions loses.
 
     The measured row takes the tasks' mean length from how long sparkjoy kept a context before it
     compacted it, from the first verdict that kept it to the verdict that compacted: the rest of a task
@@ -727,12 +728,12 @@ def lost_detail(S, p, c, ttl):
     rho = fit.redo(p, c)
     draws, seen = {}, {}
 
-    def replayed(length, policy, claude):
+    def replayed(length, policy):
         """Summed over the sessions and TASK_DRAWS draws of where tasks end: the cost, the tokens of
         work in progress the compactions lost, the effectiveness, and the sum and count of what each
-        compaction lost as a share of its context. `policy` is ("window", x) for Claude Code at x,
-        or sparkjoy's pair."""
-        key = (length, policy, claude)
+        compaction lost as a share of its context. `policy` is ("window", x, idle) for Claude Code at
+        x, compacting idle sessions from `idle` or None, or sparkjoy's pair."""
+        key = (length, policy)
         if key in seen:
             return seen[key]
         if length not in draws:
@@ -743,13 +744,13 @@ def lost_detail(S, p, c, ttl):
             window = isinstance(policy[0], str)
             if window:
                 threshold, every = fit.claude_code(policy[1])
-                _, trace, paid, at = fit.replay(s, p, c, threshold, ttl, every, claude)
+                _, trace, paid, at = fit.replay(
+                    s, p, c, threshold, ttl, every, policy[2]
+                )
             for d in draws[length]:
                 ends = d[i]
                 if not window:
                     idle = np.where(ends, float(IDLE_FLOOR), policy[1])
-                    if claude is not None:
-                        idle = np.minimum(idle, claude)
                     _, trace, paid, at = fit.replay(
                         s, p, c, np.where(ends, *policy), ttl, True, idle, asks=ASKS
                     )
@@ -762,8 +763,8 @@ def lost_detail(S, p, c, ttl):
         seen[key] = cost, lost, work, shares, count
         return seen[key]
 
-    def J(policy, length, share, claude=None):
-        cost, lost, work, _, _ = replayed(length, policy, claude)
+    def J(policy, length, share):
+        cost, lost, work, _, _ = replayed(length, policy)
         return (cost + rho * share * lost) / work
 
     rows = []
@@ -774,17 +775,17 @@ def lost_detail(S, p, c, ttl):
         pair = fit.most_efficient(
             partial(J, length=tasks, share=share), (350_000, np.inf)
         )
-        _, _, _, shares, count = replayed(tasks, ("window", DEFAULT), None)
+        _, _, _, shares, count = replayed(tasks, ("window", DEFAULT, None))
         row = {
             "lost": share,
             "task_length": tasks,
             "pair": [k(x) for x in pair],
             "default_compaction_lost": share * shares / count,
         }
-        for where, claude in (("agent", None), ("terminal", CC_IDLE)):
-            here = J(pair, tasks, share, claude)
+        here = J(pair, tasks, share)
+        for where, idle in (("agent", None), ("terminal", CC_IDLE)):
             row[where] = {
-                name: J(("window", window), tasks, share, claude) / here - 1
+                name: J(("window", window, idle), tasks, share) / here - 1
                 for name, window in (("default", DEFAULT), ("full_window", AUTO))
             }
         rows.append(row)

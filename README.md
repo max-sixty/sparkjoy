@@ -214,7 +214,7 @@ quarter of turns that need a large context, and a little for the rest. Claude
 Code compacts both kinds at the same size. sparkjoy, if it judges every turn's
 work right, compacts work that gains little once the context passes 320k, and
 leaves work that gains a lot to Claude Code's compaction near the full window.
-In agent view, where my
+In agent view, where most of my
 sessions ran, that gets 23% more work done per dollar than the 400K default and
 18% more than the full window. In a terminal, where Claude Code also compacts
 idle sessions[^idle], sparkjoy gains less ([Results for my
@@ -672,7 +672,7 @@ quarter of turns that need a large context, and a little for the rest. Claude
 Code compacts both kinds at the same size. sparkjoy, if it judges every turn's
 work right, compacts work that gains little once the context passes 320k, and
 leaves work that gains a lot to Claude Code's compaction near the full window.
-In agent view, where my
+In agent view, where most of my
 sessions ran, that gets 23% more work done per dollar than the 400K default and
 18% more than the full window. In a terminal, where Claude Code also compacts
 idle sessions[^idle], sparkjoy gains less ([Results for my
@@ -714,7 +714,9 @@ than the 400K default.
 Against replays with idle compaction, as in a terminal, sparkjoy gets 18% more
 work per dollar than the 400K default and 8% more than the full window, and
 sparkjoy as it ran costs 18% less than the full window and 11% more than the
-400K default. With idle compaction, all three compact more often:
+400K default. Idle compaction makes Claude Code's two windows compact more
+often. sparkjoy holds it off in the sessions it asks about, so its compactions
+and contexts match agent view's:
 
 |                                      | sparkjoy | 400K default | Full 1M window |
 | ------------------------------------ | -------- | ------------ | -------------- |
@@ -1171,13 +1173,13 @@ sessions:
 
 | Mean task length      | Share of the task in progress a compaction loses (1 − q) | u at a 400K default compaction | Full window | Full window + idle | 400K default | 400K default + idle |
 | --------------------- | -------------------------------------------------------- | ------------------------------ | ----------- | ------------------ | ------------ | ------------------- |
-| 50k                   | 0                                                        | 0                              | 14.9%       | 6.1%               | 0.8%         | −0.8%               |
-| 50k                   | 50%                                                      | 6.6%                           | 14.9%       | 5.8%               | 5.6%         | 3.5%                |
-| 50k                   | 100%                                                     | 13.3%                          | 15.6%       | 5.7%               | 11.1%        | 7.7%                |
-| **57k (my sessions)** | **18%**                                                  | **2.7%**                       | **14.3%**   | **5.6%**           | **2.2%**     | **0.7%**            |
-| 150k                  | 25%                                                      | 7.9%                           | 12.7%       | 4.3%               | 4.2%         | 2.3%                |
-| 150k                  | 50%                                                      | 15.9%                          | 13.7%       | 4.2%               | 10.5%        | 6.8%                |
-| 150k                  | 100%                                                     | 31.8%                          | 15.6%       | 4.1%               | 22.9%        | 15.1%               |
+| 50k                   | 0                                                        | 0                              | 14.9%       | 4.7%               | 0.8%         | −2.0%               |
+| 50k                   | 50%                                                      | 6.6%                           | 14.9%       | 5.9%               | 5.6%         | 3.7%                |
+| 50k                   | 100%                                                     | 13.3%                          | 15.6%       | 7.9%               | 11.1%        | 10.0%               |
+| **57k (my sessions)** | **18%**                                                  | **2.7%**                       | **14.3%**   | **4.7%**           | **2.2%**     | **−0.2%**           |
+| 150k                  | 25%                                                      | 7.9%                           | 12.7%       | 4.2%               | 4.2%         | 2.2%                |
+| 150k                  | 50%                                                      | 15.9%                          | 13.7%       | 6.5%               | 10.5%        | 9.1%                |
+| 150k                  | 100%                                                     | 31.8%                          | 15.6%       | 11.2%              | 22.9%        | 22.9%               |
 
 The lead over the 400K default grows with what each of the default's
 compactions loses, and comes to most of it: compacting just after a task ends
