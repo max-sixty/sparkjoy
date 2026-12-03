@@ -394,7 +394,7 @@ users because most of K beyond the shared system prompt comes from personal
 instructions and skills. A published session with few instructions or skills
 ([anthropics/claude-code#87602](https://github.com/anthropics/claude-code/issues/87602))
 would have a K of roughly 60–70k on a 1M window, putting the most efficient
-threshold near 270k. That is why `/sparkjoy report` fits K and the floors to
+threshold near 270k. That is why `/sparkjoy report` fits K and the idle floor to
 each user's own sessions.
 
 ## Idle sessions
@@ -486,8 +486,8 @@ for everything. In practice it varies: some work leans heavily on its history,
 and some needs no more than a summary of it.
 
 A classifier that tells these kinds of work apart can compact each at its own
-most efficient threshold. sparkjoy works this way. At every turn end past its
-250k floor, it asks the model to read the context and decide whether to keep or
+most efficient threshold. sparkjoy works this way. At turn ends from around
+300k, it asks the model to read the context and decide whether to keep or
 compact it. Each check is a request reading the context, and every saving below
 is net of check costs. Because an uninformative classifier can do no better than
 a single threshold for all work, the sections below compare it with single
@@ -574,8 +574,9 @@ efficient threshold pair at each point. Right 9 times in 10, the classifier gets
 the full window. At 50%, a coin flip carries no signal, and the most efficient
 pair is 610k and the full window, with idle sessions compacting from about 225k
 whatever work follows. Even that stays 8% to 11% ahead of the 400K default
-because it avoids compacting β = 1.25 work at 367k. Each point uses the best thresholds for
-that accuracy, whereas sparkjoy asks from its 250k floor regardless.
+because it avoids compacting β = 1.25 work at 367k. Each point uses the best
+thresholds for that accuracy, whereas sparkjoy asks from the same size whatever
+its accuracy.
 
 ### What the model needs measured
 
@@ -606,9 +607,10 @@ compaction. For my sessions:
 | 700k    | 40%           |
 | 853k    | 41%           |
 
-Below about 317k, compacting doesn't pay even where the work needs none of the
-context: a later compaction, nearer the most efficient threshold of 380k, costs
-less per unit of work after reading back more.
+Below about 317k, T(x) is 0: even where the work needs none of the context, a
+later compaction, nearer the most efficient threshold of 380k, costs less per
+unit of work after reading back more. No answer could have sparkjoy compact
+there, so it doesn't ask.
 
 What a later compaction reads back depends on what the work needs then, which no
 turn end can see. T(x) assumes that the share starts at s and drifts toward its
@@ -674,27 +676,29 @@ model says to.
 
 ### Floors
 
-| Policy (at β = 0.5)                                                        | Savings without Claude Code's idle compaction | Savings with it |
-| -------------------------------------------------------------------------- | --------------------------------------------- | --------------- |
-| Turn ends from 250k, idle sessions from 175k (sparkjoy's default floors)   | 11.4%                                         | 2.7%            |
-| Turn ends from 250k, idle sessions from 150k (floors fitted by cost alone) | 11.4%                                         | 2.7%            |
-| Turn ends from 350k, idle sessions from 150k (most efficient pair)         | 12.5%                                         | 3.9%            |
+| Policy (at β = 0.5)                                                            | Savings without Claude Code's idle compaction | Savings with it |
+| ------------------------------------------------------------------------------ | --------------------------------------------- | --------------- |
+| Turn ends from 318k, idle sessions from 175k (sparkjoy's defaults)             | 12.2%                                         | 3.6%            |
+| Turn ends from 318k, idle sessions from 150k (idle floor fitted by cost alone) | 12.2%                                         | 3.7%            |
+| Turn ends from 350k, idle sessions from 150k (most efficient pair)             | 12.5%                                         | 3.9%            |
 
 Compacting idle sessions captures much of the savings of a lower turn-end
-threshold: with an idle floor of 150k, every turn-end floor from 300k to 550k
+threshold: with an idle floor of 150k, every turn-end floor from 318k to 550k
 lands within 1 percentage point of the most efficient pair. All savings above
-include the cost of checking at every turn end and idle session past the floors.
+include the cost of checking at every turn end and idle session where sparkjoy
+asks.
 
-A floor is where sparkjoy starts asking; the model decides which turn ends above
-that floor to compact. sparkjoy therefore places its floors at the most
-efficient thresholds under cost alone, since any β > 0 only raises them. Its
-default floors (250k and 175k) come from fitting cost alone to an earlier set of
-my sessions, and on these sessions they save just as much as the pair fitted
-directly to them by cost alone (250k and 150k).
+An idle floor is where sparkjoy starts asking in an idle session, and the model
+decides which idle sessions past it to compact. sparkjoy therefore places it at
+the most efficient threshold under cost alone, since any β > 0 only raises it.
+Its default idle floor (175k) comes from fitting cost alone to an earlier set of
+my sessions, and on these sessions it saves just as much as the one fitted
+directly to them by cost alone (150k).
 
 On the 5-minute cache, where the cache lapses after half of all turn ends,
-compacting at turn ends from 250k saves 18.7%, and adding idle checks after 4
-minutes from 175k raises that to 20.2%.
+compacting at turn ends from 277k, where sparkjoy starts asking on that cache,
+saves 18.4%, and adding idle checks after 4 minutes from 175k
+raises that to 20.3%.
 
 ## Parameter values
 
@@ -737,9 +741,9 @@ Prices are for the 1-hour cache. Figures in all other sections use Opus 5.5.
 ## Fitting it to your sessions
 
 `/sparkjoy report` fits this model to your sessions from the last 14 days, and
-its Thresholds section reports the pair of floors that minimizes their cost.
-From then on, sparkjoy uses those floors (unless you set your own) and plugs
-your measured parameters into its prompt calculations instead of mine. Fitting
+its Thresholds section reports the idle floor that minimizes their cost. From
+then on, sparkjoy uses that floor (unless you set your own) and plugs your
+measured parameters into its prompt calculations instead of mine. Fitting
 requires some compactions in those sessions to measure K and N.
 
 ## Questions about the model

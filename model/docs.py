@@ -257,10 +257,15 @@ def replayed(p, c, cost, effectiveness, cost_r, work_r, BT):
 
 def pairs_of_floors(S, p, c, ttl, cost, effectiveness):
     """Turn-end and idle floors chosen together at the base case, the turn-end floors running to
-    compacting only idle sessions, against the full window; and the pair `floors` fits by cost
-    alone, as the report does."""
+    compacting only idle sessions, against the full window; and the idle floor `fit.idle_floor`
+    fits by cost alone, as the report does, beside sparkjoy's turn-end floor. sparkjoy asks at a
+    turn end only where the share threshold is above 0 (`fit.pairs`), so a turn-end floor below
+    where it first is (`start`) asks from there, and each floor here is the one sparkjoy asks from."""
     ib = list(CHART_BETAS).index(BASE)
-    turns, idles = (*range(100_000, 600_001, 50_000), np.inf), (None, *IDLE_FLOORS)
+    start = fit.asks_from(p, c) or np.inf
+    at = lambda t: max(t, start)
+    turns = (*sorted({at(t) for t in range(100_000, 600_001, 50_000)}), np.inf)
+    idles = (None, *IDLE_FLOORS)
     never = cost[:, -1].sum()
     Jn = never / effectiveness[:, -1, ib].sum()
     saved = {
@@ -272,7 +277,7 @@ def pairs_of_floors(S, p, c, ttl, cost, effectiveness):
     claude_open = 1 - cc_cost.sum() / cc_work.sum() / Jn
     top = max(saved, key=saved.get)
     near = [key for key in saved if (saved[top] - saved[key]) * 100 <= 1]
-    cheapest = tuple(fit.floors(S, p, c, ttl)[0])
+    cheapest = (at(FLOOR), fit.idle_floor(S, p, c, ttl))
     saved |= {
         key: 1 - v[0] / v[1][0] / Jn
         for key, v in fit.pairs(S, p, c, ttl, *([x] for x in cheapest)).items()
@@ -292,18 +297,17 @@ def pairs_of_floors(S, p, c, ttl, cost, effectiveness):
 
     policies = {}
     for t, i in (
-        (FLOOR, None),
-        (FLOOR, IDLE_FLOOR),
+        (at(FLOOR), None),
+        (at(FLOOR), IDLE_FLOOR),
         (400_000, None),
         (400_000, 200_000),
-        (200_000, None),
     ):
         policies[f"{k(t)}_and_{k(i) if i else 'none'}"] = pair(t, i)
     return {
         "claude_code_usd": never * c.read,
         "policies": policies,
         "best_pair": pair(*top),
-        "saving_sparkjoy_gives_up": saved[top] - saved[FLOOR, IDLE_FLOOR],
+        "saving_sparkjoy_gives_up": saved[top] - saved[at(FLOOR), IDLE_FLOOR],
         "within_a_point": {
             "turn_floors": [min(t for t, _ in near), max(t for t, _ in near)],
             "idle_floors": [
@@ -311,7 +315,9 @@ def pairs_of_floors(S, p, c, ttl, cost, effectiveness):
                 max(i or np.inf for _, i in near),
             ],
         },
-        "cost_alone_pair": pair(*cheapest),
+        "cost_alone": pair(*cheapest),
+        # Where the share threshold sparkjoy's question states first rises above 0.
+        "turn_start": start,
         # Saved by pair: rows the turn-end floor, columns the idle floor, "none" for none.
         "saved_by_pair": {
             k(t): {(k(i) if i else "none"): saved[t, i] for i in idles} for t in turns
@@ -726,6 +732,9 @@ def models(S):
                 "steady_threshold": fit.steady(q, cq, BASE),
                 "replay_threshold": tt,
                 "replay_saved": 1 - sv,
+                # Where sparkjoy starts asking at a turn end at these prices, which the two after
+                # it ask from.
+                "turn_start": max(FLOOR, fit.asks_from(q, cq) or np.inf),
                 "saved_from_floor": 1 - from_floor[None],
                 "saved_from_floors": 1 - from_floor[IDLE_FLOOR],
             }
