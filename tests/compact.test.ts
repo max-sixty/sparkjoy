@@ -1177,8 +1177,19 @@ test('/sparkjoy says where Claude Code compacts the session, and where sparkjoy 
   )
 })
 
-test('/sparkjoy says Claude Code compacts at its threshold until a compaction has reached sparkjoy', async ($, on) => {
+test('/sparkjoy says Claude Code compacts at its threshold until a compaction has reached sparkjoy, and how to move it', async ($, on) => {
   const { begin, type } = engine(on, EXPERIMENT)
+  await begin($)
+
+  const { text } = await type($, 'sparkjoy')
+
+  expect(text?.split('\n')[1]).toBe(
+    "Claude Code compacts this session on its own at 367k. Until one of its compactions reaches sparkjoy, sparkjoy can't tell whether it may hold them off, which Team and Enterprise plans don't allow: there, /autocompact 1M lets sparkjoy decide up to 967k.",
+  )
+})
+
+test('/sparkjoy gives no /autocompact advice where the user set the window', async ($, on) => {
+  const { begin, type } = engine(on, { autoWindow: 400_000, autoSource: 'settings' })
   await begin($)
 
   const { text } = await type($, 'sparkjoy')
@@ -1187,6 +1198,21 @@ test('/sparkjoy says Claude Code compacts at its threshold until a compaction ha
     'Claude Code compacts this session on its own at 367k.',
   )
 })
+
+test(
+  '/sparkjoy gives no /autocompact advice while it only classifies',
+  { options: { mode: 'classify' } },
+  async ($, on) => {
+    const { begin, type } = engine(on, EXPERIMENT)
+    await begin($)
+
+    const { text } = await type($, 'sparkjoy')
+
+    expect(text?.split('\n')[1]).toBe(
+      'Claude Code compacts this session on its own at 367k.',
+    )
+  },
+)
 
 // The line sparkjoy adds after one reporting a bug.
 const BUG = 'That looks like a bug: /sparkjoy bug drafts a report of it.'

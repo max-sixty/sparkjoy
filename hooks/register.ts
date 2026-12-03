@@ -737,7 +737,7 @@ async function ownCompaction($: EngineInterface, settings: Settings) {
   const { threshold, limit } = await autoCompaction($)
   const isHeld =
     settings.mode === 'on' && limit !== threshold && (await $.store.get(HEARS)) === true
-  return { at: isHeld ? limit : threshold, threshold, isHeld }
+  return { at: isHeld ? limit : threshold, threshold, limit, isHeld }
 }
 
 // Read for each question, so a report run mid-session counts from the next one;
@@ -809,16 +809,24 @@ async function command(
 async function status($: EngineInterface, settings: Settings, isWhole = false) {
   const { figures, from } = await fitted($, settings)
   const { window } = (await $.session.usage()).context
-  const { at, threshold, isHeld } = await ownCompaction($, settings)
+  const { at, threshold, limit, isHeld } = await ownCompaction($, settings)
   const held = isHeld
     ? `: sparkjoy holds off the compaction Claude Code would make at ${thousands(threshold!)}`
     : ''
+  // Where an account or experiment set the window and no compaction has
+  // reached the mod (HEARS), Claude Code may be one that never passes them
+  // (cc-plugin-sec-default@builtin), and there only a window the user sets
+  // moves its compaction past the threshold.
+  const advice =
+    settings.mode === 'on' && !isHeld && limit !== threshold
+      ? ` Until one of its compactions reaches sparkjoy, sparkjoy can't tell whether it may hold them off, which Team and Enterprise plans don't allow: there, /autocompact 1M lets sparkjoy decide up to ${thousands(limit!)}.`
+      : ''
   const sessionLine =
     window < WINDOW
       ? `This session's context window is ${thousands(window)}, and sparkjoy acts only in sessions with a 1M window, so it asks nothing here.`
       : at === undefined
         ? "Claude Code's automatic compaction is off for this session."
-        : `Claude Code compacts this session on its own at ${thousands(at)}${held}.`
+        : `Claude Code compacts this session on its own at ${thousands(at)}${held}.${advice}`
   return formatStatusLines(settings, figures, from, [sessionLine], isWhole)
 }
 
