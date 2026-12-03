@@ -208,8 +208,8 @@ at Claude Code's full 1M window and 400K default:
 <!-- Generated from docs/cost-model.md's Results by docs/embed.py; edit that file. -->
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/d7aa156cd6bf.svg">
-  <img alt="Work done against cost in agent view, each as a share of the full window's, in the cost model's base case where work differs. The full 1M window sits at 100% of both, on a diagonal of equal work per dollar, with an arrow pointing away from it toward more efficient. The 400K default sits below the diagonal, with 5% less work per dollar than the full window. sparkjoy sits above it, with 20% more work per dollar than the 400K default and 14% more than the full window." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/5fa68719f47f.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/3a73908ed043.svg">
+  <img alt="Work done against cost in agent view, each as a share of the full window's, in the cost model's base case where work differs. The full 1M window sits at 100% of both, on a diagonal of equal work per dollar, with an arrow pointing away from it toward more efficient. The 400K default sits below the diagonal, with 5% less work per dollar than the full window. sparkjoy sits above it, with 20% more work per dollar than the 400K default and 14% more than the full window." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/87d0657f671a.svg">
 </picture>
 
 In this case, the work a request gets done grows with its context: a lot for the
@@ -640,8 +640,8 @@ full 1M window and 400K default:
 <!-- What sparkjoy saves -->
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/d7aa156cd6bf.svg">
-  <img alt="Work done against cost in agent view, each as a share of the full window's, in the cost model's base case where work differs. The full 1M window sits at 100% of both, on a diagonal of equal work per dollar, with an arrow pointing away from it toward more efficient. The 400K default sits below the diagonal, with 5% less work per dollar than the full window. sparkjoy sits above it, with 20% more work per dollar than the 400K default and 14% more than the full window." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/5fa68719f47f.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/3a73908ed043.svg">
+  <img alt="Work done against cost in agent view, each as a share of the full window's, in the cost model's base case where work differs. The full 1M window sits at 100% of both, on a diagonal of equal work per dollar, with an arrow pointing away from it toward more efficient. The 400K default sits below the diagonal, with 5% less work per dollar than the full window. sparkjoy sits above it, with 20% more work per dollar than the 400K default and 14% more than the full window." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/87d0657f671a.svg">
 </picture>
 
 In this case, the work a request gets done grows with its context: a lot for the

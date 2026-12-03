@@ -144,48 +144,56 @@ def work_chart(against, t, path):
     window's, from `against`, each arm's {"cost", "work"}, on square axes so that the two shares
     read alike. The full window sits at the corner, and a point above the diagonal through it gets
     more work per dollar. Each arm's label gives its work per dollar against Claude Code's windows."""
-    fig, ax = plt.subplots(figsize=(6.4, 6.4))
+    fig, ax = plt.subplots(figsize=(6.1, 6.1))
     charts.style(ax, t)
-    ax.grid(axis="x", color=t["grid"], lw=0.8)
     lo, hi = 0.5, 1.0
+    ticks = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
     ax.set_aspect("equal")
-    ax.plot([lo, hi], [lo, hi], color=t["grid"], lw=1, zorder=1)
-    # Named along the diagonal, just under it.
-    ax.text(
-        0.93,
-        0.93,
-        "same work per dollar as the full window",
+    # A faint diagonal, so equal work per dollar reads as a reference without drawing the eye from
+    # the three points; solid, as the other charts draw no dashed lines.
+    quiet = charts.tint(t["muted"], t["page"], 0.72)
+    ax.plot(
+        [lo, hi],
+        [lo, hi],
+        color=charts.tint(t["muted"], t["page"], 0.28),
+        lw=1.0,
+        zorder=1,
+    )
+    ax.annotate(
+        "equal work per dollar",
+        (0.862, 0.862),
+        xytext=(5, -5),
+        textcoords="offset points",
         rotation=45,
         rotation_mode="anchor",
         transform_rotates_text=True,
-        ha="right",
+        ha="center",
         va="top",
         fontsize=9,
-        color=t["muted"],
+        color=quiet,
     )
-    # From the diagonal and square to it, toward more work for less cost, named at its head.
-    tail, head = (0.605, 0.615), (0.56, 0.66)
+    # Direction cue in the open upper-left corner, pointing toward more work for less cost.
+    tail, head = (0.551, 0.937), (0.525, 0.963)
     ax.annotate(
         "",
         xy=head,
         xytext=tail,
         arrowprops={
-            "arrowstyle": "-|>,head_width=0.3",
-            "color": t["muted"],
-            "lw": 1.2,
+            "arrowstyle": "->,head_width=0.22,head_length=0.26",
+            "color": quiet,
+            "lw": 1.0,
             "shrinkA": 0,
             "shrinkB": 0,
         },
     )
-    ax.annotate(
+    ax.text(
+        0.552,
+        0.951,
         "more efficient",
-        head,
-        xytext=(0, 4),
-        textcoords="offset points",
-        ha="center",
-        va="bottom",
-        fontsize=10,
-        color=t["muted"],
+        ha="left",
+        va="center",
+        fontsize=9,
+        color=quiet,
     )
     per_dollar = {key: v["work"] / v["cost"] for key, v in against.items()}
 
@@ -199,63 +207,76 @@ def work_chart(against, t, path):
         ("judgment", PLUGIN, t["with"]),
         ("full_window", "Full 1M window", t["full_window"]),
     )
-    against_arms = {
-        "default": [
-            f"{versus('default', 'full_window')} work per dollar",
-            "than the full window",
-        ],
-        "judgment": [
-            f"{versus('judgment', 'default')} work per dollar",
-            "than the 400K default, and",
-            f"{versus('judgment', 'full_window')} than the full window",
-        ],
+    captions = {
+        "default": f"{versus('default', 'full_window')} work per dollar than the full window",
+        "judgment": (
+            f"{versus('judgment', 'default')} work per dollar\n"
+            "than the 400K default\n"
+            f"and {versus('judgment', 'full_window')} than the full window"
+        ),
     }
     for key, name, color in arms:
         x, y = against[key]["cost"], against[key]["work"]
+        hero = key == "judgment"
         ax.plot(
             [x],
             [y],
             marker="o",
-            ms=10,
+            ms=9.5 if hero else 8,
             mew=1.5,
             mec=t["page"],
             mfc=color,
-            zorder=3,
+            zorder=4 if hero else 3,
             clip_on=False,
         )
-        # The name and the work per dollar against Claude Code's windows, on the side of the point
-        # away from the diagonal: left of a point above it, right of one below.
-        below = y < x
-        side = {
-            "xytext": (12 if below else -12, 0),
-            "textcoords": "offset points",
-            "ha": "left" if below else "right",
-        }
-        ax.annotate(
-            name,
-            (x, y),
-            va="bottom",
-            fontsize=10,
-            color=t["ink"],
-            **side | {"xytext": (side["xytext"][0], 2)},
-        )
-        if key in against_arms:
+        if key == "full_window":
+            # Aligned with the y-axis title above the plot's top-right corner, flush with the dot.
             ax.annotate(
-                "\n".join(against_arms[key]),
+                name,
+                (1, 1.04),
+                xycoords="axes fraction",
+                xytext=(4, 0),
+                textcoords="offset points",
+                ha="right",
+                va="bottom",
+                fontsize=10,
+                color=t["ink"],
+            )
+        else:
+            # Left of sparkjoy inside the open 80%–90% band; right of 400K default above 60%, so no
+            # horizontal gridline crosses either label.
+            dx, dy_name, dy_cap = (-11, 11, 6.5) if hero else (10, 8, 4.5)
+            ha = "right" if hero else "left"
+            ax.annotate(
+                name,
                 (x, y),
+                xytext=(dx, dy_name),
+                textcoords="offset points",
+                ha=ha,
+                va="bottom",
+                fontsize=10,
+                fontweight="bold" if hero else "normal",
+                color=t["ink"],
+            )
+            ax.annotate(
+                captions[key],
+                (x, y),
+                xytext=(dx, dy_cap),
+                textcoords="offset points",
+                ha=ha,
                 va="top",
                 fontsize=9,
                 color=t["muted"],
-                **side | {"xytext": (side["xytext"][0], -2)},
+                linespacing=1.28,
             )
     ax.set_xlim(lo, hi)
     ax.set_ylim(lo, hi)
+    ax.set_xticks(ticks)
+    ax.set_yticks(ticks)
     ax.xaxis.set_major_formatter(charts.percent)
     ax.yaxis.set_major_formatter(charts.percent)
-    ax.set_xlabel(
-        "Cost, as a share of the full window's", color=t["muted"], fontsize=10
-    )
-    charts.axis_name(ax, "Work done, as a share of the full window's", t)
+    ax.set_xlabel("Cost (% of full window)", color=t["muted"], fontsize=10, labelpad=6)
+    charts.axis_name(ax, "Work done (% of full window)", t)
     charts.save(fig, path)
 
 
