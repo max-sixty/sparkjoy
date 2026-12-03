@@ -9,9 +9,9 @@
 //                     mistake folded into it as "likely above 1"
 //   beta-veto.ts      beta, with that chance kept apart as mistake_risk,
 //                     which keeps whatever beta says
-//   beta-retained.ts  beta, with a table of what the first request after
-//                     compacting gets done at each beta, and what it costs,
-//                     at this size
+//   beta-retained.ts  beta, with a table of how much a request gets done
+//                     right after compacting, compared with one at this size,
+//                     by beta, and what it costs
 //   beta-map.ts       beta, with the threshold given as a table of the size
 //                     from which compacting pays at each beta, in place of
 //                     the one value at this size
@@ -53,13 +53,14 @@ const LEAN_HIGH =
 function considerations(average: string, mistake: boolean) {
   return [
     average,
-    `It is higher the more complicated the work and the more of this context it draws on. ${DETAIL} So beta is higher midway through complicated work, and lower near its end or at a clean break.`,
+    `It is higher the more complicated the work and the more of this context it draws on. ${DETAIL} So beta is higher midway through complicated work, and lower at a clean break.`,
     ...(mistake
       ? [
           `If compacting now carries a significant chance that the work makes ${MISTAKE}, beta is likely above 1. Such a mistake is ${KINDS}.`,
         ]
       : []),
     'Whatever the work can find again by re-reading files, checking git or opening a page, it gets back after a compaction, so that adds little to beta; count what it could not find again.',
+    'If the current task is about to finish, give beta for the requests that finish it, which still draw on this context, rather than for what follows: compacting once it finishes means the summary only has to cover finished work.',
     'If the work is all finished, with nothing about it left open, or what comes next only reports a result or starts something new, beta is close to 0, since the summary carries all it needs. Open items the user may take up next keep it nearer the average.',
     LEAN_HIGH,
   ]
@@ -84,9 +85,9 @@ const LEVELS = `These levels describe the work at each value; give a value betwe
 | 1 or more | iterating with the user on something just shown, or a half-done fix or design, where compacting now carries a significant chance of a substantive mistake, such as a wrong edit or a missed decision |
 | 2 to 3 | work that stalls without its history |`
 
-// Beside each beta, the share of the work a request gets done at K against
-// one at `tokens`, (K / tokens)^beta, and after them what a request at K
-// costs against one at `tokens`, c(K) / c(tokens).
+// Beside each beta, the work a request gets done at K against one at
+// `tokens`, (K / tokens)^beta, and after them what a request at K costs
+// against one at `tokens`, c(K) / c(tokens).
 function retained(tokens: number, figures: Figures) {
   const { K, READ } = figures
   const { c0 } = terms(figures)
@@ -94,13 +95,14 @@ function retained(tokens: number, figures: Figures) {
     .map(b => `| ${b} | ${Math.round(100 * (K / tokens) ** b)}% |`)
     .join('\n')
   const cost = Math.round((100 * (READ * K + c0)) / (READ * tokens + c0))
-  return `Compacting now takes the context from ${thousands(tokens)} to about ${thousands(K)}. The first request after it would get done this share of what it would with the context kept, and the share recovers as the context grows again:
+  const [small, large] = [thousands(K), thousands(tokens)]
+  return `Compacting now takes the context from ${large} to about ${small}. Depending on beta, a request with ${small} of context gets this much done compared with one with ${large}:
 
-| beta | share of the work done |
+| beta | work done at ${small}, compared with ${large} |
 | --- | --- |
 ${rows}
 
-That request would also cost about ${cost}% as much as one at ${thousands(tokens)}.`
+A request at ${small} also costs about ${cost}% as much as one at ${large}. As the context grows again after compacting, both come closer to 100%.`
 }
 
 // Beside each beta, the size from which compacting pays: the smallest size,
@@ -185,12 +187,8 @@ ${considerations(arm === 'mix' ? MIX : AVERAGE, !veto)}${arm === 'levels' ? `\n\
     arm === 'alone'
       ? ''
       : arm === 'map'
-        ? `At ${now}, ${average}, our cost model says to compact where the context has reached the size beside beta in this table, and to keep otherwise:\n\n${map(figures, lean, window)}\n\n`
-        : `At ${now}, ${average}, our cost model says to compact when \`beta < ${threshold}\`${veto ? ' and mistake_risk is false' : ''}, and to keep otherwise.\n\n`
-  const factors =
-    arm === 'alone'
-      ? 'Here are some qualitative factors to weigh:'
-      : 'Here are some other qualitative factors to weigh, which could cause you to deviate from that threshold:'
+        ? `\n\nAt ${now}, ${average}, our cost model says to compact where the context has reached the size beside beta in this table, and to keep otherwise:\n\n${map(figures, lean, window)}`
+        : `\n\nAt ${now}, ${average}, our cost model says to compact when \`beta < ${threshold}\`${veto ? ' and mistake_risk is false' : ''}, and to keep otherwise.`
   return `This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
 Your turn just ended, with ${now} tokens of context.
 
@@ -198,19 +196,13 @@ The goal of this request is to make the right decision on whether to compact the
 Compacting replaces the conversation with a model-generated summary of about 5k tokens.
 It also keeps your last reply, with the few messages before it, word for word, so a next step written there survives.
 The system prompt and tools stay cached. On top of the summary, Claude Code reloads the instruction files, the skills used so far and up to five recently read or edited files, all written to the cache again.
+Compacting takes about a minute, which holds up the next turn if the user is waiting on it.
 
 ${estimate}
 
 Our cost model assumes the work a request gets done is proportional to its context's size raised to the power beta. Doubling the context makes a request 2^beta times as effective: at beta = 0.5, a request with 250k of context gets half as much done as one with 1M, and at beta = 0, a request gets as much done at any size. Estimate beta for the work you can reasonably foresee from here.${arm === 'retained' ? `\n\n${retained(tokens, figures)}` : ''}
 
-${list}
-
-${rule}${factors}
-
-- *Against compacting: it takes about a minute.* Weigh that if the user is waiting on the next turn.
-- *Against compacting: if the current task is about to finish, wait.* Compacting once it finishes means the summary only has to cover finished work.
-
-Then decide, weighing anything else that bears on it.
+${list}${rule}
 
 Answer with nothing but one JSON object that matches this schema:
 
