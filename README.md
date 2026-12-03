@@ -16,11 +16,11 @@
 > — Marie Kondo, _The Life-Changing Magic of Tidying Up_
 
 sparkjoy is a Claude Code plugin that lets Claude decide when to compact,
-keeping the full 1M window available for work that needs it. Since December 1,
-2026, Claude Code defaults to compacting once the context passes about 370k
-tokens, almost always while Claude is still working[^window]. Against that
-default, sparkjoy gets [23% more work done per dollar](#work-per-dollar), though
-_per request_ it costs 8% more.
+keeping the full 1M window available for work that needs it. Since Dec 1, Claude
+Code defaults to compacting once the context passes about 370k tokens, almost
+always while Claude is still working[^window]. Against that default, sparkjoy
+gets [23% more work done per dollar](#work-per-dollar), though _per request_ it
+costs 8% more.
 
 The ways a Claude Code session gets compacted, with and without sparkjoy:
 
