@@ -499,11 +499,12 @@ def mixed_work(S, p, c, ttl):
     each request, and the session compacting after any request from that kind's threshold. Each
     policy is set against Claude Code's full window and its 400K default, the latter compacting after
     any request from DEFAULT; in a session someone has open on the one-hour cache, Claude Code also
-    compacts every idle context from CC_IDLE, the judgment's included. The judgment doesn't know which
-    kind of session it is in, so it compacts from the same pair of thresholds in both. Every policy of
-    sparkjoy's pays the questions it asks from FLOOR, at turn ends, as sparkjoy asks them. The replay
-    runs at each of ACCURACIES, each with its own most efficient pair of thresholds, with the base
-    case's judgment in longer stretches, on each mix of SPREADS, and compacting only at turn ends, as
+    compacts each of its own windows' idle contexts from CC_IDLE, a compaction sparkjoy holds off in
+    the sessions it asks about (hooks/register.ts). The judgment doesn't know which kind of session
+    it is in, so it compacts from the same pair of thresholds in both. Every policy of sparkjoy's
+    pays the questions it asks from FLOOR, at turn ends, as sparkjoy asks them. The replay runs at
+    each of ACCURACIES, each with its own most efficient pair of thresholds, with the base case's
+    judgment in longer stretches, on each mix of SPREADS, and compacting only at turn ends, as
     sparkjoy does."""
     # The steady state on the same mix, each kind running whole cycles, as under "Work that differs
     # in β", where the full window compacts at AUTO, the last point of `curve`.
@@ -532,7 +533,7 @@ def mixed_work(S, p, c, ttl):
             S, p, c, ttl, draws, (400_000, 800_000), mix, every=anywhere
         )
         at_floors = fit.shared(
-            *fit.mixed(
+            fit.mixed(
                 S,
                 p,
                 c,
@@ -553,9 +554,9 @@ def mixed_work(S, p, c, ttl):
                 for threshold, every in map(fit.claude_code, (AUTO, DEFAULT))
             )
 
-            def judgment(pair, anywhere, claude=claude):
+            def judgment(pair, anywhere):
                 return fit.shared(
-                    *fit.mixed(
+                    fit.mixed(
                         S,
                         p,
                         c,
@@ -565,7 +566,6 @@ def mixed_work(S, p, c, ttl):
                         mix,
                         judged=True,
                         every=anywhere,
-                        claude_idle=claude,
                         asks=ASKS,
                     ),
                     mix,
@@ -584,14 +584,11 @@ def mixed_work(S, p, c, ttl):
                     mix,
                     judged=True,
                     every=anywhere,
-                    claude_idle=claude,
                     asks=ASKS,
                 ),
             }
-            J = {arm: fit.shared(*v, mix) for arm, v in arms.items()}
-            # What each arm's sessions cost, and the work they get done, its cost over its cost per
-            # unit of work, each as a share of the full window's.
-            cost = {arm: v[0].sum() for arm, v in arms.items()}
+            J = {arm: fit.shared(v, mix) for arm, v in arms.items()}
+            cost = {arm: v.cost.sum() for arm, v in arms.items()}
             # How much more work per dollar each gets than each of Claude Code's windows.
             entry[where] = {
                 "judgment": {
@@ -603,14 +600,21 @@ def mixed_work(S, p, c, ttl):
                     "default": J["default"] / at_floors - 1,
                 },
                 "default_against_full_window": J["full_window"] / J["default"] - 1,
-                "against_full_window": {
+                # Each arm's sessions: what they cost, and the work they get done, its cost over its
+                # cost per unit of work, each as a share of the full window's; how many requests
+                # they make for each compaction; and a request's mean context, over all requests
+                # and in each kind of work in `mix`.
+                "arms": {
                     arm: {
                         "cost": cost[arm] / cost["full_window"],
                         "work": cost[arm]
                         / J[arm]
                         / (cost["full_window"] / J["full_window"]),
+                        "requests_per_compaction": v.requests.sum() / v.compactions,
+                        "context": v.context.sum() / v.requests.sum(),
+                        "context_by_kind": v.context / v.requests,
                     }
-                    for arm in arms
+                    for arm, v in arms.items()
                 },
             }
             if against is not None:

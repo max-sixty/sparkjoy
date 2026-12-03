@@ -1353,6 +1353,20 @@ def kinds(S, rng, mix=MIX, stretch=STRETCH, right=RIGHT):
     return out
 
 
+@dataclass
+class Mixed:
+    """What `mixed` sums over the sessions and draws. Every field but `compactions` is by kind of
+    work, each request counting toward its turn's kind."""
+
+    cost: np.ndarray
+    effectiveness: np.ndarray
+    requests: np.ndarray
+    context: np.ndarray  # the context the requests carried
+    # The policy's and Claude Code's compactions. `replay` marks each at the request after it, so
+    # one after a session's last request is priced in `cost` but not counted.
+    compactions: int
+
+
 def mixed(
     S,
     p,
@@ -1364,58 +1378,57 @@ def mixed(
     judged=False,
     every=False,
     idle=IDLE_FLOOR,
-    claude_idle=None,
     asks=None,
 ):
     """Each kind of work's cost and effectiveness, summed over the sessions and `draws` of `kinds`,
-    a request's cost going to its own kind, with the questions `asks` makes as `replay` counts them.
+    a request's cost going to its own kind, with the questions `asks` makes as `replay` counts them,
+    and the requests, the context they carried and the compactions before them (`Mixed`).
     With `judged`, a turn end, or with `every` any request, compacts from threshold[k] where the
-    judgment names kind k for the work of the request after it; an idle session then compacts from
-    `idle` where it names the kind with the lowest threshold, and otherwise from that kind's
-    threshold, as sparkjoy's idle question keeps a context the work ahead needs, unless Claude Code's
-    own idle compaction in a session someone has open, from `claude_idle`, compacts it first.
-    Otherwise every turn end compacts from `threshold`, or with `every`, every request, as
-    `/autocompact` does, and every idle session from `idle`."""
+    judgment names kind k for the work of the request after it. Either way, every idle session
+    compacts from `idle`, as sparkjoy's idle question tells the model to whatever the work ahead
+    (hooks/decision.ts). Otherwise every turn end compacts from `threshold`, or with `every`, every
+    request, as `/autocompact` does, and every idle session from `idle`."""
     betas = np.array([beta for _, beta in mix])
-    cost, effectiveness = np.zeros(len(mix)), np.zeros(len(mix))
+    out = Mixed(*np.zeros((4, len(mix))), compactions=0)
     for i, s in enumerate(S):
         if not judged:
-            _, trace, paid, _ = replay(s, p, c, threshold, ttl, every, idle, asks=asks)
+            _, trace, paid, made = replay(
+                s, p, c, threshold, ttl, every, idle, asks=asks
+            )
         for draw in draws:
             kind, said = draw[i]
             if judged:
                 at = np.asarray(threshold, float)
-                idles = (
-                    None if idle is None else np.where(at == at.min(), idle, at)[said]
+                _, trace, paid, made = replay(
+                    s, p, c, at[said], ttl, every, idle, asks=asks
                 )
-                if claude_idle is not None:
-                    idles = np.minimum(np.inf if idles is None else idles, claude_idle)
-                _, trace, paid, _ = replay(
-                    s, p, c, at[said], ttl, every, idles, asks=asks
-                )
-            cost += np.bincount(kind, paid, len(mix))
-            effectiveness += np.bincount(kind, eta(trace, betas[kind]), len(mix))
-    return cost, effectiveness
+            out.cost += np.bincount(kind, paid, len(mix))
+            out.effectiveness += np.bincount(kind, eta(trace, betas[kind]), len(mix))
+            out.requests += np.bincount(kind, minlength=len(mix))
+            out.context += np.bincount(kind, trace, len(mix))
+            out.compactions += int((made > 0).sum())
+    return out
 
 
-def shared(cost, effectiveness, mix=MIX):
-    """Cost per unit of work, with each kind's share of the work fixed at its share in `mix`: the
-    shares' sum of each kind's cost per unit of its effectiveness, as under "Work that differs in β"."""
-    return sum(share * cost[k] / effectiveness[k] for k, (share, _) in enumerate(mix))
+def shared(m, mix=MIX):
+    """Cost per unit of work in `mixed`'s `m`, with each kind's share of the work fixed at its share
+    in `mix`: the shares' sum of each kind's cost per unit of its effectiveness, as under "Work that
+    differs in β"."""
+    return sum(
+        share * m.cost[k] / m.effectiveness[k] for k, (share, _) in enumerate(mix)
+    )
 
 
 def judging(S, p, c, ttl, draws, start, mix=MIX, idle=IDLE_FLOOR, every=True):
     """The pair of thresholds, one per kind of work the judgment names, with the least cost per unit
-    of work in `mixed`, compacting after any request or with `every` false at turn ends only, found
-    one threshold at a time from `start`, first every 50k and then on THRESHOLDS within 40k of each,
-    from FLOOR, below which sparkjoy doesn't ask, and leaving it to Claude Code near AUTO, the full
-    window; and that cost."""
+    of work in `mixed`, compacting after any request or with `every` false at turn ends only
+    (`most_efficient`, from `start`); and that cost."""
     seen = {}
 
     def J(pair):
         if pair not in seen:
             seen[pair] = shared(
-                *mixed(
+                mixed(
                     S,
                     p,
                     c,
@@ -1432,6 +1445,16 @@ def judging(S, p, c, ttl, draws, start, mix=MIX, idle=IDLE_FLOOR, every=True):
             )
         return seen[pair]
 
+    pair = most_efficient(J, start)
+    return pair, J(pair)
+
+
+def most_efficient(J, start):
+    """The pair of thresholds with the least `J`, found one threshold at a time from `start`, first
+    every 50k and then on THRESHOLDS within 40k of each, from FLOOR, below which sparkjoy doesn't ask,
+    and leaving it to Claude Code near AUTO, the full window. `J` should cache, as it sees pairs
+    again."""
+
     def search(pair, options):
         while True:
             moved = pair
@@ -1443,5 +1466,4 @@ def judging(S, p, c, ttl, draws, start, mix=MIX, idle=IDLE_FLOOR, every=True):
     options = THRESHOLDS[THRESHOLDS >= FLOOR]
     pair = search(tuple(start), [*options[options % 50_000 == 0], np.inf])
     near = [x for x in options if min(abs(x - y) for y in pair) <= 40_000]
-    pair = search(pair, [*near, np.inf])
-    return pair, J(pair)
+    return search(pair, [*near, np.inf])
