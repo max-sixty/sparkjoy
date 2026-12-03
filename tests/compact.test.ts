@@ -757,10 +757,10 @@ test(
 )
 
 test('a floor the report fitted at or below the context after a compaction gives way to the default', async ($, on) => {
-  // The report's K lies above its floor, so K falls back to the author's 142k,
+  // The report's K lies above its floor, so K falls back to the author's 139k,
   // above that floor too.
   const saved = JSON.stringify({ FLOOR: 100_000, K: 122_000 })
-  const { begin, forks, turn, resize } = engine(on, {
+  const { begin, forks, turn, resize, records } = engine(on, {
     verdict: KEEP,
     tokens: 120_000,
     saved,
@@ -774,7 +774,10 @@ test('a floor the report fitted at or below the context after a compaction gives
   // Above the author's floor, which keeps the report's K.
   resize(260_000)
   await turn($, 't2')
-  expect(forks[0]).toContain('A compaction would cut it to about 122k,')
+  expect(forks.length).toBe(1)
+  expect(records('1970-01-01').find(r => r.event === 'verdict')).toEqual(
+    expect.objectContaining({ figures: expect.objectContaining({ K: 122_000 }) }),
+  )
 })
 
 test(
