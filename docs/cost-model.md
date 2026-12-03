@@ -553,7 +553,7 @@ that accuracy, whereas sparkjoy asks from its 250k floor regardless.
 ### Work that differs in lost detail
 
 Where work differs only in how much detail a compaction loses, the classifier
-gets 2% more work per dollar than the 400K default in agent view at the losses
+gets 3% more work per dollar than the 400K default in agent view at the losses
 my sessions measure, against 23% where work differs in β. Most of what a
 classifier gains therefore comes from β differing across work.
 
@@ -570,8 +570,8 @@ which costs ρ u x to redo. In the replay, tasks end at random, at a constant
 rate per token the context grows. The classifier sees each task end, and the
 session compacts after any request once the context passes one threshold where a
 task has just ended and another elsewhere, using the pair most efficient in
-agent view. Idle sessions compact from 175k where a task has just ended, and
-otherwise at the second threshold. Claude Code compacts at its window whatever
+agent view. Idle sessions compact from 175k whatever the task's progress, as
+sparkjoy's idle check does. Claude Code compacts at its window whatever
 the moment, so its compactions mostly fall in the middle of a task. Values are
 extra work done per dollar compared with Claude Code's full window and 400K
 default, without idle compaction (agent view) and with it (terminal), each the
@@ -580,22 +580,24 @@ sessions:
 
 | Mean task length      | Share of the task in progress a compaction loses (1 − q) | u at a 400K default compaction | Full window | Full window + idle | 400K default | 400K default + idle |
 | --------------------- | -------------------------------------------------------- | ------------------------------ | ----------- | ------------------ | ------------ | ------------------- |
-| 50k                   | 0                                                        | 0                              | 14.9%       | 4.7%               | 0.8%         | −2.0%               |
-| 50k                   | 50%                                                      | 6.6%                           | 14.9%       | 5.9%               | 5.6%         | 3.7%                |
-| 50k                   | 100%                                                     | 13.3%                          | 15.6%       | 7.9%               | 11.1%        | 10.0%               |
-| **57k (my sessions)** | **18%**                                                  | **2.7%**                       | **14.3%**   | **4.7%**           | **2.2%**     | **−0.2%**           |
-| 150k                  | 25%                                                      | 7.9%                           | 12.7%       | 4.2%               | 4.2%         | 2.2%                |
-| 150k                  | 50%                                                      | 15.9%                          | 13.7%       | 6.5%               | 10.5%        | 9.1%                |
-| 150k                  | 100%                                                     | 31.8%                          | 15.6%       | 11.2%              | 22.9%        | 22.9%               |
+| 50k                   | 0                                                        | 0                              | 16.5%       | 6.2%               | 2.2%         | −0.6%               |
+| 50k                   | 50%                                                      | 6.6%                           | 14.4%       | 5.5%               | 5.1%         | 3.2%                |
+| 50k                   | 100%                                                     | 13.3%                          | 12.7%       | 5.2%               | 8.4%         | 7.3%                |
+| **57k (my sessions)** | **18%**                                                  | **2.7%**                       | **15.3%**   | **5.6%**           | **3.1%**     | **0.7%**            |
+| 150k                  | 25%                                                      | 7.9%                           | 12.7%       | 4.2%               | 4.3%         | 2.3%                |
+| 150k                  | 50%                                                      | 15.9%                          | 11.0%       | 4.1%               | 7.9%         | 6.6%                |
+| 150k                  | 100%                                                     | 31.8%                          | 8.0%        | 3.9%               | 14.9%        | 14.9%               |
 
 The lead over the 400K default grows with what each of the default's
-compactions loses, and comes to most of it: compacting just after a task ends
-avoids that loss, at about the size where the default compacts. In the measured
-row, the pair is 320k where a task has just ended and 720k elsewhere. Against
-the full window, the classifier stays about 15% ahead in agent view in every
-row. That lead comes from compacting near 367k, which at β = 0.5 gets about that
-much more work per dollar even when nothing is lost; the full window compacts
-too rarely for what it loses to matter.
+compactions loses, but by less than half as much. Compacting just after a task
+ends avoids that loss, at about the size where the default compacts, while
+sparkjoy's own idle compactions from 175k fall in the middle of tasks as often
+as the default's. In the measured row, the pair is 340k where a task has just
+ended and 740k elsewhere. Against the full window, the classifier's lead in
+agent view falls from 17% with nothing lost to 8% where a summary loses whole
+150k tasks. With nothing lost, compacting near 367k gets that much more work
+per dollar at β = 0.5. As the loss grows, sparkjoy's idle compactions cost more,
+while the full window compacts too rarely for what it loses to matter.
 
 The measured row's task length is how long sparkjoy kept a context before
 compacting it, from the first verdict that kept it to the verdict that
@@ -604,19 +606,20 @@ constant rate, the rest of a task in progress is as long as a task on average.
 Its share lost comes from the 2.3% of context my sessions' compactions lost
 ([Parameter values](#parameter-values)), about 6 wasted requests after
 compacting 420k: that is 18% of a task in progress at that size, with a 90%
-interval up to 55%. Those 702 compactions were mostly mine: 663 typed /compact, and the
-rest Claude Code's, with none of sparkjoy's. Since I choose when to compact,
+interval up to 55%. Those 702 compactions were mostly mine: 663 typed /compact,
+and the rest Claude Code's, with none of sparkjoy's. Since I choose when to compact,
 they may lose less than a compaction at an arbitrary moment. Claude Code's own
 compactions near 367k fall at arbitrary moments and show no more loss: in the
 20 requests after each of its 16 in my sessions since the 400K default, 0.9% of
 requests read a file the context had read before compacting, the same share as
 in stretches past 250k with no compaction.
 
-Matching the 23% would take the last row: tasks of 150k tokens that a summary
-loses entirely. Each of the default's compactions would then lose 32% of its
-context, about 117k tokens or 72 requests' work, where my sessions' compactions
-wasted 6 (90% interval up to 19). Tasks that long also don't fit how long
-sparkjoy keeps a context: more than 101k tokens only one time in ten.
+Even the last row, tasks of 150k tokens that a summary loses entirely, gets 15%
+more work per dollar than the default, short of 23%. Each of the default's
+compactions there loses 32% of its context, about 117k tokens or 72 requests'
+work, where my sessions' compactions wasted 6 (90% interval up to 19). Tasks
+that long also don't fit how long sparkjoy keeps a context: more than 101k
+tokens only one time in ten.
 
 A compaction can also cause a substantial mistake, such as work built on a
 constraint the summary dropped or a fixed bug brought back, which costs as much
@@ -628,8 +631,8 @@ compaction caused, and the costliest mistake of any cause cost 40 requests.
 Suppose each compaction that loses work in progress causes a mistake at that
 rate, 2.6%, and each mistake costs a whole session grown to 400k, about 225
 requests. The classifier then gets 5% more work per dollar than the 400K default
-in agent view. Matching 23% would take about 1 in 5 of the default's compactions
-causing a mistake.
+in agent view. Matching 23% would take more than 1 in 3 of the default's
+compactions causing a mistake.
 
 Although sparkjoy's prompt also states how much a compaction saves at the
 current context size, the evals show that the model's verdict tracks its

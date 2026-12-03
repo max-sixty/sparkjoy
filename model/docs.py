@@ -707,7 +707,7 @@ def lost_detail(S, p, c, ttl, beta_gain):
     a task ends (fit.task_ends). sparkjoy's judgment sees each task end: the session compacts after any
     request past the first of a pair of thresholds where a task has just ended, and past the second
     elsewhere, the pair most efficient in agent view, and an idle session compacts from IDLE_FLOOR
-    where a task has just ended and from the second threshold elsewhere. Claude Code compacts at its
+    whatever the moment, as sparkjoy's idle question tells the model to. Claude Code compacts at its
     windows whatever the moment, and in a terminal also compacts idle sessions from CC_IDLE, which
     sparkjoy holds off in the sessions it asks about. Each row gives sparkjoy's work per dollar against
     each window, in agent view and in a terminal, and the mean share of its context each of the 400K
@@ -769,9 +769,15 @@ def lost_detail(S, p, c, ttl, beta_gain):
             for d in draws[length]:
                 ends = d[i]
                 if not window:
-                    idle = np.where(ends, float(IDLE_FLOOR), policy[1])
                     _, trace, paid, at = fit.replay(
-                        s, p, c, np.where(ends, *policy), ttl, True, idle, asks=ASKS
+                        s,
+                        p,
+                        c,
+                        np.where(ends, *policy),
+                        ttl,
+                        True,
+                        IDLE_FLOOR,
+                        asks=ASKS,
                     )
                 tokens = fit.lost_work(s, at, ends)
                 cost += paid.sum()

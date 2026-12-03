@@ -2565,17 +2565,17 @@
           "lost": 0.18241039029006498,
           "task_length": 56740.74074074074,
           "pair": [
-            "320k",
-            "720k"
+            "340k",
+            "740k"
           ],
           "default_compaction_lost": 0.027052772006141177,
           "agent": {
-            "default": 0.022184497422608418,
-            "full_window": 0.14339951763458392
+            "default": 0.030886666412573316,
+            "full_window": 0.15313362713300505
           },
           "terminal": {
-            "default": -0.001910364400891651,
-            "full_window": 0.04687583312639543
+            "default": 0.006586677667361096,
+            "full_window": 0.055788207002487766
           }
         },
         {
@@ -2583,16 +2583,16 @@
           "task_length": 50000,
           "pair": [
             "390k",
-            "360k"
+            "390k"
           ],
           "default_compaction_lost": 0.0,
           "agent": {
-            "default": 0.007531124944354373,
-            "full_window": 0.14934326098498185
+            "default": 0.021560758787865453,
+            "full_window": 0.16534759545456645
           },
           "terminal": {
-            "default": -0.02006445480825758,
-            "full_window": 0.04711319358335331
+            "default": -0.006419082919581709,
+            "full_window": 0.06169399841903056
           }
         },
         {
@@ -2600,84 +2600,84 @@
           "task_length": 50000,
           "pair": [
             "340k",
-            "750k"
+            "740k"
           ],
           "default_compaction_lost": 0.0663067952053144,
           "agent": {
-            "default": 0.055774840722769614,
-            "full_window": 0.14855967835840422
+            "default": 0.05130922139471794,
+            "full_window": 0.1437016062569827
           },
           "terminal": {
-            "default": 0.03653045808713773,
-            "full_window": 0.05935466971391068
+            "default": 0.03214623687896867,
+            "full_window": 0.054873908754407674
           }
         },
         {
           "lost": 1.0,
           "task_length": 50000,
           "pair": [
-            "340k",
-            "750k"
+            "350k",
+            "740k"
           ],
           "default_compaction_lost": 0.1326135904106288,
           "agent": {
-            "default": 0.11089347296142682,
-            "full_window": 0.15561867121935813
+            "default": 0.08358273824683216,
+            "full_window": 0.12720839090978964
           },
           "terminal": {
-            "default": 0.0998119882421109,
-            "full_window": 0.07874115164337092
+            "default": 0.07277368603052325,
+            "full_window": 0.05222086492342948
           }
         },
         {
           "lost": 0.25,
           "task_length": 150000,
           "pair": [
-            "290k",
+            "310k",
             "never"
           ],
           "default_compaction_lost": 0.07939255100751583,
           "agent": {
-            "default": 0.04223285200600957,
-            "full_window": 0.12694413086542733
+            "default": 0.042731254893980886,
+            "full_window": 0.1274830432671279
           },
           "terminal": {
-            "default": 0.022124986107892708,
-            "full_window": 0.04158049327252522
+            "default": 0.02261377327667491,
+            "full_window": 0.04207858419808219
           }
         },
         {
           "lost": 0.5,
           "task_length": 150000,
           "pair": [
-            "290k",
+            "330k",
             "never"
           ],
           "default_compaction_lost": 0.15878510201503165,
           "agent": {
-            "default": 0.10476551772140241,
-            "full_window": 0.13651463537507458
+            "default": 0.07940306988011869,
+            "full_window": 0.11042331310063624
           },
           "terminal": {
-            "default": 0.09135295148692335,
-            "full_window": 0.06512070485161958
+            "default": 0.06629842012753828,
+            "full_window": 0.040668395390343504
           }
         },
         {
           "lost": 1.0,
           "task_length": 150000,
           "pair": [
-            "290k",
+            "390k",
             "never"
           ],
           "default_compaction_lost": 0.3175702040300633,
           "agent": {
-            "default": 0.2291630699135827,
-            "full_window": 0.1555534420631326
+            "default": 0.14869438098074017,
+            "full_window": 0.0799036989568811
           },
           "terminal": {
-            "default": 0.229069604661307,
-            "full_window": 0.1119497447625879
+            "default": 0.14860703454743596,
+            "full_window": 0.0391545719247437
           }
         }
       ],
@@ -2689,21 +2689,21 @@
         "cost_requests": 225.2493169368464,
         "cost_usd": 16.715018026418342,
         "pair": [
-          "320k",
-          "720k"
+          "340k",
+          "740k"
         ],
         "agent": {
-          "default": 0.048535841118963585,
-          "full_window": 0.1469424475959784
+          "default": 0.04618494050656574,
+          "full_window": 0.14437091155810577
         },
         "terminal": {
-          "default": 0.030528876095393898,
-          "full_window": 0.05743193754376663
+          "default": 0.02821834852838112,
+          "full_window": 0.05506109117681013
         },
         "needed": {
           "lead": 0.2337022170981482,
-          "chance": 0.21125873766447367,
-          "per_default_compaction": 0.19618399356982277
+          "chance": 0.39548853824013164,
+          "per_default_compaction": 0.3672677480742529
         }
       }
     },
