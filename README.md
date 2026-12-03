@@ -15,9 +15,9 @@
 >
 > — Marie Kondo, _The Life-Changing Magic of Tidying Up_
 
-sparkjoy lets Claude Code use its full 1M window and compacts between turns
-whenever Claude says the context is no longer needed. On its own, Claude Code
-now compacts once the context passes about 370k tokens, almost always while
+sparkjoy is a Claude Code plugin that lets Claude decide when to compact and
+keeps the full 1M window available for work that needs it. On its own, Claude
+Code now compacts once the context passes about 370k tokens, almost always while
 Claude is still working[^window]. Against that default, sparkjoy gets [23% more
 work done per dollar](#work-per-dollar), though _per request_ it costs 8% more.
 
