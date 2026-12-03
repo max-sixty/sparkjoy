@@ -24,7 +24,16 @@
 //   beta-no-lean.ts   beta, without the line that says to take the higher
 //                     value when torn between two
 //
-// Each differs from beta.ts by the one change its line names. An idle session
+// Each differs from beta.ts by the one change its line names. Four more
+// reshape it as a whole, with what it says kept (`shape`):
+//
+//   beta-sections.ts  under headings, with what raises beta apart from what
+//                     lowers it
+//   beta-steps.ts     as numbered steps, one for each field of the answer,
+//                     with the cases for beta in the order to check them
+//   beta-terse.ts     every consideration, in about half the words
+//   beta-minimal.ts   the estimate, the main cases and the rule, in about a
+//                     sixth of the words An idle session
 // is asked the question in hooks/decision.ts, unchanged. The drafts go once
 // the round picks one, which then replaces the turn-end question there.
 
@@ -46,6 +55,10 @@ export type Arm =
   | 'mix'
   | 'alone'
   | 'nolean'
+  | 'sections'
+  | 'steps'
+  | 'terse'
+  | 'minimal'
 
 const MISTAKE = 'a substantive mistake because the summary dropped something it needed'
 
@@ -172,6 +185,111 @@ ${fields.map(([name, schema]) => `    "${name}": ${schema}`).join(',\n')}
 \`\`\``
 }
 
+const COMPACTING = `Compacting replaces the conversation with a model-generated summary of about 5k tokens.
+It also keeps your last reply, with the few messages before it, word for word, so a next step written there survives.
+The system prompt and tools stay cached. On top of the summary, Claude Code reloads the instruction files, the skills used so far and up to five recently read or edited files, all written to the cache again.
+Compacting takes about a minute, which holds up the next turn if the user is waiting on it.`
+
+const OPENING =
+  'This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.'
+
+const POWER =
+  "Our cost model assumes the work a request gets done is proportional to its context's size raised to the power β. Doubling the context makes a request 2^β times as effective: at β = 0.5, a request with 250k of context gets half as much done as one with 1M, and at β = 0, a request gets as much done at any size."
+
+const UNDERSTATED =
+  'our cost model counts a mistake only as the work it loses, which understates what one costs'
+
+// The drafts that reshape the lead as a whole, at `now` with `threshold`.
+function shape(
+  arm: 'sections' | 'steps' | 'terse' | 'minimal',
+  now: string,
+  threshold: string,
+) {
+  const rule = `At ${now}, for a session that is average in everything but β, our cost model says to compact when \`β < ${threshold}\`, and to keep otherwise.`
+  const answer = `Answer with nothing but one JSON object that matches this schema:\n\n${SCHEMA(false)}`
+  if (arm === 'sections')
+    return `${OPENING}
+Your turn just ended, with ${now} tokens of context. Decide whether to compact the session now.
+
+## What compacting does
+
+${COMPACTING}
+
+## What to estimate: beta (β)
+
+β is how much the work ahead gets out of a larger context. ${POWER} We expect it to average about 0.5 across sessions, ranging from 0 to 3. Estimate it for the work you can reasonably foresee from here.
+
+## What raises β
+
+- Complicated work that draws on this context. ${DETAIL} So β is higher midway through complicated work.
+- A significant chance that, compacted now, the work makes ${MISTAKE}: ${KINDS}. Then β is likely above 1, and higher still, since ${UNDERSTATED}.
+- A task that isn't finished yet, with only a few requests left to finish it. Give β for those requests, which still draw on this context: compacting once the task is finished means the summary only has to cover finished work.
+
+## What lowers β
+
+- Work that is all finished, with nothing about it left open, or a next step that only reports a result or starts something new. Then β is close to 0, since the summary carries all it needs. Open items the user may take up next keep it nearer the average.
+- What the work can find again by re-reading files, checking git or opening a page, which it gets back after a compaction. Count what would be hard to find again.
+- A clean break in the work.
+
+When torn between two values, take the higher: ${LEAN_HIGH.replace(', so when torn between two values, take the higher.', '.').replace(/^M/, 'm')}
+
+## The rule
+
+${rule}
+
+## Your answer
+
+${answer}`
+  if (arm === 'steps')
+    return `${OPENING}
+Your turn just ended, with ${now} tokens of context.
+
+The goal of this request is to make the right decision on whether to compact the session now.
+${COMPACTING}
+
+Work through these steps, then answer.
+
+1. **Say what comes next** (\`next\`): the work you can reasonably foresee from here.
+2. **Estimate beta (β) for that work** (\`beta\`): how much it gets out of a larger context. ${POWER} We expect it to average about 0.5 across sessions, ranging from 0 to 3. Take the first of these that fits:
+   - Compacting now carries a significant chance that the work makes ${MISTAKE}: ${KINDS}. Then β is likely above 1, and higher still, since ${UNDERSTATED}.
+   - The current task isn't finished yet, but only a few requests remain to finish it. Give β for those requests, which still draw on this context: compacting once the task is finished means the summary only has to cover finished work.
+   - The work is complicated and draws on this context. ${DETAIL} Then β is above the average.
+   - The work is all finished, with nothing about it left open, or what comes next only reports a result or starts something new. Then β is close to 0, since the summary carries all it needs. Open items the user may take up next keep it nearer the average.
+   - Otherwise β is near the average.
+
+   Whatever the work can find again by re-reading files, checking git or opening a page, it gets back after a compaction, so that adds little to β; count what would be hard to find again. ${LEAN_HIGH}
+3. **Apply the rule** (\`compact\`). ${rule}
+4. **Say why** (\`reason\`), in one short line.
+
+${answer}`
+  if (arm === 'terse')
+    return `${OPENING}
+Your turn just ended, with ${now} tokens of context. Decide whether to compact the session now.
+
+Compacting replaces the conversation with a summary of about 5k tokens, keeps your last reply and the few messages before it word for word, and reloads the instruction files, the skills used so far and up to five recently read or edited files. It takes about a minute, which holds up the next turn if the user is waiting on it.
+
+**Estimate beta (β)**: how much the work you can foresee from here gets out of a larger context. Doubling the context makes a request 2^β times as effective, so at β = 0.5 a request with 250k of context gets half as much done as one with 1M. We expect β to average about 0.5, ranging from 0 to 3.
+
+- It is higher midway through complicated work that needs detail a summary drops: exact output, what was tried and failed, what the user objected to and why, a design or fix still taking shape.
+- It is likely above 1 if compacting now carries a significant chance of a substantive mistake, such as a wrong edit, a missed decision or heading in the wrong direction, and higher still, since ${UNDERSTATED}.
+- If the current task isn't finished but only a few requests remain to finish it, give β for those requests.
+- It is close to 0 if the work is all finished with nothing left open, or what comes next only reports a result or starts something new.
+- What re-reading files or checking git recovers adds little.
+- When torn between two values, take the higher.
+
+${rule}
+
+${answer}`
+  return `${OPENING}
+Your turn just ended with ${now} tokens of context. Decide whether to compact the session now into a summary of about 5k tokens.
+
+Estimate beta (β): doubling the context makes the work ahead 2^β times as effective. It averages about 0.5. It is near 0 when the work is all finished or what comes next is new, higher in complicated work that needs detail a summary drops, and above 1 if compacting now risks a substantive mistake. When torn, take the higher value.
+
+At ${now}, compact when \`β < ${threshold}\`.
+
+Answer with only this JSON: {"next": "<what comes next>", "beta": <number>, "compact": <true or false>, "reason": "<one short line>"}`
+}
+
 export function draft(
   arm: Arm,
   tokens: number,
@@ -185,6 +303,8 @@ export function draft(
   if (idleMinutes !== undefined) return current(tokens, idleMinutes, figures)
   const now = thousands(tokens)
   const threshold = betaThreshold(tokens, figures, lean, last).toFixed(2)
+  if (arm === 'sections' || arm === 'steps' || arm === 'terse' || arm === 'minimal')
+    return shape(arm, now, threshold)
   const veto = arm === 'veto'
   const estimate = veto
     ? `**The two most important estimates are about the work ahead:**
@@ -206,10 +326,7 @@ ${considerations(arm === 'mix' ? MIX : AVERAGE, !veto, arm !== 'nolean')}${arm =
 Your turn just ended, with ${now} tokens of context.
 
 The goal of this request is to make the right decision on whether to compact the session now.
-Compacting replaces the conversation with a model-generated summary of about 5k tokens.
-It also keeps your last reply, with the few messages before it, word for word, so a next step written there survives.
-The system prompt and tools stay cached. On top of the summary, Claude Code reloads the instruction files, the skills used so far and up to five recently read or edited files, all written to the cache again.
-Compacting takes about a minute, which holds up the next turn if the user is waiting on it.
+${COMPACTING}
 
 ${estimate}
 
