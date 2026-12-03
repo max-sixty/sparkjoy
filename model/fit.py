@@ -12,8 +12,9 @@ import json
 import os
 import re
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from pathlib import Path
 
 import numpy as np
@@ -70,10 +71,6 @@ FLOOR, IDLE_FLOOR = (
     175_000,
 )  # sparkjoy's floors, at a turn end and in an idle session (hooks/decision.ts)
 ASKS = (FLOOR, IDLE_FLOOR)  # as the arms that model sparkjoy pass to `replay`
-# Where sparkjoy starts asking at a turn end with its default figures: from FLOOR where the share
-# threshold its question states is above 0 (`firstAsked` in hooks/decision.ts, which
-# tests/test_decision.py checks this against).
-TURN_START = 317_607
 IDLE = {
     3600: 55 * 60,
     300: 4 * 60,
@@ -1044,6 +1041,20 @@ def asks_from(p, c, window=WINDOW):
                 lo, hi = (lo, mid) if asks(mid) else (mid, hi)
             return hi
     return None
+
+
+@cache
+def default_start():
+    """Where sparkjoy starts asking at a turn end with its default figures: from FLOOR where the
+    share threshold its question states is above 0 (`asks_from`), with the parameters docs.py fitted
+    to my sessions and their prices (docs/figures.json's `fit`), which `AUTHOR` in hooks/decision.ts
+    rounds. tests/test_decision.py checks it against `firstAsked` there, which works it out from
+    the rounded figures."""
+    fitted = json.loads(DOC_FIGURES.read_text())["fit"]
+    values = {name: v["value"] for name, v in fitted["parameters"].items()}
+    p = Params(**{f.name: values.get(f.name, 0) for f in fields(Params)})
+    c = prices(fitted["prices"]["model"], 60 * fitted["prices"]["cache_minutes"])
+    return max(FLOOR, asks_from(p, c) or np.inf)
 
 
 def idle_break_even(p, c):

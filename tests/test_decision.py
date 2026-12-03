@@ -75,7 +75,7 @@ print(json.dumps({
     "model": {"beta": fit.BASE, "fade": fit.FADE, "mean_share": fit.MEAN_SHARE},
     "pays": pays,
     "asks_from": fit.asks_from(p, c),
-    "turn_start": fit.TURN_START,
+    "turn_start": fit.default_start(),
     "floor": fit.FLOOR,
 }))
 """
@@ -120,11 +120,11 @@ def test_the_threshold_restates_the_cost_model():
 
 def test_sparkjoy_starts_asking_at_a_turn_end_where_the_cost_model_says():
     """Where the plugin first asks at a turn end with its default figures is where the cost model's
-    rounded threshold first rises above 0, to within the grids' steps, and where model/fit.py's
-    replays take it to start."""
+    rounded threshold first rises above 0, with those figures and with the docs' fit they round,
+    from which the report takes where sparkjoy asks by default, to within the grids' steps."""
     ts = decision()
     py = model(ts)
-    assert py["turn_start"] == ts["first_asked"]
+    assert abs(py["turn_start"] - ts["first_asked"]) < 1_000
     assert abs(py["asks_from"] - ts["first_asked"]) < 1_000
     assert ts["first_asked"] > py["floor"]
 

@@ -157,7 +157,7 @@ def reached(s):
     idle = (
         s.end[:-1] & (context[:-1] >= fit.IDLE_FLOOR) & (s.idle[1:] > fit.IDLE[s.ttl])
     )
-    return bool((s.end & (context >= fit.TURN_START)).any() or idle.any())
+    return bool((s.end & (context >= fit.default_start())).any() or idle.any())
 
 
 def usual_model(S):
@@ -185,7 +185,7 @@ def thresholds(S, p, model, ttl):
         for name, (threshold, idle) in (
             ("never", (np.inf, None)),
             ("fitted", floors),
-            ("author", (fit.TURN_START, fit.IDLE_FLOOR)),
+            ("author", (fit.default_start(), fit.IDLE_FLOOR)),
         )
     }
     unit = {name: cost / work for name, (cost, work) in arms.items()}
@@ -382,10 +382,11 @@ def sparkline(s, ran, without, w=240, h=44):
         for v in s.verdicts
         for j in [max(int(np.searchsorted(s.t, v.t)) - 1, 0)]
     )
+    start = y(fit.default_start())
     return (
         f'<svg class="spark" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" '
         f'aria-label="Context per request, with and without sparkjoy">'
-        f'<line class="floor" x1="0" x2="{w}" y1="{y(fit.TURN_START)}" y2="{y(fit.TURN_START)}"/>'
+        f'<line class="floor" x1="0" x2="{w}" y1="{start}" y2="{start}"/>'
         f'<polyline class="without" points="{line(without)}"/><polyline class="with" points="{line(ran)}"/>'
         f"{dots}</svg>"
     )
@@ -577,7 +578,7 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
     if not verdicts and S:
         k = sum(map(reached, S))
         floors = (
-            f"{tokens(fit.TURN_START)} at a turn end, or {tokens(fit.IDLE_FLOOR)} before the "
+            f"{tokens(fit.default_start())} at a turn end, or {tokens(fit.IDLE_FLOOR)} before the "
             "session sat idle"
         )
         other = "the other" if small else "these"
@@ -716,7 +717,7 @@ def page(
             '<span><i style="color: var(--without)"></i>without its compactions, at the full window; '
             "yours still run</span>"
             f"<span>{mark('compacted')}compacted {would}{mark('kept')}kept {mark('failed')}other verdict</span>"
-            f"<span>context per request, 0 to 1M, dashed at {tokens(fit.TURN_START)}</span></p>"
+            f"<span>context per request, 0 to 1M, dashed at {tokens(fit.default_start())}</span></p>"
         )
         acted = sorted(
             (sr for sr in sessions if sr[0].verdicts),
@@ -830,7 +831,12 @@ def page(
                         "Fitted to these sessions",
                     ],
                     [
-                        ("At turn ends", "—", tokens(fit.TURN_START), tokens(turn)),
+                        (
+                            "At turn ends",
+                            "—",
+                            tokens(fit.default_start()),
+                            tokens(turn),
+                        ),
                         ("In idle sessions", "—", tokens(fit.IDLE_FLOOR), tokens(idle)),
                         (
                             "Cost",
