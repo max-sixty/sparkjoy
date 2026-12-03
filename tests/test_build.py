@@ -21,8 +21,8 @@ def test_unknown_case_stops(tmp_path):
 
 
 def test_empty_terms_stops(tmp_path):
-    """A private-terms file with no terms stops the build with a message, rather than failing in
-    `max` or matching an empty pattern everywhere."""
+    """A private-terms file with no terms stops the build with a message, rather than compiling
+    an empty pattern that matches everywhere."""
     terms = tmp_path / "private-terms"
     terms.write_text("\n  \n")
     code = (
