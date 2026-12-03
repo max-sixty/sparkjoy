@@ -94,6 +94,7 @@ function engine(
     autoWindow = undefined as number | null | undefined,
     autoSource = 'model-default' as ContextWindowSource,
     pending = 0,
+    isUsageBroken = false,
   } = {},
 ) {
   const clock = mock.clock(on)
@@ -155,6 +156,7 @@ function engine(
   })
   // Claude Code compacts 33k short of its window, as 2.1.334 does.
   on('session.usage', (_, e) => {
+    if (isUsageBroken) throw new Error('usage unavailable')
     const raw = autoWindow ?? window
     const breakdown = {
       totalTokens: (size ?? 0) + pending,
@@ -494,6 +496,38 @@ test('sparkjoy logs each compaction that reaches it, held off or not, with what 
     expect.objectContaining({ turn_id: 't1', holds: { auto: 2, precompute: 1 } }),
   )
 })
+
+test('where the context’s size can’t be read, Claude Code’s compaction goes ahead and is logged', async ($, on) => {
+  const { begin, clock, own, records } = engine(on, {
+    ...EXPERIMENT,
+    tokens: 380_000,
+    isUsageBroken: true,
+  })
+  await begin($)
+
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await auto($)
+  await clock.settle()
+
+  expect(own).toEqual(['auto'])
+  expect(records('1970-01-01').find(r => r.event === 'session.compact')).toEqual(
+    expect.objectContaining({ tokens: null, limit: null, held: false }),
+  )
+})
+
+test(
+  'off, a turn end whose size can’t be read says nothing in the transcript',
+  { options: { mode: 'off' } },
+  async ($, on) => {
+    const { begin, logs, records, turn } = engine(on, { isUsageBroken: true })
+    await begin($)
+
+    await turn($, 't1')
+
+    expect(logs).toEqual([])
+    expect(records('1970-01-01').map(r => r.event)).toEqual(['session.start'])
+  },
+)
 
 test('a compaction that fails is logged with its error', async ($, on) => {
   const { begin, clock, records } = engine(on, { compactFailures: 1 })

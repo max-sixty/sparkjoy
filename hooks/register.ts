@@ -299,8 +299,9 @@ export const register: Register = (on, options) => {
       await $.store.set(HEARS, true)
     }
     if (!watch.isInteractive) return next(e)
-    const auto = await autoCompaction($)
-    const held = holds(e, watch, settings, auto)
+    // A read that fails holds nothing off, and leaves the record's sizes null.
+    const auto = await autoCompaction($).catch(() => undefined)
+    const held = auto && holds(e, watch, settings, auto)
     const isMain = e.agentId === undefined
     const log = (outcome: Facts) =>
       void record($, {
@@ -309,9 +310,9 @@ export const register: Register = (on, options) => {
         agent_id: e.agentId,
         // The main conversation's, which a subagent's compaction leaves as
         // they were.
-        tokens: isMain ? auto.tokens : undefined,
+        tokens: isMain ? (auto?.tokens ?? null) : undefined,
         between_turns: isMain ? watch.turn === undefined : undefined,
-        limit: auto.limit ?? null,
+        limit: auto?.limit ?? null,
         held: held !== undefined,
         ...outcome,
       })
@@ -457,7 +458,10 @@ async function afterTurn(
     const miss = (usage?.cache_creation_input_tokens ?? 0) > 0 ? 'bug' : 'plain'
     await judge($, settings, say, async () => isCurrent(), ask, prompt, miss)
   } catch (error) {
-    fail($, say, error)
+    // At a turn end the mod asks nothing about, it only logs, so a failure
+    // there is the log's (`record`).
+    if (watch.isActive && turn.reason === 'answer') fail($, say, error)
+    else $.ui.log(`Logging failed: ${error}`, { to: 'debug' })
   }
 }
 
