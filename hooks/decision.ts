@@ -14,8 +14,9 @@
 // whose meaning changes takes a new name, so a file an older report saved
 // falls back for it.
 export const AUTHOR = {
-  // The judge is asked at a turn end only from FLOOR context tokens, and in
-  // an idle session from IDLE_FLOOR. In docs/cost-model.md's replay of my
+  // The judge is asked at a turn end only from FLOOR context tokens, and only
+  // where its question's threshold is above 0 (`turnEnd`), and in an idle
+  // session from IDLE_FLOOR. In docs/cost-model.md's replay of my
   // sessions of 18-22 Nov 2026 ("Floors"), the pair that costs least counting cost alone is
   // 250k and 150k; this one saves as much at the model's base case for β,
   // 1.1 points short of the most efficient pair. The pair is fitted by cost
@@ -392,6 +393,44 @@ export function shareThreshold(
   return Math.round(breakEven(tokens, figures, lean, window))
 }
 
+// Whether sparkjoy asks at a turn end with `tokens` of context: the threshold
+// its question would state there (`shareThreshold`), and why it asks nothing
+// (`skipped`), undefined where it asks. It asks nothing below the floor, nor
+// where the threshold is 0, since then the question's rule can only keep: with
+// the figures in `AUTHOR` and no lean, below 317,607 tokens. Every harness asks
+// by this, and records why it skipped where it records turn ends.
+export function turnEnd(tokens: number, figures: Figures, lean = 0, window = WINDOW) {
+  const threshold = shareThreshold(tokens, figures, lean, window)
+  const skipped =
+    tokens < figures.FLOOR ? 'below floor' : threshold === 0 ? 'threshold 0' : undefined
+  return { threshold, skipped }
+}
+
+// The least context at which sparkjoy asks at a turn end (`turnEnd`), with the
+// figures `figuresAt` gives at each context, or undefined where it asks at none
+// short of `window`: the least multiple of STEP at which it asks, then a
+// bisection within the step below it. That assumes sparkjoy asks at every
+// context past the first it asks at, which holds with the figures in `AUTHOR`
+// at every lean from -1 to 2, where the threshold never falls back to 0.
+export function firstAsked(
+  figuresAt: (tokens: number) => Figures,
+  lean = 0,
+  window = WINDOW,
+) {
+  const asks = (x: number) =>
+    turnEnd(x, figuresAt(x), lean, window).skipped === undefined
+  for (let x = STEP; x < window; x += STEP) {
+    if (!asks(x)) continue
+    let [lo, hi] = [x - STEP, x]
+    while (hi - lo > 1) {
+      const mid = Math.floor((lo + hi) / 2)
+      if (asks(mid)) hi = mid
+      else lo = mid
+    }
+    return hi
+  }
+}
+
 // The relevant_share, as a percentage, below which compacting at a turn end
 // with `tokens` of context costs less per unit of work than any later
 // compaction up to `window`, in the cycle model of docs/cost-model.md ("The
@@ -646,11 +685,14 @@ export function classifyVerdict(
   }
 }
 
-// Formats `/sparkjoy` status lines shared by Claude Code and Pi.
+// Formats `/sparkjoy` status lines shared by Claude Code and Pi. `asksFrom` is
+// where it first asks at a turn end (`firstAsked`), which the line states
+// beside the floor where the threshold holds it past the floor.
 export function formatStatusLines(
   settings: Settings,
   figures: Figures,
   from: Record<'FLOOR' | 'IDLE_FLOOR', Source>,
+  asksFrom: number | undefined,
   sessionLines: string[] = [],
   isWhole = false,
 ): string[] {
@@ -661,7 +703,14 @@ export function formatStatusLines(
         : ''
     return `${thousands(figures[name])} (${SOURCES[from[name]]}${ignored})`
   }
-  const floors = `at a turn end from ${floor('FLOOR', settings.floor)} and in an idle session from ${floor('IDLE_FLOOR', settings.idleFloor)}`
+  const turnFloor = floor('FLOOR', settings.floor)
+  const turn =
+    asksFrom === undefined
+      ? `at no turn end, as its question's threshold is 0 at every size past its floor of ${turnFloor},`
+      : asksFrom > figures.FLOOR
+        ? `at a turn end from ${thousands(asksFrom)}, where its question's threshold first rises above 0, past its floor of ${turnFloor},`
+        : `at a turn end from ${turnFloor}`
+  const floors = `${turn} and in an idle session from ${floor('IDLE_FLOOR', settings.idleFloor)}`
   const { mode, lean, instructions } = settings
   // To two significant figures: 50% at a lean of 1, 71% at 0.5, 200% at -1.
   const share = `${Number((100 * leaned(lean)).toPrecision(2))}%`

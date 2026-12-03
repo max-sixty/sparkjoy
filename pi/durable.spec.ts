@@ -437,6 +437,46 @@ describe('pi/durable', () => {
     }
   })
 
+  test('asks nothing at a turn end where the question’s threshold is 0, and asks once the conversation sits idle', async () => {
+    // On a 200k window the test model's threshold is 0 at every size, though
+    // the turn end lies past the 50k floor.
+    const { harness, root, calls, verdicts, clock } = await setupDurable({
+      contextWindow: 200_000,
+      replies: [
+        {
+          text: 'Read the module.',
+          usage: {
+            input: 5_000,
+            cacheRead: 145_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 3_000,
+          },
+        },
+        {
+          text: '{"compact":false,"reason":"mid-task"}',
+          usage: { input: 200, cacheRead: 153_000 },
+        },
+      ],
+    })
+    try {
+      const sub = await root.submit(
+        { type: 'input', content: 'Read the module.' },
+        BACKGROUND_CONTEXT,
+      )
+      await sub.wait(BACKGROUND_CONTEXT)
+      await root.waitForIdle(BACKGROUND_CONTEXT)
+      expect(calls.length).toBe(1)
+      expect(verdicts).toEqual([])
+
+      await clock.advance(55 * 60_000)
+      await root.waitForIdle(BACKGROUND_CONTEXT)
+      expect(calls.length).toBe(2)
+      expect(verdicts.map(v => v.idleMinutes)).toEqual([55])
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT)
+    }
+  })
+
   test('idle task skips cleanly when a new turn happens before the deadline', async () => {
     const { harness, root, calls, verdicts, clock } = await setupDurable({
       replies: [

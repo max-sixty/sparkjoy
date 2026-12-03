@@ -420,9 +420,10 @@ and some needs no more than a summary of it.
 
 A classifier that tells these kinds of work apart can compact each at its own
 most efficient threshold. sparkjoy works this way. At every turn end past its
-250k floor, it asks the model to read the context and decide whether to keep or
-compact it. Each check is a request reading the context, and every saving below
-is net of check costs. Because an uninformative classifier can do no better than
+250k floor where compacting can pay
+([The share at a turn end](#the-share-at-a-turn-end)), from 318k, it asks the
+model to read the context and decide whether to keep or compact it. Each check
+is a request reading the context, and every saving below is net of check costs. Because an uninformative classifier can do no better than
 a single threshold for all work, each table below includes that single-threshold
 baseline.
 
@@ -506,7 +507,7 @@ efficient threshold pair at each point. Right 9 times in 10, the classifier gets
 the full window. At 50%, a coin flip carries no signal, so both thresholds
 become 800k. Even that stays 7% to 10% ahead of the 400K default because it
 avoids compacting β = 1.25 work at 367k. Each point uses the best thresholds for
-that accuracy, whereas sparkjoy asks from its 250k floor regardless.
+that accuracy, whereas sparkjoy asks at every turn end from 318k regardless.
 
 ### What the model needs measured
 
@@ -539,7 +540,9 @@ compaction. For my sessions:
 
 Below about 317k, compacting doesn't pay even where the work needs none of the
 context: a later compaction, nearer the most efficient threshold of 380k, costs
-less per unit of work after reading back more.
+less per unit of work after reading back more. There the question's rule could
+only keep, so sparkjoy asks nothing at a turn end until the threshold it states
+reaches 1%, at 318k, and its log records each turn end it skips.
 
 What a later compaction reads back depends on what the work needs then, which no
 turn end can see. T(x) assumes that the share starts at s and drifts toward its
@@ -616,9 +619,10 @@ threshold: with an idle floor of 150k, every turn-end floor from 300k to 550k
 lands within 1 percentage point of the most efficient pair. All savings above
 include the cost of checking at every turn end and idle session past the floors.
 
-A floor is where sparkjoy starts asking; the model decides which turn ends above
-that floor to compact. sparkjoy therefore places its floors at the most
-efficient thresholds under cost alone, since any β > 0 only raises them. Its
+A floor is where sparkjoy starts asking, at a turn end once T(x) is above 0 too;
+the model decides which turn ends above that floor to compact. sparkjoy
+therefore places its floors at the most efficient thresholds under cost alone,
+since any β > 0 only raises them. Its
 default floors (250k and 175k) come from fitting cost alone to an earlier set of
 my sessions, and on these sessions they save just as much as the pair fitted
 directly to them by cost alone (250k and 150k).

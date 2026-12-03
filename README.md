@@ -29,7 +29,7 @@ The ways a Claude Code session gets compacted, with and without sparkjoy:
 | `/compact`          | when you run it                                                  |
 | Claude Code         | at ~370k tokens (~965k with `/autocompact 1M`), usually mid-turn |
 | Claude Code (idle)  | from 200k, just before the 1-hour cache expires[^idle]           |
-| **sparkjoy**        | at a turn end from 250k, if the model says to                    |
+| **sparkjoy**        | at a turn end from 318k, if the model says to                    |
 | **sparkjoy** (idle) | from 175k, just before the cache expires, if the model says to   |
 
 Context size over a session with sparkjoy, compared
@@ -93,6 +93,8 @@ pi -e git:github.com/max-sixty/sparkjoy
 ```
 
 Use `/sparkjoy` inside Pi to view or change settings (`on`, `classify`, `off`, `floor`, `idle-floor`, `lean`, `instructions`). Settings and logs are stored in `~/.pi/agent/sparkjoy/`.
+
+At a turn end, sparkjoy asks only where compacting can pay, which depends on the model's window and prices; `/sparkjoy` states where that starts. With Anthropic's prices on a window of 200k or less, compacting never pays there, so sparkjoy asks only before an idle session's prompt cache lapses.
 
 #### Pi Durable (`@earendil-works/pi-durable`)
 
@@ -240,9 +242,12 @@ windows.
 ## How it decides
 
 sparkjoy asks the session's model whether now is a good time to compact at the
-end of every turn once the context reaches 250k tokens, and just before an idle
-session's prompt cache expires from 175k tokens. Turn boundaries are when
-earlier details in the context are most likely no longer needed.
+end of every turn once the context reaches 318k tokens, below which compacting
+at a turn end doesn't pay
+([The share at a turn end](docs/cost-model.md#the-share-at-a-turn-end)), and
+just before an idle session's prompt cache expires from 175k tokens. Turn
+boundaries are when earlier details in the context are most likely no longer
+needed.
 
 To check, sparkjoy forks the conversation for a single request. Because the
 conversation is already in the prompt cache, the fork reads it cheaply and gets
@@ -419,7 +424,7 @@ about 20 output tokens per check.
 | Setting        | Default                     | What it controls                                                                                                                                             |
 | -------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `mode`         | `on`                        | `on`, `classify`, or `off`, matching the commands above                                                                                                      |
-| `floor`        | fitted by report, else 250k | Minimum context (in tokens) before sparkjoy checks at a turn end                                                                                             |
+| `floor`        | fitted by report, else 250k | Minimum context (in tokens) before sparkjoy checks at a turn end; above it, sparkjoy also skips turn ends where compacting can't pay (below 318k by default) |
 | `idle_floor`   | fitted by report, else 175k | Minimum context (in tokens) before sparkjoy checks an idle session                                                                                           |
 | `lean`         | `0`                         | Divides the compaction cost behind the turn-end prompt's threshold by 2^lean (so `1` halves it and `-1` doubles it), from -20 to 20, without changing floors |
 | `instructions` | none                        | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                                           |
@@ -470,9 +475,10 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   compacts on its own (at about 370k unless you raise the window with
   `/autocompact`).
 - I run sparkjoy without `/autocompact`. If you enable it, keep its threshold
-  above sparkjoy's turn-end floor; at or below the floor, Claude Code compacts
-  mid-turn whenever the context hits that limit, so the context is always below
-  the floor when a turn ends and sparkjoy never gets to ask.
+  above where sparkjoy starts asking at a turn end (318k by default, and
+  `/sparkjoy` states yours); below that, Claude Code compacts mid-turn whenever
+  the context hits that limit, so the context is always too small when a turn
+  ends and sparkjoy never gets to ask.
 
 ## FAQ
 
@@ -481,8 +487,9 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 
 No. Because the context is already cached, appending a short prompt to it is
 cheap. On Opus 5.5, reading a full 1M-token window from the cache costs \$0.20,
-and reading at sparkjoy's 250k floor costs \$0.05. Across my sessions from
-November 18 to 22, sparkjoy's checks came to less than 1% of total session cost.
+and reading at 318k, where sparkjoy starts asking at a turn end, costs \$0.06.
+Across my sessions from November 18 to 22, sparkjoy's checks came to less than
+1% of total session cost.
 
 </details>
 
@@ -1026,9 +1033,10 @@ and some needs no more than a summary of it.
 
 A classifier that tells these kinds of work apart can compact each at its own
 most efficient threshold. sparkjoy works this way. At every turn end past its
-250k floor, it asks the model to read the context and decide whether to keep or
-compact it. Each check is a request reading the context, and every saving below
-is net of check costs. Because an uninformative classifier can do no better than
+250k floor where compacting can pay
+([The share at a turn end](docs/cost-model.md#the-share-at-a-turn-end)), from 318k, it asks the
+model to read the context and decide whether to keep or compact it. Each check
+is a request reading the context, and every saving below is net of check costs. Because an uninformative classifier can do no better than
 a single threshold for all work, each table below includes that single-threshold
 baseline.
 
@@ -1110,7 +1118,7 @@ efficient threshold pair at each point. Right 9 times in 10, the classifier gets
 the full window. At 50%, a coin flip carries no signal, so both thresholds
 become 800k. Even that stays 7% to 10% ahead of the 400K default because it
 avoids compacting β = 1.25 work at 367k. Each point uses the best thresholds for
-that accuracy, whereas sparkjoy asks from its 250k floor regardless.
+that accuracy, whereas sparkjoy asks at every turn end from 318k regardless.
 
 ### What the model needs measured
 
@@ -1143,7 +1151,9 @@ compaction. For my sessions:
 
 Below about 317k, compacting doesn't pay even where the work needs none of the
 context: a later compaction, nearer the most efficient threshold of 380k, costs
-less per unit of work after reading back more.
+less per unit of work after reading back more. There the question's rule could
+only keep, so sparkjoy asks nothing at a turn end until the threshold it states
+reaches 1%, at 318k, and its log records each turn end it skips.
 
 What a later compaction reads back depends on what the work needs then, which no
 turn end can see. T(x) assumes that the share starts at s and drifts toward its
@@ -1216,9 +1226,10 @@ threshold: with an idle floor of 150k, every turn-end floor from 300k to 550k
 lands within 1 percentage point of the most efficient pair. All savings above
 include the cost of checking at every turn end and idle session past the floors.
 
-A floor is where sparkjoy starts asking; the model decides which turn ends above
-that floor to compact. sparkjoy therefore places its floors at the most
-efficient thresholds under cost alone, since any β > 0 only raises them. Its
+A floor is where sparkjoy starts asking, at a turn end once T(x) is above 0 too;
+the model decides which turn ends above that floor to compact. sparkjoy
+therefore places its floors at the most efficient thresholds under cost alone,
+since any β > 0 only raises them. Its
 default floors (250k and 175k) come from fitting cost alone to an earlier set of
 my sessions, and on these sessions they save just as much as the pair fitted
 directly to them by cost alone (250k and 150k).

@@ -2,9 +2,10 @@
 // rather than only where the context fills.
 //
 // After each main-loop turn that answered with the context at FLOOR or more,
-// the session's own model judges, over its prompt-cached transcript
-// (`$.model.fork`), whether to compact, weighing what a compaction costs
-// against the parts of the transcript the work ahead no longer needs, and
+// where the cost model's threshold for the share is above 0 (`turnEnd`), so
+// from 318k by default, the session's own model judges, over its prompt-cached
+// transcript (`$.model.fork`), whether to compact, weighing what a compaction
+// costs against the parts of the transcript the work ahead no longer needs, and
 // the mod compacts if it says to. A session left idle at IDLE_FLOOR or more is
 // asked again just before its prompt cache lapses, whether the cache lives an
 // hour or five minutes, told that the next request would otherwise write the
@@ -64,6 +65,7 @@ import {
   type Ask,
   AUTHOR,
   classifyVerdict,
+  firstAsked,
   formatStatusLines,
   IDLE_MS,
   LATE_MS,
@@ -74,8 +76,8 @@ import {
   resolveFigures,
   type Settings,
   settingsOf,
-  shareThreshold,
   thousands,
+  turnEnd,
   WINDOW,
 } from './decision'
 import { checkForUpdate, installOf } from './update'
@@ -445,7 +447,13 @@ async function afterTurn(
         () => void idle($, settings, isCurrent, say, tokens, due, wait / 60_000),
       )
     }
-    if (tokens < figures.FLOOR) return skip('below floor')
+    const { threshold, skipped } = turnEnd(
+      tokens,
+      figures,
+      settings.lean,
+      context.window,
+    )
+    if (skipped !== undefined) return skip(skipped)
     void record($, { ...facts, skipped: null })
     const { at: compactsAt } = await ownCompaction($, settings)
     const ask: Ask = {
@@ -453,7 +461,7 @@ async function afterTurn(
       tokens,
       compactsAt,
       figures,
-      shareThreshold: shareThreshold(tokens, figures, settings.lean, context.window),
+      shareThreshold: threshold,
     }
     const prompt = question(
       tokens,
@@ -813,7 +821,8 @@ async function command(
 }
 
 // What `/sparkjoy` says of the mod's settings, a line each: its mode and the
-// floors it asks from, with where each comes from, the share of its cost a
+// floors it asks from, with where each comes from, and where it first asks at a
+// turn end on a 1M window or this session's larger one, the share of its cost a
 // compaction counts at when the user set a lean, whether this session's window
 // leaves it nothing to ask or else where the session compacts on its own, and
 // whether the question carries the user's instructions, quoting their start
@@ -833,7 +842,8 @@ async function status($: EngineInterface, settings: Settings, isWhole = false) {
       : at === undefined
         ? "Claude Code's automatic compaction is off for this session."
         : `Claude Code compacts this session on its own at ${thousands(at)}${held}.`
-  return formatStatusLines(settings, figures, from, [sessionLine], isWhole)
+  const asksFrom = firstAsked(() => figures, settings.lean, Math.max(window, WINDOW))
+  return formatStatusLines(settings, figures, from, asksFrom, [sessionLine], isWhole)
 }
 
 // How to change the settings, the last line of what `/sparkjoy` says bare.

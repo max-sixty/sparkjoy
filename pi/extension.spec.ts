@@ -579,6 +579,103 @@ describe('pi/extension', () => {
     }
   })
 
+  // A turn end on the test model with a one-hour cache write, its context
+  // `tokens`, the reply's 20 output tokens included.
+  const turnAt = (tokens: number) => ({
+    text: 'Read the module.',
+    usage: {
+      input: 5_000,
+      cacheRead: tokens - 8_020,
+      cacheWrite: 3_000,
+      cacheWrite1h: 3_000,
+    },
+  })
+
+  // What `/sparkjoy` bare says in `ctx`'s session.
+  const status = async (ctx: Awaited<ReturnType<typeof setupPi>>) => {
+    const notes: string[] = []
+    await ctx.session.extensionRunner!.getCommand('sparkjoy')!.handler('', {
+      hasUI: true,
+      model: ctx.session.model,
+      thinkingLevel: ctx.session.thinkingLevel,
+      sessionManager: ctx.sessionManager,
+      modelRegistry: ctx.session.modelRuntime,
+      isIdle: () => true,
+      getContextUsage: () => undefined,
+      compact: () => {},
+      ui: { notify: (msg: string) => notes.push(msg) },
+    } as never)
+    return notes.join('\n')
+  }
+
+  test('asks at a turn end only where the question’s threshold is above 0, and says where that starts', async () => {
+    // With the test model's figures on a 1M window, the threshold first rises
+    // above 0 at 254,646 tokens, past the 250k floor, straight to 25: with a
+    // context after a compaction as small as Pi's, compacting there pays at
+    // shares up to a quarter.
+    const ctx = await setupPi({
+      replies: [
+        turnAt(254_000),
+        turnAt(255_000),
+        {
+          text: '{"compact":false,"reason":"mid-task"}',
+          usage: { input: 200, cacheRead: 255_000 },
+        },
+      ],
+    })
+    try {
+      await ctx.session.prompt('Read the module.')
+      await ctx.clock.flush()
+      expect(ctx.calls.length).toBe(1)
+      expect(ctx.events).toEqual([])
+
+      await ctx.session.prompt('Read the next one.')
+      await ctx.clock.flush()
+      expect(ctx.calls.length).toBe(3)
+      expect(String(ctx.calls[2]!.context.messages.at(-1)!.content)).toContain(
+        'our cost model says to compact when `relevant_share < 25`',
+      )
+      expect(ctx.events.map(e => [e.tokens, e.share_threshold])).toEqual([
+        [255_000, 25],
+      ])
+
+      expect(await status(ctx)).toContain(
+        "at a turn end from 255k, where its question's threshold first rises above 0, past its floor of 250k (the default),",
+      )
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
+  test('on a 200k window, where the question’s threshold is 0 at every size, asks only once the session sits idle', async () => {
+    const ctx = await setupPi({
+      contextWindow: 200_000,
+      replies: [
+        turnAt(150_000),
+        {
+          text: '{"compact":false,"reason":"mid-task"}',
+          usage: { input: 200, cacheRead: 150_000 },
+        },
+      ],
+    })
+    try {
+      await ctx.session.prompt('Read the module.')
+      await ctx.clock.flush()
+      expect(ctx.calls.length).toBe(1)
+      expect(ctx.events).toEqual([])
+
+      await ctx.clock.advance(55 * 60_000)
+      expect(ctx.calls.length).toBe(2)
+      expect(ctx.events.map(e => e.idle_minutes)).toEqual([55])
+
+      expect(await status(ctx)).toContain(
+        "at no turn end, as its question's threshold is 0 at every size past its floor of 50k (the default), and in an idle session from 35k (the default)",
+      )
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
   test('flags a prompt-cache miss on turn-end judge call', async () => {
     const ctx = await setupPi({
       replies: [

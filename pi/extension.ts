@@ -1,7 +1,8 @@
 // Pi (`@earendil-works/pi-coding-agent`) extension for sparkjoy.
 //
-// At the end of each settled run (`agent_settled`), and before an idle
-// session's prompt cache lapses, asks the session's own model over its
+// At the end of each settled run (`agent_settled`) past the floor where its
+// question's threshold is above 0 (`turnEnd`), and before an idle session's
+// prompt cache lapses, asks the session's own model over its
 // prompt-cached transcript whether to compact, and compacts via `ctx.compact()`
 // if it says to. Because Pi persists the system prompt and active tool
 // declarations inline as `SystemMessage` entries in the session projection,
@@ -32,6 +33,7 @@ import {
   type Ask,
   classifyVerdict,
   type Figures,
+  firstAsked,
   formatStatusLines,
   LATE_MS,
   type Miss,
@@ -42,8 +44,8 @@ import {
   resolveFigures,
   type Settings,
   settingsOf,
-  shareThreshold,
   thousands,
+  turnEnd,
   type Verdict,
 } from '../hooks/decision'
 import {
@@ -514,13 +516,15 @@ export function createSparkjoyExtension(
       const wait = idleWaitMs(usage, model, streamBaseOptions())
       let compacted = false
 
-      if (tokens >= figures.FLOOR) {
+      // Pi logs no turn end it asks nothing of.
+      const { threshold, skipped } = turnEnd(tokens, figures, settings.lean, window)
+      if (skipped === undefined) {
         const ask: Ask = {
           at: `${thousands(tokens)} tokens`,
           tokens,
           compactsAt,
           figures,
-          shareThreshold: shareThreshold(tokens, figures, settings.lean, window),
+          shareThreshold: threshold,
         }
         const prompt = question(
           tokens,
@@ -530,7 +534,7 @@ export function createSparkjoyExtension(
           settings.lean,
           'Pi',
           window,
-          ask.shareThreshold,
+          threshold,
         )
         const miss: Miss = usage.cacheWrite > 0 ? 'bug' : 'plain'
         compacted = await askJudge(ctx, model, isCurrent, ask, prompt, miss)
@@ -568,11 +572,19 @@ export function createSparkjoyExtension(
       setTimer(() => void afterTurn(ctx, changes, last), 0)
     })
 
+    // Where sparkjoy first asks at a turn end, priced as a turn end with the
+    // last turn's mix of cache writes would be.
     const formatStatus = (ctx: ExtensionContext) => {
-      const model = resolvePhysicalModel(ctx, lastAssistantMessage(ctx))
-      const { figures, from } = resolveFor(model)
+      const last = lastAssistantMessage(ctx)
+      const model = resolvePhysicalModel(ctx, last)
+      const { figures, from, window } = resolveFor(model)
+      const asksFrom = firstAsked(
+        tokens => resolveFor(model, { tokens, usage: last?.usage }).figures,
+        settings.lean,
+        window,
+      )
       return [
-        ...formatStatusLines(settings, figures, from, [], true),
+        ...formatStatusLines(settings, figures, from, asksFrom, [], true),
         '/sparkjoy on | classify | off | floor <n|default> | idle-floor <n|default> | lean <n> | instructions <text|clear>',
       ].join('\n')
     }
