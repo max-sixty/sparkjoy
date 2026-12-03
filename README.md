@@ -128,8 +128,9 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
   with why it asked nothing where it didn't, each verdict, and each compaction
   it sees, including Claude Code's own and those sparkjoy holds off. Each verdict
   entry records what the dim transcript line leaves out: context size in
-  tokens, the figures shown in the prompt, the model's full answer, and how much
-  the check read from the prompt cache. `/sparkjoy report` reads these logs,
+  tokens, the figures behind the prompt, the share threshold it stated, the
+  model's full answer with its estimates, and how much the check read from the
+  prompt cache. `/sparkjoy report` reads these logs,
   and uninstalling sparkjoy deletes the data folder along with them.
 
 - **`/sparkjoy report`** opens a local page for your sessions over the last 14
@@ -229,10 +230,16 @@ back a verdict and a one-line reason in about 100 tokens. Claude Code sends the
 fork to the same model running the session, so the conversation never goes to
 another model or external service.
 
-The prompt asks whether the next turns are likely to need details a summary
-would drop (such as failed attempts or a design still taking shape), and tells
-the model how many requests a compaction will take to pay for itself at the
-current context size.
+At a turn end, the prompt asks the model for two estimates about the work
+ahead: whether compacting now would likely lead to a mistake, such as a wrong
+edit or a lost decision, and what share of the context the work might draw on.
+It states the share below which the [cost
+model](docs/cost-model.md#the-share-at-a-turn-end) says compacting pays at the
+current context size, from 8% at 300k to 34% from 700k, and says to compact
+below it only where no mistake is likely. Just before an idle session's cache
+expires, the prompt says instead that keeping means writing the whole context
+to the cache again, and tells the model to compact even in the middle of a
+task.
 
 ### The prompt
 
@@ -242,29 +249,44 @@ current context size.
 <!-- Generated from question() in hooks/decision.ts, at a turn end, by docs/embed.py; edit that function. -->
 
 ````
-Decide whether to compact this session now. This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
+This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
+Your turn just ended, with 500k tokens of context.
 
-Your turn just ended, with 500k tokens of context. A compaction would cut it to about 142k, and pays for itself once the session runs 14 more requests that need nothing it dropped (a turn runs a median of 9). Keeping only puts the compaction off: Claude Code compacts on its own at 967k, about 287 requests from now, in the middle of a turn.
+The goal of this request is to make the right decision on whether to compact the session now.
+Compacting replaces the conversation with a model-generated summary of about 5k tokens.
+It also keeps your last reply, with the few messages before it, word for word, so a next step written there survives.
+The system prompt and tools stay cached. On top of the summary, Claude Code reloads the instruction files, the skills used so far and up to five recently read or edited files, all written to the cache again.
 
-A summary drops detail: exact output, what was tried and failed, what the user objected to and why, the state of a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. Nearly every long transcript is mostly finished work, so that alone is no reason to compact.
+**The two most important estimates are about the work ahead:**
 
-Weigh the saving against what losing that detail would cost the next turns.
+- **mistake_likely**: whether, compacted now, the work is likely to make a substantive mistake because the summary dropped something it needed: a wrong edit or result, a missed decision or constraint, or heading in the wrong direction, beyond simply re-reading a file or checking git. The more complicated the work, the more the summary loses: exact output, what was tried and failed, what the user objected to and why, a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. So it is more often true midway through complicated work, and less often when the work is near its end or has just reached a clean break.
+- **relevant_share**: the percentage of this context that might possibly be helpful for the work ahead: the instructions, files, output and conversation it could draw on. After compacting, later requests stop reading the parts of this context that the work ahead won't use, but whatever it does use, such as files, skills or what was said earlier in the transcript, has to be read back once and written to the cache again. Generally models underweigh the chance of context being helpful, so lean toward counting it as helpful if there's a foreseeable case where it could be.
+
+At 500k, for a session that is average apart from these two estimates, our cost model says to compact when `relevant_share < 31` and mistake_likely is false, and to keep otherwise.
+
+Here are some other qualitative factors to weigh, which could cause you to deviate from that threshold:
+
+- *Against compacting: it takes about a minute.* Weigh that if the user is waiting on the next turn.
+- *Against compacting: if the current task is about to finish, wait.* Compacting once it finishes means the summary only has to cover finished work.
+
+Then decide, weighing anything else that bears on it.
 
 The user added these instructions for this decision:
 $CUSTOM_INSTRUCTIONS
 
-Answer with nothing but one JSON object that matches this schema, filling its fields in the order listed:
+Answer with nothing but one JSON object that matches this schema:
 
 ```json
 {
   "type": "object",
   "properties": {
     "next": {"type": "string", "description": "what most likely comes next, in a few words"},
-    "needs_detail": {"type": "boolean", "description": "whether the next turns will need detail a summary drops"},
+    "mistake_likely": {"type": "boolean", "description": "whether such a mistake is likely if you compact now"},
+    "relevant_share": {"type": "integer", "minimum": 0, "maximum": 100, "description": "the percentage of this context that might possibly be helpful for the work ahead"},
     "compact": {"type": "boolean", "description": "whether to compact now"},
     "reason": {"type": "string", "description": "one short line saying why"}
   },
-  "required": ["next", "needs_detail", "compact", "reason"],
+  "required": ["next", "mistake_likely", "relevant_share", "compact", "reason"],
   "additionalProperties": false
 }
 ```
@@ -282,7 +304,7 @@ Answer with nothing but one JSON object that matches this schema, filling its fi
 ````
 Decide whether to compact this session now, before its prompt cache lapses. This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
 
-Your turn ended 55 minutes ago, and nothing has happened since. The context holds 500k tokens, and the prompt cache holding it lapses within a few minutes, so the next request will write all but 30k of it to the cache again, against about 112k after a compaction.
+Your turn ended 55 minutes ago, and nothing has happened since. The context holds 500k tokens, and the prompt cache holding it lapses within a few minutes, so the next request will write all but 33k of it to the cache again, against about 105k after a compaction.
 
 A summary drops detail: exact output, what was tried and failed, what the user objected to and why, the state of a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. Nearly every long transcript is mostly finished work, so that alone is no reason to compact.
 
@@ -321,8 +343,10 @@ Running `/sparkjoy report` fits these parameters to your own sessions.
 
 Each case is labeled from what the session did next. Every eval run rebuilds
 the exact forked request sparkjoy would have sent at that point from the
-session's records, using the prompts above (turn-end runs from November 25–26,
-2026; idle runs from November 30)[^evals]:
+session's records. The turn-end runs below (November 25–26, 2026) asked an
+earlier turn-end prompt, which told the model how many requests a compaction
+takes to pay for itself, and the idle runs (November 30) asked the idle prompt
+above[^evals]:
 
 | Cases                                                                                | Context   | Label   | Matching runs |
 | ------------------------------------------------------------------------------------ | --------- | ------- | ------------- |
@@ -347,11 +371,11 @@ in step with size, and across five wordings the model kept context in all 16
 runs at two moments whose context really held 853k and 928k tokens
 ([Size](evals/README.md#size)).
 
-Although the hook only reads `compact` and `reason`, the schema asks for `next`
-and `needs_detail` first because without them the model rarely keeps context. On
-mid-task cases, an earlier wording kept context in 13 of 16 runs with those two
-fields versus 3 of 16 without them (p = 0.001). Adding them costs about 20
-output tokens per check.
+Although the hook only reads `compact` and `reason`, each schema asks for other
+fields first, because without them the model rarely keeps context. On mid-task
+cases, an earlier wording kept context in 13 of 16 runs with `next` and
+`needs_detail` first versus 3 of 16 without them (p = 0.001). Adding them costs
+about 20 output tokens per check.
 
 </details>
 
@@ -368,13 +392,13 @@ output tokens per check.
 /sparkjoy            show the current mode, floors, and any lean
 ```
 
-| Setting        | Default                     | What it controls                                                                                                                  |
-| -------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `mode`         | `on`                        | `on`, `classify`, or `off`, matching the commands above                                                                           |
-| `floor`        | fitted by report, else 250k | Minimum context (in tokens) before sparkjoy checks at a turn end                                                                  |
-| `idle_floor`   | fitted by report, else 175k | Minimum context (in tokens) before sparkjoy checks an idle session                                                                |
-| `lean`         | `0`                         | Divides the compaction cost used in the turn-end prompt by 2^lean (so `1` halves it and `-1` doubles it), without changing floors |
-| `instructions` | none                        | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                |
+| Setting        | Default                     | What it controls                                                                                                                                             |
+| -------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mode`         | `on`                        | `on`, `classify`, or `off`, matching the commands above                                                                                                      |
+| `floor`        | fitted by report, else 250k | Minimum context (in tokens) before sparkjoy checks at a turn end                                                                                             |
+| `idle_floor`   | fitted by report, else 175k | Minimum context (in tokens) before sparkjoy checks an idle session                                                                                           |
+| `lean`         | `0`                         | Divides the compaction cost behind the turn-end prompt's threshold by 2^lean (so `1` halves it and `-1` doubles it), from -20 to 20, without changing floors |
+| `instructions` | none                        | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                                           |
 
 These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 
@@ -548,7 +572,8 @@ interrupting mid-turn:
 Both plugins base their decision on fewer than 8,000 characters of the
 transcript, and neither tells the model what keeping or compacting costs.
 sparkjoy asks the session's own model, which reads the full cached transcript,
-and gives it both costs at the current context size.
+and tells it the share of the context below which compacting pays at the
+current context size.
 
 </details>
 
@@ -596,19 +621,17 @@ models, adding detail the earlier ones leave out:
 - **[Idle sessions](docs/cost-model.md#idle-sessions).** Adds sessions that go idle. Compacting an
   idle session just before its prompt cache expires pays off at a smaller
   context size than in an active session.
-- **[Mid-turn or at a turn end](docs/cost-model.md#mid-turn-or-at-a-turn-end).** Adds the cost of
-  losing unfinished state that a summary can't carry (a share u of the context),
-  which is larger mid-turn than at a turn end. Waiting for turn ends avoids that
-  extra loss, at the cost of letting long turns grow past the most efficient
+- **[Mid-turn or at a turn end](docs/cost-model.md#mid-turn-or-at-a-turn-end).** Compares
+  compacting after any request with compacting only at turn ends, as sparkjoy
+  does. Waiting for turn ends lets long turns grow past the most efficient
   threshold.
-- **[A classifier](docs/cost-model.md#a-classifier).** Lets β and u vary across tasks. A
-  classifier that distinguishes high-β or high-u work from low-β or low-u work,
-  as sparkjoy's prompt aims to do, lets the session compact each kind of work at
-  its own most efficient threshold.
+- **[A classifier](docs/cost-model.md#a-classifier).** Lets β vary across tasks. A classifier that
+  distinguishes high-β work from low-β work lets the session compact each kind
+  of work at its own most efficient threshold.
 - **[The share at a turn end](docs/cost-model.md#the-share-at-a-turn-end).** Evaluates a single
   turn end based on the share of context the upcoming work will need to read
-  back after compaction, giving the break-even share below which compacting
-  pays off.
+  back after compaction, giving the share below which compacting now costs less
+  than any later compaction. sparkjoy's question states that share.
 - **[A replay of my sessions](docs/cost-model.md#a-replay-of-my-sessions).** Keeps every logged
   request and moves only the compactions, capturing what the analytical models
   leave out: uneven growth, long turns, cache lapses, and sessions that end.
@@ -662,6 +685,7 @@ a compaction cost, first in symbols and then using figures from my sessions.
 | ------ | ----------------------------------------------------------------------------------------------- |
 | x      | Context size of a request, in tokens. Over each cycle between compactions, x grows from K to X. |
 | X      | Context size at which the session compacts, in tokens.                                          |
+| s      | Share of the context beyond K that the work after a turn end needs, as a fraction.              |
 
 **Functions of the variables**
 
@@ -674,26 +698,27 @@ a compaction cost, first in symbols and then using figures from my sessions.
 
 **Parameters**
 
-| Symbol | Definition                                                                                                                                                                                                                                                                                                                                                       |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| K      | Post-compaction context size, in tokens: the first request after compaction (system prompt, tools, instructions, summary, recent messages, and re-attached files) plus files re-read by the next few requests.                                                                                                                                                   |
-| g      | Context growth per request, in tokens, from tool results, read files, and model output.                                                                                                                                                                                                                                                                          |
-| P      | Size of the system prompt and tools, in tokens. Claude Code keeps this part of K in a cache shared across sessions, so it stays cached through compaction.                                                                                                                                                                                                       |
-| N      | Output of the compaction request, in tokens: an analysis (which Claude Code drops) followed by the summary.                                                                                                                                                                                                                                                      |
-| w      | Price of writing one token to the cache, in cached reads.                                                                                                                                                                                                                                                                                                        |
-| o      | Price of one output token, in cached reads.                                                                                                                                                                                                                                                                                                                      |
-| β      | Elasticity of request effectiveness with respect to context size: doubling the context makes a request $`2^\beta`$ times as effective.                                                                                                                                                                                                                           |
-| u      | Share of context lost by a compaction: unfinished state the summary can't carry, which subsequent work has to redo. With t the share of context taken by the unfinished task, f the probability the task is finished, and q the share of needed state a summary preserves, $`u = (1 - f)(1 - q)\,t`$. Compacting at X then costs $`F(X) + \rho\,u\,X`$ in total. |
-| h      | Average per-request cost of holding one token in context, in cached reads: a blend of normal cache reads and cache-lapse rewrites across requests. The cache lapses when it expires or is invalidated.                                                                                                                                                           |
-| c₀     | Fixed cost of a request (the part that doesn't scale with context size), in cached reads: output, uncached input, and the cache write for the g new tokens, minus (h − 1)(P + g) so that P isn't charged on lapses and the g new tokens aren't double-counted.                                                                                                   |
-| F₀     | Fixed cost of a compaction, in cached reads: the compaction request's output plus the extra cache-write cost for the K − P tokens outside the shared cache, $`F_0 = oN + (w - 1)(K - P)`$.                                                                                                                                                                       |
-| ρ      | Cost of redoing one token of work lost to compaction, in cached reads. Since a request just after compaction costs c(K) and adds g tokens, $`\rho = c(K) / g`$.                                                                                                                                                                                                  |
+| Symbol | Definition                                                                                                                                                                                                                                                     |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| K      | Post-compaction context size, in tokens: the first request after compaction (system prompt, tools, instructions, summary, recent messages, and re-attached files) plus files re-read by the next few requests.                                                 |
+| g      | Context growth per request, in tokens, from tool results, read files, and model output.                                                                                                                                                                        |
+| P      | Size of the system prompt and tools, in tokens. Claude Code keeps this part of K in a cache shared across sessions, so it stays cached through compaction.                                                                                                     |
+| N      | Output of the compaction request, in tokens: an analysis (which Claude Code drops) followed by the summary.                                                                                                                                                    |
+| w      | Price of writing one token to the cache, in cached reads.                                                                                                                                                                                                      |
+| o      | Price of one output token, in cached reads.                                                                                                                                                                                                                    |
+| β      | Elasticity of request effectiveness with respect to context size: doubling the context makes a request $`2^\beta`$ times as effective.                                                                                                                         |
+| h      | Average per-request cost of holding one token in context, in cached reads: a blend of normal cache reads and cache-lapse rewrites across requests. The cache lapses when it expires or is invalidated.                                                         |
+| c₀     | Fixed cost of a request (the part that doesn't scale with context size), in cached reads: output, uncached input, and the cache write for the g new tokens, minus (h − 1)(P + g) so that P isn't charged on lapses and the g new tokens aren't double-counted. |
+| F₀     | Fixed cost of a compaction, in cached reads: the compaction request's output plus the extra cache-write cost for the K − P tokens outside the shared cache, $`F_0 = oN + (w - 1)(K - P)`$.                                                                     |
+| s̄      | Mean share of the context beyond K that the work after a turn end needs.                                                                                                                                                                                       |
+| τ      | Context growth, in tokens, over which the share a later compaction reads back drifts from s to s̄.                                                                                                                                                              |
 
 **Result**
 
 | Symbol | Definition                                                                                                                                                                          |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | X\*(β) | Most efficient threshold: the value of X that minimizes J at a given β, in tokens. X\*(0) is the most efficient threshold when only token cost counts. Written X\* when β is clear. |
+| T(x)   | Share threshold at a turn end with context x: compacting there costs less per unit of effectiveness than any later compaction when s < T(x).                                        |
 
 </details>
 
@@ -830,9 +855,10 @@ is modeled as having the same effectiveness as a request at K before any
 compaction. When β > 0, a summary that preserves everything the task needs leaves
 post-compaction requests more effective than the model assumes, so compacting
 pays off more than modeled. A summary that drops details needed in the next
-turns costs more, through mistakes, user corrections, or repeated work. [Mid-turn
-or at a turn end](docs/cost-model.md#mid-turn-or-at-a-turn-end) models that loss as u, the share
-of context a compaction drops.
+turns costs more. The work reads back what it can find again, which [The share
+at a turn end](docs/cost-model.md#the-share-at-a-turn-end) prices. Where the detail is gone, it
+makes mistakes, draws user corrections, or repeats work, which the model doesn't
+price.
 
 ### Cost at each threshold
 
@@ -891,41 +917,32 @@ turn can grow far past the most efficient threshold before it ends. Setting
 `/autocompact` above sparkjoy's floor can act as a backstop for those long
 turns, though it still compacts mid-turn.
 
-To model this, assume a compaction at context x loses a share u of the context
-(unfinished state the summary can't carry), and that redoing that work costs
-ρ u x. The share u is largest mid-turn, smaller at a turn end in the middle of a
-task, and close to 0 once a piece of work is finished. Here, each mid-turn
-compaction loses Δu more of its context than one at a turn end. Both this
-section and the next hold u constant across thresholds, so compacting a larger
-context loses proportionally more tokens of work.
-
-β and u affect different requests. Through β, every request until the next
-compaction gets less done, and the more a compaction shrinks the context, the
-less each gets done. The cost u represents is a one-time recovery paid right
-after compaction, so u can differ between two moments in the same task (mid-turn
-versus a turn end a few requests later) even while β stays the same.
-
 The table below [replays](docs/cost-model.md#a-replay-of-my-sessions) my sessions at the base case
 (β = 0.5), using each policy's most efficient thresholds and compacting idle
 sessions from 175k. Savings are measured against Claude Code's default without
-its idle compaction.
+its idle compaction, and count nothing for what a compaction drops.
 
-| Policy                                          | Thresholds          | Savings at Δu = 0 | Mid-turn compactions | Δu where policy matches compacting after any request |
-| ----------------------------------------------- | ------------------- | ----------------- | -------------------- | ---------------------------------------------------- |
-| After any request                               | 400k                | 15.1%             | 267                  |                                                      |
-| Only at turn ends                               | 350k                | 12.8%             | 0                    | 5.5%                                                 |
-| At turn ends, with a backstop after any request | 350k, backstop 400k | 15.0%             | 181                  | 0.5%                                                 |
+| Policy                                          | Thresholds          | Savings | Mid-turn compactions |
+| ----------------------------------------------- | ------------------- | ------- | -------------------- |
+| After any request                               | 400k                | 15.1%   | 267                  |
+| Only at turn ends                               | 350k                | 12.8%   | 0                    |
+| At turn ends, with a backstop after any request | 350k, backstop 400k | 15.0%   | 181                  |
 
-My sessions don't measure Δu: only 1 of their 478 compactions happened mid-turn,
-too few to estimate its cost.
+Counting cost alone, compacting after any request saves the most, because no
+turn grows past its threshold. sparkjoy asks at turn ends anyway. In the middle
+of a turn, the summary has to carry the state of the edit or command under way,
+and the next request carries on from it. At a turn end, the work has reached a
+point the user saw, and the model can judge what the next turn needs. The 2.3
+points that compacting after any request saves over compacting at turn ends are
+the most that compacting mid-turn could gain, since the table prices nothing it
+drops. My sessions don't measure that loss: only 1 of their 478 compactions
+happened mid-turn, too few to estimate its cost.
 
 ## A classifier
 
-The sections above treat β and u as constant across all work, leaving one
-threshold for everything. In practice, both vary: some work leans heavily on its
-history (a difference in β), and compacting at a turn end mid-task drops far
-more useful detail than compacting after a piece of work finishes (a difference
-in u).
+The sections above treat β as constant across all work, leaving one threshold
+for everything. In practice it varies: some work leans heavily on its history,
+and some needs no more than a summary of it.
 
 A classifier that tells these kinds of work apart can compact each at its own
 most efficient threshold. sparkjoy works this way. At every turn end past its
@@ -935,9 +952,9 @@ is net of check costs. Because an uninformative classifier can do no better than
 a single threshold for all work, each table below includes that single-threshold
 baseline.
 
-This model takes three inputs: how widely β varies, how widely u varies, and how
-often the classifier is right. None of them are measured in my sessions yet, so
-the sections below show savings across a range of values ([What the model needs
+This model takes two inputs: how widely β varies, and how often the classifier
+is right. Neither is measured in my sessions yet, so the sections below show
+savings across a range of values ([What the model needs
 measured](docs/cost-model.md#what-the-model-needs-measured)).
 
 ### Work that differs in β
@@ -994,134 +1011,70 @@ compact from 175k, or wait for the higher threshold when the classifier expects
 | Compact on classifier verdict, 100% accurate                      | 260k and 900k                        | 12.2%                                 | 4.3%    |
 | Compact on classifier verdict, 90% accurate, in 20-turn stretches | 270k and 930k                        | 10.9%                                 | 3.0%    |
 
-### Turn ends that differ in lost detail
-
-Because u depends on whether the work right after compaction continues what is
-in context, here the classifier picks which turn ends to compact at rather than
-sorting work into groups. Suppose a share m of turn ends fall mid-task (where a
-compaction loses share u of context), while the rest finish a piece of work
-(losing nothing). Without a classifier, compactions land on either kind and lose
-$`m\,u`$ on average. A classifier with accuracy $`a`$ on both kinds only
-compacts at turn ends it labels finished, reducing average loss per compaction
-to
-
-$`\displaystyle \bar u(a) = u\,\frac{m\,(1-a)}{m\,(1-a) + (1-m)\,a}`$
-
-The session then compacts at the threshold minimizing J once
-$`\rho\,\bar u(a)\,X`$ is added to each compaction's cost. Waiting for a turn
-end the classifier labels finished pushes compactions later; a lower floor
-offsets the average wait, and because J is flat near its minimum, variation in
-the wait costs little and is omitted here.
-
-The table below uses the base case (β = 0.5), with half of turn ends falling
-mid-task (m = 0.5). Savings are measured against Claude Code's default, whose
-compactions fall mid-turn and lose u every time. Each row's dollar figure is
-what a mid-task compaction loses at that row's single threshold.
-
-| Mid-task loss u | Most efficient single threshold | Single-threshold savings | Perfect classifier | 90% accurate classifier | Accuracy needed to beat single threshold |
-| --------------- | ------------------------------- | ------------------------ | ------------------ | ----------------------- | ---------------------------------------- |
-| 5% (\$0.69)     | 397k                            | 13.7%                    | 14.5%              | 14.0%                   | 81%                                      |
-| 10% (\$1.45)    | 413k                            | 13.5%                    | 16.3%              | 15.4%                   | 67%                                      |
-| 20% (\$3.11)    | 445k                            | 13.5%                    | 19.7%              | 18.1%                   | 60%                                      |
-| 40% (\$7.07)    | 505k                            | 14.0%                    | 25.7%              | 22.8%                   | 56%                                      |
-
-At u = 5%, an unguided compaction loses 2.5% of its context on average, close to
-what my sessions experienced ([Parameter values](docs/cost-model.md#parameter-values)). A perfect
-classifier avoids that loss altogether. The larger u is, the more a classifier
-beats a single threshold: it avoids the full loss on every correctly judged turn
-end while paying only for a check at each turn end above the floor. The single
-threshold saves roughly the same percentage across all values of u because
-Claude Code's default compactions, at 965k, take the biggest hit from u.
-
-Although sparkjoy's prompt also states how much a compaction saves at the
-current context size, the evals show that the model's verdict tracks its
-judgment about needed detail regardless of the stated size
-([Size](evals/README.md#size)). In practice, sparkjoy behaves like this
-classifier, leaving history-heavy work to Claude Code's own compaction (which in
-the [replay](docs/cost-model.md#a-replay-of-my-sessions) saves about as much as the 900k
-threshold).
-
 ### What the model needs measured
 
-| Model input                                | Status in measured sessions                                                                                                                                           |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| How widely β varies across work            | Not measured. Continuing the same task once from a compaction and once from the full context, then comparing pairs, would measure it.                                 |
-| Share of mid-task turn ends, and u at each | My sessions' compactions lost 2.3% of context on average, but nothing separates mid-task turn ends from finished ones. The same paired runs would measure u for each. |
-| How often the classifier is right          | Not measured. Grading sparkjoy's verdicts against what happened next (such as whether post-compaction turns re-read dropped files) would measure it.                  |
+| Model input                       | Status in measured sessions                                                                                                                          |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| How widely β varies across work   | Not measured. Continuing the same task once from a compaction and once from the full context, then comparing pairs, would measure it.                |
+| How often the classifier is right | Not measured. Grading sparkjoy's verdicts against what happened next (such as whether post-compaction turns re-read dropped files) would measure it. |
 
 ## The share at a turn end
 
-Compacting at a turn end pays off when the share s of context that upcoming work
-will need to read back is below a break-even threshold s\*(x). If compaction
-loses nothing beyond what gets read back (u = 0), my sessions put s\*(x) at 11%
-at 230k tokens, 23% at 300k, 39% at 600k, and 44% at 800k. Including unfinished
-state u that the summary can't carry tightens the rule to s + λ u < s\*(x), with
-λ ranging from 1.3 at 230k to 1.7 at 800k.
+At each turn end, sparkjoy asks the model what share s of the context beyond K
+the work ahead needs. A compaction there drops the rest, and the work reads that
+share back once, writing it to the cache again, so the cycle after the
+compaction restarts at K + s (x − K) rather than at K. Compacting at a turn end
+with context x pays when s is below T(x), the share at which compacting now
+costs as little per unit of effectiveness (J at β = 0.5) as the cheapest later
+compaction. For my sessions:
 
-A candidate rule for sparkjoy's prompt, 0.25 (1 − 212k / x), sits 9 to 26
-percentage points below s\*(x). That stricter threshold would only fit these
-prices if u ranged from 7% at 230k to 15% at 800k, whereas my sessions'
-compactions averaged u = 2.3% (90% interval up to 7%). At these prices, a
-share-based prompt should therefore use s\*(x); justifying a stricter threshold
-requires directly measuring the cost of lost detail ([What the model needs
-measured](docs/cost-model.md#what-the-model-needs-measured)).
+| Context | Compact below |
+| ------- | ------------- |
+| 300k    | 8%            |
+| 350k    | 20%           |
+| 400k    | 25%           |
+| 479k    | 30%           |
+| 550k    | 32%           |
+| 600k    | 33%           |
+| 700k    | 34%           |
+| 853k    | 34%           |
 
-The share `evals/share.py` asks Claude to estimate covers everything upcoming
-work might draw on, including the instruction files and recent files Claude Code
-reloads automatically after compaction, whereas the model only charges for what
-the work reads back beyond those reloads. That choice is deliberate: what Claude
-Code reloads won't always match what the work needs, so the broader share stands
-in for the cost of reloading equivalent material.
+Below about 280k, compacting doesn't pay even where the work needs none of the
+context: a later compaction, nearer the most efficient threshold of 380k, costs
+less per unit of work after reading back more.
 
-Suppose n requests remain after the turn end before the next reset (the next
-compaction or the end of the session). Keeping the context means each of those n
-requests reads x tokens. Compacting instead costs F(x), after which each request
-reads K plus the s x tokens read back (written to the cache once), and the work
-redoes the u x lost tokens at ρ each. Compacting is therefore cheaper when
+What a later compaction reads back depends on what the work needs then, which no
+turn end can see. T(x) assumes that the share starts at s and drifts toward its
+mean, s̄, over τ tokens of new context, so a compaction at a later X reads back
 
-$`\displaystyle x + F_0 + n\,h\,K + s\,x\,(n\,h + w - 1) + \rho\,u\,x < n\,h\,x`$
+$`\displaystyle R(X) = \left[\bar s + (s - \bar s)\,e^{-(X - x)/\tau}\right](X - K)`$
 
-Rearranging gives s + λ u < s\*(x), where
+of its context, the context added since x included. s̄ is 26%, the mean share
+Claude estimated across the evals' turn ends, and τ is 100k tokens, a guess that
+nothing measures yet. A longer τ keeps the current share for longer, which
+raises T(x) past about 400k and lowers it below. With J(X; k) the cost per unit
+of effectiveness of a cycle that restarts at k and compacts at X, the read-back
+k − K written to the cache once, compacting at x pays when
 
-$`\displaystyle s^*(x) = \frac{n\,h\,(x - K) - x - F_0}{x\,(n\,h + w - 1)}, \qquad \lambda = \frac{\rho}{n\,h + w - 1}`$
+$`\displaystyle J\big(x;\ K + s\,(x - K)\big) \le \min_{x < X \le 1\text{M}} J\big(X;\ K + R(X)\big)`$
 
-Here λ is the ratio of what redoing a lost token costs (ρ) to what reading a
-token back costs across the remaining n requests (n h + w − 1). Because both
-sides of the inequality are linear in n, the threshold uses the mean n at
-context x. For a fixed n, s\*(x) takes the form A (1 − FLOOR / x):
+The model prices no mistakes. A summary can drop a decision or the state of a
+fix that the work ahead needs, and what that costs is a wrong edit or result,
+not the tokens read back. So sparkjoy's question also asks whether compacting
+now would likely lead to such a mistake, and says to compact below T(x) only
+where it wouldn't ([The prompt](README.md#the-prompt)).
 
-$`\displaystyle A = \frac{n\,h - 1}{n\,h + w - 1}, \qquad \mathrm{FLOOR} = \frac{n\,h\,K + F_0}{n\,h - 1}`$
+The share sparkjoy asks for covers everything upcoming work might draw on,
+including the instruction files and recent files Claude Code reloads
+automatically after compaction, whereas K already counts those reloads. That
+choice is deliberate: what Claude Code reloads won't always match what the work
+needs, so the broader share stands in for the cost of reloading equivalent
+material. Counting reloads twice makes T(x) slightly low: K includes E, the 11k
+tokens of files re-read right after a compaction, which s can count again.
 
-At the overall mean of n = 72 across my turn ends, A is 0.66, FLOOR is 201k, and
-λ is 1.5. To avoid double-counting, u covers only losses beyond the re-reads
-priced by s x: when `model/calibrate.py` estimates u, it counts a lookup as
-repeated only if the same lookup already ran since the last compaction, so
-re-reading something dropped by compaction never enters u.
-
-Across 13,270 turn ends past 200k in 767 of my sessions (September 17 to
-November 15), mean n declines with context size: 83 at 200–300k, 68 at 300–450k,
-60 at 450–650k, and 57 at 650–965k. Resampling sessions gives s\*(x) a 90%
-interval of 14–17% at 250k, widening to 31–47% at 700k. The table below
-interpolates n between those band means and uses ρ = 175 cached reads (the
-\$0.057 cost of a request right after compaction divided by the 1,627 tokens it
-adds):
-
-| Context | n   | s\*(x) | λ    | s\*(x) − λ u (at measured u = 2.3%) | 0.25 (1 − 212k / x) | Implied u     |
-| ------- | --- | ------ | ---- | ----------------------------------- | ------------------- | ------------- |
-| 230k    | 83  | 11%    | 1.33 | 8%                                  | 2%                  | 7.1%, \$0.57  |
-| 300k    | 77  | 23%    | 1.41 | 20%                                 | 7%                  | 11.2%, \$1.18 |
-| 400k    | 66  | 31%    | 1.56 | 28%                                 | 12%                 | 12.4%, \$1.73 |
-| 600k    | 59  | 39%    | 1.68 | 36%                                 | 16%                 | 13.8%, \$2.90 |
-| 800k    | 57  | 44%    | 1.71 | 41%                                 | 18%                 | 15.3%, \$4.28 |
-
-Each dollar figure in the last column is the cost of redoing that share of the
-context.
-
-Two effects bias s\*(x). First, K includes E (the 11k tokens of files re-read
-right after compaction), which s also counts; removing E from K would raise
-s\*(x) by E / x (4 percentage points at 300k and 2 at 600k). Second, n is
-measured under the reset frequency of these sessions, so a policy that compacts
-more often reduces n and lowers the threshold.
+T(x) takes the parameters of my sessions, or those `/sparkjoy report` fits to
+yours. The `lean` setting counts each compaction at 2^−lean of its cost, which
+raises T(x) for a positive lean and lowers it for a negative one.
 
 ## A replay of my sessions
 
@@ -1177,21 +1130,20 @@ minutes from 175k raises that to 20.2%.
 <details>
 <summary>My sessions' parameter values and sources</summary>
 
-| Parameter                                     | Value                        | Source                                                                                                                                                                                                                                                                                                                                                                                                            |
-| --------------------------------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| K, context after a compaction                 | 139k                         | Measured[^sessions] (90% interval: 135–142k): the first request after compaction holds 128k tokens, and the next few requests re-read 11k of files.                                                                                                                                                                                                                                                               |
-| g, context growth per request                 | 1,627                        | Measured (1,585–1,667): mean growth across requests, excluding the first few after compaction (since K already counts the files those re-read).                                                                                                                                                                                                                                                                   |
-| P, system prompt and tools                    | 33.5k                        | Measured (33.3–33.5k).                                                                                                                                                                                                                                                                                                                                                                                            |
-| h, average per-request cost per context token | 1.11                         | Measured (1.09–1.12): cache reads blended with cache-lapse rewrites across requests, excluding lapses on the first request after compaction. Most lapses happened within the 1-hour cache lifetime, meaning the cache was invalidated rather than expired.                                                                                                                                                        |
-| N, output of the compaction request           | 6.4k                         | Measured (6.3–6.6k from resampling sessions): summaries are a median 11.9k characters at 0.54 output tokens per character, because the request first generates an analysis that Claude Code drops and the text runs about 2.5 characters per token. Across 13 compaction requests rebuilt at the eval cases, that ratio had a 90% interval of 0.49–0.59 (putting N at 5.8–7.0k); none of them used thinking.      |
-| w, price of a cache write                     | 40 cached reads              | List price for the 1-hour cache; a 5-minute cache write costs 25 cached reads.                                                                                                                                                                                                                                                                                                                                    |
-| o, price of an output token                   | 100 cached reads             | List price.                                                                                                                                                                                                                                                                                                                                                                                                       |
-| β, context-effectiveness exponent             | 0.5                          | Assumed, since no session measures it: a request at 250k is half as effective as one at 1M.                                                                                                                                                                                                                                                                                                                       |
-| u, share of context lost to compaction        | 2.3%                         | Measured very noisily across two months of my sessions through November 15 (estimating u takes many compactions): after user and Claude Code compactions (nearly always at turn ends or when idle), sessions averaged about 6 more wasted requests than usual (failed tool calls, repeated lookups, and corrections), equivalent to redoing 2.3% of the 420k average compacted context (90% interval: −1% to 7%). |
-| n, requests from a turn end to the next reset | 83 at 200–300k, 57 from 650k | Measured over the same two months as u: mean across turn ends past 200k, excluding turn ends immediately followed by a compaction. The share at a turn end lists every band.                                                                                                                                                                                                                                      |
-| c₀, fixed cost of a request                   | 131k cached reads (\$0.026)  | Derived.                                                                                                                                                                                                                                                                                                                                                                                                          |
-| F₀, fixed cost of a compaction                | 4.75M cached reads (\$0.95)  | Derived.                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ρ, cost of redoing one lost token             | 175 cached reads             | Derived.                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Parameter                                           | Value                       | Source                                                                                                                                                                                                                                                                                                                                                                                                       |
+| --------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| K, context after a compaction                       | 139k                        | Measured[^sessions] (90% interval: 135–142k): the first request after compaction holds 128k tokens, and the next few requests re-read 11k of files.                                                                                                                                                                                                                                                          |
+| g, context growth per request                       | 1,627                       | Measured (1,585–1,667): mean growth across requests, excluding the first few after compaction (since K already counts the files those re-read).                                                                                                                                                                                                                                                              |
+| P, system prompt and tools                          | 33.5k                       | Measured (33.3–33.5k).                                                                                                                                                                                                                                                                                                                                                                                       |
+| h, average per-request cost per context token       | 1.11                        | Measured (1.09–1.12): cache reads blended with cache-lapse rewrites across requests, excluding lapses on the first request after compaction. Most lapses happened within the 1-hour cache lifetime, meaning the cache was invalidated rather than expired.                                                                                                                                                   |
+| N, output of the compaction request                 | 6.4k                        | Measured (6.3–6.6k from resampling sessions): summaries are a median 11.9k characters at 0.54 output tokens per character, because the request first generates an analysis that Claude Code drops and the text runs about 2.5 characters per token. Across 13 compaction requests rebuilt at the eval cases, that ratio had a 90% interval of 0.49–0.59 (putting N at 5.8–7.0k); none of them used thinking. |
+| w, price of a cache write                           | 40 cached reads             | List price for the 1-hour cache; a 5-minute cache write costs 25 cached reads.                                                                                                                                                                                                                                                                                                                               |
+| o, price of an output token                         | 100 cached reads            | List price.                                                                                                                                                                                                                                                                                                                                                                                                  |
+| β, context-effectiveness exponent                   | 0.5                         | Assumed, since no session measures it: a request at 250k is half as effective as one at 1M.                                                                                                                                                                                                                                                                                                                  |
+| s̄, mean share the work after a turn end needs       | 26%                         | The mean relevant_share Claude gave across 65 eval runs at 13 turn ends from my sessions, each labelled compact or keep from what the session did next, in the evals.                                                                                                                                                                                                                                        |
+| τ, drift of the share a later compaction reads back | 100k tokens                 | Assumed, since nothing measures it yet.                                                                                                                                                                                                                                                                                                                                                                      |
+| c₀, fixed cost of a request                         | 131k cached reads (\$0.026) | Derived.                                                                                                                                                                                                                                                                                                                                                                                                     |
+| F₀, fixed cost of a compaction                      | 4.75M cached reads (\$0.95) | Derived.                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 </details>
 
@@ -1265,22 +1217,18 @@ A request at 700k costs about \$0.18 versus about \$0.06 at 150k, so compacting
 there pays back its \$1.09 cost within 9 requests, fewer than a median turn's 11
 requests. The most efficient threshold reaches 700k only if post-compaction
 requests get much less done, and even then compacting at 700k barely beats
-Claude Code's default:
-
-| Assumption putting the most efficient threshold at 700k               | Effectiveness right after compaction (vs. 1M) | Effectiveness per dollar vs. Claude Code's default |
-| --------------------------------------------------------------------- | --------------------------------------------- | -------------------------------------------------- |
-| β = 0.75, with no detail lost                                         | 23%                                           | +0.8%                                              |
-| β = 0.5, with each compaction losing 55% of context (\$13.54 at 700k) | 37%                                           | +1.8%                                              |
+Claude Code's default. At β = 0.75, which puts the threshold there, a request
+right after a compaction gets 23% as much done as one at 1M, and compacting at
+700k gets 0.8% more done per dollar than Claude Code's default.
 
 </details>
 
 [^sessions]:
     My 163 sessions from November 18 to 22, 2026, all on the 1-hour cache. Every
-    figure here comes from them except u and the requests from a turn end to the
-    next reset (n), and measured parameters carry 90% intervals from resampling
-    sessions. [`model/docs.py`](model/docs.py) writes them all to
-    [`docs/figures.json`](docs/figures.json), and `model/calibrate.py` adds
-    u. All costs use Opus 5.5's 1-hour cache list prices unless a figure
+    figure here comes from them except s̄, which comes from the evals, and
+    measured parameters carry 90% intervals from resampling sessions.
+    [`model/docs.py`](model/docs.py) writes them all to
+    [`docs/figures.json`](docs/figures.json). All costs use Opus 5.5's 1-hour cache list prices unless a figure
     specifies the 5-minute cache. The formulas measure costs in cached reads (the price of reading one token from the prompt cache, \$0.20 per
     million tokens on Opus 5.5; [Prices by model](docs/cost-model.md#prices-by-model) lists other
     models). Replayed as sparkjoy ran, the sessions cost within 3% of what their
