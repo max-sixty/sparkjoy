@@ -1398,7 +1398,6 @@ def mixed(
     judged=False,
     every=False,
     idle=IDLE_FLOOR,
-    claude_idle=None,
     asks=None,
     du=0.0,
 ):
@@ -1408,8 +1407,7 @@ def mixed(
     With `judged`, a turn end, or with `every` any request, compacts from threshold[k] where the
     judgment names kind k for the work of the request after it; an idle session then compacts from
     `idle` where it names the kind with the lowest threshold, and otherwise from that kind's
-    threshold, as sparkjoy's idle question keeps a context the work ahead needs, unless Claude Code's
-    own idle compaction in a session someone has open, from `claude_idle`, compacts it first.
+    threshold, as sparkjoy's idle question keeps a context the work ahead needs.
     Otherwise every turn end compacts from `threshold`, or with `every`, every request, as
     `/autocompact` does, and every idle session from `idle`. A compaction in the middle of a turn,
     Claude Code's included, loses a share `du` of its context more than one at a turn end, which the
@@ -1434,8 +1432,6 @@ def mixed(
                 idles = (
                     None if idle is None else np.where(at == at.min(), idle, at)[said]
                 )
-                if claude_idle is not None:
-                    idles = np.minimum(np.inf if idles is None else idles, claude_idle)
                 _, trace, paid, made = replay(
                     s, p, c, at[said], ttl, every, idles, asks=asks
                 )

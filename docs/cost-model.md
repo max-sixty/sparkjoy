@@ -59,7 +59,7 @@ quarter of turns that need a large context, and a little for the rest. Claude
 Code compacts both kinds at the same size. sparkjoy, if it judges every turn's
 work right, compacts work that gains little once the context passes 320k, and
 leaves work that gains a lot to Claude Code's compaction near the full window.
-In agent view, where my
+In agent view, where most of my
 sessions ran, that gets 23% more work done per dollar than the 400K default and
 18% more than the full window. In a terminal, where Claude Code also compacts
 idle sessions[^idle], sparkjoy gains less ([Results for my
@@ -101,7 +101,9 @@ than the 400K default.
 Against replays with idle compaction, as in a terminal, sparkjoy gets 18% more
 work per dollar than the 400K default and 8% more than the full window, and
 sparkjoy as it ran costs 18% less than the full window and 11% more than the
-400K default. With idle compaction, all three compact more often:
+400K default. Idle compaction makes Claude Code's two windows compact more
+often. sparkjoy holds it off in the sessions it asks about, so its compactions
+and contexts match agent view's:
 
 |                                      | sparkjoy | 400K default | Full 1M window |
 | ------------------------------------ | -------- | ------------ | -------------- |
