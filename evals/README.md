@@ -28,7 +28,9 @@ uv run --script model/sparkjoy_assets.py publish                # publish rebuil
 
 They need `bun`, `uv` and `git`, and a Claude Code login or
 `ANTHROPIC_API_KEY`. `--question-from` and `--told` can each be given more than
-once.
+once. Only I can run `ceiling.py`, since it reads Leaf's history from
+`~/workspace/leaf` and, like `build.py`, takes out of each request the terms in
+a file of mine; anyone else runs the evals on the published requests.
 
 The published requests and every run's results are kept in
 [sparkjoy-assets](https://github.com/max-sixty/sparkjoy-assets), so that
