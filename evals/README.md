@@ -315,9 +315,10 @@ their runs above:
 | sharp-ends-no-middle | 2, 2                  | 1.5, 1.5                     | 1.5, 1.5          | 1.2, 1.2         | 1, 0.4c              | 9/10  |
 | sharp-ends-far       | 3, 3                  | 2, 1.5                       | 2, 2              | 0.6c, 0.8        | 1.2, 1               | 9/10  |
 
-`sharp-ends-wide`'s wider numbers raised β at all five and kept all ten runs,
-with 0.8 to 1.3 at leaf-menu-design and tend-eval-rerun-wait, where
-`sharp-base` gave 0.5 to 0.9 and compacted once. `sharp-ends-far` gave 3 at
+`sharp-ends-wide`'s wider numbers raised β above `sharp-base`'s at all five and
+kept all ten runs, with 0.8 to 1.3 at leaf-menu-design and
+tend-eval-rerun-wait, where `sharp-base` gave 0.5 to 0.9 and compacted once.
+`sharp-ends-far` gave 3 at
 made-advice-migration, the "3 or more" it states. A low number for work that
 goes on from files, in `sharp-ends-every` and `sharp-ladder`, left
 leaf-menu-design and tend-eval-rerun-wait at 0.3 to 0.5, and both compacted
