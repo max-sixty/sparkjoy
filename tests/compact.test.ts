@@ -1710,6 +1710,25 @@ test('a session left idle is asked again before its prompt cache lapses', async 
   ])
 })
 
+test('an idle question whose threshold fell to 0 during its wait asks nothing', async ($, on) => {
+  const { begin, clock, forks, logs, records, save, turn } = engine(on, {
+    tokens: 200_000,
+  })
+  await begin($)
+
+  await turn($, 't1')
+  // A report saves figures that start the idle question from 214k.
+  save(JSON.stringify({ LAPSED: 0.1, ENDED: 0 }))
+  await clock.advance(IDLE)
+  await clock.settle()
+
+  expect(forks).toEqual([])
+  expect(logs).toEqual([])
+  expect(records('1970-01-01').find(r => r.event === 'idle')).toEqual(
+    expect.objectContaining({ tokens: 200_000, skipped: 'threshold 0' }),
+  )
+})
+
 test('an idle session the model keeps is left as it is', async ($, on) => {
   const { begin, clock, compactions, logs, turn } = engine(on, {
     tokens: 200_000,

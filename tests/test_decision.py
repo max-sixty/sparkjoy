@@ -51,16 +51,33 @@ IDLE_POINTS = [
     (0, 200_000, {"LAPSED": 0.001, "ENDED": 0}),
 ]
 
-# Contexts and windows at which the β threshold the idle question states is checked against
-# fit.idle_beta: 0 below where sparkjoy starts asking, rising steeply above it, and highest near the
-# end of the window, where keeping is worth little and the cache write it risks is largest.
+# Contexts, windows and figures in place of the author's at which the β threshold the idle question
+# states is checked against fit.idle_beta: 0 below where sparkjoy starts asking, rising steeply above
+# it, and highest near the end of the window, where keeping is worth little and the cache write it
+# risks is largest, past 3 at 950k. With a large K and costly requests, the cheapest cycle compacts
+# soon after K, yet at β 1.46 keeping the context at 600k is worth more than its cache write, since
+# a cycle that runs from there to the window's end gets more done for its cost.
 IDLE_BETAS = [
-    (150_000, 1_000_000),
-    (166_000, 1_000_000),
-    (200_000, 1_000_000),
-    (400_000, 965_000),
-    (600_000, 1_000_000),
-    (900_000, 965_000),
+    (150_000, 1_000_000, {}),
+    (166_000, 1_000_000, {}),
+    (200_000, 1_000_000, {}),
+    (400_000, 965_000, {}),
+    (600_000, 1_000_000, {}),
+    (900_000, 965_000, {}),
+    (950_000, 965_000, {}),
+    (
+        600_000,
+        1_000_000,
+        {
+            "K": 200_000,
+            "P": 190_000,
+            "READ": 3,
+            "G": 300,
+            "OUT": 200,
+            "SUMMARY": 3_000,
+            "ENDED": 0.05,
+        },
+    ),
 ]
 
 TS = f"""
@@ -77,7 +94,7 @@ console.log(JSON.stringify({{
   first_asked: firstAsked(() => AUTHOR),
   first_asked_never: [firstAsked(() => AUTHOR, 0, 200_000) ?? null, firstAsked(() => AUTHOR, -14) ?? null],
   idle_starts: {json.dumps(IDLE_POINTS)}.map(([bias, window, put]) => idleStart({{ ...AUTHOR, ...put }}, bias, window) ?? null),
-  idle_betas: {json.dumps(IDLE_BETAS)}.map(([x, window]) => idleThreshold(x, AUTHOR, 0, window)),
+  idle_betas: {json.dumps(IDLE_BETAS)}.map(([x, window, put]) => idleThreshold(x, {{ ...AUTHOR, ...put }}, 0, window)),
 }}))
 """
 
@@ -148,7 +165,10 @@ print(json.dumps({
         for bias, window, put in d["idle_points"]
     ],
     "idle_start": fit.default_idle_start(),
-    "idle_betas": [fit.idle_beta(p, c, x, window=window) for x, window in d["idle_betas"]],
+    "idle_betas": [
+        fit.idle_beta(*fit.priced({**d["figures"], **put}), x, window=window)
+        for x, window, put in d["idle_betas"]
+    ],
     "renewals": renewals,
 }))
 """
@@ -254,6 +274,7 @@ def test_the_idle_question_states_the_cost_model_s_threshold():
         assert abs(plugin - fitted) < 0.007, point
     assert ts["idle_betas"][0] == 0
     assert 0 < ts["idle_betas"][1] < ts["idle_betas"][2] < ts["idle_betas"][3]
+    assert ts["idle_betas"][6] > 3
 
 
 def test_the_idle_rule_is_where_a_session_with_rare_idle_questions_costs_least():

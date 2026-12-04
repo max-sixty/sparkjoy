@@ -74,8 +74,8 @@ import {
   compactionCost,
   firstAsked,
   IDLE_MS,
+  idleDue,
   idleStart,
-  idleThreshold,
   LATE_MS,
   type Miss,
   missing as missingCache,
@@ -644,26 +644,35 @@ async function idle(
   const { due, tokens } = pending
   const stands = () => isUntouched($, watch, pending)
   try {
-    const skipped =
+    const log = (skipped: string | null) =>
+      void record($, { event: 'idle', tokens, idle_minutes: minutes, skipped })
+    const early =
       (await $.clock.now()) > due + LATE_MS
         ? 'late'
         : !(await stands())
           ? 'moved on'
-          : null
-    void record($, { event: 'idle', tokens, idle_minutes: minutes, skipped })
-    if (skipped !== null) return
+          : undefined
+    if (early !== undefined) return log(early)
     const { figures } = await fitted($)
     const { threshold: compactsAt, window } = await autoCompaction($)
     // No later compaction comes past where the conversation compacts on its
     // own, as where the idle question starts (`idleStart`) takes it.
     const until = compactsAt ?? window
+    const { threshold, skipped } = idleDue(
+      tokens,
+      figures,
+      settings.compact_bias,
+      until,
+    )
+    log(skipped ?? null)
+    if (skipped !== undefined) return
     const ask: Ask = {
       at: askedAt(tokens, minutes),
       tokens,
       compactsAt,
       idleMinutes: minutes,
       figures,
-      betaThreshold: idleThreshold(tokens, figures, settings.compact_bias, until),
+      betaThreshold: threshold,
       window,
     }
     const prompt = question(

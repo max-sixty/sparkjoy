@@ -36,8 +36,8 @@ import {
   type Figures,
   firstAsked,
   formatStatusLines,
+  idleDue,
   idleStart,
-  idleThreshold,
   LATE_MS,
   type Miss,
   missing,
@@ -490,13 +490,20 @@ export function createSparkjoyExtension(
       // No later compaction comes past where the session compacts on its own,
       // as where the idle question starts (`idleStart`) takes it.
       const until = compactsAt ?? window
+      const { threshold, skipped } = idleDue(
+        tokens,
+        figures,
+        settings.compact_bias,
+        until,
+      )
+      if (skipped !== undefined) return
       const ask: Ask = {
         at: askedAt(tokens, minutes),
         tokens,
         compactsAt,
         idleMinutes: minutes,
         figures,
-        betaThreshold: idleThreshold(tokens, figures, settings.compact_bias, until),
+        betaThreshold: threshold,
       }
       const prompt = question(
         tokens,

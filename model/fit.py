@@ -1277,11 +1277,11 @@ def idle_start(p, c, bias=0, window=WINDOW):
     )
 
 
-def idle_beta(p, c, x, top=3, window=WINDOW):
+def idle_beta(p, c, x, top=10, window=WINDOW):
     """The β below which compacting an idle session with `x` tokens of context costs less than
     keeping it to a later compaction up to `window` (`idle_compacts`), to within a thousandth, up
-    to `top`; 0 where it costs more at every β. sparkjoy's idle question states it, to two decimals
-    (`idleThreshold` in hooks/decision.ts)."""
+    to `top`, as far as `BETA_TOP` in hooks/decision.ts searches; 0 where it costs more at every β.
+    sparkjoy's idle question states it, to two decimals (`idleThreshold` in hooks/decision.ts)."""
     compacts = lambda beta: idle_compacts(p, c, x, beta, window=window)
     if not compacts(0):
         return 0.0

@@ -427,6 +427,18 @@ export function idleStart(figures: Figures, bias = 0, window = WINDOW) {
   return least(idleCompacts(figures, bias, 0.005, window), Math.ceil(figures.K), window)
 }
 
+// Whether sparkjoy asks an idle session with `tokens` of context once its
+// wait is over: the threshold its question would state there
+// (`idleThreshold`), and why it asks nothing (`skipped`), undefined where it
+// asks. The wait began only from where the idle question starts
+// (`idleStart`), but the figures or the bias can change during it, and where
+// the threshold is now 0 the question's rule can only keep, so it asks
+// nothing, as `turnEnd` does.
+export function idleDue(tokens: number, figures: Figures, bias = 0, window = WINDOW) {
+  const threshold = idleThreshold(tokens, figures, bias, window)
+  return { threshold, skipped: threshold === 0 ? 'threshold 0' : undefined }
+}
+
 // The β, to two decimals, below which the question in an idle session with
 // `tokens` of context says to compact (`idleCompacts`), up to BETA_TOP.
 // tests/test_decision.py checks it against model/fit.py's `idle_beta`.
@@ -446,20 +458,23 @@ export function idleThreshold(
 // cache write of the context but P, made after LAPSED of idle questions.
 // Compacting gives up what keeping is worth, V(x), where the session goes on,
 // and where it ends, after ENDED of them, it spends its read of the context
-// and its summary on nothing. V(x) is what a cycle that compacts at x costs
-// beyond its work priced at J(X*), the least cost per unit of work of a cycle
-// that compacts at any X up to `window` (`perUnit`), over g, and 0 from X* on,
-// where compacting now is cheapest. The bias counts each compaction at
+// and its summary on nothing. J(X*), the least cost per unit of work of a
+// cycle that compacts at any X up to `window` (`perUnit`), prices the work
+// each request gets done. V(x) is the most that the requests up to a later
+// compaction get done at that price, less what they cost, over g: the
+// surplus of a cycle from K that compacts at X, at its most from x on, less
+// its value at x, and 0 from `window` on. The bias counts each compaction at
 // `biased(bias)` of its cost.
 function idleCompacts(figures: Figures, bias: number, beta: number, window: number) {
   const { K, P, G, WRITE, OUTPUT, SUMMARY, LAPSED, ENDED } = figures
   const of = cycle(figures, bias, beta)
-  const best = lowest(perUnit(figures, bias, beta), K, window)
-  const worth = (x: number) => {
-    if (x >= best.at) return 0
-    const { cost, effectiveness } = of(x)
-    return (cost - best.value * effectiveness) / G
+  const rate = lowest(perUnit(figures, bias, beta), K, window)
+  const surplus = (X: number) => {
+    const { cost, effectiveness } = of(X)
+    return rate * effectiveness - cost
   }
+  const worth = (x: number) =>
+    x >= window ? 0 : (-lowest(X => -surplus(X), x, window) - surplus(x)) / G
   return (x: number) =>
     LAPSED * (WRITE - 1) * (x - P) >=
     (1 - ENDED) * worth(x) + ENDED * biased(bias) * (x + OUTPUT * SUMMARY)
@@ -506,8 +521,11 @@ export function betaBreakEven(
   )
 }
 
-// The most a question lets beta be.
-export const BETA_TOP = 3
+// The most a threshold search lets β be, and so the most a question states.
+// Near the end of the window an idle session compacts work at any β, since
+// keeping is worth little there and the cache write it risks is largest; but
+// Claude's estimates of β lie well below this, usually between 0 and 3.
+export const BETA_TOP = 10
 
 // The beta, to two decimals, below which a question that asks for beta says
 // to compact at a turn end with `tokens` of context (`betaBreakEven`).
@@ -554,7 +572,7 @@ function perUnit(figures: Figures, bias: number, beta: number) {
 // than the cheapest later compaction up to `window`, for a cycle whose J at
 // each X is `J`.
 function isCheapest(J: (X: number) => number, x: number, window: number) {
-  return J(x) <= lowest(J, x + 1, window).value * (1 + 1e-12)
+  return J(x) <= lowest(J, x + 1, window) * (1 + 1e-12)
 }
 
 // The largest value from 0 to `top` at which `holds` is true, for a `holds`
@@ -598,16 +616,18 @@ function least(holds: (x: number) => boolean, start: number, stop: number) {
   }
 }
 
-// The lowest of `f` over `from` to `to`, and where it lies (`at`): the lowest
-// of every STEP tokens, then a ternary search within a step either side of
-// it. Infinity, at `from`, where the range is empty.
+// The lowest of `f` over `from` to `to`: the lowest of every STEP tokens and
+// of `to`, then a ternary search within a step either side of it. Infinity
+// where the range is empty.
 function lowest(f: (X: number) => number, from: number, to: number) {
-  if (from > to) return { at: from, value: Infinity }
+  if (from > to) return Infinity
   let [best, value] = [from, f(from)]
   for (let X = from + STEP; X <= to; X += STEP) {
     const v = f(X)
     if (v < value) [best, value] = [X, v]
   }
+  const end = f(to)
+  if (end < value) [best, value] = [to, end]
   let [lo, hi] = [Math.max(from, best - STEP), Math.min(to, best + STEP)]
   for (let i = 0; i < 60; i++) {
     const a = lo + (hi - lo) / 3
@@ -615,9 +635,7 @@ function lowest(f: (X: number) => number, from: number, to: number) {
     if (f(a) < f(b)) hi = b
     else lo = a
   }
-  const mid = (lo + hi) / 2
-  const v = f(mid)
-  return v < value ? { at: mid, value: v } : { at: best, value }
+  return Math.min(value, f((lo + hi) / 2))
 }
 
 // c0, what a request costs beside the context it holds: its output, its

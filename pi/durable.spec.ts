@@ -95,11 +95,14 @@ async function setupDurable({
   keepRecentTokens = 10,
   compaction = { enabled: false },
   conversation,
+  cost = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8 },
 }: {
   replies: ScriptReply[]
   sparkjoy?: SparkjoyDurableOptions
   contextWindow?: number
   keepRecentTokens?: number
+  // The model's prices per million tokens, the author's figures by default.
+  cost?: Model<Api>['cost']
   // The harness's compaction settings, and the conversation's over them.
   compaction?: CompactionSettings
   conversation?: CompactionSettings
@@ -117,7 +120,7 @@ async function setupDurable({
     baseUrl: 'https://example.invalid',
     reasoning: false,
     input: ['text'],
-    cost: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8 },
+    cost,
     contextWindow,
     maxTokens: 16_000,
     promptCache: { short: 300, long: 3600 },
@@ -469,6 +472,51 @@ describe('pi/durable', () => {
       await root.waitForIdle(BACKGROUND_CONTEXT)
       expect(calls.length).toBe(2)
       expect(verdicts.map(v => v.idleMinutes)).toEqual([55])
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT)
+    }
+  })
+
+  test('an idle question on a five-minute cache states the threshold the turn end’s prices give', async () => {
+    const { harness, root, verdicts, clock } = await setupDurable({
+      contextWindow: 200_000,
+      // Prices where a cached read is a tenth of an input token and a cache
+      // write 1.25 times one, unlike the author's figures.
+      cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+      replies: [
+        {
+          text: 'Read the module.',
+          usage: {
+            input: 5_000,
+            cacheRead: 42_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 0,
+          },
+        },
+        {
+          text: '{"compact":false,"reason":"mid-task"}',
+          usage: { input: 200, cacheRead: 50_000 },
+        },
+      ],
+    })
+    try {
+      const sub = await root.submit(
+        { type: 'input', content: 'Read the module.' },
+        BACKGROUND_CONTEXT,
+      )
+      await sub.wait(BACKGROUND_CONTEXT)
+      await root.waitForIdle(BACKGROUND_CONTEXT)
+
+      await clock.advance(4 * 60_000)
+      await root.waitForIdle(BACKGROUND_CONTEXT)
+      // The turn end's question, then the idle one. A cache write costs 12.5
+      // cached reads at these prices; the author's figures, which the idle
+      // question would take without the turn end's prices, say 40 and state
+      // 0.39.
+      expect(verdicts.map(v => [v.idleMinutes, v.betaThreshold])).toEqual([
+        [undefined, 0.08],
+        [4, 0.49],
+      ])
     } finally {
       await harness.close(BACKGROUND_CONTEXT)
     }

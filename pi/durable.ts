@@ -32,8 +32,9 @@ import {
 } from '@earendil-works/pi-durable'
 import {
   classifyVerdict,
+  type Figures,
+  idleDue,
   idleStart,
-  idleThreshold,
   LATE_MS,
   type Miss,
   missing,
@@ -124,6 +125,9 @@ type IdleInput = {
   tokens: number
   due: number
   idleMinutes: number
+  // The figures the turn end priced, which set where the idle question
+  // starts, so that the question states the threshold they give.
+  figures: Figures
 }
 
 type IdleCheckpoint = { phase: 'sleep' } | { phase: 'judge' }
@@ -434,7 +438,7 @@ export function createSparkjoyDurableExtension(
       },
       judge: async (task, runtime, context) => {
         const { conversationId } = runtime
-        const { tailEntryId, tokens, due, idleMinutes } = task.input
+        const { tailEntryId, tokens, due, idleMinutes, figures } = task.input
 
         if (runtime.now() > due + LATE_MS) {
           await runtime.commit(
@@ -490,7 +494,28 @@ export function createSparkjoyDurableExtension(
           return
         }
 
-        const resolved = await resolveFor(runtime, context, model)
+        const resolved = { ...(await resolveFor(runtime, context, model)), figures }
+        // No later compaction comes past where the conversation compacts on its
+        // own, as where the idle question starts (`idleStart`) takes it.
+        const { threshold, skipped } = idleDue(
+          tokens,
+          figures,
+          settings.compact_bias,
+          resolved.compactsAt ?? resolved.window,
+        )
+        if (skipped !== undefined) {
+          await runtime.commit(
+            () => ({
+              status: 'terminal',
+              outcome: {
+                status: 'completed',
+                result: { kind: `Skipped (${skipped})`, compacted: false },
+              },
+            }),
+            context,
+          )
+          return
+        }
         const evaluated = await evaluateJudgeCall(
           runtime,
           context,
@@ -500,14 +525,7 @@ export function createSparkjoyDurableExtension(
           tokens,
           idleMinutes,
           'idle',
-          // No later compaction comes past where the conversation compacts on
-          // its own, as where the idle question starts (`idleStart`) takes it.
-          idleThreshold(
-            tokens,
-            resolved.figures,
-            settings.compact_bias,
-            resolved.compactsAt ?? resolved.window,
-          ),
+          threshold,
         )
 
         let record: SparkjoyVerdictRecord | undefined
@@ -727,7 +745,7 @@ export function createSparkjoyDurableExtension(
             const idleMinutes = Math.max(1, Math.round(wait / 60_000))
             await tx.createTask(
               SparkjoyIdleTask,
-              { tailEntryId: anchorEntryId, tokens, due, idleMinutes },
+              { tailEntryId: anchorEntryId, tokens, due, idleMinutes, figures },
               {
                 ownership: { kind: 'conversation' },
                 conversationId,

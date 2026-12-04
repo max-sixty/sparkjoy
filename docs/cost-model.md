@@ -499,9 +499,9 @@ and Claude Code's 400K default, without idle compaction (agent view) and with it
 | Never compact                              | Never for both                       | 17.8%       | 10.2%              | 23.0%        | 20.5%               |
 | Compact every idle session                 | 164k for both                        | 15.6%       | 8.1%               | 20.7%        | 18.2%               |
 
-sparkjoy asks from 164k and states the model's threshold, so if the model
-always judged β right, it would compact the two kinds of work from the model's
-171k and 824k. Compacting every idle session gets less than never compacting
+sparkjoy asks from 164k and states the model's threshold to two decimals, so if
+the model always judged β right, it would compact the two kinds of work from
+171k and 826k. Compacting every idle session gets less than never compacting
 one, since it cuts the context that work gaining a lot needs.
 
 ## Mid-turn or at a turn end

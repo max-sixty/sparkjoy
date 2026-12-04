@@ -625,11 +625,12 @@ def mixed_work(S, p, c, ttl):
         # Other idle policies, each with its own most efficient turn-end thresholds: compacting every
         # idle session from where sparkjoy asks them, as sparkjoy's idle question did until it
         # weighed the work ahead; only before work that gains little, as it did until it asked for
-        # β; never; and from where the model of an idle session first compacts each kind of work
-        # (`fit.idle_compacts`), as sparkjoy's idle question says to where Claude judges β right.
+        # β; never; and from where sparkjoy's idle question says to compact each kind of work, where
+        # Claude judges β right: where the threshold it states, the model's (`fit.idle_compacts`) to
+        # two decimals, first lies above the work's β.
         by_model = tuple(
             fit.least(
-                lambda x, b=b: fit.idle_compacts(p, c, x, b, window=AUTO),
+                lambda x, b=b: fit.idle_compacts(p, c, x, b + 0.005, window=AUTO),
                 int(np.ceil(p.K)),
                 AUTO,
             )
