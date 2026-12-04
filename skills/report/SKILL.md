@@ -55,14 +55,14 @@ have saved; or why it had nothing to do. The page then shows:
   cause the user knows of are worth `/sparkjoy bug`.
 - **Thresholds**: where sparkjoy would ask with figures fitted to these
   sessions, from where compacting can first be worthwhile at a turn end and in
-  an idle session, beside where it asks with its default figures (about 320k
+  an idle session, beside where it asks with its default figures (about 259k
   and 165k) and never compacting, with what
   each costs and what each saves per unit of work against never compacting, at
   the cost model's base case for how much past context is worth to the work.
 - **Compact bias**: at each bias from -2 to 2 and at the one last used, where sparkjoy
   starts asking at a turn end and how many of the turn-end verdicts that
-  recorded Claude's share of the context would have compacted, recounted by
-  the rule the question states.
+  recorded Claude's β would have compacted, recounted by the rule the question
+  states.
 - **Mix of work**: where Claude's answers at turn ends gave β, how much more a
   request gets done with more context, their mean and the share above 1, and
   the two kinds of work fitted to them with the same mean, spread and skew,

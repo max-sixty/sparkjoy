@@ -779,9 +779,6 @@ The `compact_bias` setting scales the modeled compaction cost by
 half its cost, `4` at a quarter, and `-2` at twice), shifting `β*(x)` up for
 positive bias and down for negative bias.
 
-_(The earlier read-back share model, `T(x)`, is archived in
-[`docs/share-model.md`](docs/share-model.md).)_
-
 ### Cost at each threshold
 
 <picture>

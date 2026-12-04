@@ -348,38 +348,6 @@ Reply with only one JSON object matching this schema:
 \`\`\``
 }
 
-// What a compaction at X reads back beyond K when the work ahead at a turn
-// end with `x` tokens of context needs the share `s` of it:
-// compacting at the turn end, X = x, reads back s (x - K), and a later
-// compaction the share of all its context, the context added since included,
-// starting at s and drifting to MEAN_SHARE over FADE tokens of new context.
-// MEAN_SHARE is the mean relevant_share Claude gave across round 26 of the
-// evals, 65 runs at 13 turn ends from my sessions. FADE is a guess: nothing
-// yet measures how fast what the work needs stops depending on what it needs
-// now. This is the one place that says what later compactions read back.
-export const MEAN_SHARE = 0.2558
-export const FADE = 200_000
-
-export function readBack(s: number, x: number, X: number, K: number) {
-  return (MEAN_SHARE + (s - MEAN_SHARE) * Math.exp(-(X - x) / FADE)) * (X - K)
-}
-
-// β, how much more a request gets done with more context: doubling the
-// context makes a request 2^β times as effective. docs/cost-model.md's base
-// case, which no session measures.
-export const BETA = 0.5
-
-// The relevant_share, as a whole percentage, below which the question at a
-// turn end with `tokens` of context says to compact (`breakEven`, rounded).
-export function shareThreshold(
-  tokens: number,
-  figures: Figures,
-  bias = 0,
-  window = WINDOW,
-) {
-  return Math.round(breakEven(tokens, figures, bias, window))
-}
-
 // Whether sparkjoy asks at a turn end with `tokens` of context: the threshold
 // its question would state there (`betaThreshold`), and why it asks nothing
 // (`skipped`), undefined where it asks. It asks nothing where the threshold is
@@ -501,27 +469,6 @@ function idleCompacts(figures: Figures, bias: number, beta: number, window: numb
       (1 - ENDED) * worth(x) + ENDED * biased(bias) * (x + OUTPUT * SUMMARY)
 }
 
-// The relevant_share, as a percentage, below which compacting at a turn end
-// with `tokens` of context costs less per unit of work than any later
-// compaction up to `window`, in the cycle model of docs/share-model.md ("The
-// share at a turn end"). A cycle that restarts at K + r and compacts at X
-// costs J(X, r): its requests' cost and g times its compaction's, which reads
-// X, outputs the summary and writes K + r but P to the cache, over the
-// requests' effectiveness, at β = BETA, with r what the compaction reads
-// back (`readBack`). The bias counts each compaction at `biased(bias)` of its
-// cost.
-//
-// Compacting now is cheapest where J at `tokens` is no more than the lowest J
-// at a later X, found every STEP tokens and then by a ternary search around
-// the lowest. It is cheapest at every share below some threshold and at none
-// above it, so a bisection finds that threshold; tests/test_decision.py checks
-// both against model/fit.py's cycle.
-export function breakEven(tokens: number, figures: Figures, bias = 0, window = WINDOW) {
-  const J = perUnit(figures, bias, BETA, window)
-  const at = (s: number) => (X: number) => J(X, readBack(s, tokens, X, figures.K))
-  return 100 * highest(s => isCheapest(at(s), tokens, window), 1)
-}
-
 // The beta below which compacting at a turn end with `tokens` of context
 // costs less per unit of work than any later compaction up to `window`, where
 // beta is the work's own and a compaction reads nothing back beyond K: the
@@ -576,36 +523,35 @@ export function betaThreshold(
   return Math.round(100 * betaBreakEven(tokens, figures, bias, window)) / 100
 }
 
-// A cycle that restarts at K + r and compacts at X, at `beta`: its cost, its
+// A cycle that restarts at K and compacts at X, at `beta`: its cost, its
 // requests' and its compaction's, which reads X, outputs the summary and
-// writes K + r but P to the cache, and its requests' effectiveness, each g
+// writes K but P to the cache, and its requests' effectiveness, each g
 // times its sum over the requests. The bias counts each compaction at
 // `biased(bias)` of its cost. Effectiveness is the integral of
 // (x / window)^β, which only scales it, so that no power of a context
 // overflows at a large β.
 function cycle(figures: Figures, bias: number, beta: number, window: number) {
-  const { K, READ, WRITE, G } = figures
+  const { K, READ, G } = figures
   const { c0, F0 } = terms(figures)
   const weight = G * biased(bias)
-  return (X: number, r = 0) => {
-    const k = K + r
-    const compaction = weight * (X + F0 + (WRITE - 1) * r)
-    const held = (READ * (X ** 2 - k ** 2)) / 2 + c0 * (X - k)
+  return (X: number) => {
+    const compaction = weight * (X + F0)
+    const held = (READ * (X ** 2 - K ** 2)) / 2 + c0 * (X - K)
     return {
       cost: compaction + held,
       effectiveness:
-        (window * ((X / window) ** (beta + 1) - (k / window) ** (beta + 1))) /
+        (window * ((X / window) ** (beta + 1) - (K / window) ** (beta + 1))) /
         (beta + 1),
     }
   }
 }
 
-// J(X, r) at `beta`: a cycle's cost per unit of work (`cycle`).
+// J(X) at `beta`: a cycle's cost per unit of work (`cycle`).
 function perUnit(figures: Figures, bias: number, beta: number, window: number) {
   const of = cycle(figures, bias, beta, window)
-  return (X: number, r = 0) => {
-    if (X <= figures.K + r) return Infinity
-    const { cost, effectiveness } = of(X, r)
+  return (X: number) => {
+    if (X <= figures.K) return Infinity
+    const { cost, effectiveness } = of(X)
     return cost / effectiveness
   }
 }
@@ -615,20 +561,6 @@ function perUnit(figures: Figures, bias: number, beta: number, window: number) {
 // each X is `J`.
 function isCheapest(J: (X: number) => number, x: number, window: number) {
   return J(x) <= lowest(J, x + 1, window) * (1 + 1e-12)
-}
-
-// The largest value from 0 to `top` at which `holds` is true, for a `holds`
-// that is true below some value and false above it, by bisection; 0 where it
-// is false at 0.
-function highest(holds: (value: number) => boolean, top: number) {
-  if (!holds(0)) return 0
-  let [lo, hi] = [0, top]
-  for (let i = 0; i < 30; i++) {
-    const mid = (lo + hi) / 2
-    if (holds(mid)) lo = mid
-    else hi = mid
-  }
-  return lo
 }
 
 const STEP = 1_000
@@ -714,9 +646,6 @@ export function compactionCost(tokens: number, figures: Figures) {
 // The share of its cost a compaction counts at under a bias: 2^(-bias/2), so
 // every two steps halve it, a bias of 2 counting it at half its cost and -2 at
 // twice. The exponent is negative because a positive bias favors compacting.
-// Two steps to a halving keep each step, with the figures in `AUTHOR`, to 4 to
-// 9 points of the share between 350k and 600k, close to the 5-point steps most
-// of Claude's estimates of the share come in.
 export function biased(bias: number) {
   return 2 ** (-bias / 2)
 }

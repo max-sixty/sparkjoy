@@ -785,7 +785,7 @@ def test_reads_verdicts_and_compactions_from_sparkjoys_log_where_a_session_has_o
     assert "1 missed the prompt cache" in summary[1]
     assert "<td>30k of 230k</td>" in page
     assert "2 had been compacted in between (2 by sparkjoy)" in " ".join(summary)
-    # Neither question asked for the share, so there is nothing to recount at another bias.
+    # Neither question recorded a turn-end β threshold, so there is nothing to recount at another bias.
     assert 'id="compact-bias"' not in page
 
 
@@ -806,14 +806,14 @@ AUTHOR = {
 
 
 def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
-    """Three questions at 400k under a bias of 1, which stated a threshold of 32: Claude compacted
-    at shares of 20 and 30 and kept at 10, where it judged a mistake likely. Below a bias of 0 the
-    threshold falls under 20, so neither compacts; at 0 it falls between them; from 1 both do. The
-    mistake keeps the third at every bias. The recount leaves out a verdict the conversation moved
-    on from, an answer that gave a share but no judgment of a mistake, which the hook still acts
-    on, and a verdict whose record gives no bias."""
+    """Three turn-end questions at 400k under a bias of 1, which stated a β threshold of 0.58:
+    Claude compacted at β of 0.48 and 0.55 and kept at 1.2. Below a bias of 0 the threshold falls
+    under 0.48, so neither compacts; at 0 (0.53) it falls between them; from 1 both do, while 1.2
+    stays kept at every bias. The recount leaves out a verdict the conversation moved on from, an
+    idle verdict (which carries idle_minutes), an answer with no β, and a verdict whose record
+    gives no bias."""
 
-    def verdict(time, share, mistake, compact, kind=None):
+    def verdict(time, beta, compact, kind=None, beta_threshold=0.58, **extra):
         return logged(
             time,
             event="verdict",
@@ -821,31 +821,32 @@ def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
             reason="why",
             tokens=400_000,
             figures=AUTHOR,
-            share_threshold=32,
+            beta_threshold=beta_threshold,
             window=1_000_000,
             compact_bias=1,
             answer={
-                "mistake_likely": mistake,
-                "relevant_share": share,
+                "beta": beta,
                 "compact": compact,
                 "reason": "why",
             },
+            **extra,
         )
 
     log(
         tmp_path,
         [
-            verdict("10:00:59", 20, False, True),
-            verdict("11:00:59", 30, False, True),
-            verdict("12:00:59", 10, True, False),
-            verdict("12:30:59", 5, False, True, kind="Dropped the verdict"),
+            verdict("10:00:59", 0.48, True),
+            verdict("11:00:59", 0.55, True),
+            verdict("12:00:59", 1.2, False),
+            verdict("12:30:59", 0.1, True, kind="Dropped the verdict"),
+            verdict("12:35:59", 0.1, True, idle_minutes=55, beta_threshold=0.86),
             {
-                **verdict("12:40:59", 5, False, True),
-                "answer": {"relevant_share": 5, "compact": True, "reason": "why"},
+                **verdict("12:40:59", 0.1, True),
+                "answer": {"compact": True, "reason": "why"},
             },
             {
                 k: v
-                for k, v in verdict("12:50:59", 5, False, True).items()
+                for k, v in verdict("12:50:59", 0.1, True).items()
                 if k != "compact_bias"
             },
         ],

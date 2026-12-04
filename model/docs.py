@@ -15,11 +15,10 @@ the cache lifetime most sessions used. It writes every figure to docs/figures.js
   window    the window, and the sessions and requests in it
   fit       the model's parameters, with 90% intervals from resampling sessions; at the base case
             fit.BASE for β, the steady state's most efficient threshold and how it moves with each
-            parameter and with β; the share threshold at a turn end, as hooks/decision.ts states it;
-            the replay's most efficient turn-end threshold and pairs of starts; what sparkjoy saved
-            as the sessions ran, against the full window and Claude Code's 400K default;
-            compacting mid-turn against at turn ends; the model of an idle session; work that
-            differs, by how often sparkjoy's judgment is right; and each model's prices
+            parameter and with β; the replay's most efficient turn-end threshold and pairs of starts;
+            what sparkjoy saved as the sessions ran, against the full window and Claude Code's 400K
+            default; compacting mid-turn against at turn ends; the model of an idle session; work
+            that differs, by how often sparkjoy's judgment is right; and each model's prices
   context   what fills the context after a compaction (context.py)
   charts    the figures the cost model quotes from its charts (charts.py)
   replay    the figures the README quotes from its charts (replay_charts.py)
@@ -30,8 +29,6 @@ and shares and savings as fractions; a threshold never reached is null.
 """
 
 import argparse
-import json
-import subprocess
 import tempfile
 from dataclasses import replace
 from pathlib import Path
@@ -41,7 +38,6 @@ import context
 import fit
 import numpy as np
 import replay_charts
-import report
 import sparkjoy_assets
 from fit import (
     AUTO,
@@ -183,37 +179,6 @@ def steady_state(p, c, boot, BX):
     }
 
 
-# The contexts at which docs/cost-model.md tabulates the share threshold at a turn end.
-SHARE_SIZES = (300_000, 350_000, 400_000, 479_000, 550_000, 600_000, 700_000, 853_000)
-
-
-def share_thresholds(p, c):
-    """The share threshold at a turn end, in percent, at each of SHARE_SIZES, as `breakEven` in
-    hooks/decision.ts works it out from the figures fitted here, which report.figures names as the
-    hook does; and the mean share and fade it assumes of later compactions. The hook is the one place
-    that works out the threshold, and tests/test_decision.py checks it against fit.cycle."""
-    figures = fit.jsonable(report.figures(p, c))
-    code = (
-        "import { AUTHOR, breakEven, FADE, MEAN_SHARE } from './hooks/decision'\n"
-        f"const figures = {{ ...AUTHOR, ...{json.dumps(figures)} }}\n"
-        f"const thresholds = {json.dumps(SHARE_SIZES)}.map(x => breakEven(x, figures))\n"
-        "console.log(JSON.stringify({ mean_share: MEAN_SHARE, fade: FADE, thresholds }))"
-    )
-    run = subprocess.run(
-        ["bun", "-e", code],
-        cwd=Path(__file__).parents[1],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    out = json.loads(run.stdout)
-    return {
-        "mean_share": out["mean_share"],
-        "fade": out["fade"],
-        "thresholds": dict(zip(map(k, SHARE_SIZES), out["thresholds"], strict=True)),
-    }
-
-
 def replayed(p, c, cost, effectiveness, cost_r, work_r, BT):
     """The replay at the base case: the most efficient threshold at turn ends and after any request,
     and what other thresholds give up."""
@@ -262,7 +227,7 @@ IDLE_CHECK = range(140_000, 250_001, 5_000)
 def pairs_of_starts(S, p, c, ttl, cost, effectiveness):
     """Turn-end and idle starts chosen together at the base case, the turn-end starts running to
     compacting only idle sessions, against the full window, with sparkjoy's own pair among them:
-    at turn ends from where the share threshold is above 0 (`fit.asks_from`), and in idle sessions
+    at turn ends from where the β threshold is above 0 (`fit.asks_from`), and in idle sessions
     from where the model of an idle session first compacts one (`fit.idle_start`). Each start is
     held at those or above, as sparkjoy asks nowhere below them."""
     ib = list(CHART_BETAS).index(BASE)
@@ -847,7 +812,6 @@ def main():
         },
         **parameters(S, p, c, boot),
         "steady": steady_state(p, c, boot, BX),
-        "share": share_thresholds(p, c),
         "replay": replayed(p, c, cost, effectiveness, cost_r, work_r, BT),
         "starts": pairs_of_starts(S, p, c, ttl, cost, effectiveness),
         "as_ran": saved,
