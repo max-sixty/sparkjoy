@@ -239,7 +239,10 @@ def recount(verdicts):
                 bias,
                 fit.asks_from(p, c, bias, latest.window),
                 sum(
-                    fit.beta_is_cheapest(
+                    # At its own bias, the threshold the question stated.
+                    beta < e.threshold
+                    if bias == e.bias
+                    else fit.beta_is_cheapest(
                         q, cq, x, fit.stated_above(beta), bias, e.window
                     )
                     for x, beta, e, (q, cq) in each

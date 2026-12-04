@@ -1491,10 +1491,12 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
         # A reply that finished after the window's end leaves what follows it out of the window.
         inside = s.done[j] < s.until
         ended = bool(s.end[j]) and inside
-        if asks is not None and ended and ctx + out >= asks[0]:
+        # sparkjoy weighs a turn end at its last request's input, as the hook logs it, though its
+        # question and a compaction read the reply too.
+        if asks is not None and ended and ctx >= asks[0]:
             cost += question(ctx + out, c)
         trace[j], paid[j] = ctx, cost - before
-        pending = (every or ended) and inside and ctx + out >= threshold[j]
+        pending = (every or ended) and inside and ctx >= threshold[j]
     # A compaction after the session's last turn still runs its summary, and so does an idle
     # one within the window, with its question: the policy can't know the session is over.
     after = 0.0

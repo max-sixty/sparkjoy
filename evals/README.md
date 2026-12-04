@@ -244,9 +244,9 @@ effort. That wording asks whether compacting now would likely lead to a mistake
 45 to 47 past 800k, not the share fading over 200k that a later wording stated.
 A case matches when most of its runs give the label:
 
-| round | question                                       | cases | runs per case | cases matched | runs matched |
-| ----- | ---------------------------------------------- | ----- | ------------- | ------------- | ------------ |
-| 27    | the current wording, with round 21's threshold | 14    | 11            | 11 of 14      | 113 of 154   |
+| round | question                                           | cases | runs per case | cases matched | runs matched |
+| ----- | -------------------------------------------------- | ----- | ------------- | ------------- | ------------ |
+| 27    | the wording of the time, with round 21's threshold | 14    | 11            | 11 of 14      | 113 of 154   |
 
 It missed sparkjoy-evals-fail-keeps, sparkjoy-cost-model-comments and
 leaf-menu-build-wait.

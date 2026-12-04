@@ -645,14 +645,7 @@ def idle(out, p, c):
         b: np.array([fit.gives_up(p, c, v, b, window=fit.AUTO) for v in x]) * c.read
         for b in IDLE_BETAS
     }
-    start = {
-        b: fit.least(
-            lambda v, b=b: fit.idle_compacts(p, c, v, b, window=fit.AUTO),
-            int(np.ceil(p.K)),
-            fit.AUTO,
-        )
-        for b in IDLE_BETAS
-    }
+    start = {b: fit.idle_compacts_from(p, c, b, window=fit.AUTO) for b in IDLE_BETAS}
     near = [b for b in IDLE_BETAS if start[b] < NEAR]
     top = 1.1 * max(w.max() for w in worth.values())
     for theme, t in THEMES.items():
