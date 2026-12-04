@@ -266,7 +266,7 @@ export function drawStatus(
         <Text dimColor>
           no turn-end question:{' '}
           {asksFrom === undefined
-            ? 'compacting never pays'
+            ? 'the cost model says to keep the context at every size'
             : 'Claude Code compacts first'}
         </Text>
       ) : (
@@ -293,7 +293,7 @@ export function drawStatus(
   const floor = (name: 'FLOOR' | 'IDLE_FLOOR', set: number | undefined) => {
     const starts =
       name === 'FLOOR' && asksFrom !== undefined && asksFrom > floors.FLOOR
-        ? `; below ${thousands(asksFrom)} compacting can't pay, so it asks from there`
+        ? `; below ${thousands(asksFrom)} the cost model says to keep the context however little of it the work ahead needs, so sparkjoy asks from ${thousands(asksFrom)}`
         : ''
     return (
       <Text>

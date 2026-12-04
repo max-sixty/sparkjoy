@@ -611,8 +611,8 @@ describe('pi/extension', () => {
   test('asks at a turn end only where the question’s threshold is above 0, and says where that starts', async () => {
     // With the test model's figures on a 1M window, the threshold first rises
     // above 0 at 254,646 tokens, past the 250k floor, straight to 25: with a
-    // context after a compaction as small as Pi's, compacting there pays at
-    // shares up to a quarter.
+    // context after a compaction as small as Pi's, compacting there is
+    // cheapest at shares up to a quarter.
     const ctx = await setupPi({
       replies: [
         turnAt(254_000),
@@ -640,7 +640,7 @@ describe('pi/extension', () => {
       ])
 
       expect(await status(ctx)).toContain(
-        'at a turn end from 255k, where an answer could first have it compact, past its floor of 250k (the default),',
+        'at a turn end from 255k rather than its floor of 250k (the default), since below 255k its cost model says to keep the context however little of it the work ahead needs,',
       )
     } finally {
       ctx.cleanup()
@@ -669,7 +669,7 @@ describe('pi/extension', () => {
       expect(ctx.events.map(e => e.idle_minutes)).toEqual([55])
 
       expect(await status(ctx)).toContain(
-        'at no turn end, as no answer could have it compact at any size past its floor of 50k (the default), and in an idle session from 35k (the default)',
+        'at no turn end, since its cost model says to keep the context at every size past its floor of 50k (the default), and in an idle session from 35k (the default)',
       )
     } finally {
       ctx.cleanup()
