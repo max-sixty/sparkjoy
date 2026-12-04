@@ -305,9 +305,16 @@ def misses(found, verdicts):
         if not len(ends):
             rows.append(Miss(s, v, None, None, None, usd))
             continue
-        # The latest of the turn ends whose context is nearest the question's.
-        gap = np.abs(s.size[ends] + s.out[ends] - v.tokens)
-        j = ends[np.flatnonzero(gap == gap.min())[-1]] if v.tokens else ends[-1]
+        # The turn end it was asked after: of those that ended in the minutes before it was asked
+        # (a turn end's question comes within seconds, an idle one IDLE after), the latest whose
+        # context, as the question states it, is nearest the question's.
+        wait = 60 * (v.idle or 0) + 600
+        near = ends[s.done[ends] >= v.t - wait]
+        if v.tokens and len(near):
+            gap = np.abs(s.size[near] - v.tokens)
+            j = near[np.flatnonzero(gap == gap.min())[-1]]
+        else:
+            j = ends[-1]
         span = (t > s.done[j]) & (t <= v.t)
         gone = set(who[span & lost])
         rows.append(
@@ -845,15 +852,17 @@ def histogram(questions, marks):
     for row, (at, text) in enumerate(shown):
         mx = x(at)
         ly = top - 30 + 12 * (row % 3)
+        flip = mx > W - 160
         parts.append(
             f'<line class="ref" x1="{mx:.1f}" x2="{mx:.1f}" y1="{ly + 3}" y2="{H - bottom}"/>'
-            f'<text class="ref-label" x="{mx + 4:.1f}" y="{ly:.0f}">{esc(text)}</text>'
+            f'<text class="ref-label" x="{mx - 4 if flip else mx + 4:.1f}" y="{ly:.0f}" '
+            f'text-anchor="{"end" if flip else "start"}">{esc(text)}</text>'
         )
     return (
         f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="Questions by the '
         f'context they were asked at, split by answer">{"".join(parts)}'
         f'<text class="axis" x="{(left + W) / 2:.0f}" y="{H - 4}" text-anchor="middle">context when '
-        f'asked</text><text class="axis" x="4" y="{top - 34}">questions</text></svg>'
+        "asked</text></svg>"
     )
 
 
@@ -952,16 +961,19 @@ def chart_data(r, replayed):
     sessions were `replayed`, at the 400K default and the full window; a dot for each question, at
     the request before it; and a mark for each compaction that wasn't sparkjoy's."""
     s = r.s
+    answered = {id(v) for v in asking(s).values()}
     dots = []
     for v in s.verdicts:
         j = max(int(np.searchsorted(s.t, v.t)) - 1, 0)
         y = v.tokens or int(s.size[j])
+        lone = v.kind == "compacted" and id(v) not in answered
         dots.append(
             [
                 j,
                 round(y / 1000),
-                CODES.get(v.kind, "o"),
-                f"{when(v.t)} · {tokens(y)} · {ANSWER[v.kind]}",
+                "w" if lone else CODES.get(v.kind, "o"),
+                f"{when(v.t)} · {tokens(y)} · {ANSWER[v.kind]}"
+                + (" · no compaction followed" if lone else ""),
             ]
         )
     for t, by, before, _, _ in made_at(s):
@@ -1033,8 +1045,8 @@ def events(s):
         )
     rows.sort(key=lambda r: -r[0])
     head = (
-        f'<p class="small">{plural(len(s.verdicts), "question")} and '
-        f"{plural(len(made), 'compaction')}, newest first.</p>"
+        '<p class="small">Newest first. Each of sparkjoy\'s compactions shows on the answer that '
+        "asked for it.</p>"
     )
     return head + table(
         ["When", "Context", "Answer", "At", "Reason"],
@@ -1065,7 +1077,8 @@ MARKS = (
         for k, label in (
             ("compacted", "compact"),
             ("kept", "keep"),
-            ("other", "other answer, or another's compaction"),
+            ("other", "other answer"),
+            ("square", "another's compaction"),
             ("failed", "failed"),
         )
     )
@@ -1187,10 +1200,10 @@ def sessions_list(rows, replayed):
 CSS = """
 :root { color-scheme: light dark; --page: #ffffff; --ink: #16161a; --muted: #5d5c57; --faint: #8a8983;
   --rule: #e6e4df; --tile: #f6f5f2; --ran: #bf397a; --default: #257de0; --full: #d97757;
-  --keep: #e9b3cc; --other: #b9b8b2; --bad: #d23b3c; --link: #b0306e; --hover: #faf9f7; }
+  --keep: #e9b3cc; --other: #a3a9b3; --bad: #d23b3c; --link: #b0306e; --hover: #faf9f7; }
 @media (prefers-color-scheme: dark) { :root { --page: #0d1117; --ink: #f0efec; --muted: #a9a89f;
   --faint: #7d7c75; --rule: #2a2c31; --tile: #161b22; --ran: #e0569a; --default: #338ced;
-  --full: #d57353; --keep: #a35a80; --other: #77766f; --bad: #eb6263; --link: #ec6da9; --hover: #12171e; } }
+  --full: #d57353; --keep: #a35a80; --other: #8d97a6; --bad: #eb6263; --link: #ec6da9; --hover: #12171e; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
@@ -1244,9 +1257,9 @@ table.arms td.num { width: 22%; }
 .chart .ref-label { fill: var(--ink); font-size: 11px; }
 .chart text.axis { fill: var(--muted); }
 .chart rect.compact { fill: var(--ran); } .chart rect.keep { fill: var(--keep); } .chart rect.other { fill: var(--other); }
-.split { display: flex; gap: 2px; height: 8px; min-width: 4px; }
+.split { display: flex; gap: 1px; height: 8px; min-width: 2px; }
 td:has(> .split) { width: 170px; }
-.split span { border-radius: 4px; min-width: 3px; }
+.split span { border-radius: 4px; min-width: 1px; }
 .split .compact { background: var(--ran); } .split .keep { background: var(--keep); }
 .split .other { background: var(--other); } .split .bad { background: var(--bad); }
 .split .warm { background: var(--keep); } .split .lapsed { background: var(--ran); } .split .none { background: var(--other); }
@@ -1263,6 +1276,7 @@ i.keep, i.warm { background: var(--keep); } i.other, i.none { background: var(--
 .mark.would-compact { background: color-mix(in srgb, var(--ran) 45%, var(--page)); }
 .mark.kept { background: none; box-shadow: inset 0 0 0 1.5px var(--ran); }
 .mark.failed { background: var(--bad); }
+.mark.square { border-radius: 1px; }
 .flag { color: var(--bad); font-size: 12px; margin-left: 4px; }
 code { font-size: 12.5px; background: var(--tile); padding: 1px 4px; border-radius: 4px; }
 /* Problems: each a row that opens into its cases. */
@@ -1293,6 +1307,8 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .list-head button[aria-sort="ascending"]::after { content: " ↑"; }
 .list-head .spark-head { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 details.session[hidden] { border: 0; }
+details.session { scroll-margin-top: 40px; }
+details.problem .body td:first-child, details.problem .body td:nth-child(3) { white-space: nowrap; }
 details.session { border-bottom: 1px solid var(--rule); }
 .list summary { cursor: pointer; list-style: none; position: relative; }
 .list summary::before { content: "›"; position: absolute; left: 10px; top: 50%; margin-top: -11px; font-size: 16px; }
@@ -1309,6 +1325,7 @@ details.session { border-bottom: 1px solid var(--rule); }
 @media (max-width: 920px) {
   .list-head, .list summary, .list-foot { grid-template-columns: minmax(120px, 1fr) 64px 84px 84px 84px; }
   :is(.list-head, .list summary, .list-foot) > :is(:nth-child(2), :nth-child(4), :nth-child(8)) { display: none; }
+  .list-tools .legend { display: none; }
 }
 .spark svg { display: block; }
 .detail { padding: 4px 8px 18px 26px; }
@@ -1366,7 +1383,10 @@ function draw(d, W, H, pad, lines, full) {
   }
   const radius = d.dots.length > 150 ? 2.5 : d.dots.length > 60 ? 3 : 4
   if (full) for (const [j, k, code, tip] of d.dots) {
-    const c = el('circle', { class: 'd ' + code, cx: x(j, d.n), cy: y(k), r: radius }, svg)
+    // Another's compaction is a square, each answer a circle.
+    const c = code === 'x'
+      ? el('rect', { class: 'd x', x: x(j, d.n) - radius, y: y(k) - radius, width: 2 * radius, height: 2 * radius }, svg)
+      : el('circle', { class: 'd ' + code, cx: x(j, d.n), cy: y(k), r: radius }, svg)
     el('title', {}, c).textContent = tip
   }
   return svg
@@ -1399,6 +1419,7 @@ if (list) {
       if (match) shown++
     }
     count.textContent = q ? `${shown.toLocaleString()} of ${rows().length.toLocaleString()} sessions match` : ''
+    list.querySelector('.list-foot').hidden = !!q
     if (more) {
       more.hidden = !!q
       more.textContent = all ? 'Show the first __ROWS__' : `Show all ${more.dataset.total} sessions`
@@ -1656,6 +1677,9 @@ def compactions_section(S, verdicts, fitted):
                 ),
             ]
         )
+    foot = q_rows.pop() if q_rows and q_rows[-1][0] == "<b>All</b>" else None
+    if foot:
+        foot[0] = "All"
     asked = (
         "<h3>sparkjoy's questions</h3>"
         + table(
@@ -1670,6 +1694,7 @@ def compactions_section(S, verdicts, fitted):
             ],
             q_rows,
             numeric=(1, 2, 3, 4, 5),
+            foot=foot,
         )
         if q_rows
         else ""
@@ -1694,9 +1719,10 @@ def compactions_section(S, verdicts, fitted):
                 (fit.DEFAULT, f"400K default: {tokens(fit.DEFAULT)}"),
             ],
         )
-        + '<p class="legend"><span><i class="sw compact"></i>said compact</span>'
-        '<span><i class="sw keep"></i>said keep</span><span><i class="sw other"></i>dropped or no '
-        "answer</span></p>"
+        + '<p class="legend"><span>Questions by the context they were asked at:</span>'
+        '<span><i class="sw compact"></i>said compact</span>'
+        '<span><i class="sw keep"></i>said keep</span><span><i class="sw other"></i>dropped, or no '
+        "usable answer</span></p>"
         + (
             '<p class="small">Questions below where sparkjoy now starts asking came under the '
             "settings and figures it had then.</p>"
@@ -2035,8 +2061,10 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
 
     def moved(a, b):
         """The change in tokens between two starts, as they show, to the thousand."""
+        if not (np.isfinite(a) and np.isfinite(b)):
+            return "same" if a == b else "—"
         d = round(b, -3) - round(a, -3)
-        return "same" if not d else ("+" if d > 0 else "−") + tokens(abs(d))
+        return "same" if not d else f"{'+' if d > 0 else '−'}{abs(d) / 1000:,.0f}k"
 
     rows = [
         [

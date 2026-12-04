@@ -341,10 +341,12 @@ def typed(e):
     if e.get("isMeta") or e.get("isCompactSummary"):
         return None
     text = text_of((e.get("message") or {}).get("content"))
-    # Some releases log another session's message without isMeta.
+    # Some releases log another session's message, or a plugin's, without isMeta.
     return (
         text
-        if text and not text.startswith(("<", "Another Claude session sent a message"))
+        if text
+        and not text.startswith(("<", "Another Claude session sent a message"))
+        and not re.match(r"The [\w-]+ plugin sent a message", text)
         else None
     )
 
