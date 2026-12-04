@@ -1,3 +1,10 @@
 sparkjoy is a new project, and its design is still changing. It keeps no
 backward compatibility, so change a setting, file format or interface outright,
 with no shim, deprecation or migration for the old one.
+
+Write user-facing text (what `/sparkjoy` prints, the status row, the report,
+the README) in plain words a user understands on first reading. Say what
+sparkjoy does and why in everyday terms rather than the cost model's vocabulary,
+and avoid sentences a user has to puzzle over. Matching the code is not enough:
+when reviewing a change to such text, judge whether it reads plainly, and raise
+wording that doesn't.
