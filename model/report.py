@@ -1181,6 +1181,11 @@ details.session { border-bottom: 1px solid var(--rule); }
 .list .num { text-align: right; font-variant-numeric: tabular-nums; }
 .list .strong { font-weight: 600; }
 .list-foot { font-weight: 600; border-top: 1px solid var(--ink); }
+/* On a narrow screen the list keeps the name and the costs with and without sparkjoy. */
+@media (max-width: 920px) {
+  .list-head, .list summary, .list-foot { grid-template-columns: minmax(120px, 1fr) 64px 84px 84px 84px; }
+  :is(.list-head, .list summary, .list-foot) > :is(:nth-child(2), :nth-child(4), :nth-child(8)) { display: none; }
+}
 .spark svg { display: block; }
 .detail { padding: 4px 8px 18px 26px; }
 .detail .big svg { width: 100%; height: auto; display: block; margin: 4px 0 10px; }
