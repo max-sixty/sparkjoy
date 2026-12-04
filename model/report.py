@@ -550,6 +550,27 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
             f"**sparkjoy held off Claude Code's compaction at {threshold} in "
             f"{'one session' if len(held) == 1 else f'{len(held):,} sessions'}**."
         )
+    # The latest turn end sparkjoy logged in a 1M session says where the session compacts on its
+    # own. Where that lies past Claude Code's threshold, as where sparkjoy holds off the compactions
+    # an account's smaller window makes, Claude Code's context percentage still counts against the
+    # smaller window.
+    latest = max(
+        (s.own_compaction for s in S if s.own_compaction),
+        key=lambda own: own[0],
+        default=None,
+    )
+    if latest and None not in latest and latest[3] > latest[2]:
+        _, window, threshold, at = latest
+        out.append(
+            f"**Claude Code's context percentage counts against its {tokens(window)} auto-compact "
+            f"window**, though sparkjoy lets a session grow to {tokens(at)}. From {tokens(window)} "
+            "on, a status line reads 100%, and /context reads past 100% and suggests /compact. "
+            "Running /autocompact 1M in a session makes both count against the full 1M for that "
+            f"session's model. Main conversations still compact at {tokens(at)}. Subagents on "
+            "that model, which sparkjoy leaves to Claude Code, then compact at "
+            f"{tokens(at)} instead of {tokens(threshold)}, so each of their requests can read up "
+            f"to {tokens(at)}."
+        )
     # Claude Code compacting before SMALL shows a 200k window, or auto-compact set to start
     # earlier, which looks the same in the log.
     cause = (
