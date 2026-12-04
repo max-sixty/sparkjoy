@@ -22,11 +22,6 @@ import {
   WINDOW,
 } from '../hooks/decision'
 
-// Where sparkjoy asks an idle session from, as a share of the window: AUTHOR's
-// 175k on a 1M window, scaled to smaller Pi models (e.g. 272k or 500k
-// windows).
-const IDLE_FLOOR_SHARE = AUTHOR.IDLE_FLOOR / WINDOW
-
 // Effective context window for a Pi model, falling back to `WINDOW` when the
 // catalog omits or zeroes `contextWindow`, since the figures, the question's
 // threshold and the end of the window, where the session compacts, all depend
@@ -45,16 +40,11 @@ export function modelFigures(
   at?: TurnEnd,
   systemTokens = 4_000,
 ): Figures {
-  const window = effectiveWindow(model)
-  const idleFloor =
-    window >= WINDOW
-      ? AUTHOR.IDLE_FLOOR
-      : Math.max(1, Math.round(window * IDLE_FLOOR_SHARE))
-
   // Pi keeps a compact system prompt + `keepRecentTokens` verbatim after
   // compaction, with the summary. The question's threshold is 0 at any turn
   // end too close to that for a compaction to be worthwhile, so sparkjoy asks
-  // nothing there (`turnEnd`).
+  // nothing there (`turnEnd`), and an idle session is asked only from where
+  // compacting one can first be worthwhile (`idleStart`).
   const k = Math.max(
     1,
     Math.min(AUTHOR.K, keepRecentTokens + systemTokens + AUTHOR.SUMMARY),
@@ -65,7 +55,6 @@ export function modelFigures(
   return {
     ...AUTHOR,
     ...priced,
-    IDLE_FLOOR: idleFloor,
     K: k,
     P: p,
     READ: Math.min(AUTHOR.READ, priced?.WRITE ?? AUTHOR.WRITE),

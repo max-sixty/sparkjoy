@@ -14,15 +14,15 @@ directory, prints a few lines of summary and the page's path, and opens the page
 SPARKJOY_DATA="${CLAUDE_PLUGIN_DATA}" uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" --figures
 ```
 
-With `--figures` it also saves where sparkjoy asks idle sessions from, its
-estimate of where compacting one can first be worthwhile, and the figures its
-question's threshold takes, such as the context after a compaction and the
-tokens a request adds, fitted to the same sessions, with the price of a cached
-read, which `/sparkjoy` states costs in, to `figures.json` in sparkjoy's data
-folder, where it also reads sparkjoy's log. Those figures also
-set where sparkjoy starts asking at a turn end: where the threshold rises above
-0, where compacting can first be worthwhile. From the next turn end, the plugin
-uses them in place of its defaults.
+With `--figures` it also saves the figures sparkjoy's cost model takes, such as
+the context after a compaction, the tokens a request adds and how often the user
+returns to an idle session after its prompt cache lapsed, fitted to the same
+sessions, with the price of a cached read, which `/sparkjoy` states costs in, to
+`figures.json` in sparkjoy's data folder, where it also reads sparkjoy's log.
+Those figures set the threshold sparkjoy's question states and where sparkjoy
+starts asking: where compacting can first be worthwhile, at a turn end and in an
+idle session. From the next turn end, the plugin uses them in place of its
+defaults.
 
 It covers the last 14 days. When the user names another window, pass it as
 `--since` and `--until`, each an ISO date or time, read as local time unless it
@@ -54,9 +54,9 @@ have saved; or why it had nothing to do. The page then shows:
   in to another account makes them do. Idle misses that keep coming without a
   cause the user knows of are worth `/sparkjoy bug`.
 - **Thresholds**: where sparkjoy would ask with figures fitted to these
-  sessions, at turn ends from where its threshold rises above 0 and in idle
-  sessions from where asking costs least for them, beside where it asks with
-  its default figures (about 320k and 175k) and never compacting, with what
+  sessions, from where compacting can first be worthwhile at a turn end and in
+  an idle session, beside where it asks with its default figures (about 320k
+  and 165k) and never compacting, with what
   each costs and what each saves per unit of work against never compacting, at
   the cost model's base case for how much past context is worth to the work.
 - **Compact bias**: at each bias from -2 to 2 and at the one last used, where sparkjoy
@@ -69,11 +69,10 @@ have saved; or why it had nothing to do. The page then shows:
   beside the cost model's base case. They come only from the turn ends sparkjoy
   asks at, where compacting can be worthwhile, each β is Claude's estimate,
   and nothing sparkjoy decides uses the fit yet.
-- **Fitted figures**: where it asks idle sessions from and the figures it
-  saved. A window without
+- **Fitted figures**: the figures it saved. A window without
   compactions has nothing to fit them to, and the plugin keeps the ones it
   had.
-- **Idle returns**: each time a session left with 175k or more in context took
+- **Idle returns**: each time a session left with 164k or more in context took
   a new message after an hour or more, and whether a compaction came in
   between.
 
