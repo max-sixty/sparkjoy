@@ -4,10 +4,8 @@
 // since a contract imports nothing; the command's `satisfies` holds them
 // together.
 //
-// `asksFrom` is where it first asks at a turn end (`firstAsked`), absent where
-// it asks at none, and `worthwhileFrom` where compacting at one can first be
-// worthwhile, absent where it never can; the user's floor can hold `asksFrom`
-// past `worthwhileFrom`.
+// `asksFrom` is where it first asks at a turn end (`firstAsked`), where
+// compacting at one can first be worthwhile, absent where it never can.
 // `idleFrom` is where it asks an idle session from, and `idleSource` where
 // that comes from. `tokens` is the session's context as Claude Code estimates
 // it, as /context does, in a model window of `window`. `compactsAt` is where
@@ -22,15 +20,12 @@
 export type Status = {
   settings: {
     mode: 'on' | 'classify' | 'off'
-    floor?: number
-    idleFloor?: number
     lean: number
     instructions: string
   }
   asksFrom?: number
-  worthwhileFrom?: number
   idleFrom: number
-  idleSource: 'setting' | 'report' | 'author' | 'context'
+  idleSource: 'report' | 'author' | 'context'
   tokens: number
   window: number
   compactsAt?: number

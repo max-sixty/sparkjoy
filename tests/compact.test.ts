@@ -354,6 +354,7 @@ test('each verdict and compaction is logged outside the transcript, with what it
     compacts_at: 967_000,
     figures: expect.objectContaining({ IDLE_FLOOR: 175_000, K: 138_730 }),
     share_threshold: 34,
+    window: 1_000_000,
     lean: 0,
     usage: { ...USAGE, cache_read_input_tokens: 500_000 },
     missed: false,
@@ -380,63 +381,51 @@ test('each verdict and compaction is logged outside the transcript, with what it
   )
 })
 
-test(
-  'sparkjoy logs each session start and turn end, with why it asked nothing',
-  { options: { floor: 350_000 } },
-  async ($, on) => {
-    const { begin, clock, turn, resize, records } = engine(on, {
+test('sparkjoy logs each session start and turn end, with why it asked nothing', async ($, on) => {
+  const { begin, clock, turn, resize, records } = engine(on, {
+    tokens: 200_000,
+    verdict: KEEP,
+  })
+  await begin($)
+
+  // Where the question's threshold is 0, so its rule could only keep.
+  await turn($, 't1')
+  resize(400_000)
+  await turn($, 't2')
+  await $.turn.start({ text: 'go', turnId: 't3' })
+  await $.turn.complete({
+    answer: '',
+    durationMs: 1,
+    isAborted: true,
+    turnId: 't3',
+    reason: 'aborted',
+  })
+  await clock.settle()
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: '' } })
+  await clock.settle()
+
+  const logged = records('1970-01-01').filter(r => r.event !== 'verdict')
+  expect(logged).toEqual([
+    expect.objectContaining({
+      event: 'session.start',
+      settings: { mode: 'on', lean: 0, instructions: '' },
+    }),
+    expect.objectContaining({
+      event: 'turn.complete',
+      turn_id: 't1',
+      reason: 'answer',
+      usage: HOUR,
       tokens: 200_000,
-      verdict: KEEP,
-    })
-    await begin($)
-
-    // Where the question's threshold is 0, so its rule could only keep.
-    await turn($, 't1')
-    // Where the threshold is above 0, below the user's floor.
-    resize(330_000)
-    await turn($, 't2')
-    resize(400_000)
-    await turn($, 't3')
-    await $.turn.start({ text: 'go', turnId: 't4' })
-    await $.turn.complete({
-      answer: '',
-      durationMs: 1,
-      isAborted: true,
-      turnId: 't4',
-      reason: 'aborted',
-    })
-    await clock.settle()
-    await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: '' } })
-    await clock.settle()
-
-    const logged = records('1970-01-01').filter(r => r.event !== 'verdict')
-    expect(logged).toEqual([
-      expect.objectContaining({
-        event: 'session.start',
-        settings: { mode: 'on', floor: 350_000, lean: 0, instructions: '' },
-      }),
-      expect.objectContaining({
-        event: 'turn.complete',
-        turn_id: 't1',
-        reason: 'answer',
-        usage: HOUR,
-        tokens: 200_000,
-        window: 1_000_000,
-        idle_floor: 175_000,
-        idle_wait_minutes: 55,
-        skipped: 'threshold 0',
-      }),
-      expect.objectContaining({
-        turn_id: 't2',
-        tokens: 330_000,
-        skipped: 'below floor',
-      }),
-      expect.objectContaining({ turn_id: 't3', tokens: 400_000, skipped: null }),
-      expect.objectContaining({ turn_id: 't4', reason: 'aborted', skipped: 'aborted' }),
-      expect.objectContaining({ event: 'session.end', reason: 'clear' }),
-    ])
-  },
-)
+      window: 1_000_000,
+      idle_floor: 175_000,
+      idle_wait_minutes: 55,
+      skipped: 'threshold 0',
+    }),
+    expect.objectContaining({ turn_id: 't2', tokens: 400_000, skipped: null }),
+    expect.objectContaining({ turn_id: 't3', reason: 'aborted', skipped: 'aborted' }),
+    expect.objectContaining({ event: 'session.end', reason: 'clear' }),
+  ])
+})
 
 test('sparkjoy logs each idle question as its wait ends, with why it asked nothing', async ($, on) => {
   const { begin, clock, turn, resize, records } = engine(on, {
@@ -642,15 +631,15 @@ test('the question states the threshold the report’s figures give', async ($, 
 })
 
 // The threshold at 350k at each lean, with the author's figures. A lean counts
-// each compaction at 2^-lean of its cost, so a positive one compacts on more
+// each compaction at 2^(-lean/2) of its cost, so a positive one compacts on more
 // of the context, and an unset one (Claude Code's "") counts it at its whole
 // cost. Where the threshold is 0, its rule could only keep, so sparkjoy asks
 // nothing. A lean past 20 either way counts as 20: at -2000 a compaction would
 // cost more than a number holds, and compacting would seem cheapest at any share.
 for (const [lean, threshold] of [
-  [1, 31],
-  [0.5, 23],
-  [-1, 0],
+  [2, 31],
+  [1, 23],
+  [-2, 0],
   [-2000, 0],
   ['', 14],
 ] as const) {
@@ -781,58 +770,6 @@ for (const [name, options] of [
     expect(forks[0]).toContain(AUTHORS)
   })
 }
-
-test(
-  'a floor the user set holds turn-end questions past where compacting can first be worthwhile, and their idle floor wins over the report’s',
-  { options: { floor: 400_000, idle_floor: 250_000 } },
-  async ($, on) => {
-    const saved = JSON.stringify({ IDLE_FLOOR: 150_000 })
-    const { begin, clock, forks, turn, resize, type } = engine(on, {
-      verdict: KEEP,
-      idleVerdict: KEEP,
-      tokens: 350_000,
-      saved,
-    })
-    await begin($)
-
-    // Where the question's threshold is above 0, below the set floor; above
-    // the set idle floor.
-    await turn($, 't1')
-    expect(forks).toEqual([])
-    await clock.advance(IDLE)
-    await clock.settle()
-    expect(forks.length).toBe(1)
-
-    // Above the fitted idle floor, below the set one.
-    resize(240_000)
-    await turn($, 't2')
-    await clock.advance(IDLE)
-    await clock.settle()
-    expect(forks.length).toBe(1)
-
-    const { text } = await type($, 'sparkjoy')
-    expect(text).toContain(
-      'at a turn end from 400k, your floor, though compacting can first be worthwhile from 318k, and in an idle session from 250k, your idle floor.',
-    )
-  },
-)
-
-test(
-  'a floor the user set below where compacting can first be worthwhile changes nothing',
-  { options: { floor: 135_000 } },
-  async ($, on) => {
-    const { begin, forks, turn, type } = engine(on, { verdict: KEEP, tokens: 350_000 })
-    await begin($)
-
-    // Where the question's threshold is above 0, as it would ask with no floor.
-    await turn($, 't1')
-    expect(forks.length).toBe(1)
-    const { text } = await type($, 'sparkjoy')
-    expect(text).toContain(
-      'at a turn end from 318k, where compacting can first be worthwhile, so your floor of 135k changes nothing,',
-    )
-  },
-)
 
 test('the report’s measure of the context after a compaction counts anywhere below the window', async ($, on) => {
   // With this K the question's threshold is 0 until about 522k.
@@ -1989,57 +1926,35 @@ test('/sparkjoy on sets the mode on', { options: { mode: 'off' } }, async ($, on
   expect(text).toBe('On from the next turn end.')
 })
 
-// Where `/sparkjoy` says sparkjoy asks from with the author's figures and no
-// floors set.
+// Where `/sparkjoy` says sparkjoy asks from with the author's figures.
 const STARTS =
   'at a turn end from 318k, where compacting can first be worthwhile, and in an idle session from 175k, where compacting can first be worthwhile, as sparkjoy estimates it'
 
-test(
-  '/sparkjoy says where each question starts and why',
-  { options: { floor: 400_000 } },
-  async ($, on) => {
-    const { begin, type, save } = engine(on, {
-      saved: JSON.stringify({ IDLE_FLOOR: 150_000 }),
-    })
-    await begin($)
+test('/sparkjoy says where each question starts and why', async ($, on) => {
+  const { begin, type, save } = engine(on, {
+    saved: JSON.stringify({ IDLE_FLOOR: 150_000 }),
+  })
+  await begin($)
 
-    const { text } = await type($, 'sparkjoy')
-    save(undefined)
-    const authors = await type($, 'sparkjoy')
+  const { text } = await type($, 'sparkjoy')
+  save(undefined)
+  const authors = await type($, 'sparkjoy')
 
-    expect(text).toBe(
-      'On. It asks whether to compact at a turn end from 400k, your floor, though compacting can first be worthwhile from 318k, and in an idle session from 150k, where compacting can first be worthwhile in your sessions, as the report estimates it.\n' +
-        'This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.\n' +
-        'sparkjoy has asked nothing in this session yet.\n' +
-        'Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 150k, once the session sits idle after a turn.\n' +
-        'Its question carries no instructions of yours.\n' +
-        '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.',
-    )
-    expect(authors.text).toContain(
-      'in an idle session from 175k, where compacting can first be worthwhile, as sparkjoy estimates it.',
-    )
-  },
-)
-
-test(
-  '/sparkjoy says an idle floor out of range gives way to sparkjoy’s estimate',
-  { options: { idle_floor: 2_000_000 } },
-  async ($, on) => {
-    const { begin, type } = engine(on)
-    await begin($)
-
-    const { text } = await type($, 'sparkjoy')
-
-    expect(text?.split('\n')[0]).toBe(
-      'On. It asks whether to compact at a turn end from 318k, where compacting can first be worthwhile, and in an idle session from 175k, where compacting can first be worthwhile, as sparkjoy estimates it; your idle floor of 2000k is out of range.',
-    )
-  },
-)
+  expect(text).toBe(
+    'On. It asks whether to compact at a turn end from 318k, where compacting can first be worthwhile, and in an idle session from 150k, where compacting can first be worthwhile in your sessions, as the report estimates it.\n' +
+      'This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.\n' +
+      'sparkjoy has asked nothing in this session yet.\n' +
+      'Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 150k, once the session sits idle after a turn.\n' +
+      'Its question carries no instructions of yours.\n' +
+      '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the lean and instructions.',
+  )
+  expect(authors.text).toContain(`${STARTS}.`)
+})
 
 for (const [lean, share] of [
-  [1, '50%'],
-  [0.5, '71%'],
-  [-1, '200%'],
+  [2, '50%'],
+  [1, '71%'],
+  [-2, '200%'],
 ] as const) {
   test(
     `/sparkjoy states a lean of ${lean} as the share of its cost a compaction counts at`,
@@ -2097,7 +2012,7 @@ test(
         'This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.\n' +
         'sparkjoy has asked nothing in this session yet.\n' +
         'Its question carries your instructions: "Keep the context while a pull request awaits review, and…"\n' +
-        '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.',
+        '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the lean and instructions.',
     )
   },
 )
@@ -2185,6 +2100,7 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
     expect(drawn).toContain(
       'idle sessions from 175k (where compacting can first be worthwhile, as sparkjoy estimates it)',
     )
+    expect(drawn).toContain('/config sets the lean and instructions')
     await ui.unmount()
   }
   // A row whose answer an earlier process gave shows the answer's text.

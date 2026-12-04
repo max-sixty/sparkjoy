@@ -756,7 +756,7 @@ describe('pi/extension', () => {
     }
   })
 
-  test('/sparkjoy command persists mode, floor, lean, and instructions', async () => {
+  test('/sparkjoy command persists mode, lean, and instructions', async () => {
     const ctx = await setupPi({ replies: [] })
     try {
       const cmd = ctx.session.extensionRunner?.getCommand('sparkjoy')
@@ -774,9 +774,6 @@ describe('pi/extension', () => {
       } as never
 
       await cmd!.handler('classify', fakeCmdCtx)
-      await cmd!.handler('floor 300000', fakeCmdCtx)
-      await cmd!.handler('idle-floor 150000', fakeCmdCtx)
-      await cmd!.handler('idle-floor clear', fakeCmdCtx)
       await cmd!.handler('lean 1', fakeCmdCtx)
       await cmd!.handler('lean', fakeCmdCtx) // bare `/sparkjoy lean` must not reset to 0
       await cmd!.handler('instructions Keep while PR is open', fakeCmdCtx)
@@ -784,7 +781,6 @@ describe('pi/extension', () => {
       const saved = JSON.parse(readFileSync(join(ctx.dataDir, 'settings.json'), 'utf8'))
       expect(saved).toEqual({
         mode: 'classify',
-        floor: 300000,
         lean: 1,
         instructions: 'Keep while PR is open',
       })

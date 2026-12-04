@@ -92,7 +92,7 @@ Or try it for one session:
 pi -e git:github.com/max-sixty/sparkjoy
 ```
 
-Use `/sparkjoy` inside Pi to view or change settings (`on`, `classify`, `off`, `floor`, `idle-floor`, `lean`, `instructions`). Settings and logs are stored in `~/.pi/agent/sparkjoy/`.
+Use `/sparkjoy` inside Pi to view or change settings (`on`, `classify`, `off`, `lean`, `instructions`). Settings and logs are stored in `~/.pi/agent/sparkjoy/`.
 
 #### Pi Durable (`@earendil-works/pi-durable`)
 
@@ -441,13 +441,11 @@ about 20 output tokens per check.
 /sparkjoy            show the settings, the session's context against them, and the latest verdict
 ```
 
-| Setting        | Default                                   | What it controls                                                                                                                                                                            |
-| -------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mode`         | `on`                                      | `on`, `classify`, or `off`, matching the commands above                                                                                                                                     |
-| `floor`        | none                                      | Context (in tokens) below which sparkjoy doesn't check at a turn end. Without one, it checks wherever compacting can be worthwhile, from about 320k                                         |
-| `idle_floor`   | sparkjoy's estimate, fitted by the report | Context (in tokens) from which sparkjoy checks an idle session. Without one, it checks from where it estimates compacting can first be worthwhile, about 175k                               |
-| `lean`         | `0`                                       | Divides the compaction cost behind the turn-end prompt's threshold by 2^lean (so `1` halves it and `-1` doubles it), from -20 to 20, which also moves where it starts checking at turn ends |
-| `instructions` | none                                      | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                                                                          |
+| Setting        | Default | What it controls                                                                                                                                                          |
+| -------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`         | `on`    | `on`, `classify`, or `off`, matching the commands above                                                                                                                   |
+| `lean`         | `0`     | Compacts at more turn ends and starts checking earlier when positive, the opposite when negative, from -20 to 20; `/sparkjoy report` shows what each lean would have done |
+| `instructions` | none    | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                                                        |
 
 These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 
@@ -457,8 +455,6 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
     "sparkjoy@sparkjoy": {
       "options": {
         "mode": "classify",
-        "floor": 400000,
-        "idle_floor": 200000,
         "lean": 1,
         "instructions": "Keep the context while a pull request awaits review."
       }
@@ -478,8 +474,7 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   which still hold about 139k tokens after a compaction, much of it from my
   instructions and skills. If your sessions hold less after a compaction,
   compacting can be worthwhile earlier. Run `/sparkjoy report` to fit the
-  figures to your own usage, or set an `idle_floor` or a positive `lean` in
-  [Settings](#settings).
+  figures to your own usage, or set a positive `lean` in [Settings](#settings).
 - sparkjoy holds off Claude Code's idle compaction[^idle] in a session it checks
   when idle itself, so the model decides before the cache lapses. On accounts
   where Claude Code compacts a 1M session from 367k, sparkjoy also holds off its
@@ -1288,8 +1283,8 @@ material. Counting reloads twice makes T(x) slightly low: K includes E, the 11k
 tokens of files re-read right after a compaction, which s can count again.
 
 T(x) takes the parameters of my sessions, or those `/sparkjoy report` fits to
-yours. The `lean` setting counts each compaction at 2^−lean of its cost, which
-raises T(x) for a positive lean and lowers it for a negative one.
+yours. The `lean` setting counts each compaction at 2^(−lean/2) of its cost,
+which raises T(x) for a positive lean and lowers it for a negative one.
 
 ## A replay of my sessions
 
@@ -1335,9 +1330,9 @@ to them (150k):
 
 Compacting idle sessions captures much of the savings of a lower turn-end
 threshold: asking idle sessions from 150k, sparkjoy could start asking at turn
-ends anywhere from 318k to 550k, as a `floor` setting would have it, and land
-within 1 percentage point of the most efficient pair. All savings above include
-the cost of checking at every turn end and idle session where sparkjoy asks.
+ends anywhere from 318k to 550k and land within 1 percentage point of the most
+efficient pair. All savings above include the cost of checking at every turn end
+and idle session where sparkjoy asks.
 
 On the 5-minute cache, where the cache lapses after half of all turn ends,
 compacting at turn ends from 277k, where sparkjoy starts asking on that cache,
@@ -1388,12 +1383,10 @@ Prices are for the 1-hour cache. Figures in all other sections use Opus 5.5.
 its Thresholds section reports where sparkjoy would start asking with your
 figures: at turn ends where T(x) rises above 0, and in idle sessions where
 asking costs your sessions least. From then on, sparkjoy asks from there and
-plugs your measured parameters into its prompt calculations instead of mine. An
-`idle_floor` you set wins over the fitted idle start, and a `floor` only holds
-turn-end questions later. Neither question comes below K, where a compaction
-would leave the context larger than it found it, so an idle start below K
-rises to K. Fitting requires some compactions in those sessions to measure K
-and N.
+plugs your measured parameters into its prompt calculations instead of mine.
+Neither question comes below K, where a compaction would leave the context
+larger than it found it, so an idle start below K rises to K. Fitting requires
+some compactions in those sessions to measure K and N.
 
 ## Questions about the model
 

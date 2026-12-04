@@ -21,9 +21,7 @@ tokens a request adds, fitted to the same sessions, to `figures.json` in
 sparkjoy's data folder, where it also reads sparkjoy's log. Those figures also
 set where sparkjoy starts asking at a turn end: where the threshold rises above
 0, where compacting can first be worthwhile. From the next turn end, the plugin
-uses them in place of its defaults. An `idle_floor` the user set in sparkjoy's
-settings wins over the fitted idle start, and a `floor` only holds turn-end
-questions later.
+uses them in place of its defaults.
 
 It covers the last 14 days. When the user names another window, pass it as
 `--since` and `--until`, each an ISO date or time, read as local time unless it
@@ -60,6 +58,10 @@ have saved; or why it had nothing to do. The page then shows:
   its default figures (about 320k and 175k) and never compacting, with what
   each costs and what each saves per unit of work against never compacting, at
   the cost model's base case for how much past context is worth to the work.
+- **Lean**: at each lean from -2 to 2 and at the one last used, where sparkjoy
+  starts asking at a turn end and how many of the turn-end verdicts that
+  recorded Claude's share of the context would have compacted, recounted by
+  the rule the question states.
 - **Fitted figures**: where it asks idle sessions from and the figures it
   saved. A window without
   compactions has nothing to fit them to, and the plugin keeps the ones it
