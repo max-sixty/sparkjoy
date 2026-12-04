@@ -258,8 +258,7 @@ def pairs_of_floors(S, p, c, ttl, cost, effectiveness):
     compacting only idle sessions, against the full window; and the idle floor `fit.idle_floor`
     fits by cost alone, as the report does, with turn ends asked from where sparkjoy starts asking
     at them. sparkjoy asks at a turn end only where the share threshold is above 0, from `start`,
-    so a turn-end floor a user sets below `start` changes nothing, and each floor here is held at
-    `start` or above."""
+    so each turn-end floor here is held at `start` or above."""
     ib = list(CHART_BETAS).index(BASE)
     start = fit.asks_from(p, c)
     at = lambda t: max(t, start)
