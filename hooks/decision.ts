@@ -77,12 +77,12 @@ export const AUTHOR = {
   // idle question, the share where the next request came after the cache the
   // question renewed had lapsed, so that keeping the context cost a cache
   // write (LAPSED, ℓ in docs/cost-model.md, "Idle sessions"), and the share
-  // where none came, so that a compaction would have gone unused (ENDED): 113
-  // and 13 of 199 in my sessions of 18-22 Nov 2026 on the one-hour cache. On
+  // where none came, so that a compaction would have gone unused (ENDED): 112
+  // and 13 of 198 in my sessions of 18-22 Nov 2026 on the one-hour cache. On
   // the five-minute cache, 76% and 2%. In the others the next request came
   // while the cache held.
-  LAPSED: 0.5678,
-  ENDED: 0.0653,
+  LAPSED: 0.5657,
+  ENDED: 0.0657,
 }
 
 export type Figures = typeof AUTHOR
@@ -596,9 +596,11 @@ const STEP = 1_000
 // The least whole number from `start` short of `stop` at which `holds`, for a
 // `holds` that is false below some number and true from it: the first of every
 // STEP from `start`, and `stop` - 1, at which it holds, then a bisection within
-// the step below; undefined where it holds at none. `least` in model/fit.py searches the same
+// the step below; undefined where it holds at none, or where `start` is past
+// `stop`. `least` in model/fit.py searches the same
 // way.
 function least(holds: (x: number) => boolean, start: number, stop: number) {
+  if (start >= stop) return undefined
   const points = []
   for (let x = start; x < stop; x += STEP) points.push(x)
   let lo = start

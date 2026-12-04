@@ -496,8 +496,9 @@ async function afterTurn(
     const { context } = await $.session.usage()
     const tokens = context.tokens
     const { figures } = await fitted($)
-    const idleFrom = idleStart(figures, settings.lean, context.window)
     const end = await windowEnd($, settings).catch(() => undefined)
+    // No later compaction comes past where the conversation compacts on its own.
+    const idleFrom = idleStart(figures, settings.lean, end?.at ?? context.window)
     const facts = {
       event: 'turn.complete',
       turn_id: turn.turnId,
@@ -1010,7 +1011,7 @@ async function status($: EngineInterface, settings: Settings, watch: Watch) {
   return {
     settings,
     asksFrom: firstAsked(() => figures, settings.lean, Math.max(window, WINDOW)),
-    idleFrom: idleStart(figures, settings.lean, Math.max(window, WINDOW)),
+    idleFrom: idleStart(figures, settings.lean, at ?? Math.max(window, WINDOW)),
     figures,
     fitted: fit,
     fitAgoMs: savedAt === undefined ? undefined : now - savedAt,

@@ -1186,8 +1186,10 @@ def leaned(lean):
 def least(holds, start, stop):
     """The least whole number from `start` short of `stop` at which `holds`, for a `holds` that is
     false below some number and true from it: the first of every 1,000 from `start`, and `stop` - 1,
-    at which it holds, then a bisection within the step below; inf where it holds at none. `least`
-    in hooks/decision.ts searches the same way."""
+    at which it holds, then a bisection within the step below; inf where it holds at none, or where
+    `start` is past `stop`. `least` in hooks/decision.ts searches the same way."""
+    if start >= stop:
+        return np.inf
     lo = start
     for x in [*range(start, stop, 1_000), stop - 1]:
         if holds(x):
@@ -1318,7 +1320,8 @@ def idle_returns(S, ttl, floor):
     within = after = never = 0
     now = time.time()
     for s in S:
-        for j in np.flatnonzero(s.end & (s.size + s.out >= floor)):
+        # sparkjoy sets the idle question's timer only after a turn that wrote to the cache.
+        for j in np.flatnonzero(s.end & (s.size + s.out >= floor) & (s.write > 0)):
             if j < len(s.size) - 1:
                 idle, back = s.idle[j + 1], s.t[j + 1] - s.done[j]
             elif s.resumed is None:

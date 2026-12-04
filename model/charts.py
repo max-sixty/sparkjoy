@@ -640,7 +640,7 @@ def idle(out, p, c):
     }
     start = {
         b: fit.least(
-            lambda v, b=b: fit.idle_compacts(p, c, v, b), int(np.ceil(p.K)), fit.AUTO
+            lambda v, b=b: fit.idle_compacts(p, c, v, b), int(np.ceil(p.K)), fit.WINDOW
         )
         for b in IDLE_BETAS
     }

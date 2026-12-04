@@ -720,7 +720,11 @@ export function createSparkjoyDurableExtension(
             stillCurrent &&
             !result.compacted &&
             tokens >=
-              (idleStart(figures, settings.lean, resolved.window) ?? Infinity) &&
+              (idleStart(
+                figures,
+                settings.lean,
+                resolved.compactsAt ?? resolved.window,
+              ) ?? Infinity) &&
             wait !== undefined
           ) {
             const due = runtime.now() + wait

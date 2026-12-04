@@ -551,7 +551,8 @@ export function createSparkjoyExtension(
       if (
         !compacted &&
         isCurrent() &&
-        tokens >= (idleStart(figures, settings.lean, window) ?? Infinity) &&
+        tokens >=
+          (idleStart(figures, settings.lean, compactsAt ?? window) ?? Infinity) &&
         wait !== undefined
       ) {
         const due = now() + wait
@@ -586,7 +587,7 @@ export function createSparkjoyExtension(
     const formatStatus = (ctx: ExtensionContext) => {
       const last = lastAssistantMessage(ctx)
       const model = resolvePhysicalModel(ctx, last)
-      const { window } = resolveFor(model)
+      const { window, compactsAt } = resolveFor(model)
       const priced = (tokens: number | undefined) =>
         resolveFor(
           model,
@@ -599,7 +600,11 @@ export function createSparkjoyExtension(
           settings,
           {
             asksFrom,
-            idleFrom: idleStart(priced(tokens ?? undefined), settings.lean, window),
+            idleFrom: idleStart(
+              priced(tokens ?? undefined),
+              settings.lean,
+              compactsAt ?? window,
+            ),
           },
           [],
           true,
