@@ -1219,11 +1219,12 @@ def test_the_report_finds_an_idle_question_at_its_own_turns_wait(tmp_path):
     ]
 
 
-def test_the_replay_charges_no_idle_compaction_due_after_the_window(tmp_path):
-    """Both sessions end on a turn from the idle start, and their users never return. The replay
-    that compacts idle sessions charges the first, whose turn ended two hours before the window's
-    end, for the compaction after its question, and not the second, whose turn ended ten minutes
-    before it."""
+def test_the_replay_charges_no_compaction_due_after_the_window(tmp_path):
+    """Each session ends on a turn of 180k, and its user never returns. A replay that compacts at
+    turn ends from 170k, or in idle sessions from 150k, charges what compacting after that turn
+    costs where it would come in the window. It would come in the first, whose turn ended two hours
+    before the window's end. In the second, whose turn ended ten minutes before it, only a turn end's
+    would. In the third, whose last reply finished after the window's end, neither would."""
     for session, start in (("early", "21:59"), ("late", "23:49")):
         transcript(
             tmp_path,
@@ -1235,8 +1236,23 @@ def test_the_replay_charges_no_idle_compaction_due_after_the_window(tmp_path):
             ],
             session=session,
         )
-    costs = (
-        "(lambda p, c: [fit.replay(s, p, c, float('inf'), 3600, idle=150_000)[0]"
-        " > fit.replay(s, p, c, float('inf'), 3600)[0] for s in S])(*fit.defaults())"
+    streamed = request("23:59:50Z", 10_000, 170_000)
+    transcript(
+        tmp_path,
+        [
+            prompt("20:00:00Z", "start"),
+            request("20:00:10Z", 0, 10_000),
+            prompt("23:59:00Z", "go on"),
+            streamed,
+            dated({**streamed, "timestamp": DAY + "00:00:05Z"}, "2026-11-03"),
+        ],
+        session="streamed",
     )
-    assert loaded(tmp_path, costs) == [True, False]
+    costs = """(lambda p, c, never: [
+        [
+            fit.replay(s, p, c, never, 3600, idle=150_000)[0] > fit.replay(s, p, c, never, 3600)[0],
+            fit.replay(s, p, c, 170_000, 3600)[0] > fit.replay(s, p, c, never, 3600)[0],
+        ]
+        for s in S
+    ])(*fit.defaults(), float("inf"))"""
+    assert loaded(tmp_path, costs) == [[True, True], [False, True], [False, False]]
