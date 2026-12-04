@@ -51,7 +51,7 @@ console.log(JSON.stringify({{
 
 # The same costs from fit.terms, the model's constants, at each point whether compacting now costs no
 # more per unit of work than the cheapest later compaction at each whole percentage the work ahead
-# needs (fit.pays), and where sparkjoy starts asking at a turn end (fit.asks_from).
+# needs (fit.is_cheapest), and where sparkjoy starts asking at a turn end (fit.asks_from).
 PY = """
 import json, sys
 sys.path.insert(0, "model")
@@ -65,15 +65,15 @@ p = fit.Params(K=f["K"], E=0, P=f["P"], N=f["SUMMARY"], rereads=0, g=f["G"], out
                compactions=0, duration=0)
 c = fit.Prices(input=f["INPUT"], output=f["OUTPUT"], write=f["WRITE"], read=2e-7)
 _, c0, F0 = fit.terms(p, c)
-pays = [
-    [fit.pays(p, c, x, s, lean, window) for s in np.arange(0, 0.99, 0.01)]
+cheapest = [
+    [fit.is_cheapest(p, c, x, s, lean, window) for s in np.arange(0, 0.99, 0.01)]
     for x, lean, window in d["points"]
 ]
 print(json.dumps({
     "c0": c0,
     "F0": F0,
     "model": {"beta": fit.BASE, "fade": fit.FADE, "mean_share": fit.MEAN_SHARE},
-    "pays": pays,
+    "cheapest": cheapest,
     "asks_from": fit.asks_from(p, c),
     "turn_start": fit.default_start(),
     "floor": fit.FLOOR,
@@ -108,14 +108,14 @@ def test_the_threshold_restates_the_cost_model():
     assert abs(ts["terms"]["c0"] - py["c0"]) < 1e-6 * py["c0"]
     assert abs(ts["terms"]["F0"] - py["F0"]) < 1e-6 * py["F0"]
     assert py["model"] == ts["model"]
-    # Compacting now pays at every share below each point's threshold and at none above it, leaving
+    # Compacting now is cheapest at every share below each point's threshold and at none above it, leaving
     # out the shares within half a point of it, where the cycle's coarser grid can't tell.
     for (x, lean, _), threshold, row in zip(
-        POINTS, ts["thresholds"], py["pays"], strict=True
+        POINTS, ts["thresholds"], py["cheapest"], strict=True
     ):
-        for i, pays in enumerate(row):
+        for i, cheapest in enumerate(row):
             if abs(i - threshold) >= 0.5:
-                assert pays == (i < threshold), (x, lean, i, threshold)
+                assert cheapest == (i < threshold), (x, lean, i, threshold)
 
 
 def test_sparkjoy_starts_asking_at_a_turn_end_where_the_cost_model_says():

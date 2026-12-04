@@ -27,7 +27,7 @@ export const WORDS = ['on', 'classify', 'off', 'report', 'bug'] as const
 
 // How to change the settings, the last line of the text.
 export const HOW =
-  '/sparkjoy on compacts when the model says to, /sparkjoy classify only shows its verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.'
+  '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.'
 
 // The status's lines of text, quoting the user's instructions whole where
 // `isWhole`, as formatStatusLines says.
@@ -149,11 +149,11 @@ type Zone = keyof typeof ZONES
 const MUTED = 'inactive'
 
 const LOOKS = {
-  on: { mark: '●', color: 'success', does: 'compacts when the model says to' },
+  on: { mark: '●', color: 'success', does: 'lets Claude decide when to compact' },
   classify: {
     mark: '◐',
     color: 'suggestion',
-    does: 'shows the model’s verdicts and compacts nothing',
+    does: 'shows Claude’s verdicts and compacts nothing',
   },
   off: { mark: '○', color: MUTED, does: 'asks nothing and compacts nothing' },
 } as const
@@ -266,7 +266,7 @@ export function drawStatus(
         <Text dimColor>
           no turn-end question:{' '}
           {asksFrom === undefined
-            ? 'compacting never pays'
+            ? 'the cost model says to keep the context at every size'
             : 'Claude Code compacts first'}
         </Text>
       ) : (
@@ -293,7 +293,7 @@ export function drawStatus(
   const floor = (name: 'FLOOR' | 'IDLE_FLOOR', set: number | undefined) => {
     const starts =
       name === 'FLOOR' && asksFrom !== undefined && asksFrom > floors.FLOOR
-        ? `; below ${thousands(asksFrom)} compacting can't pay, so it asks from there`
+        ? `; below ${thousands(asksFrom)} the cost model says to keep the context however little of it the work ahead needs, so sparkjoy asks from ${thousands(asksFrom)}`
         : ''
     return (
       <Text>

@@ -568,8 +568,8 @@ def payback(out, p, c):
 def lapse(out, p, c, parts):
     """What a compaction costs after the prompt cache lapses, as in a session left idle past the cache's
     lifetime, by part, in the form of inputs' compaction panel. The compaction request first writes all of
-    the context but the shared prefix P to the cache, so on top of F(x)'s parts it pays the part a request
-    pays after a lapse, the cache write of the context, (w - 1)(x - P) reads. Returns, at each size it
+    the context but the shared prefix P to the cache, so on top of F(x)'s parts it costs what a lapse adds
+    to any request, the cache write of the context, (w - 1)(x - P) reads. Returns, at each size it
     marks, the compaction's cost while the cache holds the context and after it lapses, and how many
     tokens may follow the first part of a context that is dropped in place of compacting it, such as old
     tool results, before the next request's cache write of them costs as much as the compaction."""
@@ -752,7 +752,8 @@ def cost_curve(out, p, c):
     each β's cost per unit (fit.steady), and each line is named by its β alone, since the axes give the
     points' values. Returns, relative to the full window, the cost's lowest point, and for each β
     the effectiveness at K, the threshold from which the cost line is below the effectiveness line, and
-    the lowest cost per unit, where a threshold short of fit.AUTO pays."""
+    the lowest cost per unit, or None where no threshold short of fit.AUTO costs less per unit than
+    compacting at fit.AUTO."""
     betas = (0, fit.BASE / 2, fit.BASE, fit.BASE * 2)
     X, A = fit.curve(p, c, 0)
     cost = A / A[-1]
@@ -828,7 +829,7 @@ def cost_curve(out, p, c):
             )
             best = fit.steady(p, c, b)
             if best >= fit.AUTO:
-                # No compaction short of Claude Code's own pays, so the name sits above the line's descent.
+                # No compaction short of Claude Code's own costs less per unit, so the name sits above the line's descent.
                 x = 600_000
                 low.text(
                     x,

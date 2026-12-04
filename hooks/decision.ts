@@ -147,7 +147,7 @@ export const WINDOW = 1_000_000
 // returns to a warm cache.
 //
 // The cache belongs to the account's organization, so once Claude Code signs
-// in to another account the question finds it gone and pays to write the
+// in to another account the question finds it gone and writes the
 // context to it again, as the user's next request would have. All 15 of my
 // idle questions that missed it (21-27 Nov 2026) followed such a switch.
 // Otherwise the API keeps it for the hour: of my requests 5 to 60 minutes
@@ -156,8 +156,8 @@ export const WINDOW = 1_000_000
 export const IDLE_MS = { '1h': 55 * 60_000, '5m': 4 * 60_000 } as const
 
 // A wait that ends later than this after it was due slept with the machine,
-// and the prompt cache lapsed meanwhile, so asking would pay to write the
-// whole context to the cache again. Claude Code's own idle compaction gives up
+// and the prompt cache lapsed meanwhile, so asking would write the whole
+// context to the cache again. Claude Code's own idle compaction gives up
 // at the same point.
 export const LATE_MS = 60_000
 
@@ -450,10 +450,11 @@ export function firstAsked(
 // back (`readBack`). The lean counts each compaction at `leaned(lean)` of its
 // cost.
 //
-// Compacting now pays where J at `tokens` is no more than the lowest J at a
-// later X, found every STEP tokens and then by a ternary search around the
-// lowest. It pays below one share and not above it, which the bisection
-// finds; tests/test_decision.py checks both against model/fit.py's cycle.
+// Compacting now is cheapest where J at `tokens` is no more than the lowest J
+// at a later X, found every STEP tokens and then by a ternary search around
+// the lowest. It is cheapest at every share below some threshold and at none
+// above it, so a bisection finds that threshold; tests/test_decision.py checks
+// both against model/fit.py's cycle.
 export function breakEven(tokens: number, figures: Figures, lean = 0, window = WINDOW) {
   const { K, READ, WRITE, G } = figures
   const { c0, F0 } = terms(figures)
@@ -468,13 +469,14 @@ export function breakEven(tokens: number, figures: Figures, lean = 0, window = W
     return (compaction + held) / effectiveness
   }
   const at = (s: number) => (X: number) => J(X, readBack(s, x, X, K))
-  // Compacting now pays, to within rounding, at the share s.
-  const pays = (s: number) => at(s)(x) <= lowest(at(s), x + 1, window) * (1 + 1e-12)
-  if (!pays(0)) return 0
+  // Whether compacting now is cheapest, to within rounding, at the share s.
+  const isCheapest = (s: number) =>
+    at(s)(x) <= lowest(at(s), x + 1, window) * (1 + 1e-12)
+  if (!isCheapest(0)) return 0
   let [lo, hi] = [0, 1]
   for (let i = 0; i < 30; i++) {
     const mid = (lo + hi) / 2
-    if (pays(mid)) lo = mid
+    if (isCheapest(mid)) lo = mid
     else hi = mid
   }
   return 100 * lo
@@ -545,7 +547,7 @@ export function leaned(lean: number) {
 // more than a cache write, a free uncached input token, a context that doesn't
 // grow, or a negative count of a request's output or uncached input tokens.
 // The user's floor at a turn end must also lie above the context after a
-// compaction, where a compaction can pay for itself.
+// compaction, since only above it does a compaction shrink the context.
 export function resolveFigures(
   saved: Record<string, unknown> | undefined,
   settings: Settings,
@@ -719,9 +721,9 @@ export function formatStatusLines(
   const turnFloor = floor('FLOOR', settings.floor)
   const turn =
     asksFrom === undefined
-      ? `at no turn end, as no answer could have it compact at any size past its floor of ${turnFloor},`
+      ? `at no turn end, since its cost model says to keep the context at every size past its floor of ${turnFloor},`
       : asksFrom > figures.FLOOR
-        ? `at a turn end from ${thousands(asksFrom)}, where an answer could first have it compact, past its floor of ${turnFloor},`
+        ? `at a turn end from ${thousands(asksFrom)} rather than its floor of ${turnFloor}, since below ${thousands(asksFrom)} its cost model says to keep the context however little of it the work ahead needs,`
         : `at a turn end from ${turnFloor}`
   const floors = `${turn} and in an idle session from ${floor('IDLE_FLOOR', settings.idleFloor)}`
   const { mode, lean, instructions } = settings
