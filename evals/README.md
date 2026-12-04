@@ -272,18 +272,28 @@ turn-end cases sparkjoy asks at, for $161 in all:
 | sharp-loss-first    | a field before β for how much less a request gets done after compacting, in % | 34/50          | 0.38                    | 0.55                 | 0                 | 0                 |
 | sharp-kinds         | a field before β naming which of four kinds of work comes next                | 37/50          | 0.30                    | 0.50                 | 0                 | 0                 |
 
-At the finished pieces of work every variant gave about 0.3, `sharp-ends`
+At the finished pieces of work most variants gave 0.3 to 0.4, `sharp-ends`
 included, though it says 0 to 0.1 there, and so did runs whose reasons said a
 summary carries what comes next. At 735k, a β of 0.3 says each request after
-compacting gets 39% less done. Only `sharp-ends` raised the top: to 1.5 and 2
-at the two made-up cases and at sparkjoy-replay-gap-analysis, from the numbers
-it states. The losses `sharp-loss-first` asked for ran from 10% to 45%, alike
-at compact and keep cases. `sharp-kinds` put 15 of the 24 runs at keep cases in the kind that goes
-on from what files, git or a page hold, and its β rose with the kind, a median
-0.18 for finished work, 0.35 for that kind, 0.8 for work that draws on the
-conversation's detail and 1.2 where a summary risks a mistake. So the model's β
-ranks the work on a scale of its own, which no wording tried moves, except by
-stating the number to give.
+compacting gets 39% less done. Wording moves the answers together rather than
+apart. `sharp-no-handover` lowered the median at 21 of the 25 cases, from 0.45
+to 0.3 across them, and gave 0.1 at two cases, one of them labelled keep, while
+adding that sentence to an earlier draft (beta-risk against beta-steps) raised
+it at 21 of 25. Only `sharp-ends` raised the top, to 1.5 and 2 at the two
+made-up cases and at sparkjoy-replay-gap-analysis, which every variant keeps,
+from the numbers it states.
+
+The losses `sharp-loss-first` asked for ran from 10% to 35% at compact cases
+and from 10% to 45% at keep cases. The β they imply at each case's size, a
+median 0.15 and 0.23, lies below the β the same runs gave, and below the
+threshold at 19 of the 24 runs at keep cases. `sharp-kinds` put 15 of the 24
+runs at keep cases in the kind that goes on from what files, git or a page
+hold, and its β rose with the kind: a median 0.35 for that kind, 0.8 for work
+that draws on the conversation's detail, and 1.2 where a summary risks a
+mistake. So the model's β ranks the work, and what the question says about risk
+moves every answer by about as much, but no variant tried widened the gap
+between finished work and work that needs the context, except by stating the
+number to give.
 
 ### Cache-expiry cases
 

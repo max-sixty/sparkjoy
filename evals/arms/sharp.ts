@@ -1,8 +1,9 @@
 // Variants of the question in hooks/decision.ts that aim to spread Claude's β
 // toward the values the work ahead calls for, for a round of the evals that
 // compares them with that question. Claude's β at the cases bunches between
-// about 0.2 and 1.5 whatever the work, and its β at a finished piece of work
-// rises with the threshold the question states. Each file beside this one
+// 0.1 and 1.5 whatever the work, and its β at a finished piece of work rises
+// with the threshold the question states. evals/README.md ("How far β
+// spreads") gives the round's results. Each file beside this one
 // named `sharp-*.ts` renders one variant for `evals/run.py --question-from`,
 // which labels its runs with the file's name:
 //
@@ -35,7 +36,7 @@
 //                           kinds the work ahead is, so code could give each
 //                           kind its β
 //
-// Each but the last differs from the question by its one change, made by
+// Each but sharp-combined differs from the question by its one change, made by
 // replacing text in the question as it renders, so a change to that text
 // makes the variant fail rather than ask something else.
 
@@ -126,6 +127,6 @@ function edit(text: string, change: Change, tokens: number) {
 export function sharpen(changes: Change[], tokens: number, idleMinutes?: number) {
   return changes.reduce(
     (text, change) => edit(text, change, tokens),
-    current(tokens, idleMinutes) as string,
+    current(tokens, idleMinutes),
   )
 }
