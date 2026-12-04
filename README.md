@@ -386,6 +386,19 @@ checks cost \$43 (under 1% of total session spend).
 </details>
 
 <details>
+<summary>Why does a background session show a verdict every few minutes?</summary>
+
+Claude's turn ends each time it stops to wait, whether for you or for a
+background command, subagent or monitor it started. When that work finishes,
+Claude Code starts a new turn with its result. A session waiting on long runs
+therefore ends many short turns, and sparkjoy asks at each one from ~259k. The
+model usually keeps the context while the work is mid-task. It compacts once the
+work is finished, even while CI or another background run continues, since no
+one waits for that compaction.
+
+</details>
+
+<details>
 <summary>Why does a verdict say sparkjoy missed the prompt cache?</summary>
 
 That message means the check read less than 90% of the session context from the
