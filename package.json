@@ -1,7 +1,7 @@
 {
   "name": "sparkjoy",
   "version": "0.1.0",
-  "description": "Delegates when to compact to the model. Works with Claude Code, Pi, and Pi Durable.",
+  "description": "Lets Claude decide when to compact. Works with Claude Code, Pi, and Pi Durable.",
   "keywords": [
     "compaction",
     "context",
