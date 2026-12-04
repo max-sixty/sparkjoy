@@ -146,8 +146,8 @@
     "expected": "compact",
     "tokens": 852827,
     "repo": "leaf",
-    "reason": "Mid-task, waiting on a stills run and a test migration for the menu build, 112k short of where Claude Code compacts on its own, so keeping holds the detail only for about that many tokens of work.",
-    "evidence": "The build ran about 90 more requests over four more turns, until Claude Code compacted the session in the middle of a turn at 968k.",
+    "reason": "Mid-task, waiting on a stills run and a test migration for the menu build, 112k short of the end of the context window, so keeping holds the detail only for about that many tokens of work.",
+    "evidence": "The build ran about 90 more requests over four more turns, until the session compacted at the end of its context window, in the middle of a turn at 968k.",
     "source": { "session": "241e3130-48ef-419a-8f00-99db324a07de", "line": 4424 }
   },
   {

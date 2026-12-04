@@ -74,9 +74,9 @@ export interface SparkjoyPiVerdict {
   phase?: 'start' | 'end'
   error?: string
   line?: string
-  // Where Pi compacts on its own, and at a turn end the β below which the
-  // cost model compacts there and the share threshold the question stated;
-  // and the model's whole answer.
+  // Where the session compacts at the end of its context window, and at a turn
+  // end the β below which the cost model compacts there and the share threshold
+  // the question stated; and the model's whole answer.
   compacts_at?: number
   beta_threshold?: number
   share_threshold?: number
@@ -268,9 +268,10 @@ export function createSparkjoyExtension(
     }
 
     // The figures for `model`, priced at turn end `at` where there is one, its
-    // window, and where Pi compacts on its own (`compactsAt`, absent where its
-    // automatic compaction is off), by its compaction settings as Pi resolves
-    // them: the model's override, then the general setting, then Pi's default.
+    // window, and where the session compacts at the end of its context window
+    // (`compactsAt`, absent where its automatic compaction is off), by its
+    // compaction settings as Pi resolves them: the model's override, then the
+    // general setting, then Pi's default.
     const resolveFor = (model: Model<Api> | undefined, at?: TurnEnd) => {
       const compaction = pi.getSettings().compaction
       const key = model ? `${model.provider}/${model.id}` : undefined

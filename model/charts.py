@@ -231,8 +231,8 @@ def cycles(out, p, c):
     share of the compaction that ends its cycle, at each of fit.points, which are also points on the
     average chart's curve. It assumes nothing about effectiveness. The doc draws it under The model, so
     its axes carry the model's symbols and no figures; the shapes come from the fitted values. The column
-    titles say where each column
-    compacts against X*(0), so the peaks carry no labels but the last, where Claude Code compacts."""
+    titles say where each column compacts against X*(0), so the peaks carry no labels but the last, at
+    the end of the context window."""
     h, c0, F0 = fit.terms(p, c)
     R = 600  # requests drawn
     X = fit.points(p, c)
@@ -277,11 +277,12 @@ def cycles(out, p, c):
                 fontweight="bold",
             )
             if x == fit.AUTO:
-                # The session never compacts, so the drop is Claude Code's: named above it, ending at it.
+                # This column never compacts short of the window's end, so the drop is the compaction
+                # at the end of the context window, named by a label above the drop that ends at it.
                 top.text(
                     n + 10,
                     x + 30_000,
-                    "Claude Code compacts",
+                    "end of the context window",
                     fontsize=9,
                     color=t["ink"],
                     va="bottom",
@@ -724,9 +725,7 @@ def average(out, p, c):
     least = cycle(p, c, best)[
         1
     ]  # exactly, as the cycles chart computes it, rather than off the 1k grid
-    default = cycle(p, c, fit.AUTO)[
-        1
-    ]  # the full window, Claude Code compacting near its end
+    default = cycle(p, c, fit.AUTO)[1]  # the full window, compacting at its end
 
     for theme, t in THEMES.items():
         fig, ax = plt.subplots(figsize=(9, 3.4))
@@ -911,7 +910,8 @@ def cost_curve(out, p, c):
             )
             best = fit.steady(p, c, b)
             if best >= fit.AUTO:
-                # No compaction short of Claude Code's own costs less per unit, so the name sits above the line's descent.
+                # No compaction short of the end of the context window costs less per unit, so the
+                # name sits above the line's descent.
                 x = 600_000
                 low.text(
                     x,
@@ -1046,7 +1046,8 @@ def sensitivity(out, p, c, boot):
             )
             if ends is not None:
                 ax.plot(ends, [y, y], color=ink, lw=6, solid_capstyle="butt", zorder=2)
-            # Unclipped, so a dot on the plot's right edge, at Claude Code's own compaction, draws whole.
+            # Unclipped, so a dot on the plot's right edge, at the end of the context window, draws
+            # whole.
             ax.plot(
                 [lo],
                 [y],
@@ -1084,7 +1085,7 @@ def sensitivity(out, p, c, boot):
                 ax.text(
                     right,
                     y - 0.2,
-                    f"{k(right)}, where Claude Code compacts",
+                    f"{k(right)}, the end of the context window",
                     ha="right",
                     va="top",
                     fontsize=9,
@@ -1140,7 +1141,7 @@ def thresholds(out, cost, effectiveness, BT, BX, p, c):
     bs = np.array(fit.CHART_BETAS)
     X = [fit.steady(p, c, b) for b in bs]
     start = min(fit.asks_from(p, c), fit.AUTO)
-    # Never compacting short of Claude Code's own compaction is drawn at it.
+    # Never compacting short of the end of the context window is drawn at it.
     T, BT = (np.minimum(v, fit.AUTO) for v in (fit.best(cost, effectiveness)[0], BT))
     for theme, t in THEMES.items():
         fig, ax = plt.subplots(figsize=(9, 3.6))
@@ -1149,7 +1150,7 @@ def thresholds(out, cost, effectiveness, BT, BX, p, c):
         ax.text(
             bs[0] + 0.01,
             fit.AUTO + 15_000,
-            f"the full window: Claude Code compacts at {tokens(fit.AUTO)}",
+            f"{tokens(fit.AUTO)}, the end of the context window",
             ha="left",
             fontsize=9,
             color=t["muted"],

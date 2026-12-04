@@ -230,9 +230,10 @@ def test_counts_verdicts_and_returns(tmp_path):
         "1 no verdict, 0 dropped, 1 failed; 2 missed the prompt cache, 0 while another session lost "
         "its cache too",
         "Replayed at the list prices of each session's model, these sessions cost $11 as they ran, "
-        "with sparkjoy's compactions, $3.70 of it for its checks. Without them, with Claude Code "
-        "compacting on its own near the full window and, in a session you had open, an idle context "
-        "from 200k, they would have cost $5.95, and $7.51 at its 400K default.",
+        "with sparkjoy's compactions, $3.70 of it for its checks. Without them, they would have "
+        "cost $5.95 with each session compacting at about 965k, the end of the full window, and "
+        "$7.51 at Claude Code's 400K default. In both, Claude Code also compacts an idle context "
+        "from 200k in a session you had open.",
         "With this session's figures, compacting can first be worthwhile from 231k in an idle "
         "session, and from 651k at a turn end, where they raise its question's threshold above 0.",
         "None of sparkjoy's 2 compactions ended a session. Of the 2, the next request came once "
@@ -422,7 +423,8 @@ def test_compares_with_claude_codes_400k_default_beside_the_full_window(tmp_path
         ],
     )
     full, default = re.search(
-        r"they would have cost (\$[\d,.]+), and (\$[\d,.]+) at its 400K default",
+        r"they would have cost (\$[\d,.]+) with each session compacting at about 965k, the end "
+        r"of the full window, and (\$[\d,.]+) at Claude Code's 400K default",
         " ".join(summary),
     ).groups()
     assert full != default
@@ -508,8 +510,9 @@ def compacted_then(*entries):
 
 def test_adds_no_compaction_the_log_lacks_to_the_session_as_it_ran(tmp_path):
     """After its compaction, sparkjoy held Claude Code's off until 967k, so the session ran on past
-    965k, from which Claude Code compacts without sparkjoy, and ended at 976k. The replay as it ran
-    keeps the 966k context to the end, and prices each request at the context the log gives it."""
+    965k, the end of the context window, where it compacts without sparkjoy, and ended at 976k. The
+    replay as it ran keeps the 966k context to the end, and prices each request at the context the
+    log gives it."""
     summary, _ = report(
         tmp_path,
         compacted_then(
@@ -577,8 +580,8 @@ def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path
 
 
 def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
-    """An account on a 200k window: one session Claude Code compacted at 165k, and another the
-    user compacted before it got that far, which shows no window of its own."""
+    """An account on a 200k window: one session compacted at 165k, the end of that window, and
+    another the user compacted before it got that far, which shows no window of its own."""
     transcript(
         tmp_path,
         [
@@ -604,9 +607,9 @@ def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
         ],
     )
     assert summary == [
-        "sparkjoy can't act in these 2 sessions. Claude Code compacted 1 of them on its own before "
-        "200k, as it does in a 200k context window or where auto-compact is set to start earlier, "
-        "and none of them passed 200k. sparkjoy acts only in sessions with a 1M window, from 166k."
+        "sparkjoy can't act in these 2 sessions. 1 of them compacted before 200k, at the end of a "
+        "200k context window or of a smaller auto-compact window, and none of them passed 200k. "
+        "sparkjoy acts only in sessions with a 1M window, from 166k."
     ]
     assert "Thresholds" not in page
 
@@ -947,9 +950,9 @@ def turn_end(
     time, window, threshold, at, context=1_000_000, tokens=400_000, below=None
 ):
     """sparkjoy's record of a turn's end, with Claude Code's auto-compact window, the threshold it
-    compacts at, where the session compacts on its own, the model's context window, the
-    context's size, None where Claude Code hadn't measured it, and the context below which
-    sparkjoy holds Claude Code's compactions off, None where it holds none off."""
+    compacts at, where the session compacts at the end of its context window, the model's context
+    window, the context's size, None where Claude Code hadn't measured it, and the context below
+    which sparkjoy holds Claude Code's compactions off, None where it holds none off."""
     return logged(
         time,
         event="turn.complete",
@@ -966,8 +969,8 @@ def held_off(tmp_path, *later, other=()):
     """The report on a session whose log records sparkjoy holding off Claude Code's compaction at
     367k within a turn, twice, under the 400k window an account set, and its idle compaction
     between turns at 400k, which it leaves out, then the turn's end, where the session compacts
-    on its own at 967k, and the records `later`. sparkjoy hasn't compacted it yet. `other` is
-    the log of another session that ran beside it."""
+    at the end of its context window, 967k, and the records `later`. sparkjoy hasn't compacted it
+    yet. `other` is the log of another session that ran beside it."""
     held = {"event": "session.compact", "trigger": "auto", "held": True}
     log(
         tmp_path,
@@ -1096,15 +1099,16 @@ def test_says_where_claude_code_compacted_without_passing_the_compaction_to_spar
 ):
     summary, page = compacted_by_claude_code(tmp_path, *records)
     assert (
-        "Claude Code compacted once at 367k in one session, where sparkjoy would have held its "
-        "compaction off. That compaction never reached sparkjoy. Claude Code passes no "
-        "compactions to plugins on Team and Enterprise plans and on some machines with managed "
-        "settings. Running /autocompact 1M in a session sets the full 1M window for that "
-        "session's model, so Claude Code compacts its main conversations at 967k, and sparkjoy "
-        "asks at turn ends before then. Subagents on that model then compact at 967k instead of "
-        "367k, so each of their requests can read up to 967k."
+        "One session compacted once at 367k, the end of Claude Code's 400k auto-compact window, "
+        "where sparkjoy would have held the compaction off. That compaction never reached "
+        "sparkjoy. Claude Code passes no compactions to plugins on Team and Enterprise plans and on "
+        "some machines with managed settings. Running /autocompact 1M in a session sets the "
+        "auto-compact window to the full 1M for that session's model, so main conversations on "
+        "that model compact at 967k, the end of the context window, and sparkjoy asks at turn ends "
+        "before then. Subagents on that model then "
+        "compact at 967k instead of 367k, so each of their requests can read up to 967k."
     ) in summary
-    assert "<b>Claude Code compacted once at 367k in one session" in page
+    assert "<b>One session compacted once at 367k" in page
 
 
 @pytest.mark.parametrize(
@@ -1130,7 +1134,8 @@ def test_says_where_claude_code_compacted_without_passing_the_compaction_to_spar
         ([BEFORE, held_below("10:00:40", None, 310_000), AFTER], ()),
         # Claude Code compacts the idle session, which sparkjoy leaves to it where it didn't ask.
         ([BEFORE], [line("10:02:31Z", "Compacted while idle")]),
-        # The user has since run /autocompact 1M, so Claude Code compacts at 967k.
+        # The user has since run /autocompact 1M, so the session compacts at the end of its 1M
+        # context window, 967k.
         (
             [BEFORE, turn_end("10:05:00", 1_000_000, 967_000, 967_000, tokens=40_000)],
             (),
