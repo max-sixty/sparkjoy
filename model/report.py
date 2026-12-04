@@ -300,8 +300,6 @@ def misses(found, verdicts):
         read, total = v.missed
         c = fit.prices(s.model, s.ttl) if s.model in fit.PRICES else None
         usd = c and (total - read) * (c.write - 1) * c.read
-        # The turn end it was asked after: the latest before it whose context it states, as another
-        # turn can end before its answer comes.
         ends = np.flatnonzero(s.end & (s.t < v.t))
         if not len(ends):
             rows.append(Miss(s, v, None, None, None, usd))
@@ -1321,6 +1319,7 @@ details.session { border-bottom: 1px solid var(--rule); }
 .list .num { text-align: right; font-variant-numeric: tabular-nums; }
 .list .strong { font-weight: 600; }
 .list-foot { font-weight: 600; border-top: 1px solid var(--ink); }
+.list-foot[hidden] { display: none; }
 @media (max-width: 600px) { .list { overflow-x: auto; } .list > * { min-width: 520px; } }
 /* On a narrow screen the list keeps the name and the costs with and without sparkjoy. */
 @media (max-width: 920px) {
