@@ -23,7 +23,8 @@
 // window the user set stands, as do subagents' compactions, which the mod
 // can't judge. `/sparkjoy` states where the session will compact on its own
 // (`ownCompaction`), and the log records it at each turn end and with each
-// verdict.
+// verdict. Where Claude Code compacts without passing the compaction to the
+// mod, as on Team and Enterprise plans, the mod says so once (`tellUnheard`).
 //
 // The judge is the session's model over the whole transcript rather than a
 // small model over the last reply: which parts the work ahead still needs
@@ -117,6 +118,12 @@ const IMPOSED: ReadonlySet<ContextWindowSource> = new Set(['clientdata', 'experi
 // seated leaves them stating 967k where Claude Code compacts at 367k.
 const HEARS = 'hears-compactions'
 
+// Set in `$.store` once the mod has told the person that Claude Code compacted
+// the conversation without passing the compaction to the mod (`tellUnheard`),
+// so that it says so once on the machine; `/sparkjoy` and `/sparkjoy report`
+// keep the advice.
+const TOLD = 'told-unheard'
+
 // The floors sparkjoy asks from and the figures the question's threshold takes
 // live in `AUTHOR` (hooks/decision.ts), which says where each comes from.
 // `/sparkjoy report` fits the same figures but FLOOR to the user's own
@@ -142,7 +149,9 @@ const FIGURES = 'figures.json'
 //   off or can't be read, as right after a compaction), the context below
 //   which the mod holds Claude Code's compactions off within a turn, where
 //   Claude Code passes them to it (`holds_below`, null where it holds none off
-//   or can't read where Claude Code compacts), the floors, how many of
+//   or can't read where Claude Code compacts), whether Claude Code compacted
+//   the conversation during it without passing the compaction to the mod
+//   (`unheard_compaction`, `turn.step`), the floors, how many of
 //   Claude Code's compactions the mod held off during it, by trigger
 //   (`holds`), the wait the mod set before its idle question
 //   (`idle_wait_minutes`, null for none), and why it asked nothing (`skipped`,
@@ -262,6 +271,12 @@ type Watch = {
   // The idle question the mod set last: while its count of changes stands,
   // the idle session is the mod's to compact.
   idle?: Idle
+  // The main conversation's latest request, by its turn and how many messages
+  // it carried, cleared when one of Claude Code's compactions reaches the mod.
+  step?: { turnId: string; messages: number }
+  // The latest main-loop turn in which Claude Code compacted the conversation
+  // without passing the compaction to the mod, by its id.
+  unheard?: string
 }
 
 // An idle question: the count of changes and the context's size at the turn
@@ -323,6 +338,22 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // Each request of the main conversation carries the conversation so far, so
+  // within a turn the count of messages it carries only grows, unless a
+  // compaction replaced them with its summary: Claude Code's, as no other can
+  // run within a turn. One that reached the mod clears the request before it
+  // (`session.compact`), so a count that falls between two requests of a turn
+  // shows one that never reached it (HEARS).
+  on('turn.step', async function* ($, e, next) {
+    if (e.agentId === undefined) {
+      const { step } = watch
+      if (step?.turnId === e.turnId && e.messageCount < step.messages)
+        watch.unheard = e.turnId
+      watch.step = { turnId: e.turnId, messages: e.messageCount }
+    }
+    return yield* next(e)
+  })
+
   // Claude Code's own compactions of the main conversation, before a request
   // (`auto`) or ahead of one (`precompute`). While on and asking in a 1M
   // session, the mod holds off, below the limit (`autoCompaction`), those it
@@ -340,6 +371,7 @@ export const register: Register = (on, options) => {
   // these that reaches this hook shows that Claude Code lets the mod hold it off
   // (HEARS). Each compaction that reaches it is logged (LOG), with its outcome.
   on('session.compact', async ($, e, next) => {
+    if (e.agentId === undefined) watch.step = undefined
     if ((e.trigger === 'auto' || e.trigger === 'precompute') && !watch.hears) {
       watch.hears = true
       await $.store.set(HEARS, true)
@@ -391,12 +423,16 @@ export const register: Register = (on, options) => {
     const changes = watch.changes
     // Null where the next turn began before this one's end reached the mod.
     const holds = watch.turn === e.turnId ? watch.holds : null
+    const isUnheard = watch.unheard === e.turnId
     if (e.agentId === undefined && watch.turn === e.turnId) watch.turn = undefined
     const result = await next(e)
     // The judge runs outside the turn, on a timer of its own, so the turn
     // ends without waiting for it.
     if (watch.isInteractive && e.agentId === undefined) {
-      $.clock.after(0, () => void afterTurn($, settings, watch, changes, e, holds))
+      $.clock.after(
+        0,
+        () => void afterTurn($, settings, watch, changes, e, holds, isUnheard),
+      )
     }
     return result
   })
@@ -442,6 +478,7 @@ async function afterTurn(
   changes: number,
   turn: TurnCompleteInput,
   holds: Holds | null,
+  isUnheard: boolean,
 ) {
   // A line about a conversation that has moved on would land inside the turn
   // now running, so it goes to the debug log.
@@ -463,11 +500,13 @@ async function afterTurn(
       window: context.window,
       compacts_at: own?.at ?? null,
       holds_below: own?.holdsBelow ?? null,
+      unheard_compaction: isUnheard,
       floor: figures.FLOOR,
       idle_floor: figures.IDLE_FLOOR,
       holds,
       idle_wait_minutes: null as number | null,
     }
+    if (isUnheard && own !== undefined && isCurrent()) await tellUnheard($, own)
     const skip = (why: string) => void record($, { ...facts, skipped: why })
     if (!watch.isActive) return skip('off')
     if (turn.reason !== 'answer') return skip(turn.reason)
@@ -715,6 +754,25 @@ async function compact(
     await $.store.delete(key)
     await $.state.set(COMPACTING, false)
   }
+}
+
+// Tells the person, once on the machine (TOLD), that Claude Code compacted the
+// conversation within a turn without passing the compaction to the mod, where
+// the mod would hold such compactions off (`holdsBelow`) but has never heard
+// one of Claude Code's (HEARS), and how to let sparkjoy decide. Bare
+// `/sparkjoy` gives the same advice under the same conditions (hooks/status.tsx,
+// `windowNote`).
+async function tellUnheard(
+  $: EngineInterface,
+  { threshold, holdsBelow }: Awaited<ReturnType<typeof ownCompaction>>,
+) {
+  if (holdsBelow === undefined || threshold === undefined) return
+  if ((await $.store.get(HEARS)) === true || (await $.store.get(TOLD)) === true) return
+  await $.store.set(TOLD, true)
+  const [at, below] = [thousands(threshold), thousands(holdsBelow)]
+  $.ui.log(
+    `Claude Code compacted this conversation on its own at ${at}, where sparkjoy would have held the compaction off. On Team and Enterprise plans, and on some machines with managed settings, Claude Code doesn't let sparkjoy hold its compactions off. /autocompact 1M moves Claude Code's compaction to ${below} for this model, so sparkjoy decides at turn ends before then, and subagents on it then compact at ${below} instead of ${at}. This line shows once; /sparkjoy repeats the advice.`,
+  )
 }
 
 // Finishes a compaction announced in a process that ended before it settled,
