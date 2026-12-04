@@ -1321,10 +1321,15 @@ def idle_floor(S, p, c, ttl):
     (`asks_from`, `pairs`). The idle floor is where sparkjoy starts asking in an idle session, and
     the question decides past it, so it is fitted by cost alone, which puts it at the lowest best
     point any β gives: an estimate of where compacting an idle session can first be worthwhile.
-    `/sparkjoy report` fits it to the user's sessions; sparkjoy's IDLE_FLOOR is the one fitted to
-    mine."""
+    It is fitted only over starts from K, as sparkjoy asks from K at the least (`resolveFigures` in
+    hooks/decision.ts), since below K a compaction leaves the context larger; where none of the grid
+    reaches K, it is K. `/sparkjoy report` fits it to the user's sessions; sparkjoy's IDLE_FLOOR is
+    the one fitted to mine."""
     start = asks_from(p, c)
-    cost = {i: v[0] for (_, i), v in pairs(S, p, c, ttl, (start,), betas=()).items()}
+    idles = [i for i in IDLE_FLOORS if i >= p.K] or [round(p.K)]
+    cost = {
+        i: v[0] for (_, i), v in pairs(S, p, c, ttl, (start,), idles, betas=()).items()
+    }
     return min(cost, key=cost.get)
 
 

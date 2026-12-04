@@ -644,7 +644,7 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
         turn, idle = fitted["starts"]
         out.append(
             f"**Asking from {tokens(idle)} in idle sessions** costs least in {these} replay, of the "
-            f"sizes it tried, with turn ends asked from {tokens(turn)}, where {these} figures "
+            f"sizes it tried where compacting can shrink the context, with turn ends asked from {tokens(turn)}, where {these} figures "
             "raise its question's threshold above 0"
             + (
                 f". sparkjoy asks from both from the next turn end. {FLOORS}"
