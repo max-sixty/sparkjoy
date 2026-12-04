@@ -167,7 +167,7 @@ class Verdict:
         None  # tokens of its question's input read from the cache, and in all, when it missed
     )
     turn_end: TurnEnd | None = (
-        None  # from sparkjoy's log, where its question asked for the share
+        None  # from sparkjoy's log, where its question asked for β at a turn end
     )
     beta: float | None = None  # the β its answer gave, where it gave one
 
