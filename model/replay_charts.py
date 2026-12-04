@@ -2,10 +2,11 @@
 quotes from them, which docs.py writes to docs/figures.json's `replay` section.
 
 The replay is docs.py's `windows`: it prices each session as it ran three times from its logged
-requests, at fit.MODEL's list prices: "with" sparkjoy's compactions and Claude Code's where they
-happened and sparkjoy's questions, and without sparkjoy's compactions at Claude Code's full window,
-near fit.AUTO, and at its 400K default, after any request from fit.DEFAULT. Without them, in a
-session someone had open, Claude Code also compacts an idle context from fit.CC_IDLE. The charts:
+requests, at fit.MODEL's list prices: "with" sparkjoy's compactions and the others where they
+happened and sparkjoy's questions, and without sparkjoy's compactions, compacting at the end of the
+full window, near fit.AUTO, and at Claude Code's 400K default, after any request from fit.DEFAULT.
+Without them, in a session someone had open, Claude Code also compacts an idle context from
+fit.CC_IDLE. The charts:
 
   session.svg   the first third of one session's context per request with sparkjoy, against the 400K
                 default above and the full window below, with each compaction marked
@@ -20,9 +21,9 @@ import numpy as np
 from charts import plt
 
 PLUGIN = "sparkjoy"
-# Claude Code's two windows, as docs.py's `windows` and charts.THEMES' colours name them, and how
-# the charts name them, in the session chart's order: the 400K default on top, as what Claude Code
-# does unless told otherwise.
+# The two windows without sparkjoy, as docs.py's `windows` and charts.THEMES' colours name them, and
+# how the charts name them, in the session chart's order: the 400K default on top, as what Claude
+# Code does unless told otherwise.
 BASELINES = (
     ("default", "400K default"),
     ("full_window", "Full 1M window"),
@@ -33,7 +34,7 @@ SHOWN = 1 / 3
 
 def marker(color, t, compacted):
     """A dot in `color`, the colour of the line it sits on: a large one at each compaction, sparkjoy's
-    or Claude Code's, and a small one where sparkjoy asked and the model kept going."""
+    or another, and a small one where sparkjoy asked and the model kept going."""
     if compacted:
         return {"marker": "o", "ms": 8, "mew": 1.5, "mec": t["page"], "mfc": color}
     return {"marker": "o", "ms": 5, "mew": 1, "mec": t["page"], "mfc": color}
@@ -50,8 +51,8 @@ def areas(colors, t, draw):
 def session_chart(traces, checks, made, t, path):
     """The first requests of a session: its context per request with sparkjoy, keyed
     "with", against each of BASELINES, a panel each, with a dot at each question sparkjoy asked, as
-    (request, whether it compacted), and at each request after which Claude Code compacted, `made`
-    by baseline."""
+    (request, whether it compacted), and at each request after which the session compacted without
+    sparkjoy, `made` by baseline."""
     fig, axes = plt.subplots(
         2, 1, figsize=(9, 5.8), sharex=True, gridspec_kw={"hspace": 0.32}
     )
@@ -98,8 +99,8 @@ def session_chart(traces, checks, made, t, path):
         )
         charts.axis_name(ax, "Context (tokens)", t)
     # The line ends sit close together, so a legend names the lines in its first row and the marks
-    # in its second, each beside a swatch; Claude Code's marks take each line's colour, so theirs is
-    # grey. The legend fills column by column, so the two rows interleave.
+    # in its second, each beside a swatch; the marks of compactions without sparkjoy take each
+    # line's colour, so theirs is grey. The legend fills column by column, so the two rows interleave.
     lines = [
         (plt.Line2D([], [], color=t["with"], lw=2), f"with {PLUGIN}"),
         *(
@@ -112,7 +113,7 @@ def session_chart(traces, checks, made, t, path):
         (plt.Line2D([], [], ls="", **marker(t["with"], t, True)), "asked, compacted"),
         (
             plt.Line2D([], [], ls="", **marker(t["muted"], t, True)),
-            "Claude Code compacted",
+            "compacted without sparkjoy",
         ),
     ]
     handles, labels = zip(
@@ -143,7 +144,7 @@ def work_chart(against, t, path):
     """The work the sessions get done against what they cost in agent view, each a share of the full
     window's, from `against`, each arm's {"cost", "work"}, on square axes so that the two shares
     read alike. The full window sits at the corner, and a point above the diagonal through it gets
-    more work per dollar. Each arm's label gives its work per dollar against Claude Code's windows."""
+    more work per dollar. Each arm's label gives its work per dollar against both windows."""
     fig, ax = plt.subplots(figsize=(6.1, 6.1))
     charts.style(ax, t)
     lo, hi = 0.5, 1.0
@@ -293,7 +294,8 @@ def draw(out, S, runs, session, mixed):
     traces = {"with": runs["sparkjoy"][i].trace} | {
         base: runs[base][i].trace for base, _ in BASELINES
     }
-    # The requests after which Claude Code compacted, and those in the middle of a turn.
+    # The requests after which the session compacted without sparkjoy, and those in the middle of
+    # a turn.
     made = {
         base: np.flatnonzero(runs[base][i].compacted > 0) - 1 for base, _ in BASELINES
     }
@@ -355,8 +357,8 @@ def draw(out, S, runs, session, mixed):
                 {"kind": v.kind, "tokens": v.tokens, "idle": v.idle is not None}
                 for v in asked
             ],
-            # Claude Code's own compactions in each replay: their peak, how many, and how many fell
-            # in the middle of a turn; and with sparkjoy, those in the middle of a turn.
+            # The compactions without sparkjoy in each replay: their peak, how many, and how many
+            # fell in the middle of a turn; and with sparkjoy, those in the middle of a turn.
             "claude_code": {
                 base: {
                     "peak": traces[base].max(),

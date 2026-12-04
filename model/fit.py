@@ -41,7 +41,7 @@ DATA = Path(
     os.environ.get("SPARKJOY_DATA") or CONFIG / "plugins" / "data" / "sparkjoy-sparkjoy"
 )
 WINDOW = 1_000_000
-AUTO = 965_000  # where Claude Code compacts a 1M window on its own: the full window
+AUTO = 965_000  # the end of a 1M context window, where a session compacts
 # Where Claude Code's default compacts a 1M-context model since 2.1.334 (1 December 2026), after any
 # request: its sessions then compacted at 366.6k to 372.7k, on a window of about 400K.
 DEFAULT = 367_000
@@ -209,10 +209,10 @@ class Session:
     failed: list  # each request's tool calls whose result was an error, as the result's opening text
     said: list  # what the user typed, as (seconds since the epoch, text, whether it came mid-turn)
     compactions: list  # (seconds since the epoch, its origin (`origin`), tokens before)
-    # Claude Code's own compactions within a turn that sparkjoy held off, as (seconds since the
+    # Claude Code's automatic compactions within a turn that sparkjoy held off, as (seconds since the
     # epoch, the threshold Claude Code compacts at), from sparkjoy's log since it records them.
     held: list
-    # Claude Code's own compactions within a turn that sparkjoy would have held off but never heard
+    # Claude Code's automatic compactions within a turn that sparkjoy would have held off but never heard
     # of, as on Team and Enterprise plans, as (seconds since the epoch, the threshold Claude Code
     # compacts at).
     unheard: list
@@ -619,8 +619,8 @@ def transcript(path, since=None, until=None):
         (t, took, origin(t - took, t, trigger, marks, spans(records)), before)
         for t, took, trigger, before in bounds
     ]
-    # Claude Code's own compactions within a turn, in a session whose log records none of Claude
-    # Code's own compactions reaching sparkjoy (HEARS in hooks/register.ts), where sparkjoy would
+    # Claude Code's automatic compactions within a turn, in a session whose log records none of
+    # them reaching sparkjoy (HEARS in hooks/register.ts), where sparkjoy would
     # hold such compactions off by the turn end it logged last before each, or else first after
     # it. Records from before sparkjoy logged `holds_below` say nothing of it, nor do turn ends that
     # couldn't read Claude Code's threshold.
@@ -1073,14 +1073,14 @@ def curve(p, c, beta, step=1_000, asks=None):
 
 def steady(p, c, beta):
     """The compaction threshold that minimises cost per unit of effectiveness, to 100 tokens, which at β = 0
-    is the closed form's; AUTO means not before Claude Code."""
+    is the closed form's; AUTO means not before the end of the context window."""
     X, J = curve(p, c, beta, step=100)
     return float(X[J.argmin()])
 
 
 def points(p, c):
     """The compaction thresholds the cycles chart draws, which counts cost alone: 175k, the most efficient threshold
-    counting cost alone, rounded, 400k, and Claude Code's own."""
+    counting cost alone, rounded, 400k, and the end of the context window."""
     return (175_000, round(closed_form(p, c), -4), 400_000, AUTO)
 
 
@@ -1256,8 +1256,8 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
     asking at a turn end and in an idle session (None for no idle question), each request's cost
     also counts the `question` sparkjoy asks after it: at a turn end from the first, and once the
     session has sat idle, from the second, unless the turn end compacted. An idle question that keeps the
-    context keeps its cache alive for `ttl` more. Claude Code compacts on its own before sending
-    any request whose context reaches `auto`."""
+    context keeps its cache alive for `ttl` more. The session compacts at the end of its context
+    window, before sending any request whose context reaches `auto`."""
     K, P = p.K, p.P
     threshold = np.broadcast_to(threshold, len(s.size))
     idle = None if idle is None else np.broadcast_to(idle, len(s.size))
@@ -1315,7 +1315,8 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
                 ctx += grew
                 written = ctx - P if cold else grew
             if ctx >= auto:
-                # Claude Code compacts before sending, so after a lapse its summary reads uncached input.
+                # The session compacts before sending, so after a lapse its summary reads uncached
+                # input.
                 cost += (P + c.input * (ctx - P) if cold else ctx) + c.output * p.N
                 compacted[j] += ctx
                 ctx, written = K + grew, K - P + grew
@@ -1366,8 +1367,8 @@ def grid(S, p, c, ttl, betas=CHART_BETAS, **kw):
 
 
 def best(cost, effectiveness, rows=slice(None)):
-    """Per β: the threshold with the least cost per unit of effectiveness (inf for leaving it to Claude Code
-    near AUTO, the full window), and that cost against the full window."""
+    """Per β: the threshold with the least cost per unit of effectiveness (inf for leaving it to the
+    end of the context window, AUTO), and that cost against the full window."""
     J = cost[rows].sum(0)[:, None] / effectiveness[rows].sum(0)
     t = J.argmin(0)
     return np.append(THRESHOLDS, np.inf)[t], J[t, np.arange(J.shape[1])] / J[-1]
@@ -1435,9 +1436,9 @@ def as_logged(s):
 
 
 def claude_code(window):
-    """`replay`'s threshold and `every` for Claude Code compacting on its own at `window`: after any
-    request from it, where it is short of the full window, as its 400K default does, and otherwise near
-    AUTO, where `replay` compacts by default."""
+    """`replay`'s threshold and `every` for a session that compacts at `window`, the end of its
+    window: after any request from it, where it is short of the full window, as Claude Code's 400K
+    default does, and otherwise near AUTO, where `replay` compacts by default."""
     return (window, True) if window < AUTO else (np.inf, False)
 
 
@@ -1459,12 +1460,12 @@ class Run:
 
 def as_run(s, p, opened=None, model=None, windows=(AUTO, DEFAULT)):
     """The session replayed as it ran, with its compactions where the log has them and sparkjoy's
-    questions (`as_logged`), and then without sparkjoy's compactions, with Claude Code compacting on
-    its own at each of `windows` (`claude_code`), at the list prices of its model, or of `model`.
-    Without sparkjoy, on a one-hour cache in a session someone has open, Claude Code also compacts an
-    idle context from CC_IDLE; `opened` says whether the session was open, and by default it is
-    where it ran in the foreground. Returns the questions' cost in dollars, the Run as it ran, its
-    questions included, and a Run for each of `windows`."""
+    questions (`as_logged`), and then without sparkjoy's compactions, compacting at the end of a
+    context window at each of `windows` (`claude_code`), at the list prices of its model, or of
+    `model`. Without sparkjoy, on a one-hour cache in a session someone has open, Claude Code also
+    compacts an idle context from CC_IDLE; `opened` says whether the session was open, and by
+    default it is where it ran in the foreground. Returns the questions' cost in dollars, the Run as
+    it ran, its questions included, and a Run for each of `windows`."""
     model = model or s.model
     priced = model in PRICES
     c = prices(model if priced else "claude-opus-5-5", s.ttl)
@@ -1500,8 +1501,9 @@ MOMENTS = (
 
 def moments(S, p, c, ttl, betas, policies=MOMENTS):
     """For each policy, keyed (turn-end threshold, any-request threshold): the cost summed over the
-    sessions, the compactions made in the middle of a turn, Claude Code's own included, and the
-    effectiveness at each β in `betas`, all also compacting idle sessions from IDLE_FLOOR."""
+    sessions, the compactions made in the middle of a turn, those at the end of the context window
+    included, and the effectiveness at each β in `betas`, all also compacting idle sessions from
+    IDLE_FLOOR."""
     out = {}
     for turn, anywhere in policies:
         cost = mid = 0.0
@@ -1561,8 +1563,9 @@ class Mixed:
     effectiveness: np.ndarray
     requests: np.ndarray
     context: np.ndarray  # the context the requests carried
-    # The policy's and Claude Code's compactions. `replay` marks each at the request after it, so
-    # one after a session's last request is priced in `cost` but not counted.
+    # The policy's compactions and those at the end of the context window. `replay` marks each at
+    # the request after it, so one after a session's last request is priced in `cost` but not
+    # counted.
     compactions: int
 
 
@@ -1659,8 +1662,8 @@ def judging(S, p, c, ttl, draws, start, asks, mix=MIX, every=True, idle=None):
 def most_efficient(J, start, floors):
     """The thresholds with the least `J`, found one threshold at a time from `start`, first every
     50k and then on THRESHOLDS within 40k of the one found. Each threshold runs from its own of
-    `floors`, where sparkjoy starts asking, or is never, leaving the context to Claude Code near
-    AUTO, the full window. `J` should cache, as it sees thresholds again."""
+    `floors`, where sparkjoy starts asking, or is never, leaving the context to the end of the
+    context window, AUTO. `J` should cache, as it sees thresholds again."""
 
     def search(at, options):
         while True:
