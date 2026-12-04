@@ -14,8 +14,8 @@ Whether compacting now costs less than compacting later depends on that share:
 what the work ahead uses of what a compaction drops has to be read back after
 it, and each token read back is written to the cache again. A run asks for it
 with `SHARE`, after the case's request as the fork sends it (`run.body_of`),
-alone, since the plugin's question asks for no share yet, stating the size the
-plugin states.
+alone, without the rest of the plugin's question, stating the size the plugin
+states.
 
 Two kinds of case check the answer:
 

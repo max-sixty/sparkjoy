@@ -66,7 +66,7 @@ MIX_DRAWS = 10  # draws of which turns are of which kind, pooled
 # From below K, where every turn end compacts, to just short of AUTO.
 THRESHOLDS = np.arange(50_000, 960_001, 10_000)
 DRAWS = 200  # bootstrap resamples of sessions
-# Where sparkjoy asks an idle session from unless the report fitted it or the user set it: its
+# Where sparkjoy asks an idle session from unless the report fitted it: its
 # estimate of where compacting an idle session can first be worthwhile (IDLE_FLOOR in
 # hooks/decision.ts, and `idle_floor` below). At a turn end it asks from `asks_from`.
 IDLE_FLOOR = 175_000

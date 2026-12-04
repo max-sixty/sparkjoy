@@ -21,7 +21,7 @@ export const AUTHOR = {
   // In docs/cost-model.md's replay of my sessions of 18-22 Nov 2026 ("Where
   // sparkjoy starts asking"), asking at turn ends from 318k, the idle floor
   // that costs least is 150k; this one, fitted to an earlier set of my
-  // sessions, saves as much at the model's base case for β, 0.2 points short
+  // sessions, saves as much at the model's base case for β, 0.3 points short
   // of the most efficient pair. The report fits it to the user's sessions
   // (`idle_floor` in model/fit.py). Claude Code's own idle compaction acts
   // only from 200k, only on a one-hour cache, and only in a session someone is
@@ -268,7 +268,7 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // a cache write of the context only if the user returns after that lapses too.
 // It tells the model to compact unless the next turns need detail a summary
 // drops. In docs/cost-model.md's replay, work that gains little from a large
-// context compacts an idle session from about 190k, close to IDLE_FLOOR where
+// context compacts an idle session from about 220k, above IDLE_FLOOR where
 // sparkjoy asks, and work that gains a lot keeps its context through the cache
 // write nearly up to the full window ("Idle sessions"). Asked at the 13
 // `-idle` cases in evals/README.md, three runs each, it kept at the three

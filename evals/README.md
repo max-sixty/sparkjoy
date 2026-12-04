@@ -431,8 +431,10 @@ uv run --script model/sparkjoy_assets.py publish
 The question (`SHARE` in `share.py`) asks only for "the percentage of this
 context that might possibly be helpful for the work ahead", stating the size
 the plugin states, and adds that models generally underweigh the chance of
-context being helpful, so to lean toward counting it. The plugin's question
-asks for no share yet, so this one belongs to the eval. A run at a case in
+context being helpful, so to lean toward counting it. The plugin's turn-end
+question asks for the share too (`relevant_share`), beside `mistake_likely`
+and the cost model's threshold, so this one, which asks for the share alone,
+belongs to the eval. A run at a case in
 `cases.json` sends the request rebuilt from its transcript, thinking and all,
 as the live fork sends it; elsewhere it sends the published one.
 
