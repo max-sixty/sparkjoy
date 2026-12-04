@@ -1235,16 +1235,17 @@ def idle_start(p, c, bias=0, window=WINDOW):
     )
 
 
-def idle_beta(p, c, x, top=3):
+def idle_beta(p, c, x, top=3, window=WINDOW):
     """The β below which compacting an idle session with `x` tokens of context costs less than
-    keeping it (`idle_compacts`), to within a thousandth, up to `top`; 0 where it costs more at
-    every β."""
-    if not idle_compacts(p, c, x, 0):
+    keeping it to a later compaction up to `window` (`idle_compacts`), to within a thousandth, up
+    to `top`; 0 where it costs more at every β."""
+    compacts = lambda beta: idle_compacts(p, c, x, beta, window=window)
+    if not compacts(0):
         return 0.0
     lo, hi = 0.0, float(top)
     while hi - lo > 1e-3:
         mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if idle_compacts(p, c, x, mid) else (lo, mid)
+        lo, hi = (mid, hi) if compacts(mid) else (lo, mid)
     return lo
 
 
@@ -1280,9 +1281,9 @@ SETTLED = 24 * 3600
 
 
 def idle_returns(S, ttl, floor):
-    """Of the turn ends that left a context of `floor` or more, the reply included, as sparkjoy
-    measures it, and after which a session sat idle long enough for sparkjoy's idle question
-    (IDLE[ttl]), the shares where the next request came within `ttl` of the question, while the
+    """Of the turn ends at which sparkjoy would set its idle question's timer, whose last request
+    read `floor` or more and whose requests wrote to the cache, and after which a session sat idle
+    long enough for that question (IDLE[ttl]), the shares where the next request came within `ttl` of the question, while the
     cache it renewed still held, after that, and never. The question renews the cache by reading
     it, so keeping the context costs a cache write only in the second share. After a session's
     last turn end in the window, the next request is its first after the window
@@ -1292,8 +1293,11 @@ def idle_returns(S, ttl, floor):
     within = after = never = 0
     now = time.time()
     for s in S:
-        # sparkjoy sets the idle question's timer only after a turn that wrote to the cache.
-        for j in np.flatnonzero(s.end & (s.size + s.out >= floor) & (s.write > 0)):
+        ends = np.flatnonzero(s.end)
+        # Each turn's requests run from the one after the turn end before it.
+        for i, j in zip(ends - np.diff(ends, prepend=-1) + 1, ends, strict=True):
+            if s.size[j] < floor or not s.write[i : j + 1].any():
+                continue
             if j < len(s.size) - 1:
                 idle, back = s.idle[j + 1], s.t[j + 1] - s.done[j]
             elif s.resumed is None:
@@ -1419,17 +1423,20 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
         trace[j], paid[j] = ctx, cost - before
         pending = (every or ended) and ctx + out >= threshold[j]
     # A compaction after the session's last turn still runs its summary, and so does an idle
-    # one, with its question: the policy can't know the session is over, and takes it to have sat idle.
+    # one, with its question: the policy can't know the session is over, and takes it to have sat
+    # idle, unless its next request, past the window, came before the idle question would have.
     after = 0.0
+    idled = s.resumed is None or s.resumed - s.done[-1] > IDLE[ttl]
     if (
         asks is not None
         and asks[1] is not None
         and ended
+        and idled
         and not pending
         and ctx >= asks[1]
     ):
         after += question(ctx, c)
-    if pending or (idle is not None and ended and ctx >= idle[-1]):
+    if pending or (idle is not None and ended and idled and ctx >= idle[-1]):
         after += ctx + c.output * p.N
     cost += after
     paid[-1] += after

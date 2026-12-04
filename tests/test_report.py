@@ -948,3 +948,54 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
         ("Kind of work that gains more", "33% at β = 1.25", "25% at β = 1.25"),
     ]
     assert "from contexts of 300k to 301k" in mix
+
+
+def idle_returns(tmp_path, entries, floor):
+    """fit.idle_returns at the one-hour cache, from `floor`, over the session of `entries`."""
+    projects = transcript(tmp_path, entries)
+    code = f"""
+import json, sys
+from datetime import datetime
+sys.path.insert(0, "model")
+import fit
+S = fit.load(
+    fit.Path({str(projects)!r}),
+    datetime.fromisoformat("2026-11-01T00:00+00:00"),
+    datetime.fromisoformat("2026-11-03T00:00+00:00"),
+)
+print(json.dumps(fit.jsonable(fit.idle_returns(S, 3600, {floor}))))
+"""
+    run = subprocess.run(
+        ["uv", "run", "-q", "--with", "numpy", "python", "-c", code],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env=isolated(tmp_path),
+        check=True,
+    )
+    return json.loads(run.stdout)
+
+
+def test_idle_returns_count_the_turn_ends_where_sparkjoy_sets_its_idle_timer(tmp_path):
+    """sparkjoy sets the idle question's timer after a turn whose last request read the idle start
+    or more and whose requests wrote to the cache, as hooks/register.ts reads them. The first turn
+    counts though its last request wrote nothing, and its user returned three hours later, after
+    the cache the question renewed had lapsed. The second doesn't, as its last request read less
+    than the start, though its reply takes the context past it; its user returned 56 minutes later,
+    which would count as a return within the cache. The last turn's context is small."""
+    tool_use = request("10:00:10Z", 150_000, 10_000)
+    tool_use["message"]["stop_reason"] = "tool_use"
+    returns = idle_returns(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "go on"),
+            tool_use,
+            request("10:00:20Z", 160_000, 0),
+            prompt("13:00:00Z", "next"),
+            request("13:00:10Z", 140_000, 5_000, output=10_000),
+            prompt("13:56:00Z", "and on"),
+            request("13:56:10Z", 10_000, 1_000),
+        ],
+        150_000,
+    )
+    assert returns == {"turn_ends": 1, "within": 0.0, "after": 1.0, "never": 0.0}

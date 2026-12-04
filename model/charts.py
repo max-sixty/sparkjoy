@@ -623,35 +623,107 @@ def lapse(out, p, c, parts):
 
 # The β whose value of keeping an idle session's context the idle chart draws.
 IDLE_BETAS = (0, 0.25, fit.BASE, 1, 1.25)
+# Where the idle chart's left panel ends: past the crossings that set where sparkjoy starts asking.
+NEAR = 250_000
 
 
 def idle(out, p, c):
     """The model of an idle session: against the context x, the cache write that keeping the context
     risks, ℓ (w - 1)(x - P), and what compacting gives up, (1 - e) V(x) + e (x + oN), at each of
-    IDLE_BETAS, in dollars (fit.gives_up). An idle session compacts work at a β where the line is
-    above that β's curve, and a dot marks where each curve first falls below the line, where
-    compacting an idle session first costs less than keeping it (fit.idle_compacts), named in the
-    clear space below the line, with a leader where its dot is crowded. The line is coloured as a
-    cost, apart from the β ramp. Returns those points, by β."""
+    IDLE_BETAS, in dollars (fit.gives_up), valued to the session's own compaction at AUTO, the end of
+    its context window, as the hook values it to where the session compacts. An idle session
+    compacts work at a β where the line is above that β's curve, and a dot marks where each curve
+    first falls below the line, where compacting an idle session first costs less than keeping it
+    (fit.idle_compacts). Two panels: on the left the contexts up to NEAR, where the crossings that
+    set where sparkjoy starts asking sit close together, named above the line with leaders in a
+    muted ink, so the leaders can't be taken for curves; on the right the whole window, with that
+    range shaded, each curve that rises above the line named at its peak and its crossing beside its
+    dot. The line is coloured as a cost, apart from the β ramp. Returns the crossings, by β."""
     x = np.append(np.arange(p.K, fit.AUTO, 2_000.0), fit.AUTO)
     risk = lambda v: p.idle_lapsed * (c.write - 1) * (v - p.P) * c.read
     worth = {
-        b: np.array([fit.gives_up(p, c, v, b) for v in x]) * c.read for b in IDLE_BETAS
+        b: np.array([fit.gives_up(p, c, v, b, window=fit.AUTO) for v in x]) * c.read
+        for b in IDLE_BETAS
     }
     start = {
         b: fit.least(
-            lambda v, b=b: fit.idle_compacts(p, c, v, b), int(np.ceil(p.K)), fit.WINDOW
+            lambda v, b=b: fit.idle_compacts(p, c, v, b, window=fit.AUTO),
+            int(np.ceil(p.K)),
+            fit.AUTO,
         )
         for b in IDLE_BETAS
     }
-    crowded = [b for b in IDLE_BETAS if start[b] < 300_000]
+    near = [b for b in IDLE_BETAS if start[b] < NEAR]
+    top = 1.1 * max(w.max() for w in worth.values())
     for theme, t in THEMES.items():
-        fig, ax = plt.subplots(figsize=(9, 3.8))
-        style(ax, t)
-        ax.plot(x, risk(x), color=t["cost"], lw=2.2, zorder=4)
-        ax.text(
-            430_000,
-            risk(430_000) - 0.15,
+        fig, (left, right) = plt.subplots(
+            1,
+            2,
+            figsize=(10, 4),
+            gridspec_kw={"width_ratios": (1, 1.6), "wspace": 0.18},
+        )
+        for ax in (left, right):
+            style(ax, t)
+            ax.plot(x, risk(x), color=t["cost"], lw=2.2, zorder=4)
+            for b in IDLE_BETAS:
+                ax.plot(
+                    x,
+                    worth[b],
+                    color=shade(t, b),
+                    lw=2.6 if b == fit.BASE else 1.6,
+                    zorder=3,
+                )
+            for b in IDLE_BETAS:
+                if start[b] < np.inf:
+                    ax.plot(
+                        start[b],
+                        risk(start[b]),
+                        "o",
+                        ms=7,
+                        color=shade(t, b),
+                        mec=t["page"],
+                        mew=2,
+                        zorder=5,
+                    )
+            ax.xaxis.set_major_formatter(tokens)
+            ax.yaxis.set_major_formatter(dollars)
+        # Left: the crossings near K, named in the clear space above the line, which the curves
+        # that rise leave by 150k. Each leader starts at its name's left edge, and the lowest β is
+        # named highest, so no leader crosses a name or another leader.
+        for i, b in enumerate(near):
+            left.annotate(
+                f"β = {b:g}: from {tokens(start[b])}",
+                (start[b], risk(start[b])),
+                xytext=(200_000, 1.22 - 0.09 * i),
+                ha="left",
+                va="center",
+                fontsize=9,
+                color=t["ink"],
+                arrowprops={
+                    "arrowstyle": "-",
+                    "color": t["muted"],
+                    "lw": 0.6,
+                    "relpos": (0, 0.5),
+                },
+            )
+        left.set_xlim(p.K, NEAR)
+        left.set_ylim(0, 1.3)
+        left.set_xticks([p.K, 175_000, 200_000, 225_000, NEAR])
+        axis_name(left, "What compacting gives up, by β, and keeping risks ($)", t)
+        # Right: the whole window, the left panel's range shaded.
+        right.axvspan(p.K, NEAR, color=t["grid"], alpha=0.6, lw=0, zorder=0)
+        right.text(
+            (p.K + NEAR) / 2,
+            top * 0.97,
+            "left",
+            ha="center",
+            va="top",
+            fontsize=9,
+            color=t["muted"],
+        )
+        right.text(
+            280_000,
+            risk(280_000) - 0.35,
             "cache write that keeping risks, ℓ(w − 1)(x − P)",
             ha="left",
             va="top",
@@ -659,43 +731,41 @@ def idle(out, p, c):
             color=t["ink"],
         )
         for b in IDLE_BETAS:
-            color = shade(t, b)
-            ax.plot(
-                x, worth[b], color=color, lw=2.6 if b == fit.BASE else 1.6, zorder=3
-            )
-            if start[b] == np.inf:
+            if b in near:
                 continue
-            at = (start[b], risk(start[b]))
-            ax.plot(*at, "o", ms=7, color=color, mec=t["page"], mew=2, zorder=5)
-            # The crowded dots' names stacked in the clear space below the line, the lowest β
-            # lowest; β = 1's above its curve's hump, clear of the line; the rest beside the dot.
-            spot = (
-                (300_000, 0.25 + 0.27 * crowded.index(b))
-                if b in crowded
-                else (480_000, 4.0)
-                if b == 1
-                else (at[0] + 14_000, at[1] - 0.2)
-            )
-            ax.annotate(
-                f"β = {b:g}: from {tokens(start[b])}",
-                at,
-                xytext=spot,
-                va="center",
+            i = worth[b].argmax()
+            right.text(
+                x[i],
+                worth[b][i] + 0.15,
+                f"β = {b:g}",
+                ha="center",
+                va="bottom",
                 fontsize=9,
                 color=t["ink"],
-                arrowprops={"arrowstyle": "-", "color": color, "lw": 0.6},
             )
-        ax.set_xlim(p.K, fit.AUTO)
-        ax.set_ylim(0, 5)
-        ax.xaxis.set_major_formatter(tokens)
-        ax.set_xticks([p.K, 200_000, 400_000, 600_000, 800_000, fit.AUTO])
-        ax.yaxis.set_major_formatter(dollars)
-        ax.set_xlabel(
+            # Each crossing named left of its dot, where its own curve and the line leave room:
+            # below the line where the curve falls gently, above it where it falls steeply.
+            if start[b] < np.inf:
+                steep = b > 1
+                right.annotate(
+                    f"from {tokens(start[b])}",
+                    (start[b], risk(start[b])),
+                    xytext=(-16, 12) if steep else (-10, -28),
+                    textcoords="offset points",
+                    ha="right",
+                    va="bottom" if steep else "top",
+                    fontsize=9,
+                    color=t["ink"],
+                )
+        right.set_xlim(p.K, fit.AUTO)
+        right.set_ylim(0, top)
+        right.set_xticks([p.K, 400_000, 600_000, 800_000, fit.AUTO])
+        fig.supxlabel(
             "Context x (tokens) when the session goes idle",
             color=t["muted"],
             fontsize=10,
+            y=-0.02,
         )
-        axis_name(ax, "What compacting gives up, by β, and keeping risks ($)", t)
         save(fig, out / f"model-idle-{theme}.svg")
     return {f"beta_{b:g}": start[b] if start[b] < np.inf else None for b in IDLE_BETAS}
 

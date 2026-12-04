@@ -371,10 +371,10 @@ def idle_model(S, p, c, ttl, boot):
         "closed_form_threshold": fit.closed_form(p, c),
         "by_size": {
             k(x): {
-                "beta": fit.idle_beta(p, c, x),
-                "beta_at_turn_end": fit.idle_beta(at_turn_end, c, x),
+                "beta": fit.idle_beta(p, c, x, window=AUTO),
+                "beta_at_turn_end": fit.idle_beta(at_turn_end, c, x, window=AUTO),
                 "cache_write_usd": p.idle_lapsed * (c.write - 1) * (x - p.P) * c.read,
-                "gives_up_usd": fit.gives_up(p, c, x, 0) * c.read,
+                "gives_up_usd": fit.gives_up(p, c, x, 0, window=AUTO) * c.read,
             }
             for x in IDLE_SIZES
         },

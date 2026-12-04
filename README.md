@@ -666,7 +666,7 @@ models, adding detail the earlier ones leave out:
   costs a cache write only if the user returns after the renewed cache lapses
   too. Weighing that write against what keeping the context is worth in the
   previous model, an idle session first compacts at 164k, for work that gains
-  nothing from a larger context, and keeps the context until 857k for work
+  nothing from a larger context, and keeps the context until 824k for work
   that gains a lot (β = 1.25).
 - **[Mid-turn or at a turn end](docs/cost-model.md#mid-turn-or-at-a-turn-end).** Compares
   compacting after any request with compacting only at turn ends, as sparkjoy
@@ -1052,48 +1052,57 @@ current cycle run on to a later compaction, as in [Cost and
 context](docs/cost-model.md#cost-and-context). With the work each later request gets done priced
 at J(X\*), the least cost per unit of work of any cycle, keeping is worth
 
-$`\displaystyle V(x) = \frac{1}{g} \max_{x \le X \le 1\text{M}} \int_x^X \big(J(X^*)\,\eta(y) - c(y) - g\big)\,dy`$
+$`\displaystyle V(x) = \frac{1}{g} \max_{x \le X \le 965\text{k}} \int_x^X \big(J(X^*)\,\eta(y) - c(y) - g\big)\,dy`$
 
-more than compacting, in cached reads, in a session that goes on. Each later
-request gets work worth J(X\*) η(y) done, costs c(y), and adds g tokens to the
-later compaction's read. From X\*(β) on, no later request gets more done than it
+more than compacting, in cached reads, in a session that goes on to compact by
+965k, where it compacts on its own. Each later request gets work worth
+J(X\*) η(y) done, costs c(y), and adds g tokens to the later compaction's
+read. From X\*(β) on, no later request gets more done than it
 costs, so V(x) is 0 there. An idle session compacts where the cache write that
 keeping risks costs at least what compacting gives up:
 
 $`\displaystyle \ell\,(w - 1)(x - P) \ge (1 - e)\,V(x) + e\,(x + oN)`$
 
 At ℓ = e = 0 this compacts from X\*(β), as a session does in [Cost and
-context](docs/cost-model.md#cost-and-context).
+context](docs/cost-model.md#cost-and-context). The rule weighs a single idle question against the
+cycle it interrupts, whose later work is priced at the rate of a session that
+otherwise compacts only at its most efficient threshold. Where idle questions
+come often, the cheapest start moves later: with one after 1% of requests it is
+about 165k, and after 5%, about 172k.
 
-At β = 0, V(x) is $`h\,(X^*(0) - x)^2 / 2g`$ below X\*(0): what a cycle loses by
-compacting that far short of its most efficient threshold, in the economic order
-quantity model of [Cost alone](docs/cost-model.md#cost-alone). A larger β makes keeping worth
+At β = 0, and where the window doesn't end the cycle short of X\*(0), V(x) is
+$`h\,(X^*(0) - x)^2 / 2g`$ below X\*(0): what a cycle loses by compacting that
+far short of its most efficient threshold, in the economic order quantity model
+of [Cost alone](docs/cost-model.md#cost-alone). A larger β makes keeping worth
 more, so compacting an idle session can first be worthwhile where the work gains
 nothing from a larger context. For my sessions that is 164k (90% interval:
 159–168k), where the cache write that keeping risks and what compacting gives up
-both come to \$0.58. sparkjoy asks idle sessions from there. On the 5-minute
-cache, where ℓ is 76% and a cache write costs 25 cached reads, it is 155k.
+both come to \$0.58. sparkjoy asks idle sessions from there. With figures
+fitted at the 5-minute cache, where ℓ is 76% and a cache write costs 25 cached
+reads, as `/sparkjoy report` fits them for a user whose sessions mostly use it,
+it is 155k.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-idle-dark/1b17cec8a587.svg">
-  <img alt="What compacting an idle session gives up, and what keeping its context risks, in dollars, against the context x when the session goes idle, from 139k to 965k. The cache write that keeping risks, ℓ(w − 1)(x − P), is a green line rising from $0.46 at 139k to $4.11 at 965k. What compacting gives up is a curve for each β of 0, 0.25, 0.5, 1 and 1.25, on one blue ramp with the base case, β = 0.5, drawn thicker. Each starts at $0.92 at 139k. The curves for β of 0, 0.25 and 0.5 fall below $0.05 by 240k, 270k and 340k, and cross the line at 164k, 171k and 185k. The curve for β = 1 rises to $3.15 near 530k and crosses the line at 678k, and the curve for β = 1.25 rises past the chart's top, $5, and crosses the line at 857k. A dot marks each crossing, from which an idle session compacts work at that β." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-idle-light/aab30c54656a.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-idle-dark/f0c924e127b8.svg">
+  <img alt="What compacting an idle session gives up, and what keeping its context risks, in dollars, against the context x when the session goes idle, in two panels: on the left from 139k to 250k, and on the right from 139k to 965k, where the left panel's range is shaded. The cache write that keeping risks, ℓ(w − 1)(x − P), is a green line rising from $0.46 at 139k to $4.11 at 965k. What compacting gives up is a curve for each β of 0, 0.25, 0.5, 1 and 1.25, on one blue ramp with the base case, β = 0.5, drawn thicker, each valued to 965k, where the session compacts on its own. Each starts at $0.92 at 139k. The curves for β of 0, 0.25 and 0.5 fall below $0.05 by 240k, 270k and 340k, and cross the line at 164k, 171k and 185k, named in the left panel. The curve for β = 1 rises to $3.02 near 510k and crosses the line at 653k, and the curve for β = 1.25 rises to $5.71 near 575k and crosses the line at 824k; both fall to $0.02 at 965k. A dot marks each crossing, from which an idle session compacts work at that β." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-idle-light/3932dba2964e.svg">
 </picture>
 
 For work at each β, an idle session compacts from where that β's curve falls
 below the line. X\*(β) is at least 259k, so at a turn end the model compacts no
 work below 259k, while an idle session at 200k compacts work below β = 0.62, the
-base case's included. The cache write grows with the context, so from 678k an
+base case's included. The cache write grows with the context, so from 653k an
 idle session compacts even work at β = 1, which a turn end compacts only at the
-end of the window.
+end of the window. At K, compacting would leave the context where it is, so it
+gives up about what the compaction itself costs, \$0.92, whatever the β.
 sparkjoy's idle question states none of these thresholds: it tells the model to
 compact unless the next turns need detail a summary drops ([The
 prompt](README.md#the-prompt)).
 
 The [replay](docs/cost-model.md#a-replay-of-my-sessions) agrees by cost alone. With turn ends
 asked from 318k, compacting every idle session from 164k costs 2.3% less than
-compacting none, and every start from 140k to 200k costs within 0.1 points of
-the cheapest, 145k. The replay's sessions vary too much to place the start more
-finely than that.
+compacting none. Of the starts tested every 5k from 140k to 250k, the cheapest
+is 145k, and those within about 0.1 points of it run from 140k to 200k. The
+replay's sessions vary too much to place the start more finely than that.
 
 In the [base case where work differs](docs/cost-model.md#work-that-differs-in-β), with the
 classifier's turn-end thresholds fitted alongside, the replay compacts an idle
@@ -1112,8 +1121,9 @@ and Claude Code's 400K default, without idle compaction (agent view) and with it
 | Compact every idle session                 | 164k for both                        | 15.6%       | 8.1%               | 20.7%        | 18.2%               |
 
 sparkjoy asks from 164k and tells the model to compact unless the next turns
-need detail a summary drops, which is the second row, about 0.1 points short of
-the most efficient thresholds. Compacting every idle session gets less than never
+need detail a summary drops. If the model always judged the work ahead right,
+that would be the second row, about 0.1 points short of the most efficient
+thresholds. Compacting every idle session gets less than never
 compacting one, since it cuts the context that work gaining a lot needs.
 
 ## Mid-turn or at a turn end
@@ -1366,15 +1376,15 @@ them:
 | Turn ends from 350k, idle sessions from 164k (most efficient pair) | 12.5%                                         | 3.9%            |
 
 Compacting idle sessions captures much of the savings of a lower turn-end
-threshold: asking idle sessions from 164k, sparkjoy could start asking at turn
-ends anywhere from 318k to 550k and land within 1 percentage point of the most
-efficient pair. All savings above include the cost of checking at every turn end
+threshold: asking idle sessions from 164k, sparkjoy could start asking at any
+turn-end start tested from 318k to 550k and land within 1 percentage point of
+the most efficient pair. All savings above include the cost of checking at every turn end
 and idle session where sparkjoy asks.
 
-On the 5-minute cache, where the cache lapses after half of all turn ends,
-compacting at turn ends from 277k, where sparkjoy starts asking on that cache,
-saves 18.4%, and adding idle questions after 4 minutes from 155k, where they
-start on that cache, raises that to 20.2%.
+With figures fitted at the 5-minute cache, where the cache lapses after half of
+all turn ends, compacting at turn ends from 277k, where sparkjoy then starts
+asking, saves 18.4%, and adding idle questions after 4 minutes from 155k raises
+that to 20.2%.
 
 ## Parameter values
 
