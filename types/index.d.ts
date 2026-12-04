@@ -1,11 +1,15 @@
-// What `/sparkjoy` reports: the settings and the floors sparkjoy asks from,
-// with where each floor comes from, and the session as the command found it.
-// The settings and sources are hooks/decision.ts's `Settings` and `Source`,
-// spelled out since a contract imports nothing; the command's `satisfies`
-// holds the two together.
+// What `/sparkjoy` reports: the settings, where sparkjoy asks from, and the
+// session as the command found it. The settings, sources and where it asks
+// from are hooks/decision.ts's `Settings`, `Source` and `Starts`, spelled out
+// since a contract imports nothing; the command's `satisfies` holds them
+// together.
 //
 // `asksFrom` is where it first asks at a turn end (`firstAsked`), absent where
-// it asks at none. `tokens` is the session's context as Claude Code estimates
+// it asks at none, and `worthwhileFrom` where compacting at one can first be
+// worthwhile, absent where it never can; the user's floor can hold `asksFrom`
+// past `worthwhileFrom`.
+// `idleFrom` is where it asks an idle session from, and `idleSource` where
+// that comes from. `tokens` is the session's context as Claude Code estimates
 // it, as /context does, in a model window of `window`. `compactsAt` is where
 // the session compacts on its own, and `threshold` where Claude Code's
 // automatic compaction stands, both absent where that is off; they differ
@@ -23,9 +27,10 @@ export type Status = {
     lean: number
     instructions: string
   }
-  floors: { FLOOR: number; IDLE_FLOOR: number }
-  from: Record<'FLOOR' | 'IDLE_FLOOR', 'setting' | 'report' | 'author'>
   asksFrom?: number
+  worthwhileFrom?: number
+  idleFrom: number
+  idleSource: 'setting' | 'report' | 'author' | 'context'
   tokens: number
   window: number
   compactsAt?: number

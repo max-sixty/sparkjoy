@@ -6,18 +6,18 @@
 // session's context, in the color of what sparkjoy does at that size, and a
 // tick marks each size from which it does more: a question in an idle session,
 // then one at each turn end, then Claude Code's own compaction. A legend under
-// the bar says when each comes. Then come the latest verdict, the settings,
-// and the commands that change them.
+// the bar says when each comes. Then come the latest verdict, where each
+// question starts and why, the settings, and the commands that change them.
 
 import type { Color, EngineInterface, RenderChildren, RenderInput } from 'claude-code'
 import type { Last, Status } from '../types'
 import {
   askedAt,
   excerpt,
-  floorSource,
   formatStatusLines,
   leanShare,
   MODES,
+  starts,
   thousands,
   WINDOW,
 } from './decision'
@@ -32,15 +32,7 @@ export const HOW =
 // The status's lines of text, quoting the user's instructions whole where
 // `isWhole`, as formatStatusLines says.
 export function statusText(status: Status, isWhole = false) {
-  const { settings, floors, from, asksFrom } = status
-  return formatStatusLines(
-    settings,
-    floors,
-    from,
-    asksFrom,
-    sessionLines(status),
-    isWhole,
-  )
+  return formatStatusLines(status.settings, status, sessionLines(status), isWhole)
 }
 
 // What the text says of the session: its context and where Claude Code
@@ -97,16 +89,17 @@ function windowNote({ window, compactsAt, threshold, autoWindow, holdsBelow }: S
 
 // When sparkjoy asks each of its questions, as the text's last line about the
 // session and the row's legend say it: the idle question in the minutes left
-// before it is due, or from the idle floor and how far off that is; the
-// turn-end question at the next turn end, or from where it first asks and how
-// far off that is. Where it asks nothing (`isLive` false), as while off, only
-// where each starts. A question is undefined where it never comes: the
-// turn-end question where no answer could have sparkjoy compact short of the
-// window, and either where Claude Code compacts on its own first. `isTurnFirst`
-// where the turn-end question comes first.
+// before it is due, or from where it starts asking idle sessions and how far
+// off that is; the turn-end question at the next turn end, or from where it
+// first asks and how far off that is. Where it asks nothing (`isLive` false),
+// as while off, only where each starts. A question is undefined where it never
+// comes: the turn-end question where it asks at no turn end short of the
+// window, and either where the session compacts at the end of its context
+// window first.
+// `isTurnFirst` where the turn-end question comes first.
 function when({
   settings,
-  floors,
+  idleFrom,
   asksFrom,
   tokens,
   window,
@@ -118,13 +111,13 @@ function when({
     x !== undefined && (compactsAt === undefined || x < compactsAt)
   const from = (x: number) =>
     `from ${thousands(x)}${isLive && tokens < x ? ` (${thousands(x - tokens)} away)` : ''}`
-  const idle = !comes(floors.IDLE_FLOOR)
+  const idle = !comes(idleFrom)
     ? undefined
     : isLive && idleInMs !== undefined
       ? `in ${minutes(idleInMs)}, if the session sits idle`
-      : isLive && tokens >= floors.IDLE_FLOOR
-        ? `${from(floors.IDLE_FLOOR)}, once the session sits idle after a turn`
-        : from(floors.IDLE_FLOOR)
+      : isLive && tokens >= idleFrom
+        ? `${from(idleFrom)}, once the session sits idle after a turn`
+        : from(idleFrom)
   const isTurnFirst = isLive && comes(asksFrom) && tokens >= asksFrom
   const turn = !comes(asksFrom)
     ? undefined
@@ -183,10 +176,11 @@ export function drawStatus(
   status: Status,
 ) {
   const { Box, Text } = $.ui.resolve(e)
-  const { settings, floors, from, asksFrom, tokens, window } = status
+  const { settings, idleFrom, asksFrom, tokens, window } = status
   const { compactsAt, threshold, last } = status
   const note = windowNote(status)
   const { idle, turn } = when(status)
+  const start = starts(status, settings)
   const look = LOOKS[settings.mode]
   const isActing = window >= WINDOW
   // What sparkjoy does from a context of `x`, and its color: none where it
@@ -198,7 +192,7 @@ export function drawStatus(
         ? undefined
         : asksFrom !== undefined && x >= asksFrom
           ? 'turn'
-          : x >= floors.IDLE_FLOOR
+          : x >= idleFrom
             ? 'idle'
             : undefined
   const tint = (z: Zone | undefined) =>
@@ -209,7 +203,7 @@ export function drawStatus(
   const width = Math.max(10, Math.min(80, columns - INDENT - LABEL - scale.length - 2))
   const cellOf = (x: number) => Math.min(width - 1, Math.floor((x / window) * width))
   const ticks = new Map<number, Zone>()
-  if (isActing && idle !== undefined) ticks.set(cellOf(floors.IDLE_FLOOR), 'idle')
+  if (isActing && idle !== undefined) ticks.set(cellOf(idleFrom), 'idle')
   if (isActing && turn !== undefined) ticks.set(cellOf(asksFrom!), 'turn')
   if (compactsAt !== undefined) ticks.set(cellOf(compactsAt), 'own')
   const filled = (Math.min(tokens, window) / window) * width
@@ -258,17 +252,12 @@ export function drawStatus(
     items(
       settings.mode === 'off' && <Text dimColor>when on:</Text>,
       idle === undefined ? (
-        <Text dimColor>no idle question: Claude Code compacts first</Text>
+        <Text dimColor>no idle question</Text>
       ) : (
         swatch('idle', `idle question ${idle}`)
       ),
       turn === undefined ? (
-        <Text dimColor>
-          no turn-end question:{' '}
-          {asksFrom === undefined
-            ? 'the cost model says to keep the context at every size'
-            : 'Claude Code compacts first'}
-        </Text>
+        <Text dimColor>no turn-end question</Text>
       ) : (
         swatch('turn', `turn-end question ${turn}`)
       ),
@@ -288,24 +277,32 @@ export function drawStatus(
     </Text>
   )
 
-  // A floor and where it comes from, and where the turn-end question starts
-  // past its floor.
-  const floor = (name: 'FLOOR' | 'IDLE_FLOOR', set: number | undefined) => {
-    const starts =
-      name === 'FLOOR' && asksFrom !== undefined && asksFrom > floors.FLOOR
-        ? `; below ${thousands(asksFrom)} the cost model says to keep the context however little of it the work ahead needs, so sparkjoy asks from ${thousands(asksFrom)}`
-        : ''
-    return (
+  // Where a question starts, `at`, and why, or why it never comes, which the
+  // legend leaves to this row: from `starts`, or because the session compacts
+  // at the end of its context window first, where `when` finds the question
+  // never `comes`. Below a 1M window
+  // sparkjoy asks nothing, as the legend says, and while off this is what it
+  // would ask when on.
+  const asksAt = (
+    where: string,
+    { at, why }: { at?: number; why: string },
+    comes: boolean,
+  ) =>
+    at !== undefined && !comes ? (
+      <Text dimColor>
+        no {where} (the session compacts at the end of its context window,{' '}
+        {thousands(compactsAt!)}, before reaching {thousands(at)})
+      </Text>
+    ) : at === undefined ? (
+      <Text dimColor>
+        no {where} ({why})
+      </Text>
+    ) : (
       <Text>
-        <Text bold>{thousands(floors[name])}</Text>
-        <Text dimColor={from[name] === 'author'}>
-          {' '}
-          ({floorSource(from[name], set)}
-          {starts})
-        </Text>
+        {where} from <Text bold>{thousands(at)}</Text>
+        <Text dimColor> ({why})</Text>
       </Text>
     )
-  }
 
   return (
     <Box flexDirection="column" paddingLeft={INDENT}>
@@ -348,11 +345,17 @@ export function drawStatus(
         )}
       </Box>
       <Box marginTop={1} flexDirection="column">
+        {isActing &&
+          row(
+            settings.mode === 'off' ? 'when on' : 'asks at',
+            items(
+              asksAt('idle sessions', start.idle, idle !== undefined),
+              asksAt('turn ends', start.turn, turn !== undefined),
+            ),
+          )}
         {row(
           'settings',
           items(
-            <Text>turn-end floor {floor('FLOOR', settings.floor)}</Text>,
-            <Text>idle floor {floor('IDLE_FLOOR', settings.idleFloor)}</Text>,
             <Text>
               lean <Text bold>{settings.lean}</Text>
               <Text dimColor>
