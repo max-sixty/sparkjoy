@@ -185,18 +185,20 @@ def steady_state(p, c, boot, BX):
 
 # The contexts at which docs/cost-model.md tabulates the threshold on β at a turn end.
 BETA_SIZES = (300_000, 350_000, 400_000, 500_000, 600_000, 700_000, 850_000, 965_000)
+BIASES = (-2, -1, 0, 1, 2)
 
 
 def beta_thresholds(p, c):
-    """The β below which the question at a turn end says to compact, at each of BETA_SIZES, as
-    `betaThreshold` in hooks/decision.ts works it out from the figures fitted here, which
-    report.figures names as the hook does. The hook is the one place that works out the threshold,
-    and tests/test_decision.py checks it against fit.cycle."""
+    """The β below which the question at a turn end says to compact, at each of BETA_SIZES and at
+    each compact_bias of BIASES, as `betaThreshold` in hooks/decision.ts works it out from the
+    figures fitted here, which report.figures names as the hook does. The hook is the one place
+    that works out the threshold, and tests/test_decision.py checks it against fit.cycle."""
     figures = fit.jsonable(report.figures(p, c))
     code = (
         "import { AUTHOR, betaThreshold } from './hooks/decision'\n"
         f"const figures = {{ ...AUTHOR, ...{json.dumps(figures)} }}\n"
-        f"console.log(JSON.stringify({json.dumps(BETA_SIZES)}.map(x => betaThreshold(x, figures))))"
+        f"console.log(JSON.stringify({json.dumps(BETA_SIZES)}.map(x => Object.fromEntries("
+        f"{json.dumps(BIASES)}.map(bias => [bias, betaThreshold(x, figures, bias)])))))"
     )
     run = subprocess.run(
         ["bun", "-e", code],
@@ -563,17 +565,22 @@ def mixed_work(S, p, c, ttl):
     # in β", where the full window compacts at AUTO, the last point of `curve`.
     X = fit.curve(p, c, 0)[0]
     Js = np.array([fit.curve(p, c, b)[1] for _, b in MIX])
+    Xq = fit.curve(p, c, 0, asks=asks[0])[0]
     Jq = np.array(
         [fit.curve(p, c, b, asks=asks[0])[1] for _, b in MIX]
     )  # with its questions
     w = np.array([share for share, _ in MIX])
     single = (w[:, None] * Js).sum(0)
 
-    def judged(a):  # J with the judgment right a of the time in each kind
+    # J with the judgment right a of the time in each kind, each kind's work compacting at X*(β) of
+    # the kind it is named, as the question's rule has it.
+    named = [np.abs(Xq - X[J.argmin()]).argmin() for J in Js]
+
+    def judged(a):
         keep = np.array([1 - a, a]) * w
-        return (keep[:, None] * Jq).sum(0).min() + ((w - keep)[:, None] * Jq).sum(
+        return (keep[:, None] * Jq).sum(0)[named[1]] + ((w - keep)[:, None] * Jq).sum(
             0
-        ).min()
+        )[named[0]]
 
     def replay(stretch, right, mix=MIX, anywhere=True, compare=False):
         """The replay's entry. Each kind of work compacts where the threshold the question states

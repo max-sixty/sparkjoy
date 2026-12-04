@@ -85,7 +85,7 @@ against the transcript). It states the figures the plugin ships (`AUTHOR`), so
 the evals ask what the plugin asks a user whose own report hasn't saved
 figures of theirs. The model's reply is parsed as the plugin parses it. A run
 asks every question at every case it runs. `--report` shows the runs below where
-the checkout's plugin asks (at a turn end from about 320k, in an idle session
+the checkout's plugin asks (at a turn end from about 260k, in an idle session
 from about 165k) as "not asked" and counts them in no total.
 
 The requests are published, so `build.py` takes out of them what shouldn't be:
@@ -241,8 +241,8 @@ turn-end cases, 11 runs each, with the recorded adaptive thinking and xhigh
 effort. That wording asks whether compacting now would likely lead to a mistake
 (`mistake_likely`) and the share of the context the work ahead needs
 (`relevant_share`). Its runs stated round 21's threshold, 0 to 2 below 390k and
-45 to 47 past 800k, not the share fading over 200k that the question states
-now. A case matches when most of its runs give the label:
+45 to 47 past 800k, not the share fading over 200k that a later wording stated.
+A case matches when most of its runs give the label:
 
 | round | question                                       | cases | runs per case | cases matched | runs matched |
 | ----- | ---------------------------------------------- | ----- | ------------- | ------------- | ------------ |
