@@ -16,10 +16,10 @@
       "options": ["on", "classify", "off"],
       "default": "on"
     },
-    "lean": {
+    "compact_bias": {
       "type": "number",
-      "title": "Lean toward compacting",
-      "description": "A positive lean compacts at more turn ends and starts asking earlier, and a negative one the opposite. A lean of 2 counts a compaction at half its cost, 4 at a quarter and -2 at twice. /sparkjoy report shows what each lean would have done at your turn ends. From -20 to 20.",
+      "title": "Bias toward compacting",
+      "description": "A positive bias compacts at more turn ends and starts asking earlier, and a negative one the opposite. A bias of 2 counts a compaction at half its cost, 4 at a quarter and -2 at twice. /sparkjoy report shows what each bias would have done at your turn ends. From -20 to 20.",
       "default": 0
     },
     "instructions": {
