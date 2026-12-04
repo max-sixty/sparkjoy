@@ -1,11 +1,14 @@
 // Prints the question a checkout of sparkjoy asks, for one case, so the evals
 // and the README's copies of the question show exactly what the plugin asks.
 //
-//   bun evals/question.ts <checkout>/hooks/register.ts <tokens> [--idle <minutes>] [--instructions <text>] [--compacts-at <tokens>] < reply
+//   bun evals/question.ts <file> <tokens> [--idle <minutes>] [--instructions <text>] [--compacts-at <tokens>] < reply
 //
-// Checkouts since Pi support export `question()` and the figures from
-// hooks/decision.ts, which imports nothing, so bun loads it as it is; the
-// hooks module beside it may not load outside Claude Code. Older checkouts
+// <file> is a checkout's hooks/register.ts, or a file that exports
+// `question()` itself, such as a scratch copy of hooks/decision.ts with a
+// variant of the question. Checkouts since Pi support export `question()` and
+// the figures from hooks/decision.ts, which imports nothing, so bun loads it
+// as it is, and loads a scratch copy of it the same way; the hooks module
+// beside it may not load outside Claude Code. Older checkouts
 // define `question()` unexported inside hooks/register.ts, so for those this
 // imports a copy of register.ts that re-exports it, written beside the
 // original so relative imports resolve, and removed once imported. It passes
@@ -25,7 +28,7 @@ import { dirname, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 const {
-  positionals: [registerPath, tokens],
+  positionals: [file, tokens],
   values: { idle, instructions, bounds, 'compacts-at': compactsAt },
 } = parseArgs({
   allowPositionals: true,
@@ -36,10 +39,11 @@ const {
     'compacts-at': { type: 'string', default: '967000' },
   },
 })
-const decisionPath = resolve(dirname(registerPath), 'decision.ts')
+const isDecision = /^export function question\b/m.test(readFileSync(file, 'utf8'))
+const decisionPath = isDecision ? resolve(file) : resolve(dirname(file), 'decision.ts')
 const { question, BOUNDS } = existsSync(decisionPath)
   ? await fromDecision(decisionPath)
-  : await fromRegister(registerPath)
+  : await fromRegister(file)
 
 async function fromDecision(path: string) {
   const { question, AUTHOR, WINDOW, firstAsked } = await import(path)
