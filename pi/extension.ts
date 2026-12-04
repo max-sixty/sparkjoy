@@ -116,7 +116,7 @@ function writeSettingsFile(dataDir: string, settings: Settings) {
   mkdirSync(dataDir, { recursive: true })
   const out: Record<string, unknown> = {
     mode: settings.mode,
-    compact_bias: settings.bias,
+    compact_bias: settings.compact_bias,
   }
   if (settings.instructions) out.instructions = settings.instructions
   writeFileSync(join(dataDir, 'settings.json'), `${JSON.stringify(out, null, 2)}\n`)
@@ -407,7 +407,7 @@ export function createSparkjoyExtension(
           compacts_at: ask.compactsAt,
           figures: ask.figures,
           share_threshold: ask.shareThreshold,
-          compact_bias: settings.bias,
+          compact_bias: settings.compact_bias,
           usage,
           missed: missed !== '',
           answer: outcome.verdict,
@@ -495,7 +495,7 @@ export function createSparkjoyExtension(
         minutes,
         figures,
         settings.instructions,
-        settings.bias,
+        settings.compact_bias,
         'Pi',
       )
       await askJudge(ctx, model, isUntouched, ask, prompt, 'idle')
@@ -519,7 +519,12 @@ export function createSparkjoyExtension(
       let compacted = false
 
       // Pi logs no turn end it asks nothing of.
-      const { threshold, skipped } = turnEnd(tokens, figures, settings.bias, window)
+      const { threshold, skipped } = turnEnd(
+        tokens,
+        figures,
+        settings.compact_bias,
+        window,
+      )
       if (skipped === undefined) {
         const ask: Ask = {
           at: `${thousands(tokens)} tokens`,
@@ -533,7 +538,7 @@ export function createSparkjoyExtension(
           undefined,
           figures,
           settings.instructions,
-          settings.bias,
+          settings.compact_bias,
           'Pi',
           window,
           threshold,
@@ -582,7 +587,7 @@ export function createSparkjoyExtension(
       const { figures, idleSource, window } = resolveFor(model)
       const asksFrom = firstAsked(
         tokens => resolveFor(model, { tokens, usage: last?.usage }).figures,
-        settings.bias,
+        settings.compact_bias,
         window,
       )
       return [
@@ -626,10 +631,10 @@ export function createSparkjoyExtension(
             return
           }
           // Held within the bounds `settingsOf` reads a bias with.
-          const { bias } = settingsOf({ compact_bias: parsed })
-          settings = { ...settings, bias }
+          const { compact_bias } = settingsOf({ compact_bias: parsed })
+          settings = { ...settings, compact_bias }
           writeSettingsFile(dataDir, settings)
-          notify(`Set compact_bias to ${bias}.`)
+          notify(`Set compact_bias to ${compact_bias}.`)
           return
         }
         if (word === 'instructions') {

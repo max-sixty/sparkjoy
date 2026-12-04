@@ -419,13 +419,13 @@ export function drawStatus(
           'settings',
           items(
             <Text>
-              compact bias <Text bold>{settings.bias}</Text>
+              compact bias <Text bold>{settings.compact_bias}</Text>
               <Text dimColor>
                 {' '}
                 (
-                {settings.bias === 0
+                {settings.compact_bias === 0
                   ? 'the default'
-                  : `a compaction counts at ${biasShare(settings.bias)} of its cost`}
+                  : `a compaction counts at ${biasShare(settings.compact_bias)} of its cost`}
                 )
               </Text>
             </Text>,

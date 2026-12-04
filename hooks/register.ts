@@ -545,7 +545,7 @@ async function afterTurn(
     const { threshold, skipped } = turnEnd(
       tokens,
       figures,
-      settings.bias,
+      settings.compact_bias,
       context.window,
     )
     if (skipped !== undefined) return skip(skipped)
@@ -563,7 +563,7 @@ async function afterTurn(
       undefined,
       figures,
       settings.instructions,
-      settings.bias,
+      settings.compact_bias,
       'Claude Code',
       context.window,
       ask.shareThreshold,
@@ -623,7 +623,7 @@ async function idle(
       minutes,
       figures,
       settings.instructions,
-      settings.bias,
+      settings.compact_bias,
     )
     await judge($, settings, say, stands, ask, prompt, 'idle')
   } catch (error) {
@@ -637,7 +637,7 @@ async function idle(
 // of the prompt cache.
 async function judge(
   $: EngineInterface,
-  { mode, bias }: Settings,
+  { mode, compact_bias: bias }: Settings,
   say: (text: string) => void,
   stands: () => Promise<boolean>,
   ask: Ask,
@@ -1001,7 +1001,11 @@ async function status($: EngineInterface, settings: Settings, watch: Watch) {
     pending !== undefined && pending.due > now && (await isUntouched($, watch, pending))
   return {
     settings,
-    asksFrom: firstAsked(() => figures, settings.bias, Math.max(window, WINDOW)),
+    asksFrom: firstAsked(
+      () => figures,
+      settings.compact_bias,
+      Math.max(window, WINDOW),
+    ),
     idleFrom: figures.IDLE_FLOOR,
     idleSource,
     figures,

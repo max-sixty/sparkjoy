@@ -96,7 +96,7 @@ export type Mode = 'on' | 'classify' | 'off'
 
 export type Settings = {
   mode: Mode
-  bias: number
+  compact_bias: number
   instructions: string
 }
 
@@ -234,7 +234,7 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
     typeof value === 'number' && Number.isFinite(value) ? value : undefined
   return {
     mode: options.mode === 'classify' || options.mode === 'off' ? options.mode : 'on',
-    bias: Math.min(BIAS, Math.max(-BIAS, number(options.compact_bias) ?? 0)),
+    compact_bias: Math.min(BIAS, Math.max(-BIAS, number(options.compact_bias) ?? 0)),
     instructions:
       typeof options.instructions === 'string' ? options.instructions.trim() : '',
   }
@@ -728,7 +728,7 @@ export function formatStatusLines(
       ? 'at no turn end, as its cost model finds compacting at one never worthwhile'
       : `at a turn end from ${thousands(asksFrom)}, where compacting can first be worthwhile`
   const asks = `${turnClause}, and in an idle session from ${thousands(idleFrom)}, ${SOURCES[idleSource]}`
-  const { mode, bias, instructions } = settings
+  const { mode, compact_bias: bias, instructions } = settings
   const biasLine =
     bias === 0
       ? []

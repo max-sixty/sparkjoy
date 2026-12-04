@@ -213,7 +213,7 @@ function effectiveSettings(
   if (!doc) return defaults
   return settingsOf({
     mode: doc.mode ?? defaults.mode,
-    compact_bias: doc.compact_bias ?? defaults.bias,
+    compact_bias: doc.compact_bias ?? defaults.compact_bias,
     instructions: doc.instructions ?? defaults.instructions,
   })
 }
@@ -289,7 +289,7 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
     idleMinutes,
     figures,
     settings.instructions,
-    settings.bias,
+    settings.compact_bias,
     'Pi',
     window,
     threshold,
@@ -639,7 +639,7 @@ export function createSparkjoyDurableExtension(
         const { threshold, skipped } = turnEnd(
           tokens,
           figures,
-          settings.bias,
+          settings.compact_bias,
           resolved.window,
         )
 

@@ -420,7 +420,7 @@ test('sparkjoy logs each session start and turn end, with why it asked nothing',
   expect(logged).toEqual([
     expect.objectContaining({
       event: 'session.start',
-      settings: { mode: 'on', bias: 0, instructions: '' },
+      settings: { mode: 'on', compact_bias: 0, instructions: '' },
     }),
     expect.objectContaining({
       event: 'turn.complete',
