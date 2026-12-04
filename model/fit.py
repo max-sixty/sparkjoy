@@ -82,7 +82,7 @@ IDLE = {
 VERDICT = re.compile(
     r"(?P<plugin>sparkjoy|compact-when-done): (?:(?P<kind>Compacting|Would compact|Kept|Unreadable verdict|"
     r"No verdict|Dropped the verdict) at (?P<tokens>\d+)k tokens(?:, idle (?P<idle>\d+) minutes)?"
-    r"(?:, β (?P<beta>-?\d+(?:\.\d+)?) against \d+(?:\.\d+)?)?"
+    r"(?:, β (?P<beta>-?\d+(?:\.\d+)?(?:e[+-]\d+)?) against \d+(?:\.\d+)?)?"
     r"(?:, after missing the prompt cache[^(]* \(read (?P<read>\d+)k of (?P<input>\d+)k(?:;[^)]*)?\))?"
     r"|Failed): (?P<reason>.*)",
     re.S,
@@ -1457,8 +1457,9 @@ def mix_of(betas):
     `judging` take, and three moments are as many as two kinds can match. Where every β is the
     same, both kinds take it, in equal shares."""
     b = np.asarray(betas, float)
-    m, sd = b.mean(), b.std()
-    skew = ((b - m) ** 3).mean() / sd**3 if sd else 0.0
+    m = b.mean()
+    sd = b.std() if np.ptp(b) else 0.0
+    skew = (((b - m) / sd) ** 3).mean() if sd else 0.0
     p = (1 - skew / np.sqrt(skew**2 + 4)) / 2  # the share of the kind with the larger β
     gap = sd / np.sqrt(p * (1 - p))
     return ((1 - p, m - p * gap), (p, m + (1 - p) * gap))

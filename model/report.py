@@ -472,10 +472,12 @@ def work_mix(verdicts):
         h2("Mix of work") + f"<p>At {len(asked):,} turn ends in {sessions:,} "
         f"{'session' if sessions == 1 else 'sessions'}, Claude estimated β "
         "for the work ahead: how much more a request gets done with more context, where doubling "
-        "the context makes a request 2<sup>β</sup> times as effective. The cost model's base case "
-        "where work differs splits the turns into two kinds, each with its own β, and no session "
-        "measures it. Beside it are the two kinds with the same mean, spread and skew as these "
-        "estimates.</p>"
+        "the context makes a request 2<sup>β</sup> times as effective. The table gives the "
+        "estimates' mean and the share above 1. The cost model's base case where work differs, "
+        "which no session measures, splits the turns into two kinds of work, each with its own β. "
+        "Beside it, the last two rows give the two kinds with the same mean, spread and skew as "
+        "these estimates. They are fitted, not counted, so no estimate need lie at either kind's "
+        "β.</p>"
         + '<div class="narrow">'
         + table(
             ["", "These turn ends", "The cost model's base case"],
@@ -486,15 +488,15 @@ def work_mix(verdicts):
                     f"{(betas > 1).mean():.0%}",
                     f"{sum(w for w, b in base if b > 1):.0%}",
                 ),
-                ("Work that gains less", kind(*fitted[0]), kind(*base[0])),
-                ("Work that gains more", kind(*fitted[1]), kind(*base[1])),
+                ("Kind of work that gains less", kind(*fitted[0]), kind(*base[0])),
+                ("Kind of work that gains more", kind(*fitted[1]), kind(*base[1])),
             ],
             numeric=(1, 2),
         )
         + "</div>"
-        + f"<p class=note>These turn ends lie between {tokens(min(at))} and {tokens(max(at))} of "
-        "context, since sparkjoy asks only where compacting can be worthwhile, so the work at "
-        "smaller contexts is missing from them. Each β is Claude's estimate rather than a "
+        + "<p class=note>sparkjoy asks at a turn end only where compacting can be worthwhile, so "
+        "the work at smaller contexts is missing from these estimates, which come from contexts of "
+        f"{tokens(min(at))} to {tokens(max(at))}. Each β is Claude's estimate rather than a "
         "measurement. Nothing sparkjoy decides uses this fit yet.</p>"
     )
 

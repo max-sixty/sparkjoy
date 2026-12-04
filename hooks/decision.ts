@@ -222,12 +222,12 @@ export function verdictLine(
 }
 
 // The clause a verdict adds after where it was asked, where the answer gave a
-// numeric β and the question was asked at a turn end: that β, to two
-// decimals, against the β below which the cost model compacts there. "" for
+// numeric β and the question was asked at a turn end: that β, as the answer
+// gave it, against the β below which the cost model compacts there. "" for
 // any other verdict, as in an idle session.
 export function betaAgainst(beta: unknown, threshold: number | undefined) {
   return typeof beta === 'number' && Number.isFinite(beta) && threshold !== undefined
-    ? `, β ${Math.round(100 * beta) / 100} against ${threshold}`
+    ? `, β ${beta} against ${threshold}`
     : ''
 }
 

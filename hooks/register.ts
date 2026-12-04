@@ -655,9 +655,9 @@ async function judge(
     answer.isAnswered ? answer.text : '',
     answer.isAnswered ? '' : answer.reason,
   )
-  // Says what came of the question in one line (`verdictLine`), whose reason
-  // after the colon is the model's alone. When the line reports a bug, or
-  // the question's miss is one, the line saying how to report it follows. Each
+  // Says what came of the question in one line (`verdictLine`). When the line
+  // reports a bug, or the question's miss is one, the line saying how to
+  // report it follows. Each
   // line is also recorded in the log (LOG), with the user's lean and what the
   // question's fork answered and read.
   const line = (kind: string, reason: string, isBug = false) => {

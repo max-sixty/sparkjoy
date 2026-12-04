@@ -31,6 +31,7 @@ import {
 import { Text } from '@earendil-works/pi-tui'
 import {
   type Ask,
+  askedAt,
   betaThreshold,
   classifyVerdict,
   type Figures,
@@ -488,7 +489,7 @@ export function createSparkjoyExtension(
       if (now() > due + LATE_MS || !isUntouched()) return
       const { figures, compactsAt } = resolveFor(model)
       const ask: Ask = {
-        at: `${thousands(tokens)} tokens, idle ${minutes} minutes`,
+        at: askedAt(tokens, minutes),
         tokens,
         compactsAt,
         idleMinutes: minutes,
@@ -526,7 +527,7 @@ export function createSparkjoyExtension(
       const { threshold, skipped } = turnEnd(tokens, figures, settings, window)
       if (skipped === undefined) {
         const ask: Ask = {
-          at: `${thousands(tokens)} tokens`,
+          at: askedAt(tokens),
           tokens,
           compactsAt,
           figures,

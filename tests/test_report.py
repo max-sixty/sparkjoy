@@ -855,10 +855,10 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
     ) == [
         ("Mean β", "0.58", "0.50"),
         ("Turns above β = 1", "33%", "25%"),
-        ("Work that gains less", "67% at β = 0.25", "75% at β = 0.25"),
-        ("Work that gains more", "33% at β = 1.25", "25% at β = 1.25"),
+        ("Kind of work that gains less", "67% at β = 0.25", "75% at β = 0.25"),
+        ("Kind of work that gains more", "33% at β = 1.25", "25% at β = 1.25"),
     ]
-    assert "between 300k and 301k of context" in mix
+    assert "from contexts of 300k to 301k" in mix
 
 
 def turn_end(
