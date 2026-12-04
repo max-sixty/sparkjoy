@@ -93,6 +93,31 @@ betas = [
     [beta_cheapest(x, b, lean, window) for b in np.arange(0, 3, 0.01)]
     for x, lean, window in d["points"]
 ]
+
+# The long-run cost per unit of work of a session that compacts at turn ends from the most efficient
+# threshold X* and in an idle session from `start`, where each request is followed by an idle
+# question with probability `lam`, keeping the context risks its cache write, and the cycle ends at
+# the first idle question from `start`: a cycle's expected cost over its expected work, from the
+# probability that it reaches each request.
+def renewal(start, beta, lam=1e-4):
+    _, _, F0 = fit.terms(p, c)
+    X = fit.steady(p, c, beta)
+    y = np.arange(p.K, X, p.g)
+    reach = (1 - lam) ** np.maximum(0, np.ceil((y - start) / p.g))
+    risk = p.idle_lapsed * (c.write - 1) * (y - p.P)
+    cost = reach * (p.h * y + c0 + lam * np.where(y < start, risk, y + F0))
+    last = reach[-1] * (1 - lam if y[-1] >= start else 1)
+    return (cost.sum() + last * (X + F0)) / (reach * fit.eta(y, beta)).sum()
+
+# Where the renewal costs least, every 500 tokens, beside where fit.idle_compacts first compacts.
+starts = np.arange(140_000, 260_000, 500)
+renewals = {
+    f"{b:g}": [
+        int(starts[np.argmin([renewal(x, b) for x in starts])]),
+        fit.least(lambda x: fit.idle_compacts(p, c, x, b), int(np.ceil(p.K)), fit.WINDOW),
+    ]
+    for b in (0, 0.5)
+}
 print(json.dumps({
     "c0": c0,
     "F0": F0,
@@ -103,6 +128,7 @@ print(json.dumps({
     "turn_start": fit.default_start(),
     "idle_starts": [fit.idle_start(p, c, lean, window) for lean, window in d["idle_points"]],
     "idle_start": fit.default_idle_start(),
+    "renewals": renewals,
 }))
 """
 
@@ -172,6 +198,17 @@ def test_sparkjoy_starts_asking_in_an_idle_session_where_the_cost_model_says():
     ):
         assert abs(plugin - fitted) < 100, point
     assert abs(py["idle_start"] - ts["idle_starts"][0]) < 100
+
+
+def test_the_idle_rule_is_where_a_session_with_rare_idle_questions_costs_least():
+    """fit.idle_compacts compacts an idle session where the cache write keeping risks comes to what
+    keeping is worth, pricing work at the least cost per unit of any cycle. A session whose
+    requests are each followed by an idle question with a small probability, and that compacts in
+    one from some size, costs least per unit of work from where that rule first compacts, to within
+    the 1,627 tokens a request adds."""
+    py = model(decision())
+    for beta, (cheapest, rule) in py["renewals"].items():
+        assert abs(cheapest - rule) < 1_627, beta
 
 
 def test_the_threshold_is_the_one_picked():

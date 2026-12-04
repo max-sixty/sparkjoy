@@ -13,6 +13,8 @@ draws each of these as model-<name>-{light,dark}.svg, from one read of the sessi
                  of inputs' compaction panel
   average        a request's mean cost over a cycle against the compaction threshold, with the marginal cost,
                  as a schematic
+  idle           against the context, the cache write that keeping an idle session's context risks, and
+                 what keeping it is worth at five β, with where each β's idle session first compacts
   effectiveness  a request's effectiveness against its context, at the base case for β (fit.BASE),
                  at half and twice it, and at β = 0
   cost           the steady state's cost per unit of effectiveness against the compaction threshold, at the
@@ -616,6 +618,86 @@ def lapse(out, p, c, parts):
         )
         save(fig, out / f"model-lapse-{theme}.svg")
     return figures
+
+
+# The β whose value of keeping an idle session's context the idle chart draws.
+IDLE_BETAS = (0, 0.25, fit.BASE, 1, 1.25)
+
+
+def idle(out, p, c):
+    """The model of an idle session: against the context x, the cache write that keeping the context
+    risks, ℓ (w - 1)(x - P), and what keeping it is worth over compacting, V(x), at each of
+    IDLE_BETAS, in dollars (fit.keep_worth). An idle session compacts work at a β where the line is
+    above that β's curve, and a dot marks where each curve first falls below the line, where
+    compacting an idle session first costs less than keeping it (fit.idle_compacts), named in the
+    clear space below the line, with a leader where its dot is crowded. The line is coloured as a
+    cost, apart from the β ramp. Returns those points, by β."""
+    x = np.append(np.arange(p.K, fit.AUTO, 2_000.0), fit.AUTO)
+    risk = lambda v: p.idle_lapsed * (c.write - 1) * (v - p.P) * c.read
+    worth = {
+        b: np.array([fit.keep_worth(p, c, v, b) for v in x]) * c.read
+        for b in IDLE_BETAS
+    }
+    start = {
+        b: fit.least(
+            lambda v, b=b: fit.idle_compacts(p, c, v, b), int(np.ceil(p.K)), fit.AUTO
+        )
+        for b in IDLE_BETAS
+    }
+    crowded = [b for b in IDLE_BETAS if start[b] < 300_000]
+    for theme, t in THEMES.items():
+        fig, ax = plt.subplots(figsize=(9, 3.8))
+        style(ax, t)
+        ax.plot(x, risk(x), color=t["cost"], lw=2.2, zorder=4)
+        ax.text(
+            430_000,
+            risk(430_000) - 0.15,
+            "cache write that keeping risks, ℓ(w − 1)(x − P)",
+            ha="left",
+            va="top",
+            fontsize=9,
+            color=t["ink"],
+        )
+        for b in IDLE_BETAS:
+            color = shade(t, b)
+            ax.plot(
+                x, worth[b], color=color, lw=2.6 if b == fit.BASE else 1.6, zorder=3
+            )
+            if start[b] == np.inf:
+                continue
+            at = (start[b], risk(start[b]))
+            ax.plot(*at, "o", ms=7, color=color, mec=t["page"], mew=2, zorder=5)
+            # The crowded dots' names stacked in the clear space below the line, the lowest β
+            # lowest; β = 1's above its curve's hump, clear of the line; the rest beside the dot.
+            spot = (
+                (300_000, 0.25 + 0.27 * crowded.index(b))
+                if b in crowded
+                else (480_000, 4.0)
+                if b == 1
+                else (at[0] + 14_000, at[1] - 0.2)
+            )
+            ax.annotate(
+                f"β = {b:g}: from {tokens(start[b])}",
+                at,
+                xytext=spot,
+                va="center",
+                fontsize=9,
+                color=t["ink"],
+                arrowprops={"arrowstyle": "-", "color": color, "lw": 0.6},
+            )
+        ax.set_xlim(p.K, fit.AUTO)
+        ax.set_ylim(0, 5)
+        ax.xaxis.set_major_formatter(tokens)
+        ax.set_xticks([p.K, 200_000, 400_000, 600_000, 800_000, fit.AUTO])
+        ax.yaxis.set_major_formatter(dollars)
+        ax.set_xlabel(
+            "Context x (tokens) when the session goes idle",
+            color=t["muted"],
+            fontsize=10,
+        )
+        axis_name(ax, "What keeping the context is worth, V(x), by β, and risks ($)", t)
+        save(fig, out / f"model-idle-{theme}.svg")
+    return {f"beta_{b:g}": start[b] if start[b] < np.inf else None for b in IDLE_BETAS}
 
 
 def average(out, p, c):
@@ -1357,6 +1439,7 @@ def draw(out, p, c, boot, cost, effectiveness, BT, BX, parts):
         "payback": payback(out, p, c),
         "lapse": lapse(out, p, c, parts),
         "average": average(out, p, c),
+        "idle": idle(out, p, c),
     }
     effectiveness_curve(out)
     figures["cost"] = cost_curve(out, p, c)
