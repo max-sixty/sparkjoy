@@ -37,7 +37,8 @@ heavy use, and longer for a longer window.
 
 Reply with the summary it printed and the page's path. The summary opens on the
 result: what the sessions cost with sparkjoy against Claude Code's 400K default
-and against keeping the full window; or, where sparkjoy made no compaction, such
+and against keeping the full window, and how many of their compactions came in
+the middle of a turn against the default; or, where sparkjoy made no compaction, such
 as on a first run, what compacting where it would ask with figures fitted to
 the same sessions would have saved; or why it had nothing to do. The page then
 shows, each section only where it has something to show:

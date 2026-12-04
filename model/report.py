@@ -588,9 +588,11 @@ def bold(text):
     )
 
 
-def lead(found, S, verdicts, saving, unpriced, fitted, projects, priced=0):
+def lead(found, S, verdicts, saving, unpriced, fitted, projects, priced=0, mid=(0, 0)):
     """The page's headline and the summary's first line, with what reads in bold between **: what
-    these sessions cost with sparkjoy against the 400K default and the full window; or, where it
+    these sessions cost with sparkjoy against the 400K default and the full window, and how many
+    of their compactions came in the middle of a turn with sparkjoy and at the default (`mid`,
+    where either made any); or, where it
     made no compaction, what compacting where it would ask with the fitted figures would have
     saved; or why it had nothing to do."""
     if not found:
@@ -628,6 +630,12 @@ def lead(found, S, verdicts, saving, unpriced, fitted, projects, priced=0):
         return (
             f"With sparkjoy, {these} cost **{usd(ran)}**: **{than(full)}** than keeping the full 1M "
             f"window and **{than(default)}** than Claude Code's 400K default."
+            + (
+                f" **{mid[0]:,}** of their compactions came in the middle of a turn, against "
+                f"**{mid[1]:,}** at the 400K default."
+                if any(mid)
+                else ""
+            )
         )
     if unpriced:
         return (
@@ -707,11 +715,16 @@ def section(key, heading, note, *body):
 
 
 def table(head, rows, numeric=(), cls="", foot=None):
-    """A table whose `numeric` columns align right. `head` cells may be HTML."""
+    """A table whose `numeric` columns align right. `head` cells may be HTML. A row given as a
+    string rather than a list of cells heads the rows after it, across every column."""
     align = lambda i: ' class="num"' if i in numeric else ""
     th = "".join(f'<th scope="col"{align(i)}>{h}</th>' for i, h in enumerate(head))
     body = "".join(
-        "<tr>" + "".join(f"<td{align(i)}>{c}</td>" for i, c in enumerate(row)) + "</tr>"
+        f'<tr class="group"><td colspan="{len(head)}">{row}</td></tr>'
+        if isinstance(row, str)
+        else "<tr>"
+        + "".join(f"<td{align(i)}>{c}</td>" for i, c in enumerate(row))
+        + "</tr>"
         for row in rows
     )
     tf = (
@@ -753,17 +766,17 @@ def histogram(questions, marks):
     lo = min(max(step * int(min(x for x, _ in questions) // step), 0), hi)
     edges = np.arange(lo, hi + step, step)
     groups = (
-        ("compact", ("compacted", "would compact")),
-        ("keep", ("kept",)),
-        ("other", ("dropped",)),
-        ("bad", ("failed", "unreadable", "no verdict")),
+        ("compact", ("compacted", "would compact"), "compact"),
+        ("keep", ("kept",), "keep"),
+        ("other", ("dropped",), "dropped"),
+        ("bad", ("failed", "unreadable", "no verdict"), "failed or no answer"),
     )
     counts = {
         g: np.histogram(
             np.minimum([x for x, k in questions if k in kinds], hi + step - 1),
             np.append(edges, hi + step),
         )[0]
-        for g, kinds in groups
+        for g, kinds, _ in groups
     }
     total = sum(counts.values())
     steps = ticks(max(total.max(), 4))
@@ -786,8 +799,10 @@ def histogram(questions, marks):
             if start == hi
             else f"{tokens(start)}–{tokens(start + step)}"
         )
-        tip = ", ".join(f"{counts[g][i]:,} {g}" for g, _ in groups if counts[g][i])
-        for g, _ in groups:
+        tip = ", ".join(
+            f"{counts[g][i]:,} {name}" for g, _, name in groups if counts[g][i]
+        )
+        for g, _, _ in groups:
             k = counts[g][i]
             if not k:
                 continue
@@ -907,7 +922,15 @@ def squeeze(trace, n=180):
 
 
 # The dots on a session's chart, by what each marks: a question's answer, or another's compaction.
-CODES = {"compacted": "c", "would compact": "w", "kept": "k", "failed": "f"}
+CODES = {
+    "compacted": "c",
+    "would compact": "w",
+    "kept": "k",
+    "dropped": "o",
+    "failed": "f",
+    "unreadable": "f",
+    "no verdict": "f",
+}
 
 
 def chart_data(r, replayed):
@@ -967,7 +990,13 @@ def events(s):
                 v.t,
                 when(v.t),
                 "" if v.tokens is None else tokens(v.tokens),
-                mark("would compact" if lone else v.kind)
+                mark(
+                    "would compact"
+                    if lone
+                    else "failed"
+                    if CODES[v.kind] == "f"
+                    else v.kind
+                )
                 + ANSWER[v.kind]
                 + status
                 + (' <span class="flag">missed the cache</span>' if v.missed else ""),
@@ -997,11 +1026,18 @@ def events(s):
             )
         )
     rows.sort(key=lambda r: -r[0])
-    things = plural(len(rows), "question and compaction", "questions and compactions")
-    head = (
-        f'<p class="small">{things}, newest first. Each of sparkjoy\'s compactions shows on '
-        "the answer that asked for it.</p>"
+    others = len(rows) - len(s.verdicts)
+    things = " and ".join(
+        plural(k, noun)
+        for k, noun in ((len(s.verdicts), "question"), (others, "compaction"))
+        if k
     )
+    head = f'<p class="small">{things}, newest first.' + (
+        " Each of sparkjoy's compactions shows on the answer that asked for it."
+        if any(by == "sparkjoy" for _, by, _ in s.compactions)
+        else ""
+    )
+    head += "</p>"
     return head + table(
         ["When", "Context", "Answer", "At", "Reason"],
         [r[1:] for r in rows],
@@ -1032,9 +1068,9 @@ MARKS = (
             ("compacted", "compact"),
             ("would compact", "compact, none followed"),
             ("kept", "keep"),
-            ("other", "dropped or no answer"),
+            ("other", "dropped"),
             ("square", "another's compaction"),
-            ("failed", "failed"),
+            ("failed", "failed or no answer"),
         )
     )
     + "</span>"
@@ -1194,7 +1230,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 tbody tr:hover { background: var(--hover); }
 tfoot td { font-weight: 600; border-bottom: 0; }
 table.fit td:first-child { color: var(--ink); }
-table.fit tr.group td { color: var(--muted); font-size: 12px; padding-top: 16px; border-bottom: 0; }
+tr.group td { color: var(--muted); font-size: 12px; padding-top: 16px; border-bottom: 0; }
 table.arms td:first-child, table.arms th:first-child { width: 46%; }
 table.arms td.num, table.arms th.num { width: 18%; }
 table.arms :is(td, th) { padding: 9px 12px; }
@@ -1240,9 +1276,9 @@ code { font-size: 12.5px; background: var(--tile); padding: 1px 4px; border-radi
 details.problem { border-bottom: 1px solid var(--rule); }
 details.problem > summary, .problem-head { display: grid; grid-template-columns: 18px minmax(0, 1fr) 140px 90px;
   gap: 12px; padding: 10px 0; cursor: pointer; list-style: none; align-items: baseline; }
-.problem-head { cursor: default; color: var(--muted); font-size: 12.5px; padding: 4px; border-bottom: 1px solid var(--rule); }
+.problem-head { cursor: default; color: var(--muted); font-size: 12.5px; padding: 4px 0; border-bottom: 1px solid var(--rule); }
 .problem-head .count { font-weight: 400; } .problem-head :is(.count, .cost) { text-align: right; }
-@media (max-width: 600px) { details.problem > summary, .problem-head { grid-template-columns: 18px minmax(0, 1fr) auto auto; } }
+@media (max-width: 600px) { details.problem > summary, .problem-head { grid-template-columns: 18px minmax(0, 1fr) 64px 56px; } }
 details.problem > summary:hover { background: var(--hover); }
 details.problem .count { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 details.problem .cost { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -1448,7 +1484,8 @@ def glance(S, rows, misses_, verdicts, saving):
         tile(
             f"{ran.mid_turn:,}",
             "Mid-turn compactions",
-            f"{default.mid_turn:,} at the 400K default, {a['full'].mid_turn:,} at the full window",
+            f"{default.mid_turn:,} at the 400K default, {a['full'].mid_turn:,} at the full window; "
+            "fewer is better",
         ),
         tile(
             f"{ran.compactions:,}",
@@ -2111,16 +2148,8 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
             moved(fit.IDLE_FLOOR, idle),
         ],
     ]
-    rows.insert(0, ['<span class="group">Where sparkjoy asks</span>', "", "", ""])
-    rows.append(
-        [
-            '<span class="group">At a turn end, compact when Claude puts the work ahead\'s β '
-            "below this</span>",
-            "",
-            "",
-            "",
-        ]
-    )
+    rows.insert(0, "Where sparkjoy asks")
+    rows.append("At a turn end, compact when Claude puts the work ahead's β below this")
     for x in BETA_AT:
         a, b = fit.beta_threshold(dp, dc, x), fit.beta_threshold(p, c, x)
         rows.append(
@@ -2131,7 +2160,7 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
                 "same" if a == b else f"{'+' if b > a else '−'}{abs(b - a):.2f}",
             ]
         )
-    rows.append(['<span class="group">Measured in the sessions</span>', "", "", ""])
+    rows.append("Measured in the sessions")
     for _, field, label, kind in FIGURES:
         if field is None:
             continue
@@ -2151,8 +2180,6 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
         rows,
         numeric=(1, 2, 3),
         cls="fit",
-    ).replace(
-        '<tr><td><span class="group">', '<tr class="group"><td><span class="group">'
     )
     prices = (
         f"Priced at {model_name(fitted['model'])} list prices, "
@@ -2431,8 +2458,17 @@ def main():
     floor = fit.IDLE_FLOOR
     returned = returns(S, floor, p if replays else fit.defaults()[0])
     missed = misses(found, verdicts)
+    x = arms(rows) if saving else None
     headline = lead(
-        found, S, verdicts, saving, unpriced, fitted, a.projects, len(priced)
+        found,
+        S,
+        verdicts,
+        saving,
+        unpriced,
+        fitted,
+        a.projects,
+        len(priced),
+        (x["ran"].mid_turn, x["default"].mid_turn) if x else (0, 0),
     )
 
     sections, data = [], {}
@@ -2503,13 +2539,6 @@ def main():
     # The summary: the headline, then a line each for the compactions, the questions and the
     # figures, as the page puts them.
     print(headline.replace("**", ""))
-    if saving:
-        x = arms(rows)
-        some = lambda k: f"{k:,}" if k else "none"
-        print(
-            f"{plural(x['ran'].compactions, 'compaction')}, {some(x['ran'].mid_turn)} in the "
-            f"middle of a turn, against {some(x['default'].mid_turn)} at the 400K default."
-        )
     if compacted or verdicts:
         k = sum(by == "sparkjoy" for s in S for _, by, _ in s.compactions)
         counts = Counter(v.kind for _, v in verdicts)

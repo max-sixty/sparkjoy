@@ -245,7 +245,6 @@ def test_counts_questions_compactions_and_misses(tmp_path):
     assert summary == [
         "With sparkjoy, this session cost $11: 90% more than keeping the full 1M window and 50% "
         "more than Claude Code's 400K default.",
-        "3 compactions, none in the middle of a turn, against none at the 400K default.",
         "7 questions: 4 compact, 1 keep, 2 other; 2 compactions by sparkjoy.",
     ]
     assert costs(page) == ("$11", "$7.51", "$5.95")
@@ -505,7 +504,7 @@ def test_compares_with_claude_codes_400k_default_beside_the_full_window(tmp_path
     """Without sparkjoy's compaction at 300k, the session would have passed 367k mid-turn, where
     Claude Code's 400K default compacts after any request, so its replay there costs something
     other than near the full window, and makes a compaction in the middle of a turn."""
-    _, page = report(
+    summary, page = report(
         tmp_path,
         [
             prompt("10:00:00Z", "fix the parser"),
@@ -523,6 +522,9 @@ def test_compares_with_claude_codes_400k_default_beside_the_full_window(tmp_path
     )
     _, default, full = costs(page)
     assert full != default
+    assert summary[0].endswith(
+        " 0 of their compactions came in the middle of a turn, against 1 at the 400K default."
+    )
     assert re.search(
         r'<tr><td>Compactions in the middle of a turn<span class="hint">[^<]*</span></td>'
         r'<td class="num">0</td><td class="num">1</td>',
