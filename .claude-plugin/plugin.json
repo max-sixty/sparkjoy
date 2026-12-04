@@ -19,7 +19,7 @@
     "lean": {
       "type": "number",
       "title": "Lean toward compacting",
-      "description": "A positive lean compacts at more turn ends and starts asking earlier, and a negative one the opposite: its question at a turn end counts a compaction at 71% of its cost at 1, half at 2 and twice at -2. /sparkjoy report shows what each lean would have done at your turn ends. From -20 to 20.",
+      "description": "A positive lean compacts at more turn ends and starts asking earlier, and a negative one the opposite. A lean of 2 counts a compaction at half its cost, 4 at a quarter and -2 at twice. /sparkjoy report shows what each lean would have done at your turn ends. From -20 to 20.",
       "default": 0
     },
     "instructions": {

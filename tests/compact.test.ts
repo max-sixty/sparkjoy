@@ -66,7 +66,8 @@ const TRANSCRIPT = `${HOME}/.claude/projects/-work/s1.jsonl`
 // with the texts `conversation`, which a turn adds a message to and a
 // compaction its summary, a data folder at `data` (`DATA` unless told
 // otherwise, and null for one Claude Code can't make), a figures file there
-// holding `saved` (none when undefined),
+// holding `saved` (none when undefined), saved when the test starts or `save`
+// last saved it,
 // settings that take each change the mod makes, Claude Code's auto-compaction
 // on a window of `autoWindow` (the model's unless told otherwise, and null
 // where it is off) that `autoSource` set, estimating that the next request
@@ -99,6 +100,7 @@ function engine(
   } = {},
 ) {
   const clock = mock.clock(on)
+  let savedAt = clock.now()
   let size: number | undefined = tokens
   let failures = compactFailures
   const messages = [...conversation]
@@ -132,6 +134,13 @@ function engine(
     if (e.path !== `${data}/figures.json` || saved === undefined)
       throw new Error(`ENOENT: no such file or directory, open '${e.path}'`)
     return { value: saved }
+  })
+  on('fs.stat', (_, e) => {
+    if (e.path !== `${data}/figures.json` || saved === undefined)
+      throw new Error(`ENOENT: no such file or directory, stat '${e.path}'`)
+    return {
+      value: { kind: 'file', size: saved.length, mtimeMs: savedAt, isLink: false },
+    }
   })
   // A folder exists once a file is written in it.
   const within = (folder: string) =>
@@ -259,7 +268,10 @@ function engine(
   const resize = (to: number | undefined) => (size = to)
 
   // Saves a figures file, as the report does, or removes it.
-  const save = (text: string | undefined) => (saved = text)
+  const save = (text: string | undefined) => {
+    saved = text
+    savedAt = clock.now()
+  }
 
   // Runs a slash command as the person typing it at the prompt would.
   const type = ($: Engine, command: string, args = '') =>
@@ -759,6 +771,10 @@ test('each figure the file lacks, or holds where the threshold can’t use it, s
 for (const [name, options] of [
   ['a figures file that isn’t JSON', { saved: '{"K": 120' }],
   ['a figures file that holds no object', { saved: 'null' }],
+  [
+    'a context after a compaction no larger than the system prompt and tools in it',
+    { saved: JSON.stringify({ K: 10_002, P: 30_000 }) },
+  ],
   ['a data folder Claude Code can’t make', { saved: FITTED, data: null }],
 ] as const) {
   test(`${name} leaves the question the author’s`, async ($, on) => {
@@ -1946,6 +1962,7 @@ test('/sparkjoy says where each question starts and why', async ($, on) => {
       'sparkjoy has asked nothing in this session yet.\n' +
       'Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 150k, once the session sits idle after a turn.\n' +
       'Its question carries no instructions of yours.\n' +
+      `${DEFAULT_FIGURES}\n` +
       '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the lean and instructions.',
   )
   expect(authors.text).toContain(`${STARTS}.`)
@@ -2012,6 +2029,7 @@ test(
         'This session holds about 500k tokens and compacts at 967k, the end of its context window.\n' +
         'sparkjoy has asked nothing in this session yet.\n' +
         'Its question carries your instructions: "Keep the context while a pull request awaits review, and…"\n' +
+        `${DEFAULT_FIGURES}\n` +
         '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the lean and instructions.',
     )
   },
@@ -2047,10 +2065,16 @@ test(
         '> This session holds about 500k tokens and compacts at 967k, the end of its context window.\n' +
         '> sparkjoy has asked nothing in this session yet.\n' +
         '> Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 175k, once the session sits idle after a turn.\n' +
-        `> Its question carries your instructions: "${INSTRUCTIONS}"`,
+        `> Its question carries your instructions: "${INSTRUCTIONS}"\n` +
+        `> ${DEFAULT_FIGURES}`,
     ])
   },
 )
+
+// What /sparkjoy says of the cost model's figures where the report has fitted
+// none.
+const DEFAULT_FIGURES =
+  "Its cost model takes sparkjoy's default figures, which /sparkjoy report fits to your sessions."
 
 // The row a surface draws for `/sparkjoy`'s answer `text`, which Claude Code
 // passes after the plugin's name.
@@ -2110,18 +2134,65 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
   await earlier.unmount()
 })
 
-test('/sparkjoy says a compaction sparkjoy made, and no idle question after it', async ($, on) => {
+test('/sparkjoy says a compaction sparkjoy made, what it cost, and no idle question after it', async ($, on) => {
   const { begin, turn, type } = engine(on)
   await begin($)
   await turn($, 't1')
 
   const { text } = await type($, 'sparkjoy')
 
-  // Claude Code measures the compacted context only at the next request.
+  // Claude Code measures the compacted context only at the next request. The
+  // cost model prices compacting at 500k, with the author's figures, at 5.25M
+  // cached reads: reading the context, a 6.4k summary at 100 reads a token,
+  // and the next requests writing 105k to the cache at 39 reads more a token.
   expect(text?.split('\n').slice(2, 4)).toEqual([
-    `sparkjoy's latest verdict, just now: "Compacted at 500k tokens: the PR merged"`,
+    `sparkjoy's latest verdict, just now: "Compacted at 500k tokens: the PR merged". The cost model puts that compaction at $1.05, counting the cache write of the context after it.`,
     'Next, sparkjoy asks its idle question from 175k (175k away) and its turn-end question from 318k (318k away).',
   ])
+  const ui = await row($, 'terminal', text!)
+  const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)
+  expect(drawn).toContain(
+    'Compacted at 500k tokens, just now, about $1.05 with the cache rewrite',
+  )
+  await ui.unmount()
+})
+
+test('/sparkjoy states what the report measured and when, leaving out what it couldn’t', async ($, on) => {
+  const { begin, clock, save, type } = engine(on)
+  await begin($)
+  // Fitted to sessions with no request the report could measure the
+  // context's growth at.
+  save(
+    JSON.stringify({
+      K: 120_000,
+      P: 20_000,
+      SUMMARY: 8_000,
+      OUT: 500,
+      IN: 3,
+      READ: 1.24,
+      INPUT: 20,
+      WRITE: 25,
+      OUTPUT: 100,
+      PRICE: 0.2e-6,
+    }),
+  )
+  await clock.advance(2 * 60 * 60_000)
+
+  const { text } = await type($, 'sparkjoy')
+
+  expect(text?.split('\n').at(-2)).toBe(
+    'Its cost model takes figures /sparkjoy report fitted to your sessions 2 h ago: compactions output 8k; compactions leave 120k, 20k of it system prompt and tools; requests output 500 and read 3 uncached; cache lapses add 24% to the context’s cost.',
+  )
+  const ui = await row($, 'terminal', text!)
+  const drawn = await ui.findAll({ type: 'Text' })
+  const texts = drawn.map(found => found.text)
+  expect(texts).toContain('fitted')
+  expect(texts).toContain('compactions leave 120k, 20k of it system prompt and tools')
+  expect(texts).toContain('by /sparkjoy report, 2 h ago')
+  expect(drawn.find(found => found.text === '120k')?.props).toMatchObject({
+    bold: true,
+  })
+  await ui.unmount()
 })
 
 test('/sparkjoy promises no question that comes only past where the session compacts', async ($, on) => {

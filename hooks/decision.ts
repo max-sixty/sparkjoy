@@ -31,10 +31,13 @@ export const AUTHOR = {
   // What a token costs, in cached reads: on Opus and Sonnet 5.5 a read is
   // 0.05x the input price (i), a one-hour cache write 2x (w) and an output
   // token 5x (o). The report prices the model most of the user's requests
-  // used, at the cache lifetime most of their sessions did.
+  // used, at the cache lifetime most of their sessions did. A cached read
+  // costs PRICE dollars, $0.20 per million tokens on Opus 5.5, which only
+  // `/sparkjoy` reads, to state costs in dollars.
   INPUT: 20,
   WRITE: 40,
   OUTPUT: 100,
+  PRICE: 0.2e-6,
   // The output tokens of the compaction request (N): an analysis, which
   // Claude Code drops, then the summary. Transcripts log the summary but not
   // the request that wrote it, which outputs about 0.54 tokens for each of
@@ -530,23 +533,34 @@ export function terms({
   }
 }
 
+// What compacting at `tokens` costs in dollars, F(X) of docs/cost-model.md
+// with the prompt cache warm: reading the context, writing the summary, and
+// the requests after it writing K but P to the cache.
+export function compactionCost(tokens: number, figures: Figures) {
+  return (tokens + terms(figures).F0) * figures.PRICE
+}
+
 // The share of its cost a compaction counts at under a lean: 2^(-lean/2), so
-// each step of 1 counts it at 71% of the step below, a lean of 2 at half its
-// cost and -2 at twice it. With the figures in `AUTHOR`, each step moves the
-// question's threshold by 4 to 9 points of the share between 350k and 600k,
-// close to the 5-point steps most of Claude's estimates of the share come in.
+// every two steps halve it, a lean of 2 counting it at half its cost and -2 at
+// twice. The exponent is negative because a positive lean leans toward
+// compacting. Two steps to a halving keep each step, with the figures in
+// `AUTHOR`, to 4 to 9 points of the share between 350k and 600k, close to the
+// 5-point steps most of Claude's estimates of the share come in.
 export function leaned(lean: number) {
   return 2 ** (-lean / 2)
 }
 
-// The figures sparkjoy uses, and where the one it asks an idle session from
-// comes from (`idleSource`). Each figure `/sparkjoy report` last saved wins
-// over `defaults`, unless sparkjoy can't use it: an IDLE_FLOOR outside the
-// window, a cache write no dearer than a read, a context after a compaction no
-// larger than the cached system prompt and tools or no smaller than the
-// window, a token held for less than one read or more than a cache write, a
-// free uncached input token, a context that doesn't grow, or a negative count
-// of a request's output or uncached input tokens.
+// The figures sparkjoy uses, where the one it asks an idle session from comes
+// from (`idleSource`), and which of the others `/sparkjoy report` fitted
+// (`fitted`). Each figure `/sparkjoy report` last saved wins over `defaults`,
+// unless sparkjoy can't use it: an IDLE_FLOOR outside the window, a cache
+// write no dearer than a read, a token held for less than one read or more
+// than a cache write, a free uncached input token or cached read, a context
+// that doesn't grow, or a negative count of a request's output or uncached
+// input tokens. The report measures the context after a compaction (K) and
+// the cached system prompt and tools within it (P) from the same requests, so
+// the two give way together, where K is no larger than P or no smaller than
+// the window.
 // At turn ends the context after a compaction needs no tighter bound: at one
 // too close to it for a compaction to be worthwhile, the threshold is 0, and
 // `turnEnd` asks nothing. An idle session is asked from K at the least, since
@@ -558,30 +572,37 @@ export function resolveFigures(
 ) {
   const figures = { ...defaults }
   let idleSource: Source = 'author'
+  const fitted: Exclude<keyof Figures, 'IDLE_FLOOR'>[] = []
+  const isNumber = (v: unknown): v is number =>
+    typeof v === 'number' && Number.isFinite(v)
   const take = (name: keyof Figures, isValid: (value: number) => boolean) => {
     const v = saved?.[name]
-    if (typeof v !== 'number' || !Number.isFinite(v) || !isValid(v)) return
+    if (!isNumber(v) || !isValid(v)) return
     figures[name] = v
     if (name === 'IDLE_FLOOR') idleSource = 'report'
+    else fitted.push(name)
   }
   const inWindow = (v: number) => v > 0 && v < window
   take('IDLE_FLOOR', inWindow)
   take('WRITE', v => v > 1)
   take('OUTPUT', v => v > 0)
   take('SUMMARY', v => v > 0)
-  // K before P, so P is held below it.
-  take('K', inWindow)
-  take('P', v => v >= 0 && v < figures.K)
+  const { K, P } = saved ?? {}
+  if (isNumber(K) && isNumber(P) && inWindow(K) && P >= 0 && P < K) {
+    take('K', () => true)
+    take('P', () => true)
+  }
   take('READ', v => v >= 1 && v <= figures.WRITE)
   take('INPUT', v => v > 0)
   take('G', v => v > 0)
   take('OUT', v => v >= 0)
   take('IN', v => v >= 0)
+  take('PRICE', v => v > 0)
   if (figures.IDLE_FLOOR < figures.K) {
     figures.IDLE_FLOOR = figures.K
     idleSource = 'context'
   }
-  return { figures, idleSource }
+  return { figures, idleSource, fitted }
 }
 
 // Clause added to a verdict line when the judge missed the prompt cache, or "".

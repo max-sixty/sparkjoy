@@ -438,7 +438,7 @@ about 20 output tokens per check.
 /sparkjoy on         let Claude decide when to compact (default)
 /sparkjoy classify   ask and show Claude's verdicts without compacting
 /sparkjoy off        disable sparkjoy checks
-/sparkjoy            show the settings, the session's context against them, and the latest verdict
+/sparkjoy            show the settings, the session's context against them, the latest verdict and what its compaction cost, and the figures fitted to your sessions
 ```
 
 | Setting        | Default | What it controls                                                                                                                                                          |
@@ -1284,8 +1284,12 @@ material. Counting reloads twice makes T(x) slightly low: K includes E, the 11k
 tokens of files re-read right after a compaction, which s can count again.
 
 T(x) takes the parameters of my sessions, or those `/sparkjoy report` fits to
-yours. The `lean` setting counts each compaction at 2^(−lean/2) of its cost,
-which raises T(x) for a positive lean and lowers it for a negative one.
+yours. The `lean` setting counts each compaction at 2^(−lean/2) of its cost, so
+every two steps of lean halve it: a lean of 2 counts it at half its cost, 4 at a
+quarter and −2 at twice. That raises T(x) for a positive lean and lowers it for
+a negative one. With my parameters, two steps to a halving keep each step to 4
+to 9 points of the share between 350k and 600k, about as fine as Claude's
+estimates of the share, which mostly come in steps of 5.
 
 ## A replay of my sessions
 
