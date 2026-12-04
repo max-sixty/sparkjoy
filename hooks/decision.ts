@@ -144,14 +144,14 @@ export const IDLE_MS = { '1h': 55 * 60_000, '5m': 4 * 60_000 } as const
 // Inside a turn, where the Claude Code mod can't compact, it samples instead:
 // it asks the turn-end question about a request the turn goes on from, with a
 // chance of the tokens the context gained since the request before over
-// SAMPLE_TOKENS (`sampleChance`), and acts on no answer. So every token the
-// context gains is as likely to draw a sample, and a session is asked about
-// once for each SAMPLE_TOKENS it grows inside turns where a turn end would be
-// asked. In my sessions of 20 Nov to 4 Dec 2026, 91M tokens grew there, which
-// makes about 6.5 samples a day, for about $0.50 a day of cache reads. The
-// answers give Claude's estimate of β inside turns, which no turn-end question
-// sees, and how often it would compact there. A request's chance weighs its
-// answer back to one per request (each `sample` record keeps it).
+// SAMPLE_TOKENS (`sampleChance`), and acts on no answer. So a session is asked
+// about once for each SAMPLE_TOKENS it grows inside turns where a turn end
+// would be asked. In my sessions of 20 Nov to 4 Dec 2026, 91M tokens grew
+// there, which makes about 6.5 samples a day, for about $0.50 a day of cache
+// reads. The answers give Claude's estimate of β inside turns, which no
+// turn-end question sees, and how often it would compact there. Weighing each
+// answer by one over its chance (each `sample` record keeps it) estimates
+// these per request, over the requests that grew the context at all.
 export const SAMPLE_TOKENS = 1_000_000
 
 // The chance that a request whose context grew by `grew` tokens over the one

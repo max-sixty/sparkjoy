@@ -699,8 +699,11 @@ def transcript(path, since=None, until=None):
             if not any(r.kind == v.kind and abs(r.t - v.t) <= 1 for r in recorded)
         ] + recorded
         verdicts.sort(key=lambda v: v.t)
+    # A sample whose fork made no request, which logs no usage, cost nothing.
     samples = [
-        logged_verdict(r) for r in records if r["event"] == "sample" and r.get("tokens")
+        logged_verdict(r)
+        for r in records
+        if r["event"] == "sample" and r.get("tokens") and r.get("usage")
     ]
     comps = [
         (t, took, origin(t - took, t, trigger, marks, spans(records)), before)

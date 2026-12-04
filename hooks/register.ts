@@ -179,12 +179,10 @@ type Facts = Record<string, unknown>
 // The records waiting to be written, in order, since each rewrites the file.
 let logging = Promise.resolve()
 
-// Appends a record of `facts` to the session's log, with what held when it was
-// asked for rather than when its turn to be written came, such as the session
-// a `session.end` record ends. A failure goes to the debug log, since the
-// transcript's line already says what happened.
-function record($: EngineInterface, facts: Facts) {
-  // A read that fails, as one can while a session ends, leaves its field null.
+// What a record says beside its facts (`Facts`), as it holds now. A read that
+// fails, as one can while a session ends, leaves its field null; the promise
+// rejects when the record is written, not before.
+function stamp($: EngineInterface) {
   const optional = <T>(read: Promise<T>) => read.catch(() => undefined)
   const asked = Promise.all([
     $.clock.now(),
@@ -193,8 +191,16 @@ function record($: EngineInterface, facts: Facts) {
     optional($.session.version()),
     optional(autoCompaction($)),
   ])
-  // Rejects when written, not before.
   asked.catch(() => undefined)
+  return asked
+}
+
+// Appends a record of `facts` to the session's log, with what held when it was
+// asked for (`asked`, by default now) rather than when its turn to be written
+// came, such as the session a `session.end` record ends, or the moment a
+// sample was asked about. A failure goes to the debug log, since the
+// transcript's line already says what happened.
+function record($: EngineInterface, facts: Facts, asked = stamp($)) {
   logging = logging
     .then(async () => {
       const [now, session, info, version, auto] = await asked
@@ -736,31 +742,46 @@ function atTurnEnd(
 // measures it, and samples that request with the chance its growth over the
 // one before gives (`sampleChance`) where the turn went on from it, so where
 // `step`, about to go out, is no turn's first, and where a turn end would be
-// asked with that context on a 1M window. The fork, asked before `step` goes
-// out, repeats that request. Its answer comes later: a line, which goes to the
-// debug log once a later turn has begun (`changes`), and a record (LOG)
-// whatever followed meanwhile. A sample compacts nothing, in any mode.
+// asked with that context on a 1M window. A read that fails leaves no
+// baseline, so the next request's growth isn't counted from a stale one. The
+// fork, asked before `step` goes out, repeats that request. Its answer comes
+// later: a line, which goes to the debug log once a later turn has begun
+// (`changes`), and a record (LOG) of the session and moment it was asked
+// about, whatever followed meanwhile. A sample compacts nothing, in any mode.
 async function sample(
   $: EngineInterface,
   settings: Settings,
   watch: Watch,
   step: TurnStepInput,
 ) {
+  let context
+  try {
+    context = (await $.session.usage()).context
+  } catch (error) {
+    watch.size = undefined
+    return $.ui.log(`Couldn't read the context to sample: ${error}`, { to: 'debug' })
+  }
+  const { tokens, window } = context
+  const grew =
+    tokens === undefined || watch.size === undefined ? 0 : tokens - watch.size
+  watch.size = tokens
+  const chance = sampleChance(grew)
+  if (tokens === undefined || step.index === 0 || window < WINDOW) return
+  if (!(Math.random() < chance)) return
   const changes = watch.changes
+  const asked = stamp($)
   const say = (text: string) =>
     $.ui.log(text, watch.changes === changes ? undefined : { to: 'debug' })
+  const facts = { turn_id: step.turnId, step: step.index - 1, grew, chance }
   const fail = (error: unknown) => {
     sayBug(say, `Failed to sample mid-turn: ${error}`)
-    void record($, { event: 'sample', kind: 'Failed', reason: `${error}` })
+    void record(
+      $,
+      { event: 'sample', kind: 'Failed', reason: `${error}`, ...facts },
+      asked,
+    )
   }
   try {
-    const { tokens, window } = (await $.session.usage()).context
-    const grew =
-      tokens === undefined || watch.size === undefined ? 0 : tokens - watch.size
-    watch.size = tokens
-    const chance = sampleChance(grew)
-    if (tokens === undefined || step.index === 0 || window < WINDOW) return
-    if (!(Math.random() < chance)) return
     const { figures } = await fitted($)
     const { skipped, ask, prompt } = atTurnEnd(
       tokens,
@@ -774,29 +795,16 @@ async function sample(
     void $.model
       .fork({ prompt })
       .then(answer => {
-        const { outcome, missed, facts } = reading(
-          answer,
-          'classify',
-          settings,
-          ask,
-          '',
-        )
+        const read = reading(answer, 'classify', settings, ask, '')
+        const { outcome, missed } = read
         const said = outcome.verdict
           ? `${outcome.verdict.compact ? 'would compact' : 'would keep'}, ${outcome.reason}`
           : `${outcome.kind.toLowerCase()}, ${outcome.reason}`
         const text = verdictLine('Sampled mid-turn', ask, missed, said, outcome.verdict)
         if (outcome.isBug) sayBug(say, text)
         else say(text)
-        void record($, {
-          event: 'sample',
-          kind: outcome.kind,
-          reason: outcome.reason,
-          turn_id: step.turnId,
-          step: step.index - 1,
-          grew,
-          chance,
-          ...facts,
-        })
+        const kind = { event: 'sample', kind: outcome.kind, reason: outcome.reason }
+        void record($, { ...kind, ...facts, ...read.facts }, asked)
       })
       .catch(fail)
   } catch (error) {

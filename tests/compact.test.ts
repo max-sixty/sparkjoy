@@ -328,7 +328,7 @@ function engine(
   }
 
   // Breaks Claude Code's usage reads, or switches to a model of another window.
-  const breakUsage = () => (isUsageBroken = true)
+  const breakUsage = (is = true) => (isUsageBroken = is)
   const switchModel = (to: number) => (window = to)
 
   // CLAUDE_CODE_AUTO_COMPACT_WINDOW and sparkjoy's mark as they stand.
@@ -994,6 +994,47 @@ test('a turn’s first request, a subagent’s, and one after the context lost i
   expect(forks).toEqual([])
   expect(logs).toEqual([])
   expect(records('1970-01-01').filter(r => r.event === 'sample')).toEqual([])
+})
+
+// The read before the last fails, so the last request's growth can't be
+// counted from the 300k before it, which would sample it whatever the draw.
+test('a context it can’t read leaves no baseline, and samples nothing', async ($, on) => {
+  const { begin, breakUsage, forks, logs, records, resize, step } = engine(on, {
+    window: 2_000_000,
+    tokens: 300_000,
+  })
+  await begin($)
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await step($, 't1', 1)
+
+  breakUsage()
+  resize(1_290_000)
+  await step($, 't1', 2)
+  breakUsage(false)
+  resize(1_300_000)
+  await step($, 't1', 3)
+
+  expect(forks).toEqual([])
+  expect(logs).toEqual([])
+  expect(records('1970-01-01').filter(r => r.event === 'sample')).toEqual([])
+})
+
+test('a sample’s record names the moment it was asked about, however late its answer', async ($, on) => {
+  const { begin, clock, records, resize, step } = engine(on, {
+    window: 2_000_000,
+    tokens: 300_000,
+    forkMs: 5_000,
+  })
+  await begin($)
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await step($, 't1', 1)
+  resize(1_300_000)
+  await step($, 't1', 2)
+  await clock.advance(5_000)
+
+  expect(records('1970-01-01').filter(r => r.event === 'sample')).toEqual([
+    expect.objectContaining({ t: '1970-01-01T00:00:00.000Z', step: 1 }),
+  ])
 })
 
 test(
