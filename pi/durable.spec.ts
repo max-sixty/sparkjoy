@@ -95,11 +95,14 @@ async function setupDurable({
   keepRecentTokens = 10,
   compaction = { enabled: false },
   conversation,
+  cost = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8 },
 }: {
   replies: ScriptReply[]
   sparkjoy?: SparkjoyDurableOptions
   contextWindow?: number
   keepRecentTokens?: number
+  // The model's prices per million tokens, the author's figures by default.
+  cost?: Model<Api>['cost']
   // The harness's compaction settings, and the conversation's over them.
   compaction?: CompactionSettings
   conversation?: CompactionSettings
@@ -117,7 +120,7 @@ async function setupDurable({
     baseUrl: 'https://example.invalid',
     reasoning: false,
     input: ['text'],
-    cost: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8 },
+    cost,
     contextWindow,
     maxTokens: 16_000,
     promptCache: { short: 300, long: 3600 },
@@ -213,7 +216,7 @@ describe('pi/durable', () => {
         // Turn 1: where the question's threshold is 0 (gives compaction prior history to summarize)
         {
           text: 'Audited all modules for migration.',
-          usage: { input: 5_000, cacheRead: 95_000, cacheWrite: 0 },
+          usage: { input: 5_000, cacheRead: 45_000, cacheWrite: 0 },
         },
         // Turn 2: where the threshold is above 0
         {
@@ -227,7 +230,7 @@ describe('pi/durable', () => {
         },
         // Judge call
         {
-          text: '{"next":"start new feature","mistake_likely":false,"relevant_share":10,"compact":true,"reason":"migration finished"}',
+          text: '{"next":"start new feature","beta":0.1,"compact":true,"reason":"migration finished"}',
           usage: { input: 200, cacheRead: 300_000 },
         },
         // Compaction summary
@@ -274,15 +277,12 @@ describe('pi/durable', () => {
       const doc = await harness.snapshot(SparkjoyDoc, root.id, BACKGROUND_CONTEXT)
       expect(doc?.verdicts.length).toBe(1)
       expect(doc?.verdicts[0]?.compactionTaskId).toBeDefined()
-      expect(doc?.verdicts[0]?.answer).toMatchObject({
-        mistake_likely: false,
-        relevant_share: 10,
-      })
-      expect(doc?.verdicts[0]?.shareThreshold).toEqual(expect.any(Number))
+      expect(doc?.verdicts[0]?.answer).toMatchObject({ beta: 0.1 })
+      expect(doc?.verdicts[0]?.betaThreshold).toEqual(expect.any(Number))
 
       // Judge usage is recorded in the conversation's UsageDoc (`pi.usage`)
       const usageDoc = await harness.snapshot(UsageDoc, root.id, BACKGROUND_CONTEXT)
-      expect(usageDoc?.models['test-provider/test-model']?.cacheRead).toBe(690_000)
+      expect(usageDoc?.models['test-provider/test-model']?.cacheRead).toBe(640_000)
 
       // Wait for compaction task and verify a CompactionEntry was placed
       const compTask = await harness.waitForTask(
@@ -374,7 +374,7 @@ describe('pi/durable', () => {
         // Turn 1: where the question's threshold is 0
         {
           text: 'Gathered requirements.',
-          usage: { input: 5_000, cacheRead: 95_000, cacheWrite: 0 },
+          usage: { input: 5_000, cacheRead: 45_000, cacheWrite: 0 },
         },
         // Turn 2: 1h cache write, where the threshold is above 0
         {
@@ -438,7 +438,8 @@ describe('pi/durable', () => {
   })
 
   test('asks nothing at a turn end where the question’s threshold is 0, and asks once the conversation sits idle', async () => {
-    // On a 200k window the test model's threshold is 0 at every size.
+    // On a 200k window the test model's idle floor is 35k, below 62,585
+    // tokens, where its threshold first rises above 0.
     const { harness, root, calls, verdicts, clock } = await setupDurable({
       contextWindow: 200_000,
       replies: [
@@ -446,14 +447,14 @@ describe('pi/durable', () => {
           text: 'Read the module.',
           usage: {
             input: 5_000,
-            cacheRead: 145_000,
+            cacheRead: 42_000,
             cacheWrite: 3_000,
             cacheWrite1h: 3_000,
           },
         },
         {
           text: '{"compact":false,"reason":"mid-task"}',
-          usage: { input: 200, cacheRead: 153_000 },
+          usage: { input: 200, cacheRead: 50_000 },
         },
       ],
     })
@@ -476,15 +477,61 @@ describe('pi/durable', () => {
     }
   })
 
+  test('an idle question on a five-minute cache states the threshold the turn end’s prices give', async () => {
+    const { harness, root, verdicts, clock } = await setupDurable({
+      contextWindow: 200_000,
+      // Prices where a cached read is a tenth of an input token and a cache
+      // write 1.25 times one, unlike the author's figures.
+      cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+      replies: [
+        {
+          text: 'Read the module.',
+          usage: {
+            input: 5_000,
+            cacheRead: 42_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 0,
+          },
+        },
+        {
+          text: '{"compact":false,"reason":"mid-task"}',
+          usage: { input: 200, cacheRead: 50_000 },
+        },
+      ],
+    })
+    try {
+      const sub = await root.submit(
+        { type: 'input', content: 'Read the module.' },
+        BACKGROUND_CONTEXT,
+      )
+      await sub.wait(BACKGROUND_CONTEXT)
+      await root.waitForIdle(BACKGROUND_CONTEXT)
+
+      await clock.advance(4 * 60_000)
+      await root.waitForIdle(BACKGROUND_CONTEXT)
+      // The turn end's question, then the idle one. A cache write costs 12.5
+      // cached reads at these prices; the author's figures, which the idle
+      // question would take without the turn end's prices, say 40 and state
+      // 0.39.
+      expect(verdicts.map(v => [v.idleMinutes, v.betaThreshold])).toEqual([
+        [undefined, 0.08],
+        [4, 0.49],
+      ])
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT)
+    }
+  })
+
   test('idle task skips cleanly when a new turn happens before the deadline', async () => {
     const { harness, root, calls, verdicts, clock } = await setupDurable({
+      contextWindow: 200_000,
       replies: [
-        // Turn 1: where the question's threshold is 0, above the 175k idle floor, 5m cache -> schedules 4m idle
+        // Turn 1: where the question's threshold is 0, above where it starts asking in an idle session, 5m cache -> schedules 4m idle
         {
           text: 'Turn 1.',
           usage: {
             input: 5_000,
-            cacheRead: 195_000,
+            cacheRead: 42_000,
             cacheWrite: 3_000,
             cacheWrite1h: 0,
           },
@@ -492,7 +539,7 @@ describe('pi/durable', () => {
         // Turn 2: small context (below where either question starts)
         {
           text: 'Turn 2.',
-          usage: { input: 5_000, cacheRead: 100_000, cacheWrite: 0 },
+          usage: { input: 5_000, cacheRead: 25_000, cacheWrite: 0 },
         },
       ],
     })

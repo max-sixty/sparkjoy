@@ -31,10 +31,13 @@ import {
 import { Text } from '@earendil-works/pi-tui'
 import {
   type Ask,
+  askedAt,
   classifyVerdict,
   type Figures,
   firstAsked,
   formatStatusLines,
+  idleDue,
+  idleStart,
   LATE_MS,
   type Miss,
   missing,
@@ -44,9 +47,9 @@ import {
   resolveFigures,
   type Settings,
   settingsOf,
-  thousands,
   turnEnd,
   type Verdict,
+  verdictLine,
 } from '../hooks/decision'
 import {
   cacheUsageOf,
@@ -71,10 +74,10 @@ export interface SparkjoyPiVerdict {
   phase?: 'start' | 'end'
   error?: string
   line?: string
-  // Where the session compacts at the end of its context window, and at a turn
-  // end the share threshold the question stated; and the model's whole answer.
+  // Where the session compacts at the end of its context window, and the β
+  // below which the question said to compact; and the model's whole answer.
   compacts_at?: number
-  share_threshold?: number
+  beta_threshold?: number
   answer?: Verdict
 }
 
@@ -114,7 +117,10 @@ function readSettingsFile(dataDir: string): Record<string, unknown> {
 
 function writeSettingsFile(dataDir: string, settings: Settings) {
   mkdirSync(dataDir, { recursive: true })
-  const out: Record<string, unknown> = { mode: settings.mode, lean: settings.lean }
+  const out: Record<string, unknown> = {
+    mode: settings.mode,
+    compact_bias: settings.compact_bias,
+  }
   if (settings.instructions) out.instructions = settings.instructions
   writeFileSync(join(dataDir, 'settings.json'), `${JSON.stringify(out, null, 2)}\n`)
 }
@@ -376,7 +382,7 @@ export function createSparkjoyExtension(
           tokens: ask.tokens,
           idle_minutes: ask.idleMinutes,
           compacts_at: ask.compactsAt,
-          share_threshold: ask.shareThreshold,
+          beta_threshold: ask.betaThreshold,
         })
         return false
       }
@@ -394,7 +400,7 @@ export function createSparkjoyExtension(
       )
 
       const recordVerdict = (kind: string, reason: string) => {
-        const line = `${kind} at ${ask.at}${missed}: ${reason}`
+        const line = verdictLine(kind, ask, missed, reason, outcome.verdict)
         emit(ctx, line, stands(), {
           event: 'verdict',
           kind,
@@ -403,8 +409,8 @@ export function createSparkjoyExtension(
           idle_minutes: ask.idleMinutes,
           compacts_at: ask.compactsAt,
           figures: ask.figures,
-          share_threshold: ask.shareThreshold,
-          lean: settings.lean,
+          beta_threshold: ask.betaThreshold,
+          compact_bias: settings.compact_bias,
           usage,
           missed: missed !== '',
           answer: outcome.verdict,
@@ -471,6 +477,7 @@ export function createSparkjoyExtension(
       tokens: number,
       due: number,
       minutes: number,
+      at: TurnEnd,
     ) => {
       watch.idleTimer = undefined
       const isUntouched = () =>
@@ -479,21 +486,36 @@ export function createSparkjoyExtension(
         ctx.isIdle() &&
         ctx.getContextUsage()?.tokens === tokens
       if (now() > due + LATE_MS || !isUntouched()) return
-      const { figures, compactsAt } = resolveFor(model)
+      // The figures as they stand now, priced at the turn end, as where the
+      // idle question starts took them.
+      const { figures, compactsAt, window } = resolveFor(model, at)
+      // No later compaction comes past where the session compacts on its own,
+      // as where the idle question starts (`idleStart`) takes it.
+      const until = compactsAt ?? window
+      const { threshold, skipped } = idleDue(
+        tokens,
+        figures,
+        settings.compact_bias,
+        until,
+      )
+      if (skipped !== undefined) return
       const ask: Ask = {
-        at: `${thousands(tokens)} tokens, idle ${minutes} minutes`,
+        at: askedAt(tokens, minutes),
         tokens,
         compactsAt,
         idleMinutes: minutes,
         figures,
+        betaThreshold: threshold,
       }
       const prompt = question(
         tokens,
         minutes,
         figures,
         settings.instructions,
-        settings.lean,
+        settings.compact_bias,
         'Pi',
+        until,
+        ask.betaThreshold,
       )
       await askJudge(ctx, model, isUntouched, ask, prompt, 'idle')
     }
@@ -516,21 +538,26 @@ export function createSparkjoyExtension(
       let compacted = false
 
       // Pi logs no turn end it asks nothing of.
-      const { threshold, skipped } = turnEnd(tokens, figures, settings.lean, window)
+      const { threshold, skipped } = turnEnd(
+        tokens,
+        figures,
+        settings.compact_bias,
+        window,
+      )
       if (skipped === undefined) {
         const ask: Ask = {
-          at: `${thousands(tokens)} tokens`,
+          at: askedAt(tokens),
           tokens,
           compactsAt,
           figures,
-          shareThreshold: threshold,
+          betaThreshold: threshold,
         }
         const prompt = question(
           tokens,
           undefined,
           figures,
           settings.instructions,
-          settings.lean,
+          settings.compact_bias,
           'Pi',
           window,
           threshold,
@@ -542,14 +569,16 @@ export function createSparkjoyExtension(
       if (
         !compacted &&
         isCurrent() &&
-        tokens >= figures.IDLE_FLOOR &&
-        wait !== undefined
+        wait !== undefined &&
+        tokens >=
+          (idleStart(figures, settings.compact_bias, compactsAt ?? window) ?? Infinity)
       ) {
         const due = now() + wait
         const minutes = Math.max(1, Math.round(wait / 60_000))
         clearIdle()
         watch.idleTimer = setTimer(
-          () => void runIdle(ctx, model, changes, tokens, due, minutes),
+          () =>
+            void runIdle(ctx, model, changes, tokens, due, minutes, { tokens, usage }),
           wait,
         )
       }
@@ -572,24 +601,34 @@ export function createSparkjoyExtension(
     })
 
     // Where sparkjoy first asks at a turn end, priced as a turn end with the
-    // last turn's mix of cache writes would be.
+    // last turn's mix of cache writes would be, and in an idle session, priced
+    // as the last turn end was, which set the idle question's timer.
     const formatStatus = (ctx: ExtensionContext) => {
       const last = lastAssistantMessage(ctx)
       const model = resolvePhysicalModel(ctx, last)
-      const { figures, idleSource, window } = resolveFor(model)
-      const asksFrom = firstAsked(
-        tokens => resolveFor(model, { tokens, usage: last?.usage }).figures,
-        settings.lean,
-        window,
-      )
+      const { window, compactsAt } = resolveFor(model)
+      const priced = (tokens: number | undefined) =>
+        resolveFor(
+          model,
+          tokens === undefined ? undefined : { tokens, usage: last?.usage },
+        ).figures
+      const asksFrom = firstAsked(priced, settings.compact_bias, window)
+      const tokens = ctx.getContextUsage()?.tokens ?? contextTokensOf(last?.usage)
       return [
         ...formatStatusLines(
           settings,
-          { asksFrom, idleFrom: figures.IDLE_FLOOR, idleSource },
+          {
+            asksFrom,
+            idleFrom: idleStart(
+              priced(tokens ?? undefined),
+              settings.compact_bias,
+              compactsAt ?? window,
+            ),
+          },
           [],
           true,
         ),
-        '/sparkjoy on | classify | off | lean <n> | instructions <text|clear>',
+        '/sparkjoy on | classify | off | compact_bias <n> | instructions <text|clear>',
       ].join('\n')
     }
 
@@ -616,17 +655,17 @@ export function createSparkjoyExtension(
           notify(MODES[settings.mode].set)
           return
         }
-        if (word === 'lean') {
+        if (word === 'compact_bias') {
           const parsed = Number(value)
           if (value === '' || !Number.isFinite(parsed)) {
-            notify('Usage: /sparkjoy lean <number>')
+            notify('Usage: /sparkjoy compact_bias <number>')
             return
           }
-          // Held within the bounds `settingsOf` reads a lean with.
-          const { lean } = settingsOf({ lean: parsed })
-          settings = { ...settings, lean }
+          // Held within the bounds `settingsOf` reads a bias with.
+          const { compact_bias } = settingsOf({ compact_bias: parsed })
+          settings = { ...settings, compact_bias }
           writeSettingsFile(dataDir, settings)
-          notify(`Set lean to ${lean}.`)
+          notify(`Set compact_bias to ${compact_bias}.`)
           return
         }
         if (word === 'instructions') {
@@ -643,7 +682,7 @@ export function createSparkjoyExtension(
           return
         }
         notify(
-          `/sparkjoy takes on, classify, off, lean, or instructions, not "${word}".`,
+          `/sparkjoy takes on, classify, off, compact_bias, or instructions, not "${word}".`,
         )
       },
     })

@@ -7,7 +7,7 @@
 the work ahead, and checks the answer against what that work used.
 
     uv run --script evals/share.py [--case ID ...] [--repeat N] [--jobs N]
-    uv run --script evals/share.py --build     # the made-up cases' requests, to publish
+    uv run --script evals/share.py --build [--case ID ...]  # the made-up cases' requests, to publish
     uv run --script evals/share.py --report    # the tables, and the chart to publish
 
 Whether compacting now costs less than compacting later depends on that share:
@@ -20,7 +20,8 @@ states.
 Two kinds of case check the answer:
 
 - the `turn` cases in `cases.json`, but not the `idle` ones, since the
-  question says the turn just ended. `parts.py` cuts the request into its
+  question says the turn just ended, nor the made-up ones `run.py` asks at
+  (`ceiling.py`), which no session followed. `parts.py` cuts the request into its
   parts, each with its tokens as the API counts them (`counted`), and the
   same model, shown what the session did next (`next_work`), through any
   compaction, as far as one window would have held it (`horizon`), one JSON
@@ -70,6 +71,7 @@ HERE = Path(__file__).parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "model"))
 import build  # noqa: E402
+import ceiling  # noqa: E402
 import charts  # noqa: E402
 import contrived  # noqa: E402
 import fit  # noqa: E402
@@ -171,9 +173,7 @@ def next_work(case: dict) -> list[dict]:
     reads it from the transcript, up to the end of the reply of the last
     request within its `horizon`: the input of the first past it, such as
     the prompt that opened it, stays out with it."""
-    path = next(fit.PROJECTS.glob(f"*/{case['source']['session']}.jsonl"), None)
-    if path is None:
-        raise LookupError(f"no transcript of session {case['source']['session']}")
+    path = build.transcript_of(case)
     if (session := fit.transcript(path)) is None:
         raise LookupError(f"session {case['source']['session']} has no requests")
     with path.open() as f:
@@ -542,14 +542,41 @@ def label(base, request, headers, x, cut, asked, then, n, write) -> None:
     )
 
 
-def build_contrived() -> None:
-    """Leave each made-up case's request waiting to publish."""
+def build_contrived(names: list[str]) -> None:
+    """Leave each made-up case's request waiting to publish: `contrived.py`'s,
+    and `ceiling.py`'s, which `run.py` asks at. `cases.json` gives each of
+    those the size the plugin states, what the request the turn's reply
+    answered held, which a made-up case has only by the API's count, so the
+    build checks it against that count, as `build.py` checks a real case's
+    against its transcript."""
     found = run.request_of({"id": contrived.BASE}, True)
     if found is None:
         sys.exit(f"no published request of {contrived.BASE}")
-    skill = contrived.skill_dir()
-    for name in contrived.CASES:
-        build.write(name, contrived.request(name, found[0], skill))
+    stated = {
+        c["id"]: c["tokens"] for c in json.loads((HERE / "cases.json").read_text())
+    }
+    for name in names:
+        if name in ceiling.CASES:
+            request = ceiling.request(name, found[0])
+        else:
+            request = contrived.request(name, found[0], contrived.skill_dir())
+        if name in stated:
+            sent, _ = build.published(request)
+            held = plain(
+                {
+                    "model": sent["params"]["model"],
+                    "system": sent["system"],
+                    "tools": sent["tools"],
+                    "messages": sent["messages"][:-1],
+                    "thinking": sent["params"]["thinking"],
+                },
+                run.headers_of(sent, run.credential()),
+            )
+            if held != stated[name]:
+                sys.exit(
+                    f"{name}: cases.json says {stated[name]} tokens, but its request holds {held} before the reply"
+                )
+        build.write(name, request)
     print("Publish them with `uv run --script model/sparkjoy_assets.py publish`.")
 
 
@@ -599,7 +626,9 @@ def report() -> None:
     every = rows()
     digests = pointers()
     cases = [
-        c for c in json.loads((HERE / "cases.json").read_text()) if c["kind"] == "turn"
+        c
+        for c in json.loads((HERE / "cases.json").read_text())
+        if c["kind"] == "turn" and not build.made_up(c)
     ]
 
     def shares_of(name):
@@ -805,7 +834,7 @@ def main() -> None:
     parser.add_argument(
         "--case",
         action="append",
-        help="case id to run (default: every `turn` case and made-up case)",
+        help="case id to run (default: every `turn` case a session lies behind, and contrived.py's)",
     )
     parser.add_argument(
         "--repeat", type=int, default=2, help="times to ask the share at each case"
@@ -814,7 +843,7 @@ def main() -> None:
     parser.add_argument(
         "--build",
         action="store_true",
-        help="make the made-up cases' requests, to publish",
+        help="make the made-up cases' requests, to publish (default: every made-up case, or those --case names)",
     )
     parser.add_argument(
         "--report",
@@ -823,13 +852,16 @@ def main() -> None:
     )
     args = parser.parse_args()
     if args.build:
-        return build_contrived()
+        made = [*contrived.CASES, *ceiling.CASES]
+        if args.case and (unknown := set(args.case) - set(made)):
+            sys.exit(f"Not made-up cases: {sorted(unknown)}")
+        return build_contrived(args.case or made)
     if args.report:
         return report()
     turns = [
         c["id"]
         for c in json.loads((HERE / "cases.json").read_text())
-        if c["kind"] == "turn"
+        if c["kind"] == "turn" and not build.made_up(c)
     ]
     known = [*turns, *contrived.CASES]
     if args.case and (unknown := set(args.case) - set(known)):

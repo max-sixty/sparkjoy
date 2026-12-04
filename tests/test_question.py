@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
-QUESTION = "This request comes from the sparkjoy plugin, not from the user"
+QUESTION = "This message is from the sparkjoy plugin, not the user"
 
 
 def ask(path: Path, *args: str) -> str:

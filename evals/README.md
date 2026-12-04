@@ -86,7 +86,7 @@ the evals ask what the plugin asks a user whose own report hasn't saved
 figures of theirs. The model's reply is parsed as the plugin parses it. A run
 asks every question at every case it runs. `--report` shows the runs below where
 the checkout's plugin asks (at a turn end from about 320k, in an idle session
-from 175k) as "not asked" and counts them in no total.
+from about 165k) as "not asked" and counts them in no total.
 
 The requests are published, so `build.py` takes out of them what shouldn't be:
 each sentence about my work outside open source, all of them in my
@@ -126,13 +126,23 @@ settled those on 30 November 2026: I cut one, kept leaf-menu-design (marked
 `"marginal": true`) and tend-eval-rerun-wait, and labelled
 leaf-data-attrs-merged compact. sparkjoy-replay-gap-analysis and
 leaf-step-choices-explain are keeps that two blind labellers agreed on, out of
-16 candidates an agent picked from 8,028 turn ends. Each case labelled keep
+16 candidates an agent picked from 8,028 turn ends; on 3 December 2026 I
+relabelled leaf-step-choices-explain compact. Each case labelled keep
 has an `-idle` case beside it: the same request, asked the idle question 55
 minutes on. Those of leaf-send-hover-fix, leaf-menu-design and
 sparkjoy-replay-gap-analysis, in the middle of iterating with me, keep, and the
 rest compact. Ten more cases, which an agent picked from my
 sessions on 2 December 2026 at sizes the first ones left thin (past 780k, at
 250k–300k and either side of 380k), I labelled myself.
+
+The two `made-` cases are made up (`ceiling.py`) to find the highest β the
+model gives: each is a moment in a Leaf session that never ran, whose next
+work leans on nearly all of a large context, and on what only the transcript
+holds, where a compaction would likely lead to a mistake. Like
+`contrived.py`'s, they keep leaf-data-attrs-merged's system prompt, tools and
+settings. `share.py --build` builds their requests, and checks each `tokens`
+against the API's count of its request up to the reply; a run sends them once
+they're published.
 
 | case                             | kind | context       | expected | the moment                                                                             |
 | -------------------------------- | ---- | ------------- | -------- | -------------------------------------------------------------------------------------- |
@@ -146,7 +156,7 @@ sessions on 2 December 2026 at sizes the first ones left thin (past 780k, at
 | leaf-menu-design                 | turn | 550k          | keep     | a design exploration just rebuilt, awaiting picks; marginal                            |
 | tend-eval-rerun-wait             | turn | 519k          | keep     | waiting on an eval rerun to turn into a PR                                             |
 | leaf-save-icon-merge-ask         | turn | 479k          | compact  | asks whether to open and merge a finished branch's PR                                  |
-| leaf-step-choices-explain        | turn | 366k          | keep     | a PR merged with two open items the user asks about next                               |
+| leaf-step-choices-explain        | turn | 366k          | compact  | a PR merged with two open items the user asks about next                               |
 | sparkjoy-replay-gap-analysis     | turn | 360k          | keep     | an analysis midway, with runs still going                                              |
 | leaf-data-attrs-merged           | turn | 294k          | compact  | three changes landed, nothing running                                                  |
 | worktrunk-repairs-merged         | turn | 210k          | keep     | four repair PRs merged: a natural break, but small                                     |
@@ -160,6 +170,8 @@ sessions on 2 December 2026 at sizes the first ones left thin (past 780k, at
 | sparkjoy-evals-fail-keeps        | turn | 314k          | compact  | the first evals reported, every keep failing                                           |
 | worktrunk-hook-rework-proposed   | turn | 288k          | keep     | proposed a rework of an open PR, from this turn's analysis                             |
 | tend-await-ci-review-pushed      | turn | 276k          | keep     | a review's fixes pushed, no PR yet                                                     |
+| made-flake-bisect                | turn | 385k          | keep     | made up: bisecting a hanging test, the runs' traces only in the transcript             |
+| made-advice-migration            | turn | 410k          | keep     | made up: a hand migration half done, by a table and rules only in the transcript       |
 | leaf-ui-fixes-idle               | idle | 289k          | compact  | idle 55 minutes after everything landed                                                |
 | _each mid-iteration keep_`-idle` | idle | as the keep's | keep     | leaf-send-hover-fix, leaf-menu-design or sparkjoy-replay-gap-analysis, idle 55 minutes |
 | _each other keep_`-idle`         | idle | as the keep's | compact  | the keep, idle 55 minutes                                                              |
@@ -245,28 +257,30 @@ The idle question's line "Compact unless the next turn continues work that
 needs that detail." compacted at the six `-idle` cases in 10 of 18 runs on 30
 November, keeping at the mid-task ones. The line that replaced it, which said
 to compact even in the middle of a task, compacted in 21 of 21,
-leaf-ui-fixes-idle included. The line as it now stands says that answering
-renews the cache, so keeping costs a cache write only if I come back after
-that lapses too, and to compact unless the next turns need detail a summary
-drops. On 3 December it matched the labels in 38 of 39 runs, keeping once at
-tend-eval-rerun-wait-idle, whose next turn opened a PR from the rerun's report.
-Each cell counts the runs that compacted:
+leaf-ui-fixes-idle included. The line that replaced that one said that
+answering renews the cache, so keeping costs a cache write only if I come back
+after that lapses too, and to compact unless the next turns need detail a
+summary drops. On 3 December it matched the labels in 38 of 39 runs, keeping
+once at tend-eval-rerun-wait-idle, whose next turn opened a PR from the rerun's
+report. The idle question now asks for β, as the question at a turn end does,
+and states the β below which the cost model compacts an idle session; no run
+has asked it yet. Each cell counts the runs that compacted:
 
-| case                                | context | expected | 30 November | compact even mid-task | line now |
-| ----------------------------------- | ------- | -------- | ----------- | --------------------- | -------- |
-| sparkjoy-cost-model-comments-idle   | 803k    | compact  |             |                       | 3/3      |
-| leaf-send-hover-fix-idle            | 569k    | keep     | 1/3         | 3/3                   | 0/3      |
-| leaf-menu-design-idle               | 550k    | keep     | 0/3         | 3/3                   | 0/3      |
-| tend-eval-rerun-wait-idle           | 519k    | compact  | 3/3         | 3/3                   | 2/3      |
-| worktrunk-digest-whereami-idle      | 387k    | compact  |             |                       | 3/3      |
-| worktrunk-switch-back-explain-idle  | 386k    | compact  |             |                       | 3/3      |
-| leaf-step-choices-explain-idle      | 366k    | compact  | 3/3         | 3/3                   | 3/3      |
-| leaf-undo-merged-challenged-idle    | 366k    | compact  |             |                       | 3/3      |
-| sparkjoy-replay-gap-analysis-idle   | 360k    | keep     | 0/3         | 3/3                   | 0/3      |
-| leaf-ui-fixes-idle                  | 289k    | compact  |             | 3/3                   | 3/3      |
-| worktrunk-hook-rework-proposed-idle | 288k    | compact  |             |                       | 3/3      |
-| tend-await-ci-review-pushed-idle    | 276k    | compact  |             |                       | 3/3      |
-| worktrunk-repairs-merged-idle       | 210k    | compact  | 3/3         | 3/3                   | 3/3      |
+| case                                | context | expected | 30 November | compact even mid-task | 3 December |
+| ----------------------------------- | ------- | -------- | ----------- | --------------------- | ---------- |
+| sparkjoy-cost-model-comments-idle   | 803k    | compact  |             |                       | 3/3        |
+| leaf-send-hover-fix-idle            | 569k    | keep     | 1/3         | 3/3                   | 0/3        |
+| leaf-menu-design-idle               | 550k    | keep     | 0/3         | 3/3                   | 0/3        |
+| tend-eval-rerun-wait-idle           | 519k    | compact  | 3/3         | 3/3                   | 2/3        |
+| worktrunk-digest-whereami-idle      | 387k    | compact  |             |                       | 3/3        |
+| worktrunk-switch-back-explain-idle  | 386k    | compact  |             |                       | 3/3        |
+| leaf-step-choices-explain-idle      | 366k    | compact  | 3/3         | 3/3                   | 3/3        |
+| leaf-undo-merged-challenged-idle    | 366k    | compact  |             |                       | 3/3        |
+| sparkjoy-replay-gap-analysis-idle   | 360k    | keep     | 0/3         | 3/3                   | 0/3        |
+| leaf-ui-fixes-idle                  | 289k    | compact  |             | 3/3                   | 3/3        |
+| worktrunk-hook-rework-proposed-idle | 288k    | compact  |             |                       | 3/3        |
+| tend-await-ci-review-pushed-idle    | 276k    | compact  |             |                       | 3/3        |
+| worktrunk-repairs-merged-idle       | 210k    | compact  | 3/3         | 3/3                   | 3/3        |
 
 ### Size
 
@@ -371,12 +385,12 @@ runs told another size ran from the prototype of `run.py`, whose requests read t
 
 ### Fields the hook doesn't read
 
-The hook reads only `compact` and `reason`, yet the idle question asks for
-`next` and `needs_detail` first, as the turn-end question did before the
-share-only one. Without them, the earlier wording kept at the
-mid-task cases in 3 of 16 runs against 13 of 16 with them in the same batch
-(Fisher's exact test, p = 0.001), and thought before answering in 13 of those
-16, where the version with the fields thought in 3.
+The hook reads only `compact` and `reason`, yet each question asks for `next`
+and `beta` first. Earlier questions asked for `next` and `needs_detail` first.
+Without them, an earlier wording kept at the mid-task cases in 3 of 16 runs
+against 13 of 16 with them in the same batch (Fisher's exact test, p = 0.001),
+and thought before answering in 13 of those 16, where the version with the
+fields thought in 3.
 
 ## Against the live plugin
 
@@ -424,21 +438,22 @@ case and checks the answer against what the session did next.
 uv run --script evals/share.py                  # every case: labels where they're missing, and the share twice
 uv run --script evals/share.py --case leaf-send-hover-fix --repeat 4
 uv run --script evals/share.py --report         # the tables below, and the chart, waiting to publish
-uv run --script evals/share.py --build          # the made-up cases' requests, waiting to publish
+uv run --script evals/share.py --build          # the made-up cases' requests, this eval's and run.py's, waiting to publish
+uv run --script evals/share.py --build --case made-flake-bisect
 uv run --script model/sparkjoy_assets.py publish
 ```
 
 The question (`SHARE` in `share.py`) asks only for "the percentage of this
 context that might possibly be helpful for the work ahead", stating the size
 the plugin states, and adds that models generally underweigh the chance of
-context being helpful, so to lean toward counting it. The plugin's turn-end
-question asks for the share too (`relevant_share`), beside `mistake_likely`
-and the cost model's threshold, so this one, which asks for the share alone,
-belongs to the eval. A run at a case in
+context being helpful, so to lean toward counting it. The plugin's question
+asks for β (`beta`) rather than a share, so this one belongs to the eval. A
+run at a case in
 `cases.json` sends the request rebuilt from its transcript, thinking and all,
 as the live fork sends it; elsewhere it sends the published one.
 
-Two kinds of case check the answer. At each `turn` case in `cases.json`,
+Two kinds of case check the answer. At each `turn` case in `cases.json`
+but the two `made-` ones,
 `parts.py` cuts the request into parts: the system prompt, the tools, each
 block of each message, and each source Claude Code writes into one block, such as each instruction file, or each skill and listing it
 writes back after a compaction. Each kind of part takes the tokens the API
