@@ -221,6 +221,7 @@ class Session:
     # When sparkjoy logged the session's end (session.end) after that request, which stops its idle
     # timer; None where it logged none.
     exited: float | None
+    until: float  # the end of the window it was read in, in seconds since the epoch
 
 
 @dataclass
@@ -492,8 +493,11 @@ def transcript(path, since=None, until=None):
             first = typed(e)
         if e.get("isSidechain"):
             continue
-        if e.get("timestamp", "") >= hi:
-            if resumed is None and is_request(e) and e["message"]["id"] not in reqs:
+        # A reply the window started keeps its blocks past the window's end.
+        if e.get("timestamp", "") >= hi and not (
+            is_request(e) and e["message"]["id"] in reqs
+        ):
+            if resumed is None and is_request(e):
                 resumed = epoch(e["timestamp"])
             if prompted is None and prompt and e.get("type") == "user":
                 prompted = epoch(e["timestamp"])
@@ -645,6 +649,7 @@ def transcript(path, since=None, until=None):
         resumed=resumed,
         prompted=prompted,
         exits=exits,
+        until=until.timestamp() if until else np.inf,
     )
 
 
@@ -1345,6 +1350,13 @@ def idle_after(s, j):
     return min(stop, s.exited or stop) - s.done[j]
 
 
+def idle_asked(s, j, ttl):
+    """sparkjoy's idle question came after the turn end at request `j`, within the window: the
+    session sat idle (`idle_after`) past the wait for a cache that lives `ttl`, and the wait ended
+    before the window did."""
+    return idle_after(s, j) > IDLE[ttl] and s.done[j] + IDLE[ttl] < s.until
+
+
 def idle_returns(S, ttl, floor):
     """Of the turn ends at which sparkjoy would set its idle question's timer (`idle_turn_ends`),
     after which a session sat idle long enough for that question (IDLE[ttl]), the shares where the
@@ -1442,7 +1454,7 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
             ctx = s.size[j]
             cost += s.read[j] + c.write * s.write[j] + c.input * inp + c.output * out
         else:
-            idled = s.idle[j] > IDLE[ttl]
+            idled = idle_asked(s, j - 1, ttl)
             asked = (
                 asks is not None
                 and asks[1] is not None
@@ -1487,11 +1499,9 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
         trace[j], paid[j] = ctx, cost - before
         pending = (every or ended) and ctx + out >= threshold[j]
     # A compaction after the session's last turn still runs its summary, and so does an idle
-    # one, with its question: the policy can't know the session is over. The session sits idle
-    # until its next turn starts, in the window or past it, or until now where none has
-    # (`idle_after`).
+    # one within the window, with its question: the policy can't know the session is over.
     after = 0.0
-    idled = idle_after(s, len(s.size) - 1) > IDLE[ttl]
+    idled = idle_asked(s, len(s.size) - 1, ttl)
     if (
         asks is not None
         and asks[1] is not None

@@ -152,17 +152,17 @@ def cramped(s):
     )
 
 
-def reached(s, until):
-    """sparkjoy would have asked in the session with its default figures before `until`, in seconds
-    since the epoch: a turn end's last request read where it starts asking at turn ends or more, or
-    a turn end at which it sets its idle timer (`fit.idle_turn_ends`) came before the session sat
-    idle as long as sparkjoy waits for that turn's cache lifetime, and that wait ended before
-    `until`."""
+def reached(s):
+    """sparkjoy would have asked in the session with its default figures within the window: at a
+    turn end whose last request read where it starts asking at turn ends or more, or after a turn
+    end at which it sets its idle timer (`fit.idle_turn_ends`), once the session had sat idle as
+    long as it waits for that turn's cache lifetime (`fit.idle_asked`)."""
+    turn_end = s.end & (s.size >= fit.default_start()) & (s.done < s.until)
     idle = any(
-        fit.idle_after(s, j) > fit.IDLE[ttl] and s.done[j] + fit.IDLE[ttl] < until
+        fit.idle_asked(s, j, ttl)
         for j, ttl in fit.idle_turn_ends(s, fit.default_idle_start())
     )
-    return bool((s.end & (s.size >= fit.default_start())).any() or idle)
+    return bool(turn_end.any() or idle)
 
 
 def usual_model(S):
@@ -558,9 +558,7 @@ def work_mix(verdicts):
     )
 
 
-def summary(
-    found, S, verdicts, saving, past, unpriced, rows, fitted, saved, projects, until
-):
+def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, projects):
     """The paragraphs that open the page and make up the summary the script prints, with what
     reads in bold between **. The first states the result: the context these sessions kept past
     where Claude Code's 400K default compacts, and then what they cost against that default and
@@ -680,7 +678,7 @@ def summary(
             f"leaves {'it' if small == 1 else 'them'} out. {needs}"
         )
     if not verdicts and S:
-        k = sum(reached(s, until.timestamp()) for s in S)
+        k = sum(map(reached, S))
         starts = (
             f"{tokens(fit.default_start())} at a turn end, or {tokens(fit.default_idle_start())} before the "
             "session sat idle"
@@ -1193,17 +1191,7 @@ def main():
     rows = returns(S)
     missed = misses(found, verdicts)
     opening = summary(
-        found,
-        S,
-        verdicts,
-        saving,
-        past,
-        unpriced,
-        rows,
-        fitted,
-        saved,
-        a.projects,
-        until,
+        found, S, verdicts, saving, past, unpriced, rows, fitted, saved, a.projects
     )
 
     # A file of its own, readable by this user alone: the page quotes prompts and reasons.

@@ -952,8 +952,8 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
 
 def loaded(tmp_path, expr):
     """The value of `expr` over `S`, the sessions `transcript` wrote under `tmp_path` as fit.load
-    reads them from 1 to 3 November (UNTIL, the end, in seconds since the epoch), in order of their
-    ids, with model/fit.py and model/report.py imported and sparkjoy's data folder in `tmp_path`."""
+    reads them from 1 to 3 November, in order of their ids, with model/fit.py and model/report.py
+    imported and sparkjoy's data folder in `tmp_path`."""
     code = f"""
 import json, sys
 from datetime import datetime
@@ -965,7 +965,6 @@ S = fit.load(
     datetime.fromisoformat("2026-11-03T00:00+00:00"),
 )
 S = sorted(S, key=lambda s: s.path.stem)
-UNTIL = datetime.fromisoformat("2026-11-03T00:00+00:00").timestamp()
 print(json.dumps(fit.jsonable({expr})))
 """
     run = subprocess.run(
@@ -1162,7 +1161,8 @@ def test_the_report_finds_an_idle_question_at_its_own_turns_wait(tmp_path):
     ends. In the first, which caches for an hour, a turn that wrote at five minutes sat idle ten
     minutes, past that lifetime's wait. In the second, the user came back to its last turn in the
     window two hours later. In the third, the user came back as late, but to a turn ten minutes
-    before the window's end, so the question would have come after it."""
+    before the window's end, so the question would have come after it. The fourth's last reply,
+    from where sparkjoy asks at turn ends, finished after the window's end."""
     transcript(
         tmp_path,
         [
@@ -1199,8 +1199,44 @@ def test_the_report_finds_an_idle_question_at_its_own_turns_wait(tmp_path):
         ],
         session="c",
     )
-    assert loaded(tmp_path, "[report.reached(s, UNTIL) for s in S]") == [
+    streamed = request("23:59:50Z", 10_000, 290_000)
+    transcript(
+        tmp_path,
+        [
+            prompt("22:00:00Z", "start"),
+            request("22:00:10Z", 0, 10_000),
+            prompt("23:59:00Z", "go on"),
+            streamed,
+            dated({**streamed, "timestamp": DAY + "00:00:05Z"}, "2026-11-03"),
+        ],
+        session="d",
+    )
+    assert loaded(tmp_path, "[report.reached(s) for s in S]") == [
         True,
         True,
         False,
+        False,
     ]
+
+
+def test_the_replay_charges_no_idle_compaction_due_after_the_window(tmp_path):
+    """Both sessions end on a turn from the idle start, and their users never return. The replay
+    that compacts idle sessions charges the first, whose turn ended two hours before the window's
+    end, for the compaction after its question, and not the second, whose turn ended ten minutes
+    before it."""
+    for session, start in (("early", "21:59"), ("late", "23:49")):
+        transcript(
+            tmp_path,
+            [
+                prompt("20:00:00Z", "start"),
+                request("20:00:10Z", 0, 10_000),
+                prompt(f"{start}:00Z", "go on"),
+                request(f"{start}:50Z", 10_000, 170_000),
+            ],
+            session=session,
+        )
+    costs = (
+        "(lambda p, c: [fit.replay(s, p, c, float('inf'), 3600, idle=150_000)[0]"
+        " > fit.replay(s, p, c, float('inf'), 3600)[0] for s in S])(*fit.defaults())"
+    )
+    assert loaded(tmp_path, costs) == [True, False]
