@@ -378,7 +378,7 @@ describe('pi/extension', () => {
         // Turn 1: where the question's threshold is 0 (builds prior history before cut point)
         {
           text: 'Initial exploration complete with details about module layout and tests.',
-          usage: { input: 5_000, cacheRead: 95_000, cacheWrite: 0 },
+          usage: { input: 5_000, cacheRead: 45_000, cacheWrite: 0 },
         },
         // Turn 2: where the threshold is above 0 -> triggers judge
         {
@@ -392,7 +392,7 @@ describe('pi/extension', () => {
         },
         // Judge call
         {
-          text: '{"next":"new task","mistake_likely":false,"relevant_share":10,"compact":true,"reason":"PR merged"}',
+          text: '{"next":"new task","beta":0.1,"compact":true,"reason":"PR merged"}',
           usage: { input: 200, cacheRead: 300_000 },
         },
         // Compaction summary call
@@ -429,7 +429,7 @@ describe('pi/extension', () => {
       // The question states the threshold, and leaves out what only Claude
       // Code reloads after a compaction.
       expect(String(lastJudgeMsg.content)).toContain(
-        'our cost model says to compact when `relevant_share < ',
+        'the cost model says to compact when `β < ',
       )
       expect(String(lastJudgeMsg.content)).not.toContain('reloads')
 
@@ -443,7 +443,6 @@ describe('pi/extension', () => {
       const verdict = ctx.events.find(e => e.event === 'verdict')
       expect(verdict?.kind).toBe('Compacting')
       expect(verdict?.beta_threshold).toEqual(expect.any(Number))
-      expect(verdict?.share_threshold).toEqual(expect.any(Number))
       expect(verdict?.missed).toBe(false)
       expect(ctx.events.some(e => e.event === 'compaction' && e.phase === 'end')).toBe(
         true,
@@ -455,12 +454,13 @@ describe('pi/extension', () => {
       expect(files.length).toBe(1)
       const lines = readFileSync(join(logDir, files[0]!), 'utf8').trim().split('\n')
       expect(lines.length).toBe(3) // verdict + compaction start + compaction end
-      // The verdict's record keeps both estimates and the threshold the
+      // The verdict's record keeps the model's β and the threshold the
       // question stated; Pi's own compaction is off here, so it names none.
       const logged = JSON.parse(lines[0]!)
-      expect(logged.answer).toMatchObject({ mistake_likely: false, relevant_share: 10 })
-      const stated = /relevant_share < (\d+)/.exec(String(lastJudgeMsg.content))![1]
-      expect(logged.share_threshold).toBe(Number(stated))
+      expect(logged.answer).toMatchObject({ beta: 0.1 })
+      const stated = /β < ([\d.]+)`/.exec(String(lastJudgeMsg.content))![1]
+      expect(logged.beta_threshold).toBe(Number(stated))
+      expect(logged.share_threshold).toBeUndefined()
       expect(logged.compacts_at).toBeUndefined()
     } finally {
       ctx.cleanup()
@@ -527,7 +527,7 @@ describe('pi/extension', () => {
         // Turn 1: where the question's threshold is 0
         {
           text: 'Initial context gathered.',
-          usage: { input: 5_000, cacheRead: 95_000, cacheWrite: 0 },
+          usage: { input: 5_000, cacheRead: 45_000, cacheWrite: 0 },
         },
         // Turn 2: 1h cache write, where the threshold is above 0
         {
@@ -614,16 +614,14 @@ describe('pi/extension', () => {
 
   test('asks at a turn end only where the question’s threshold is above 0, and says where that starts', async () => {
     // With the test model's figures on a 1M window, the threshold first rises
-    // above 0 at 254,646 tokens, straight to 25: with a context after a
-    // compaction as small as Pi's, compacting there is cheapest at shares up
-    // to a quarter.
+    // above 0, to 0.01, at 62,777 tokens.
     const ctx = await setupPi({
       replies: [
-        turnAt(254_000),
-        turnAt(255_000),
+        turnAt(62_000),
+        turnAt(63_000),
         {
           text: '{"compact":false,"reason":"mid-task"}',
-          usage: { input: 200, cacheRead: 255_000 },
+          usage: { input: 200, cacheRead: 63_000 },
         },
       ],
     })
@@ -637,28 +635,30 @@ describe('pi/extension', () => {
       await ctx.clock.flush()
       expect(ctx.calls.length).toBe(3)
       expect(String(ctx.calls[2]!.context.messages.at(-1)!.content)).toContain(
-        'our cost model says to compact when `relevant_share < 25`',
+        'the cost model says to compact when `β < 0.01`',
       )
-      expect(ctx.events.map(e => [e.tokens, e.share_threshold])).toEqual([
-        [255_000, 25],
+      expect(ctx.events.map(e => [e.tokens, e.beta_threshold])).toEqual([
+        [63_000, 0.01],
       ])
 
       expect(await status(ctx)).toContain(
-        'at a turn end from 255k, where compacting can first be worthwhile,',
+        'at a turn end from 63k, where compacting can first be worthwhile,',
       )
     } finally {
       ctx.cleanup()
     }
   })
 
-  test('on a 200k window, where the question’s threshold is 0 at every size, asks only once the session sits idle', async () => {
+  // Below 62,777 tokens, where the threshold first rises above 0 on any window
+  // larger.
+  test('on a 50k window, where the question’s threshold is 0 at every size, asks only once the session sits idle', async () => {
     const ctx = await setupPi({
-      contextWindow: 200_000,
+      contextWindow: 50_000,
       replies: [
-        turnAt(150_000),
+        turnAt(40_000),
         {
           text: '{"compact":false,"reason":"mid-task"}',
-          usage: { input: 200, cacheRead: 150_000 },
+          usage: { input: 200, cacheRead: 40_000 },
         },
       ],
     })
@@ -673,7 +673,7 @@ describe('pi/extension', () => {
       expect(ctx.events.map(e => e.idle_minutes)).toEqual([55])
 
       expect(await status(ctx)).toContain(
-        'at no turn end, as its cost model finds compacting at one never worthwhile, and in an idle session from 35k, where compacting can first be worthwhile, as sparkjoy estimates it.',
+        'at no turn end, as its cost model finds compacting at one never worthwhile, and in an idle session from 11k, where compacting can first shrink the context.',
       )
     } finally {
       ctx.cleanup()
@@ -732,13 +732,14 @@ describe('pi/extension', () => {
 
     // Late wake (machine slept past due + LATE_MS) skips idle judge
     const sleepCtx = await setupPi({
+      contextWindow: 200_000,
       replies: [
-        // Where the question's threshold is 0, above the 175k idle floor, 5m cache
+        // Where the question's threshold is 0, above the window's 35k idle floor, 5m cache
         {
           text: 'Done.',
           usage: {
             input: 5_000,
-            cacheRead: 195_000,
+            cacheRead: 42_000,
             cacheWrite: 3_000,
             cacheWrite1h: 0,
           },
@@ -794,13 +795,14 @@ describe('pi/extension', () => {
 
   test('/sparkjoy off cancels an already-armed idle timer', async () => {
     const ctx = await setupPi({
+      contextWindow: 200_000,
       replies: [
-        // Where the question's threshold is 0, above the 175k idle floor, 5m cache -> arms idle timer
+        // Where the question's threshold is 0, above the window's 35k idle floor, 5m cache -> arms idle timer
         {
           text: 'Mid-task reply.',
           usage: {
             input: 5_000,
-            cacheRead: 195_000,
+            cacheRead: 42_000,
             cacheWrite: 3_000,
             cacheWrite1h: 0,
           },
@@ -808,7 +810,7 @@ describe('pi/extension', () => {
         // Should never be called once `/sparkjoy off` cancels the timer
         {
           text: '{"compact":true,"reason":"should not fire"}',
-          usage: { input: 200, cacheRead: 200_000 },
+          usage: { input: 200, cacheRead: 50_000 },
         },
       ],
     })

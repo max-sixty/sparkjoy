@@ -31,7 +31,6 @@ import {
   UsageDoc,
 } from '@earendil-works/pi-durable'
 import {
-  betaThreshold,
   classifyVerdict,
   LATE_MS,
   type Miss,
@@ -68,12 +67,10 @@ export type SparkjoyVerdictRecord = {
   input?: number
   output?: number
   // Where the conversation compacts at the end of its context window, and at a
-  // turn end the β below which the cost model compacts there and the share
-  // threshold the question stated; and the model's whole answer, with its
-  // estimates there.
+  // turn end the β below which the question said to compact; and the model's
+  // whole answer, with its β there.
   compactsAt?: number
   betaThreshold?: number
-  shareThreshold?: number
   answer?: Verdict
 }
 
@@ -144,7 +141,6 @@ type EvaluatedJudge = {
   modelKey?: string
   compactsAt?: number
   betaThreshold?: number
-  shareThreshold?: number
   answer?: Verdict
 }
 
@@ -273,8 +269,7 @@ async function resolveFor<I, S extends { phase: string }, R, H extends object>(
 // Performs the read-only snapshot and cache-warm judge call without committing,
 // so the caller can persist verdict, usage, compaction/idle scheduling, and
 // task termination in one atomic commit. At a turn end the question states
-// `threshold`, the one the caller asked by (`turnEnd`), and the record keeps
-// the β below which the cost model compacts there (`betaThreshold`).
+// `threshold`, the β the caller asked by (`turnEnd`), and the record keeps it.
 async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends object>(
   runtime: TaskRuntime<I, S, R, H>,
   context: Context,
@@ -288,10 +283,6 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
 ): Promise<EvaluatedJudge> {
   const { conversationId } = runtime
   const agent = await runtime.agent(context)
-  const betaThresholdAt =
-    threshold === undefined
-      ? undefined
-      : betaThreshold(tokens, figures, settings.compact_bias, window)
 
   const prompt = question(
     tokens,
@@ -341,8 +332,7 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
       shouldCompact: false,
       missed: false,
       compactsAt,
-      betaThreshold: betaThresholdAt,
-      shareThreshold: threshold,
+      betaThreshold: threshold,
     }
   }
 
@@ -368,8 +358,7 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
     usage,
     modelKey: `${answer.provider}/${answer.model}`,
     compactsAt,
-    betaThreshold: betaThresholdAt,
-    shareThreshold: threshold,
+    betaThreshold: threshold,
     answer: outcome.verdict,
   }
 }
@@ -408,9 +397,6 @@ function buildVerdictRecord(
     ...(evaluated.compactsAt !== undefined ? { compactsAt: evaluated.compactsAt } : {}),
     ...(evaluated.betaThreshold !== undefined
       ? { betaThreshold: evaluated.betaThreshold }
-      : {}),
-    ...(evaluated.shareThreshold !== undefined
-      ? { shareThreshold: evaluated.shareThreshold }
       : {}),
     ...(evaluated.answer ? { answer: evaluated.answer } : {}),
   }
