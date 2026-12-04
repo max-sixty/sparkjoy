@@ -143,10 +143,12 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
   and uninstalling sparkjoy deletes the data folder along with them.
 
 - **`/sparkjoy report`** opens a local page for your sessions over the last 14
-  days: the context they kept past Claude Code's 400K default, what that cost
-  against the default and against the full window, and every verdict. It also
-  fits the [cost model](#cost-model) to those sessions and saves the parameters
-  for future checks. Everything runs locally via
+  days: what they cost and got done with sparkjoy against Claude Code's 400K
+  default and the full window, how often they compacted and who compacted
+  them, where sparkjoy fell short, such as questions that missed the prompt
+  cache, and each session with its questions. It also fits the [cost
+  model](#cost-model) to those sessions, shows each figure beside its default,
+  and saves them for future checks. Everything runs locally via
   [uv](https://docs.astral.sh/uv/), and transcripts never leave the machine.
 
 <details>
@@ -547,9 +549,9 @@ already be gone for two normal reasons:
 
 Because Claude Code doesn't tell plugins which account a session is using,
 sparkjoy can't tell those two causes apart, so the verdict ends with
-`/sparkjoy report lists the misses`. The report's misses table shows how many
-other active sessions lost their cache at the same time, which makes account
-switches easy to spot. For recurring unexplained idle misses, run
+`/sparkjoy report lists the misses`. The report shows beside each miss how many
+sessions lost their cache at the same time, which makes account switches easy
+to spot. For recurring unexplained idle misses, run
 `/sparkjoy bug idle questions keep missing the cache` in an affected session.
 
 </details>
@@ -1385,9 +1387,9 @@ Prices are for the 1-hour cache. Figures in all other sections use Opus 5.5.
 ## Fitting it to your sessions
 
 `/sparkjoy report` fits this model to your sessions from the last 14 days, and
-its Thresholds section reports where sparkjoy would start asking with your
-figures: at turn ends where T(x) rises above 0, and in idle sessions where
-asking costs your sessions least. From then on, sparkjoy asks from there and
+its Fitted figures section shows each figure beside its default, with where
+sparkjoy would start asking with your figures: at turn ends where T(x) rises
+above 0, and in idle sessions where asking costs your sessions least. From then on, sparkjoy asks from there and
 plugs your measured parameters into its prompt calculations instead of mine. An
 `idle_floor` you set wins over the fitted idle start, and a `floor` only holds
 turn-end questions later. Neither question comes below K, where a compaction

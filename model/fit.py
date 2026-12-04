@@ -12,9 +12,11 @@ import json
 import os
 import re
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime, timedelta
 from functools import cache
+from itertools import repeat
 from pathlib import Path
 
 import numpy as np
@@ -153,6 +155,10 @@ class Verdict:
     missed: tuple | None = (
         None  # tokens of its question's input read from the cache, and in all, when it missed
     )
+    # Whether sparkjoy's log records its question's use of the prompt cache, as it does for each
+    # question since 28 November 2026. A line says so only when the question missed, so a line
+    # alone can't tell a hit from a question asked before lines said it.
+    measured: bool = False
 
 
 @dataclass
@@ -399,16 +405,76 @@ def request_messages(lines):
     return requests, messages
 
 
+def each(f, items, *args):
+    """f(item, *args) for each of `items`, in order, spread over the machine's cores: reading a
+    transcript is most of a report's time, and each is read on its own."""
+    items = list(items)
+    with ProcessPoolExecutor() as pool:
+        return list(pool.map(f, items, *(repeat(a) for a in args), chunksize=4))
+
+
 def load(root, since, until):
     """The main thread of each interactive session in [since, until)."""
     # A subagent's transcript sits a level deeper. Sorted, so the resampling draws the same sessions
     # whatever order the filesystem lists them in.
-    return [
-        s
+    paths = [
+        path
         for path in sorted(root.glob("*/*.jsonl"))
         if path.stat().st_mtime >= since.timestamp()
-        and (s := transcript(path, since, until))
     ]
+    return [s for s in each(transcript, paths, since, until) if s]
+
+
+# The usage `subagents` sums, in this order.
+USAGE = ("input", "read", "write_5m", "write_1h", "output")
+
+
+def subagents(path, since, until):
+    """The tokens the subagents of the session whose transcript is at `path` used in [since,
+    until), by model, each as USAGE's counts. A subagent's transcript sits in the session's folder,
+    and logs each request's usage as the main thread's does, block by block."""
+    lo, hi = (t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S") for t in (since, until))
+    used = {}
+    for f in (path.parent / path.stem / "subagents").glob("*.jsonl"):
+        if f.stat().st_mtime < since.timestamp():
+            continue
+        last = {}  # each request's usage, which grows block by block, by message id
+        for raw in f.open(errors="replace"):
+            if '"usage"' not in raw or '"assistant"' not in raw:
+                continue
+            try:
+                e = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            if not (lo <= e.get("timestamp", "") < hi) or not is_request(e):
+                continue
+            m = e["message"]
+            u = m["usage"]
+            # A write not split by lifetime counts as a one-hour one, as `session` takes it.
+            short = (u.get("cache_creation") or {}).get(
+                "ephemeral_5m_input_tokens"
+            ) or 0
+            v = (
+                u.get("input_tokens") or 0,
+                u.get("cache_read_input_tokens") or 0,
+                short,
+                (u.get("cache_creation_input_tokens") or 0) - short,
+                u.get("output_tokens") or 0,
+            )
+            model, old = last.get(m["id"], (m.get("model"), v))
+            last[m["id"]] = model, tuple(map(max, old, v))
+        for model, v in last.values():
+            used[model] = used.get(model, np.zeros(len(USAGE))) + v
+    return used
+
+
+def dollars(model, usage):
+    """What `usage`, USAGE's counts, costs at `model`'s list prices, or None for a model with no
+    price here."""
+    if model not in PRICES:
+        return None
+    i, o, w5, w1, r = PRICES[model]
+    return float(np.dot(usage, (i, r, w5, w1, o))) / 1e6
 
 
 def is_request(e):
@@ -689,6 +755,7 @@ def logged_verdict(r):
         (read, u["input_tokens"] + read + u["cache_creation_input_tokens"])
         if r.get("missed")
         else None,
+        bool(u),
     )
 
 
@@ -1091,6 +1158,19 @@ def is_cheapest(p, c, x, share, lean=0, window=WINDOW):
     return bool(J(x, share * (x - p.K)) <= J(X, later * (X - p.K)).min())
 
 
+def share_threshold(p, c, x):
+    """The share threshold sparkjoy's question states at a turn end with `x` tokens of context: the
+    largest share of the context the work ahead can need for compacting to be cheapest
+    (`is_cheapest`), to a tenth of a percent, as `breakEven` in hooks/decision.ts works it out."""
+    if not is_cheapest(p, c, x, 0):
+        return 0.0
+    lo, hi = 0.0, 1.0
+    while hi - lo > 0.001:
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if is_cheapest(p, c, x, mid) else (lo, mid)
+    return lo
+
+
 def asks_from(p, c, window=WINDOW):
     """The least context at a turn end at which the share threshold sparkjoy's question states,
     rounded to a whole percent, is above 0: where compacting is cheapest when the work needs half a
@@ -1109,17 +1189,22 @@ def asks_from(p, c, window=WINDOW):
 
 
 @cache
-def default_start():
-    """Where sparkjoy starts asking at a turn end with its default figures, where the share threshold
-    its question states first rises above 0 (`asks_from`), with the parameters docs.py fitted to my
-    sessions and their prices (docs/figures.json's `fit`), which `AUTHOR` in hooks/decision.ts
-    rounds. tests/test_decision.py checks it against `firstAsked` there, which works it out from
-    the rounded figures."""
+def defaults():
+    """The parameters docs.py fitted to my sessions and their prices (docs/figures.json's `fit`),
+    which `AUTHOR` in hooks/decision.ts rounds: sparkjoy's default figures."""
     fitted = json.loads(DOC_FIGURES.read_text())["fit"]
     values = {name: v["value"] for name, v in fitted["parameters"].items()}
     p = Params(**{f.name: values.get(f.name, 0) for f in fields(Params)})
-    c = prices(fitted["prices"]["model"], 60 * fitted["prices"]["cache_minutes"])
-    return asks_from(p, c)
+    return p, prices(fitted["prices"]["model"], 60 * fitted["prices"]["cache_minutes"])
+
+
+@cache
+def default_start():
+    """Where sparkjoy starts asking at a turn end with its default figures (`defaults`), where the
+    share threshold its question states first rises above 0 (`asks_from`). tests/test_decision.py
+    checks it against `firstAsked` in hooks/decision.ts, which works it out from the rounded
+    figures."""
+    return asks_from(*defaults())
 
 
 def idle_returns(S, ttl, floor=IDLE_FLOOR):

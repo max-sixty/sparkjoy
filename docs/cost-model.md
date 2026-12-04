@@ -747,9 +747,9 @@ Prices are for the 1-hour cache. Figures in all other sections use Opus 5.5.
 ## Fitting it to your sessions
 
 `/sparkjoy report` fits this model to your sessions from the last 14 days, and
-its Thresholds section reports where sparkjoy would start asking with your
-figures: at turn ends where T(x) rises above 0, and in idle sessions where
-asking costs your sessions least. From then on, sparkjoy asks from there and
+its Fitted figures section shows each figure beside its default, with where
+sparkjoy would start asking with your figures: at turn ends where T(x) rises
+above 0, and in idle sessions where asking costs your sessions least. From then on, sparkjoy asks from there and
 plugs your measured parameters into its prompt calculations instead of mine. An
 `idle_floor` you set wins over the fitted idle start, and a `floor` only holds
 turn-end questions later. Neither question comes below K, where a compaction
