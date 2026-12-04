@@ -128,7 +128,8 @@ const FIGURES = 'figures.json'
 //   Its `auto_compact_*` fields can predate the window an account sets, which
 //   Claude Code applies once the session is under way.
 // - `turn.complete`: each main-loop turn's end, with its usage, the context's
-//   size, where the main conversation compacts on its own as `/sparkjoy`
+//   size (null before Claude Code has measured it, as right after a
+//   compaction), where the main conversation compacts on its own as `/sparkjoy`
 //   states it (`compacts_at`, null where Claude Code's automatic compaction is
 //   off or can't be read, as right after a compaction), the floors, how many of
 //   Claude Code's compactions the mod held off during it, by trigger
@@ -414,7 +415,7 @@ async function afterTurn(
       reason: turn.reason,
       duration_ms: turn.durationMs,
       usage: turn.usage,
-      tokens,
+      tokens: tokens ?? null,
       window: context.window,
       compacts_at:
         (await ownCompaction($, settings).catch(() => undefined))?.at ?? null,

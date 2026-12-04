@@ -462,6 +462,22 @@ test('with nobody at the prompt, sparkjoy logs nothing', async ($, on) => {
   expect(records('1970-01-01')).toEqual([])
 })
 
+test('a turn end right after a compaction logs that the context has no size', async ($, on) => {
+  const { begin, turn, records } = engine(on)
+  await begin($)
+
+  await turn($, 't1')
+  await turn($, 't2')
+
+  expect(records('1970-01-01').find(r => r.turn_id === 't2')).toEqual(
+    expect.objectContaining({
+      event: 'turn.complete',
+      tokens: null,
+      skipped: 'no size',
+    }),
+  )
+})
+
 test('sparkjoy logs each compaction that reaches it, held off or not, with what it came to, and where the session compacts', async ($, on) => {
   const { begin, clock, resize, records } = engine(on, {
     ...EXPERIMENT,
