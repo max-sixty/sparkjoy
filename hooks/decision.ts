@@ -31,10 +31,13 @@ export const AUTHOR = {
   // What a token costs, in cached reads: on Opus and Sonnet 5.5 a read is
   // 0.05x the input price (i), a one-hour cache write 2x (w) and an output
   // token 5x (o). The report prices the model most of the user's requests
-  // used, at the cache lifetime most of their sessions did.
+  // used, at the cache lifetime most of their sessions did. A cached read
+  // costs PRICE dollars, $0.20 per million tokens on Opus 5.5, which only
+  // `/sparkjoy` reads, to state costs in dollars.
   INPUT: 20,
   WRITE: 40,
   OUTPUT: 100,
+  PRICE: 0.2e-6,
   // The output tokens of the compaction request (N): an analysis, which
   // Claude Code drops, then the summary. Transcripts log the summary but not
   // the request that wrote it, which outputs about 0.54 tokens for each of
@@ -187,8 +190,9 @@ export type Verdict = {
 export type Ask = {
   at: string
   tokens: number
-  // Where the session compacts on its own; absent where its automatic
-  // compaction is off.
+  // Where the session compacts, at the end of its context window or of Claude
+  // Code's smaller auto-compact window; absent where its automatic compaction
+  // is off.
   compactsAt?: number
   idleMinutes?: number
   figures: Figures
@@ -529,6 +533,13 @@ export function terms({
   }
 }
 
+// What compacting at `tokens` costs in dollars, F(X) of docs/cost-model.md
+// with the prompt cache warm: reading the context, writing the summary, and
+// the requests after it writing K but P to the cache.
+export function compactionCost(tokens: number, figures: Figures) {
+  return (tokens + terms(figures).F0) * figures.PRICE
+}
+
 // The share of its cost a compaction counts at under a bias: 2^(-bias/2), so
 // every two steps halve it, a bias of 2 counting it at half its cost and -2 at
 // twice. The exponent is negative because a positive bias favors compacting.
@@ -539,14 +550,17 @@ export function biased(bias: number) {
   return 2 ** (-bias / 2)
 }
 
-// The figures sparkjoy uses, and where the one it asks an idle session from
-// comes from (`idleSource`). Each figure `/sparkjoy report` last saved wins
-// over `defaults`, unless sparkjoy can't use it: an IDLE_FLOOR outside the
-// window, a cache write no dearer than a read, a context after a compaction no
-// larger than the cached system prompt and tools or no smaller than the
-// window, a token held for less than one read or more than a cache write, a
-// free uncached input token, a context that doesn't grow, or a negative count
-// of a request's output or uncached input tokens.
+// The figures sparkjoy uses, where the one it asks an idle session from comes
+// from (`idleSource`), and which of the others `/sparkjoy report` fitted
+// (`fitted`). Each figure `/sparkjoy report` last saved wins over `defaults`,
+// unless sparkjoy can't use it: an IDLE_FLOOR outside the window, a cache
+// write no dearer than a read, a token held for less than one read or more
+// than a cache write, a free uncached input token or cached read, a context
+// that doesn't grow, or a negative count of a request's output or uncached
+// input tokens. The report measures the context after a compaction (K) and
+// the cached system prompt and tools within it (P) from the same requests, so
+// the two give way together, where K is no larger than P or no smaller than
+// the window.
 // At turn ends the context after a compaction needs no tighter bound: at one
 // too close to it for a compaction to be worthwhile, the threshold is 0, and
 // `turnEnd` asks nothing. An idle session is asked from K at the least, since
@@ -558,30 +572,37 @@ export function resolveFigures(
 ) {
   const figures = { ...defaults }
   let idleSource: Source = 'author'
+  const fitted: Exclude<keyof Figures, 'IDLE_FLOOR'>[] = []
+  const isNumber = (v: unknown): v is number =>
+    typeof v === 'number' && Number.isFinite(v)
   const take = (name: keyof Figures, isValid: (value: number) => boolean) => {
     const v = saved?.[name]
-    if (typeof v !== 'number' || !Number.isFinite(v) || !isValid(v)) return
+    if (!isNumber(v) || !isValid(v)) return
     figures[name] = v
     if (name === 'IDLE_FLOOR') idleSource = 'report'
+    else fitted.push(name)
   }
   const inWindow = (v: number) => v > 0 && v < window
   take('IDLE_FLOOR', inWindow)
   take('WRITE', v => v > 1)
   take('OUTPUT', v => v > 0)
   take('SUMMARY', v => v > 0)
-  // K before P, so P is held below it.
-  take('K', inWindow)
-  take('P', v => v >= 0 && v < figures.K)
+  const { K, P } = saved ?? {}
+  if (isNumber(K) && isNumber(P) && inWindow(K) && P >= 0 && P < K) {
+    take('K', () => true)
+    take('P', () => true)
+  }
   take('READ', v => v >= 1 && v <= figures.WRITE)
   take('INPUT', v => v > 0)
   take('G', v => v > 0)
   take('OUT', v => v >= 0)
   take('IN', v => v >= 0)
+  take('PRICE', v => v > 0)
   if (figures.IDLE_FLOOR < figures.K) {
     figures.IDLE_FLOOR = figures.K
     idleSource = 'context'
   }
-  return { figures, idleSource }
+  return { figures, idleSource, fitted }
 }
 
 // Clause added to a verdict line when the judge missed the prompt cache, or "".
@@ -693,35 +714,20 @@ export type Starts = {
   idleSource: Source
 }
 
-// Where each of sparkjoy's questions starts, `at`, undefined where it never
-// comes, and why, as `/sparkjoy` says them in its text and draws them in its
-// row (hooks/status.tsx).
-export function starts({ asksFrom, idleFrom, idleSource }: Starts): {
-  turn: { at?: number; why: string }
-  idle: { at: number; why: string }
-} {
-  const turn =
-    asksFrom === undefined
-      ? { why: 'its cost model finds compacting at one never worthwhile' }
-      : { at: asksFrom, why: 'where compacting can first be worthwhile' }
-  return { turn, idle: { at: idleFrom, why: SOURCES[idleSource] } }
-}
-
 // Formats `/sparkjoy` status lines shared by Claude Code and Pi: where each
-// question starts and why (`starts`), then the bias, `sessionLines`, and the
-// user's instructions, whole where `isWhole`.
+// question starts and why, then the bias, `sessionLines`, and the user's
+// instructions, whole where `isWhole`.
 export function formatStatusLines(
   settings: Settings,
-  where: Starts,
+  { asksFrom, idleFrom, idleSource }: Starts,
   sessionLines: string[] = [],
   isWhole = false,
 ): string[] {
-  const { turn, idle } = starts(where)
   const turnClause =
-    turn.at === undefined
-      ? `at no turn end, as ${turn.why}`
-      : `at a turn end from ${thousands(turn.at)}, ${turn.why}`
-  const asks = `${turnClause}, and in an idle session from ${thousands(idle.at)}, ${idle.why}`
+    asksFrom === undefined
+      ? 'at no turn end, as its cost model finds compacting at one never worthwhile'
+      : `at a turn end from ${thousands(asksFrom)}, where compacting can first be worthwhile`
+  const asks = `${turnClause}, and in an idle session from ${thousands(idleFrom)}, ${SOURCES[idleSource]}`
   const { mode, bias, instructions } = settings
   const biasLine =
     bias === 0
