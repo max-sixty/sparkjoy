@@ -258,10 +258,10 @@ def pairs_of_floors(S, p, c, ttl, cost, effectiveness):
     compacting only idle sessions, against the full window; and the idle floor `fit.idle_floor`
     fits by cost alone, as the report does, with turn ends asked from where sparkjoy starts asking
     at them. sparkjoy asks at a turn end only where the share threshold is above 0, from `start`,
-    so a turn-end floor, which a user can set, asks from there where it lies below it; each floor
-    here is the one sparkjoy asks from."""
+    so a turn-end floor a user sets below `start` changes nothing, and each floor here is held at
+    `start` or above."""
     ib = list(CHART_BETAS).index(BASE)
-    start = fit.asks_from(p, c) or np.inf
+    start = fit.asks_from(p, c)
     at = lambda t: max(t, start)
     turns = (*sorted({at(t) for t in range(100_000, 600_001, 50_000)}), np.inf)
     idles = (None, *IDLE_FLOORS)
@@ -500,7 +500,7 @@ def mixed_work(S, p, c, ttl):
     replay runs at each of ACCURACIES, each with its own most efficient thresholds, with the base
     case's judgment in longer stretches, on each mix of SPREADS, and compacting only at turn ends,
     as sparkjoy does."""
-    asks = (fit.asks_from(p, c) or np.inf, IDLE_FLOOR)
+    asks = (fit.asks_from(p, c), IDLE_FLOOR)
     # The steady state on the same mix, each kind running whole cycles, as under "Work that differs
     # in β", where the full window compacts at AUTO, the last point of `curve`.
     X = fit.curve(p, c, 0)[0]
@@ -723,7 +723,7 @@ def models(S):
             never = gc[:, -1].sum() / ge[:, -1, 0].sum()
             # Where sparkjoy starts asking at a turn end at these prices, which the two savings
             # after it ask from.
-            start = fit.asks_from(q, cq) or np.inf
+            start = fit.asks_from(q, cq)
             from_start = {
                 i: v[0] / v[1][0] / never
                 for (_, i), v in fit.pairs(

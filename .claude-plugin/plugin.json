@@ -23,7 +23,7 @@
     },
     "idle_floor": {
       "type": "number",
-      "title": "Idle sessions asked from",
+      "title": "Floor in idle sessions",
       "description": "The context, in tokens, from which sparkjoy asks before an idle session's prompt cache lapses: below 1000000. Unset, it asks from where it estimates compacting an idle session can first be worthwhile: about 175k tokens, or what /sparkjoy report fitted to your sessions."
     },
     "lean": {

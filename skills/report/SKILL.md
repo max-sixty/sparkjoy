@@ -21,8 +21,9 @@ tokens a request adds, fitted to the same sessions, to `figures.json` in
 sparkjoy's data folder, where it also reads sparkjoy's log. Those figures also
 set where sparkjoy starts asking at a turn end: where the threshold rises above
 0, where compacting can first be worthwhile. From the next turn end, the plugin
-uses them in place of its defaults, except where the user set floors in
-sparkjoy's settings.
+uses them in place of its defaults. An `idle_floor` the user set in sparkjoy's
+settings wins over the fitted idle start, and a `floor` only holds turn-end
+questions later.
 
 It covers the last 14 days. When the user names another window, pass it as
 `--since` and `--until`, each an ISO date or time, read as local time unless it

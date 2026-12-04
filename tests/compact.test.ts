@@ -800,7 +800,7 @@ test(
 
     const { text } = await type($, 'sparkjoy')
     expect(text).toContain(
-      'at a turn end from 400k, your floor, past 318k, where compacting can first be worthwhile, and in an idle session from 250k, your idle floor.',
+      'at a turn end from 400k, your floor, though compacting can first be worthwhile from 318k, and in an idle session from 250k, your idle floor.',
     )
   },
 )
@@ -809,15 +809,15 @@ test(
   'a floor the user set below where compacting can first be worthwhile changes nothing',
   { options: { floor: 135_000 } },
   async ($, on) => {
-    const { begin, forks, turn, type } = engine(on, { verdict: KEEP, tokens: 200_000 })
+    const { begin, forks, turn, type } = engine(on, { verdict: KEEP, tokens: 350_000 })
     await begin($)
 
-    // Above the 135k set, where the question's threshold is 0.
+    // Where the question's threshold is above 0, as it would ask with no floor.
     await turn($, 't1')
-    expect(forks).toEqual([])
+    expect(forks.length).toBe(1)
     const { text } = await type($, 'sparkjoy')
     expect(text).toContain(
-      'at a turn end from 318k, where compacting can first be worthwhile, past your floor of 135k,',
+      'at a turn end from 318k, where compacting can first be worthwhile, so your floor of 135k changes nothing,',
     )
   },
 )
@@ -1893,7 +1893,7 @@ test(
     const authors = await type($, 'sparkjoy')
 
     expect(text).toBe(
-      'On. It asks whether to compact at a turn end from 400k, your floor, past 318k, where compacting can first be worthwhile, and in an idle session from 120k, where compacting can first be worthwhile in your sessions, as the report estimates it.\n' +
+      'On. It asks whether to compact at a turn end from 400k, your floor, though compacting can first be worthwhile from 318k, and in an idle session from 120k, where compacting can first be worthwhile in your sessions, as the report estimates it.\n' +
         'This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.\n' +
         'sparkjoy has asked nothing in this session yet.\n' +
         'Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 120k, once the session sits idle after a turn.\n' +

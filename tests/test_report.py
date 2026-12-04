@@ -660,15 +660,16 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     assert (
         "Asking from 125k in idle sessions costs least in this session's replay, of the sizes "
         "it tried, with turn ends asked from 651k, where this session's figures raise its "
-        "question's threshold above 0. sparkjoy asks from both from the next turn end, except "
-        "where you set a floor of your own."
+        "question's threshold above 0. sparkjoy asks from both from the next turn end. An idle "
+        "floor you set takes the place of where it asks idle sessions from, and a turn-end floor "
+        "you set can only make it start later at turn ends."
     ) in summary
     assert summary[-1].startswith(
         "Fitted figures: idle sessions asked from 125k; context after a compaction 225k;"
     )
     assert (
-        "sparkjoy asks in idle sessions from where these figures put it, except where you set a "
-        "floor of your own, and its question" in page
+        "sparkjoy asks in idle sessions from where these figures put it, and its question"
+        in page
     )
 
 

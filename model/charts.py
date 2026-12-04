@@ -1057,7 +1057,7 @@ def thresholds(out, cost, effectiveness, BT, BX, p, c):
     fit colour, since it is measured in the sessions."""
     bs = np.array(fit.CHART_BETAS)
     X = [fit.steady(p, c, b) for b in bs]
-    start = fit.asks_from(p, c) or fit.AUTO
+    start = min(fit.asks_from(p, c), fit.AUTO)
     # Never compacting short of Claude Code's own compaction is drawn at it.
     T, BT = (np.minimum(v, fit.AUTO) for v in (fit.best(cost, effectiveness)[0], BT))
     for theme, t in THEMES.items():
@@ -1163,7 +1163,7 @@ def voi(out, p, c):
 
     # On fit.steady's 100-token grid, so the most efficient threshold of the work at β = 0 is the doc's X*(0).
     X, J0 = fit.curve(p, c, 0, step=100)
-    start = fit.asks_from(p, c) or fit.AUTO
+    start = min(fit.asks_from(p, c), fit.AUTO)
     J0q = fit.curve(p, c, 0, step=100, asks=start)[1]  # with sparkjoy's questions
     lines, figures = [], {}
     for share, beta, step in mixes:

@@ -177,7 +177,7 @@ def thresholds(S, p, model, ttl):
     sparkjoy asks with its default figures and never, and what the first two save per unit of
     effectiveness against never compacting, at the base case for β."""
     c = fit.prices(model, ttl)
-    starts = (fit.asks_from(p, c) or np.inf, fit.idle_floor(S, p, c, ttl))
+    starts = (fit.asks_from(p, c), fit.idle_floor(S, p, c, ttl))
     # Cost and effectiveness, summed over the sessions, for each policy.
     arms = {
         name: [v.sum() for v in fit.arm(S, p, c, ttl, threshold, idle=idle)]
@@ -242,6 +242,13 @@ def model_name(model):
     family, *version = model.removeprefix("claude-").split("-")
     return f"{family.title()} {'.'.join(version)}"
 
+
+# What the user's floors do to where sparkjoy asks with fitted figures (`resolveFigures` and
+# `turnEnd` in hooks/decision.ts).
+FLOORS = (
+    "An idle floor you set takes the place of where it asks idle sessions from, and a turn-end "
+    "floor you set can only make it start later at turn ends."
+)
 
 # The figures sparkjoy's question uses, by the names of their constants in hooks/decision.ts,
 # each with how the page and the summary name and show it.
@@ -640,8 +647,7 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
             f"sizes it tried, with turn ends asked from {tokens(turn)}, where {these} figures "
             "raise its question's threshold above 0"
             + (
-                ". sparkjoy asks from both from the next turn end, except where you set a floor of "
-                "your own."
+                f". sparkjoy asks from both from the next turn end. {FLOORS}"
                 if saved
                 else "."
             )
@@ -651,7 +657,7 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
         out.append(
             f"From the next turn end, sparkjoy asks from {tokens(turn)} at turn ends, where {these} "
             f"figures raise its question's threshold above 0, and from {tokens(idle)} in idle "
-            "sessions, except where you set a floor of your own."
+            f"sessions. {FLOORS}"
         )
     if compacted:
         after = follows(S)
@@ -869,7 +875,7 @@ def page(
                     [
                         "",
                         "Never compacting",
-                        "sparkjoy's defaults",
+                        "sparkjoy's own figures",
                         "Fitted to these sessions",
                     ],
                     [
@@ -918,9 +924,8 @@ def page(
         parts.append(h2("Fitted figures"))
         parts.append(
             "<p>From the next turn end or idle session, sparkjoy asks in idle sessions from where these "
-            "figures put it, except where you set a floor of your own, and its question uses these figures, "
-            "fitted to these sessions, in place of its defaults, which also set where it starts asking at "
-            "a turn end.</p>"
+            "figures put it, and its question uses these figures, fitted to these sessions, in place of "
+            f"its defaults, which also set where it starts asking at a turn end. {FLOORS}</p>"
         )
         parts.append(
             '<div class="narrow">'

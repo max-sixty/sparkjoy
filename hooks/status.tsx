@@ -257,8 +257,9 @@ export function drawStatus(
       ),
       turn === undefined ? (
         <Text dimColor>
-          no turn-end question:{' '}
-          {asksFrom === undefined ? start.turn.why : 'Claude Code compacts first'}
+          {asksFrom === undefined
+            ? 'no turn-end question'
+            : 'no turn-end question: Claude Code compacts first'}
         </Text>
       ) : (
         swatch('turn', `turn-end question ${turn}`)
@@ -279,7 +280,9 @@ export function drawStatus(
     </Text>
   )
 
-  // Where a question starts, `at`, and why, or that it never comes.
+  // Where a question starts, `at`, and why, or why it never comes, which the
+  // legend leaves to this row. Below a 1M window sparkjoy asks nothing, as the
+  // legend says, and while off this is what it would ask when on.
   const asksAt = (where: string, { at, why }: { at?: number; why: string }) =>
     at === undefined ? (
       <Text dimColor>
@@ -332,10 +335,11 @@ export function drawStatus(
         )}
       </Box>
       <Box marginTop={1} flexDirection="column">
-        {row(
-          'asks at',
-          items(asksAt('turn ends', start.turn), asksAt('idle sessions', start.idle)),
-        )}
+        {isActing &&
+          row(
+            settings.mode === 'off' ? 'when on' : 'asks at',
+            items(asksAt('turn ends', start.turn), asksAt('idle sessions', start.idle)),
+          )}
         {row(
           'settings',
           items(

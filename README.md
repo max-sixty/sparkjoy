@@ -473,11 +473,13 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   window size its defaults are fitted to). It stays inactive in `-p` runs and
   SDK hosts.
 - Where sparkjoy starts checking (about 320k at turn ends and 175k when idle)
-  comes from figures fitted to my sessions ([Floors](docs/cost-model.md#floors)),
+  comes from figures fitted to my sessions
+  ([Where sparkjoy starts asking](docs/cost-model.md#where-sparkjoy-starts-asking)),
   which still hold about 139k tokens after a compaction, much of it from my
   instructions and skills. If your sessions hold less after a compaction,
   compacting can be worthwhile earlier. Run `/sparkjoy report` to fit the
-  figures to your own usage, or set floors in [Settings](#settings).
+  figures to your own usage, or set an `idle_floor` or a positive `lean` in
+  [Settings](#settings).
 - sparkjoy holds off Claude Code's idle compaction[^idle] in a session it checks
   when idle itself, so the model decides before the cache lapses. On accounts
   where Claude Code compacts a 1M session from 367k, sparkjoy also holds off its
@@ -1312,26 +1314,28 @@ no needed detail, and the replay compacts unconditionally at every turn end past
 the threshold; sparkjoy instead asks at each turn end and only compacts when the
 model says to.
 
-### Floors
+### Where sparkjoy starts asking
 
-| Policy (at β = 0.5)                                                            | Savings without Claude Code's idle compaction | Savings with it |
-| ------------------------------------------------------------------------------ | --------------------------------------------- | --------------- |
-| Turn ends from 318k, idle sessions from 175k (sparkjoy's defaults)             | 12.2%                                         | 3.6%            |
-| Turn ends from 318k, idle sessions from 150k (idle floor fitted by cost alone) | 12.2%                                         | 3.7%            |
-| Turn ends from 350k, idle sessions from 150k (most efficient pair)             | 12.5%                                         | 3.9%            |
+sparkjoy asks at a turn end from where T(x) first rises above 0, where
+compacting can first be worthwhile: 318k for my sessions. In an idle session it
+asks from its estimate of where compacting one can first be worthwhile, and the
+model decides which idle sessions past it to compact. Any β > 0 only raises that
+point, so the estimate is the most efficient idle threshold under cost alone.
+sparkjoy's estimate (175k) comes from fitting cost alone to an earlier set of
+my sessions, and on these sessions it saves as much as the one fitted directly
+to them (150k):
+
+| Policy (at β = 0.5)                                                             | Savings without Claude Code's idle compaction | Savings with it |
+| ------------------------------------------------------------------------------- | --------------------------------------------- | --------------- |
+| Turn ends from 318k, idle sessions from 175k (where sparkjoy asks)              | 12.2%                                         | 3.6%            |
+| Turn ends from 318k, idle sessions from 150k (fitted to these sessions by cost) | 12.2%                                         | 3.7%            |
+| Turn ends from 350k, idle sessions from 150k (most efficient pair)              | 12.5%                                         | 3.9%            |
 
 Compacting idle sessions captures much of the savings of a lower turn-end
-threshold: with an idle floor of 150k, every turn-end floor from 318k to 550k
-lands within 1 percentage point of the most efficient pair. All savings above
-include the cost of checking at every turn end and idle session where sparkjoy
-asks.
-
-An idle floor is where sparkjoy starts asking in an idle session, and the model
-decides which idle sessions past it to compact. sparkjoy therefore places it at
-the most efficient threshold under cost alone, since any β > 0 only raises it.
-Its default idle floor (175k) comes from fitting cost alone to an earlier set of
-my sessions, and on these sessions it saves just as much as the one fitted
-directly to them by cost alone (150k).
+threshold: asking idle sessions from 150k, sparkjoy could start asking at turn
+ends anywhere from 318k to 550k, as a `floor` setting would have it, and land
+within 1 percentage point of the most efficient pair. All savings above include
+the cost of checking at every turn end and idle session where sparkjoy asks.
 
 On the 5-minute cache, where the cache lapses after half of all turn ends,
 compacting at turn ends from 277k, where sparkjoy starts asking on that cache,
@@ -1381,10 +1385,11 @@ Prices are for the 1-hour cache. Figures in all other sections use Opus 5.5.
 `/sparkjoy report` fits this model to your sessions from the last 14 days, and
 its Thresholds section reports where sparkjoy would start asking with your
 figures: at turn ends where T(x) rises above 0, and in idle sessions where
-asking costs your sessions least. From then on, sparkjoy asks from there (unless
-you set floors of your own) and plugs your measured parameters into its prompt
-calculations instead of mine. Fitting requires some compactions in those
-sessions to measure K and N.
+asking costs your sessions least. From then on, sparkjoy asks from there and
+plugs your measured parameters into its prompt calculations instead of mine. An
+`idle_floor` you set wins over the fitted idle start, and a `floor` only holds
+turn-end questions later. Fitting requires some compactions in those sessions
+to measure K and N.
 
 ## Questions about the model
 

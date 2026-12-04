@@ -1095,7 +1095,7 @@ def asks_from(p, c, window=WINDOW):
     """The least context at a turn end at which the share threshold sparkjoy's question states,
     rounded to a whole percent, is above 0: where compacting is cheapest when the work needs half a
     percent of the context (`is_cheapest`), found every 1,000 tokens and then by bisection within the step, as
-    `firstAsked` in hooks/decision.ts finds it; None where the threshold is 0 short of `window`.
+    `firstAsked` in hooks/decision.ts finds it; inf where the threshold is 0 short of `window`.
     sparkjoy asks at a turn end from there."""
     asks = lambda x: is_cheapest(p, c, x, 0.005, window=window)
     for x in range(1_000, window, 1_000):
@@ -1105,7 +1105,7 @@ def asks_from(p, c, window=WINDOW):
                 mid = (lo + hi) // 2
                 lo, hi = (lo, mid) if asks(mid) else (mid, hi)
             return hi
-    return None
+    return np.inf
 
 
 @cache
@@ -1119,7 +1119,7 @@ def default_start():
     values = {name: v["value"] for name, v in fitted["parameters"].items()}
     p = Params(**{f.name: values.get(f.name, 0) for f in fields(Params)})
     c = prices(fitted["prices"]["model"], 60 * fitted["prices"]["cache_minutes"])
-    return asks_from(p, c) or np.inf
+    return asks_from(p, c)
 
 
 def idle_returns(S, ttl, floor=IDLE_FLOOR):
@@ -1323,7 +1323,7 @@ def idle_floor(S, p, c, ttl):
     point any β gives: an estimate of where compacting an idle session can first be worthwhile.
     `/sparkjoy report` fits it to the user's sessions; sparkjoy's IDLE_FLOOR is the one fitted to
     mine."""
-    start = asks_from(p, c) or np.inf
+    start = asks_from(p, c)
     cost = {i: v[0] for (_, i), v in pairs(S, p, c, ttl, (start,), betas=()).items()}
     return min(cost, key=cost.get)
 

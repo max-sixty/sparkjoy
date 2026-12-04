@@ -670,7 +670,7 @@ describe('pi/extension', () => {
       expect(ctx.events.map(e => e.idle_minutes)).toEqual([55])
 
       expect(await status(ctx)).toContain(
-        'at no turn end, as compacting at one is never worthwhile, and in an idle session from 35k, where compacting can first be worthwhile, as sparkjoy estimates it.',
+        'at no turn end, as its cost model finds compacting at one never worthwhile, and in an idle session from 35k, where compacting can first be worthwhile, as sparkjoy estimates it.',
       )
     } finally {
       ctx.cleanup()

@@ -19,9 +19,9 @@ export const AUTHOR = {
   // in an idle session from IDLE_FLOOR. That is sparkjoy's estimate of where
   // compacting an idle session can first be worthwhile: it is fitted by cost
   // alone, since the question decides above it and any β > 0 only raises it.
-  // In docs/cost-model.md's replay of my sessions of 18-22 Nov 2026
-  // ("Floors"), asking at turn ends from 318k, the idle floor that costs
-  // least is 150k; this one, fitted to an earlier set of my sessions, saves as
+  // In docs/cost-model.md's replay of my sessions of 18-22 Nov 2026 ("Where
+  // sparkjoy starts asking"), asking at turn ends from 318k, the idle floor
+  // that costs least is 150k; this one, fitted to an earlier set of my sessions, saves as
   // much at the model's base case for β, 0.2 points short of the most
   // efficient pair. The report fits it to the user's sessions (`idle_floor` in
   // model/fit.py). Claude Code's own idle compaction acts only from 200k, only on a
@@ -561,9 +561,9 @@ export function leaned(lean: number) {
 // tools or no smaller than the window, a token held for less than one read or
 // more than a cache write, a free uncached input token, a context that doesn't
 // grow, or a negative count of a request's output or uncached input tokens.
-// The context after a compaction needs no tighter bound: at a turn end too
-// close to it for a compaction to be worthwhile, the threshold is 0, and
-// `turnEnd` asks nothing.
+// At turn ends the context after a compaction needs no tighter bound: at one
+// too close to it for a compaction to be worthwhile, the threshold is 0, and
+// `turnEnd` asks nothing. Nothing holds the idle floor above it.
 export function resolveFigures(
   saved: Record<string, unknown> | undefined,
   settings: Settings,
@@ -742,7 +742,7 @@ export function starts(
   const worthwhile = 'where compacting can first be worthwhile'
   const turn =
     worthwhileFrom === undefined
-      ? { why: 'compacting at one is never worthwhile' }
+      ? { why: 'its cost model finds compacting at one never worthwhile' }
       : asksFrom === undefined
         ? {
             why: `no turn end short of the window reaches your floor of ${thousands(floor!)}`,
@@ -750,14 +750,14 @@ export function starts(
         : asksFrom > worthwhileFrom
           ? {
               at: asksFrom,
-              why: `your floor, past ${thousands(worthwhileFrom)}, ${worthwhile}`,
+              why: `your floor, though compacting can first be worthwhile from ${thousands(worthwhileFrom)}`,
             }
           : {
               at: asksFrom,
               why:
                 floor === undefined
                   ? worthwhile
-                  : `${worthwhile}, past your floor of ${thousands(floor)}`,
+                  : `${worthwhile}, so your floor of ${thousands(floor)} changes nothing`,
             }
   const ignored =
     idleFloor !== undefined && idleSource !== 'setting'
