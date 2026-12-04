@@ -3,6 +3,7 @@ import type {
   ModelUsage,
   On,
   SessionContextBreakdown,
+  TurnStopReason,
   TurnUsage,
 } from 'claude-code'
 import { type Engine, expect, mock, test } from 'claude-code/testing'
@@ -194,16 +195,25 @@ function engine(
     return { turnId: e.turnId }
   })
   on('session.messages', () => ({ value: messages.map(said) }))
-  // A request whose response asks for nothing more, and streams no chunks.
+  // What the next request reads from the cache and why its response stops
+  // (`step`): unless told otherwise, it asks for nothing more and reports no
+  // usage. It streams no chunks.
+  let request: { tokens?: number; stopReason: TurnStopReason } = {
+    stopReason: 'end_turn',
+  }
   // oxlint-disable-next-line require-yield
   on('turn.step', async function* (_, e) {
+    const { tokens, stopReason } = request
     return {
       turnId: e.turnId,
       index: e.index,
       answer: '',
       toolUses: [],
-      stopReason: 'end_turn' as const,
-      usage: null,
+      stopReason,
+      usage:
+        tokens === undefined
+          ? null
+          : { ...USAGE, cache_read_input_tokens: tokens, model: 'claude-opus-5-5' },
     }
   })
   on('turn.complete', async (_, e) => {
@@ -293,6 +303,33 @@ function engine(
     await clock.settle()
   }
 
+  // Runs request `index` of turn `turnId`, in a subagent's loop where
+  // `agentId` names one, reading `tokens` of context, and whose response calls
+  // a tool, so the turn goes on from it, unless `stopReason` says otherwise.
+  // Lets what it starts settle.
+  async function step(
+    $: Engine,
+    turnId: string,
+    index: number,
+    tokens: number,
+    {
+      stopReason = 'tool_use' as TurnStopReason,
+      agentId = undefined as string | undefined,
+    } = {},
+  ) {
+    request = { tokens, stopReason }
+    const stream = $.turn.step({
+      turnId,
+      index,
+      model: 'claude-opus-5-5',
+      messageCount: 1,
+      agentId,
+    })
+    while (!(await stream.next()).done);
+    await stream.result
+    await clock.settle()
+  }
+
   // Starts the session the mod hears, under the REPL unless told otherwise.
   async function begin($: Engine, isInteractive = true) {
     await $.session.start({
@@ -353,6 +390,7 @@ function engine(
     records,
     begin,
     turn,
+    step,
     resize,
     save,
     type,
@@ -894,6 +932,64 @@ test('a verdict to keep leaves the conversation alone and says why, with its β 
   expect(forks.length).toBe(1)
   expect(compactions).toEqual([])
   expect(logs).toEqual(['Kept at 500k tokens, β 0.9 against 0.64: mid-debug'])
+})
+
+// On a 2M window a request can grow by 1M over the one before, which samples
+// it whatever the draw: the turn's first request reads 300k, the next 1.3M,
+// which the fork reads again.
+test('a request mid-turn is sampled with a chance of its growth over 1M, said as mid-turn, logged, and never compacts', async ($, on) => {
+  const { begin, forks, compactions, logs, records, step } = engine(on, {
+    window: 2_000_000,
+    tokens: 1_300_000,
+  })
+  await begin($)
+  await $.turn.start({ text: 'go', turnId: 't1' })
+
+  await step($, 't1', 0, 300_000)
+  await step($, 't1', 1, 1_300_000)
+
+  expect(forks.length).toBe(1)
+  expect(forks[0]).toContain(
+    'You are in the middle of your turn, with 1300k tokens of context, and your work goes on after this reply.',
+  )
+  expect(forks[0]).toContain('the cost model says to compact when `β < 0.85`')
+  expect(compactions).toEqual([])
+  expect(logs).toEqual([
+    'Sampled mid-turn at 1300k tokens, β 0.1 against 0.85: would compact, the PR merged',
+  ])
+  expect(records('1970-01-01').filter(r => r.event === 'sample')).toEqual([
+    expect.objectContaining({
+      kind: 'Would compact',
+      reason: 'the PR merged',
+      turn_id: 't1',
+      step: 1,
+      tokens: 1_300_000,
+      grew: 1_000_000,
+      chance: 1,
+      beta_threshold: 0.85,
+      window: 2_000_000,
+      missed: false,
+      answer: { beta: 0.1, compact: true, reason: 'the PR merged' },
+    }),
+  ])
+})
+
+// Each of these requests has no chance of a sample, whatever the draw.
+test('a request that ends its turn, a subagent’s, one below where a turn end asks, and one with nothing to grow from are not sampled', async ($, on) => {
+  const { begin, forks, logs, records, step } = engine(on, { window: 2_000_000 })
+  await begin($)
+  await $.turn.start({ text: 'go', turnId: 't1' })
+
+  await step($, 't1', 0, 1_300_000)
+  await step($, 't1', 1, 1_400_000, { stopReason: 'end_turn' })
+  await $.turn.start({ text: 'go on', turnId: 't2' })
+  await step($, 't2', 0, 1_500_000, { agentId: 'a1' })
+  await step($, 't2', 1, 100_000)
+  await step($, 't2', 2, 250_000)
+
+  expect(forks).toEqual([])
+  expect(logs).toEqual([])
+  expect(records('1970-01-01').filter(r => r.event === 'sample')).toEqual([])
 })
 
 // With the author's figures the question's threshold first rises above 0, to

@@ -1,7 +1,7 @@
 // Prints the question a checkout of sparkjoy asks, for one case, so the evals
 // and the README's copies of the question show exactly what the plugin asks.
 //
-//   bun evals/question.ts <file> <tokens> [--idle <minutes>] [--instructions <text>] [--compacts-at <tokens>] < reply
+//   bun evals/question.ts <file> <tokens> [--idle <minutes> | --mid-turn] [--instructions <text>] [--compacts-at <tokens>] < reply
 //
 // <file> is a checkout's hooks/register.ts, or a file that exports
 // `question()` itself, such as a scratch copy of hooks/decision.ts with a
@@ -14,8 +14,9 @@
 // original so relative imports resolve, and removed once imported. It passes
 // each parameter by name: `reply`, `tokens` (the context's
 // size), `compactsAt`, `idleMinutes`, `figures`, `instructions`, `bias`
-// (`lean` in older checkouts), `harness`, `window` and `threshold`, so a
-// checkout whose question takes fewer of them is called with just those.
+// (`lean` in older checkouts), `harness`, `window`, `threshold` and
+// `midTurn`, so a checkout whose question takes fewer of them is called with
+// just those.
 // `figures`, `bias`, `harness` and `threshold` are left out, so the question
 // is Claude Code's and states the figures in `AUTHOR`, which come from my
 // sessions, as the cases do, with no bias, and the threshold they give.
@@ -31,11 +32,18 @@ import { parseArgs } from 'node:util'
 
 const {
   positionals: [file, tokens],
-  values: { idle, instructions, bounds, 'compacts-at': compactsAt },
+  values: {
+    idle,
+    'mid-turn': midTurn,
+    instructions,
+    bounds,
+    'compacts-at': compactsAt,
+  },
 } = parseArgs({
   allowPositionals: true,
   options: {
     idle: { type: 'string' },
+    'mid-turn': { type: 'boolean', default: false },
     instructions: { type: 'string' },
     bounds: { type: 'boolean' },
     'compacts-at': { type: 'string', default: '967000' },
@@ -71,8 +79,28 @@ if (bounds) {
   process.exit(0)
 }
 
-const params = /^function question\(([^)]*)\)/.exec(question.toString())![1]
-const names = params.split(',').map(p => p.trim().split(/[\s:=?]/)[0])
+// The names of `question()`'s parameters, read from its source: each item of
+// its parameter list, split at the commas outside a default's own brackets,
+// since a default such as `threshold`'s calls functions.
+function parameters(source: string) {
+  const names: string[] = []
+  let depth = 0
+  let item = ''
+  for (const char of source.slice(source.indexOf('(') + 1)) {
+    if (depth === 0 && (char === ',' || char === ')')) {
+      names.push(item.trim().split(/[\s:=?]/)[0]!)
+      item = ''
+      if (char === ')') break
+      continue
+    }
+    if ('([{'.includes(char)) depth++
+    if (')]}'.includes(char)) depth--
+    item += char
+  }
+  return names.filter(name => name !== '')
+}
+
+const names = parameters(question.toString())
 const values: Record<string, unknown> = {
   reply: await Bun.stdin.text(),
   tokens: Number(tokens),
@@ -85,6 +113,7 @@ const values: Record<string, unknown> = {
   harness: undefined,
   window: idle === undefined ? undefined : Number(compactsAt),
   threshold: undefined,
+  midTurn,
 }
 const unknown = names.filter(name => !(name in values))
 if (unknown.length > 0)
