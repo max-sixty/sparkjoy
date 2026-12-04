@@ -71,7 +71,7 @@ shows, each section only where it has something to show:
   threshold its question states at a few sizes, and the measured figures, and
   whether they were saved. A window without compactions has nothing to fit them
   to, and the plugin keeps the ones it had.
-- **Lean**: at each lean from -2 to 2 and at the one last used, where sparkjoy
+- **Compact bias**: at each bias from -2 to 2 and at the one last used, where sparkjoy
   starts asking at a turn end and how many of the turn-end verdicts that
   recorded Claude's share of the context would have compacted, recounted by
   the rule the question states.

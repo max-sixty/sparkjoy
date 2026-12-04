@@ -397,22 +397,22 @@ def thresholds(S, p, model, ttl):
     }
 
 
-# The leans the report recounts the turn-end verdicts at, beside the one the latest question took.
-LEANS = (-2, -1, 0, 1, 2)
+# The biases the report recounts the turn-end verdicts at, beside the one the latest question took.
+BIASES = (-2, -1, 0, 1, 2)
 
 
 def recount(verdicts):
     """How the turn-end verdicts that recorded Claude's share, and that the conversation didn't
-    move on from, would have gone at each lean in LEANS and at the latest question's own, by the
+    move on from, would have gone at each bias in BIASES and at the latest question's own, by the
     rule each question states: compact where the share is below the threshold, unless a mistake is
-    likely. For each lean, where sparkjoy starts asking at a turn end with the latest question's
+    likely. For each bias, where sparkjoy starts asking at a turn end with the latest question's
     figures, and how many of the verdicts would have compacted, with each question's figures and
     window. Also how many verdicts the rule gives as Claude gave them, at the thresholds their
     questions stated. None where no verdict recorded a share.
 
     A share is below the threshold rounded to a whole percent, as the question states it, exactly
     when the threshold is at least the share's whole part plus a half, so one `is_cheapest` call at
-    that share replays a verdict at another lean."""
+    that share replays a verdict at another bias."""
     asked = [v for _, v in verdicts if v.turn_end and v.kind != "dropped"]
     if not asked:
         return None
@@ -421,20 +421,20 @@ def recount(verdicts):
     p, c = fit.priced(latest.figures)
     each = [(v.tokens, v.turn_end, fit.priced(v.turn_end.figures)) for v in asked]
     return {
-        "lean": latest.lean,
+        "bias": latest.bias,
         "rows": [
             (
-                lean,
-                fit.asks_from(p, c, lean, latest.window),
+                bias,
+                fit.asks_from(p, c, bias, latest.window),
                 sum(
                     not e.mistake
                     and fit.is_cheapest(
-                        q, cq, x, (e.share // 1 + 0.5) / 100, lean, e.window
+                        q, cq, x, (e.share // 1 + 0.5) / 100, bias, e.window
                     )
                     for x, e, (q, cq) in each
                 ),
             )
-            for lean in sorted({*LEANS, latest.lean})
+            for bias in sorted({*BIASES, latest.bias})
         ],
         "verdicts": len(asked),
         "matched": sum(rule(e, e.threshold) == e.compact for _, e, _ in each),
@@ -2176,43 +2176,45 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
     )
 
 
-def lean_section(leans):
-    """At each lean in LEANS and the one last used, where sparkjoy starts asking at a turn end and
-    how many of the window's turn-end verdicts would have compacted (`recount`)."""
-    n = leans["verdicts"]
-    mine = lambda lean, cell: f"<b>{cell}</b>" if lean == leans["lean"] else cell
+def bias_section(biases):
+    """At each compact bias in BIASES and the one last used, where sparkjoy starts asking at a turn
+    end and how many of the window's turn-end verdicts would have compacted (`recount`)."""
+    n = biases["verdicts"]
+    mine = lambda bias, cell: f"<b>{cell}</b>" if bias == biases["bias"] else cell
     rows = [
         [
-            mine(lean, f"{lean:g}" + (" (last used)" if lean == leans["lean"] else "")),
-            mine(lean, tokens(start)),
-            mine(lean, f"{compacted:,} of {n:,}"),
+            mine(
+                bias, f"{bias:g}" + (" (last used)" if bias == biases["bias"] else "")
+            ),
+            mine(bias, tokens(start)),
+            mine(bias, f"{compacted:,} of {n:,}"),
         ]
-        for lean, start, compacted in leans["rows"]
+        for bias, start, compacted in biases["rows"]
     ]
     note = (
-        "The lean setting sets how readily Claude compacts at a turn end: a higher lean compacts at "
+        "The compact bias sets how readily Claude compacts at a turn end: a higher bias compacts at "
         "more turn ends and starts asking at a smaller context, a lower one does the opposite, and "
         "0 is the default. Set it under sparkjoy in <code>/config</code>."
     )
     return section(
-        "lean",
-        "Lean",
+        "compact-bias",
+        "Compact bias",
         note,
         table(
-            ["Lean", "Starts asking at", "Would have compacted"],
+            ["Compact bias", "Starts asking at", "Would have compacted"],
             rows,
             numeric=(1, 2),
             cls="narrow",
         ),
-        f'<p class="small">The table replays at each lean the {plural(n, "turn end")} in this '
+        f'<p class="small">The table replays at each bias the {plural(n, "turn end")} in this '
         "window where Claude estimated the share of the context the work ahead needs, and the "
-        "conversation waited for its verdict. A lean of 2 counts each compaction at half its cost, "
+        "conversation waited for its verdict. A bias of 2 counts each compaction at half its cost, "
         "4 at a quarter and -2 at twice, so every two steps halve or double it, which moves the "
         "share below which the question tells Claude to compact. The replay compacts where "
         "Claude's estimate is below that share and Claude judged no mistake likely, as the "
         "question tells it to; at the shares the questions stated, this rule matches what Claude "
-        f"decided at {leans['matched']:,} of the {n:,} turn ends. It holds each estimate and "
-        "judgment of a mistake as Claude gave them, at any lean, and a lean that starts asking "
+        f"decided at {biases['matched']:,} of the {n:,} turn ends. It holds each estimate and "
+        "judgment of a mistake as Claude gave them, at any bias, and a bias that starts asking "
         "earlier would also ask at turn ends where Claude gave no estimate to replay. Where "
         "sparkjoy starts asking takes the figures of the latest question.</p>",
     )
@@ -2232,7 +2234,7 @@ def page(S, since, until, headline, alerts, sections, data, notes):
             ("problems", "Fell short"),
             ("sessions", "Sessions"),
             ("figures", "Figures"),
-            ("lean", "Lean"),
+            ("compact-bias", "Compact bias"),
         )
         if f'id="{key}"' in sections
     )
@@ -2383,8 +2385,8 @@ def main():
         sections.append(figures_section(S, p, c, fitted, saved, kept, a.figures))
     elif S:
         sections.append(section("figures", "Fitted figures", "", f"<p>{unfit}</p>"))
-    if leans := recount(verdicts):
-        sections.append(lean_section(leans))
+    if biases := recount(verdicts):
+        sections.append(bias_section(biases))
 
     notes = []
     if saving:
