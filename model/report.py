@@ -1817,7 +1817,8 @@ def figures_section(S, p, c, fitted, saved, kept_reason):
     )
     prices = (
         f"Priced at {model_name(fitted['model'])} list prices, "
-        f"{'1-hour' if fitted['ttl'] == 3600 else '5-minute'} cache: an output token costs "
+        f"{'1-hour' if fitted['ttl'] == 3600 else '5-minute'} cache, where a cached read costs "
+        f"${mine['PRICE'] * 1e6:.2f} a million: an output token costs "
         f"{mine['OUTPUT']:g} cache reads, a cache write {mine['WRITE']:g} and an uncached input token "
         f"{mine['INPUT']:g}"
         + (
