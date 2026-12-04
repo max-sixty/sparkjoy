@@ -210,12 +210,12 @@ describe('pi/durable', () => {
   test('judges over warm cached transcript after a run and compacts durably', async () => {
     const { harness, root, calls, verdicts } = await setupDurable({
       replies: [
-        // Turn 1: below floor (gives compaction prior history to summarize)
+        // Turn 1: where the question's threshold is 0 (gives compaction prior history to summarize)
         {
           text: 'Audited all modules for migration.',
           usage: { input: 5_000, cacheRead: 95_000, cacheWrite: 0 },
         },
-        // Turn 2: above floor
+        // Turn 2: where the threshold is above 0
         {
           text: 'Completed the migration.',
           usage: {
@@ -371,12 +371,12 @@ describe('pi/durable', () => {
   test('schedules a background idle task that does not block waitForIdle and compacts at deadline', async () => {
     const { harness, root, calls, verdicts, clock } = await setupDurable({
       replies: [
-        // Turn 1: below floor
+        // Turn 1: where the question's threshold is 0
         {
           text: 'Gathered requirements.',
           usage: { input: 5_000, cacheRead: 95_000, cacheWrite: 0 },
         },
-        // Turn 2: 1h cache write, above floor
+        // Turn 2: 1h cache write, where the threshold is above 0
         {
           text: 'Drafting architecture.',
           usage: {
@@ -438,8 +438,7 @@ describe('pi/durable', () => {
   })
 
   test('asks nothing at a turn end where the question’s threshold is 0, and asks once the conversation sits idle', async () => {
-    // On a 200k window the test model's threshold is 0 at every size, though
-    // the turn end lies past the 50k floor.
+    // On a 200k window the test model's threshold is 0 at every size.
     const { harness, root, calls, verdicts, clock } = await setupDurable({
       contextWindow: 200_000,
       replies: [
@@ -480,7 +479,7 @@ describe('pi/durable', () => {
   test('idle task skips cleanly when a new turn happens before the deadline', async () => {
     const { harness, root, calls, verdicts, clock } = await setupDurable({
       replies: [
-        // Turn 1: below 250k floor, above 175k idle floor, 5m cache -> schedules 4m idle
+        // Turn 1: where the question's threshold is 0, above the 175k idle floor, 5m cache -> schedules 4m idle
         {
           text: 'Turn 1.',
           usage: {
@@ -490,7 +489,7 @@ describe('pi/durable', () => {
             cacheWrite1h: 0,
           },
         },
-        // Turn 2: small context (below both floors)
+        // Turn 2: small context (below where either question starts)
         {
           text: 'Turn 2.',
           usage: { input: 5_000, cacheRead: 100_000, cacheWrite: 0 },

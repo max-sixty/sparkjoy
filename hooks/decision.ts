@@ -3,32 +3,31 @@
 // parsing, cache-miss check, and status formatting shared by the Claude Code,
 // Pi, and Pi Durable adapters.
 
-// The floors sparkjoy asks from and the figures the question's threshold
-// takes, as docs/cost-model.md fits them to my sessions of 18-22 Nov 2026
-// ("Parameter values"). `/sparkjoy report` fits the same figures but FLOOR to
-// the user's own sessions and saves them (`FIGURES`), and sparkjoy uses those
-// instead (`fitted`), falling back to these figure by figure. A floor the user
-// set in their settings wins over both. The costs follow that page's model and its
-// table of symbols ("Costs"), which are those of `terms()` in model/fit.py,
-// and each key is the name model/report.py saves its figure under: a figure
-// whose meaning changes takes a new name, so a file an older report saved
-// falls back for it.
+// Where sparkjoy asks an idle session from and the figures the question's
+// threshold takes, as docs/cost-model.md fits them to my sessions of 18-22 Nov
+// 2026 ("Parameter values"). `/sparkjoy report` fits the same figures to the
+// user's own sessions and saves them (`FIGURES`), and sparkjoy uses those
+// instead (`fitted`), falling back to these figure by figure. The idle floor
+// the user set in their settings wins over both. The costs follow that page's
+// model and its table of symbols ("Costs"), which are those of `terms()` in
+// model/fit.py, and each key is the name model/report.py saves its figure
+// under: a figure whose meaning changes takes a new name, so a file an older
+// report saved falls back for it.
 export const AUTHOR = {
-  // The judge is asked at a turn end only from FLOOR context tokens, and only
-  // where its question's threshold is above 0 (`turnEnd`), and in an idle
-  // session from IDLE_FLOOR. With these figures the threshold first rises
-  // above 0 at 318k, past FLOOR, which binds only where a user's own figures
-  // raise it above 0 lower. In docs/cost-model.md's replay of my sessions of
-  // 18-22 Nov 2026 ("Floors"), asking at turn ends from 318k, the idle floor
-  // that costs least counting cost alone is 150k; this one saves as much at
-  // the model's base case for β, 0.2 points short of the most efficient pair.
-  // The idle floor is fitted by cost alone, since the question decides above
-  // it. The report fits it to the user's sessions (`idle_floor` in
-  // model/fit.py). Claude Code's own idle compaction acts only from 200k, only on a
-  // one-hour cache, and only in a session someone is attending (a terminal, VS
-  // Code, the desktop app), so a five-minute cache or a background session
-  // (`claude --bg`, agent view) is left to this.
-  FLOOR: 250_000,
+  // The judge is asked at a turn end wherever its question's threshold is
+  // above 0 (`turnEnd`), which with these figures is from 317,607 tokens, and
+  // in an idle session from IDLE_FLOOR. That is sparkjoy's estimate of where
+  // compacting an idle session can first be worthwhile: it is fitted by cost
+  // alone, since the question decides above it and any β > 0 only raises it.
+  // In docs/cost-model.md's replay of my sessions of 18-22 Nov 2026 ("Where
+  // sparkjoy starts asking"), asking at turn ends from 318k, the idle floor
+  // that costs least is 150k; this one, fitted to an earlier set of my
+  // sessions, saves as much at the model's base case for β, 0.2 points short
+  // of the most efficient pair. The report fits it to the user's sessions
+  // (`idle_floor` in model/fit.py). Claude Code's own idle compaction acts
+  // only from 200k, only on a one-hour cache, and only in a session someone is
+  // attending (a terminal, VS Code, the desktop app), so a five-minute cache or
+  // a background session (`claude --bg`, agent view) is left to this.
   IDLE_FLOOR: 175_000,
   // What a token costs, in cached reads: on Opus and Sonnet 5.5 a read is
   // 0.05x the input price (i), a one-hour cache write 2x (w) and an output
@@ -93,6 +92,9 @@ export type Figures = typeof AUTHOR
 
 export type Mode = 'on' | 'classify' | 'off'
 
+// The user's settings. A `floor` only makes sparkjoy start asking at turn ends
+// later than where compacting can first be worthwhile (`turnEnd`), and an
+// `idleFloor` takes the place of where sparkjoy would ask an idle session from.
 export type Settings = {
   mode: Mode
   floor?: number
@@ -101,41 +103,47 @@ export type Settings = {
   instructions: string
 }
 
+// Where the context sparkjoy asks an idle session from comes from
+// (`resolveFigures`): the user's idle floor, the report's estimate for their
+// sessions, sparkjoy's own, or the context a compaction leaves (K), where that
+// is larger than the others.
 export const SOURCES = {
-  setting: 'your setting',
-  report: "the report's fit",
-  author: 'the default',
+  setting: 'your idle floor',
+  report:
+    'where compacting can first be worthwhile in your sessions, as the report estimates it',
+  author: 'where compacting can first be worthwhile, as sparkjoy estimates it',
+  context: 'where compacting can first shrink the context',
 } as const
 
 export type Source = keyof typeof SOURCES
 
 export const MODES: Record<
   Mode,
-  { set: string; state: string; status: (floors: string) => string }
+  { set: string; state: string; status: (starts: string) => string }
 > = {
   on: {
     set: 'On from the next turn end.',
     state: 'on',
-    status: floors => `On. It asks whether to compact ${floors}.`,
+    status: starts => `On. It asks whether to compact ${starts}.`,
   },
   classify: {
     set: 'Classifying from the next turn end: it shows each verdict and compacts nothing until /sparkjoy on.',
     state: 'classifying',
-    status: floors =>
-      `Classifying. It asks whether to compact ${floors}, and shows each verdict without compacting.`,
+    status: starts =>
+      `Classifying. It asks whether to compact ${starts}, and shows each verdict without compacting.`,
   },
   off: {
     set: 'Off. It asks nothing and compacts nothing until /sparkjoy on.',
     state: 'off',
-    status: floors =>
-      `Off, so it asks nothing and compacts nothing. When on, it asks ${floors}.`,
+    status: starts =>
+      `Off, so it asks nothing and compacts nothing. When on, it asks ${starts}.`,
   },
 }
 
 // The Claude Code mod acts only in a session whose model has a context window
-// of at least this many tokens. The floors and figures in `AUTHOR` come from
-// sessions with a 1M window, and on a 200k one Claude Code compacts before the
-// context reaches FLOOR.
+// of at least this many tokens. The figures in `AUTHOR` come from sessions
+// with a 1M window, and on a 200k one the session compacts at the end of its
+// context window before it reaches where sparkjoy would ask at a turn end.
 export const WINDOW = 1_000_000
 
 // How long a session sits idle before it is asked, by the lifetime of the
@@ -406,30 +414,42 @@ export function shareThreshold(
 
 // Whether sparkjoy asks at a turn end with `tokens` of context: the threshold
 // its question would state there (`shareThreshold`), and why it asks nothing
-// (`skipped`), undefined where it asks. It asks nothing below the floor, nor
-// where the threshold is 0, since then the question's rule can only keep: with
-// the figures in `AUTHOR` and no lean, below 317,607 tokens. Every harness asks
-// by this, and records why it skipped where it records turn ends.
-export function turnEnd(tokens: number, figures: Figures, lean = 0, window = WINDOW) {
+// (`skipped`), undefined where it asks. It asks nothing where the threshold is
+// 0, since then the question's rule can only keep: with the figures in
+// `AUTHOR` and no lean, below 317,607 tokens. So it asks from where compacting
+// can first be worthwhile, or from the user's floor where they set one past
+// that. Every harness asks by this, and records why it skipped where it
+// records turn ends.
+export function turnEnd(
+  tokens: number,
+  figures: Figures,
+  { lean, floor }: Pick<Settings, 'lean' | 'floor'>,
+  window = WINDOW,
+) {
   const threshold = shareThreshold(tokens, figures, lean, window)
   const skipped =
-    tokens < figures.FLOOR ? 'below floor' : threshold === 0 ? 'threshold 0' : undefined
+    threshold === 0
+      ? 'threshold 0'
+      : floor !== undefined && tokens < floor
+        ? 'below floor'
+        : undefined
   return { threshold, skipped }
 }
 
-// The least context at which sparkjoy asks at a turn end (`turnEnd`), with the
-// figures `figuresAt` gives at each context, or undefined where it asks at none
-// short of `window`: the least multiple of STEP at which it asks, then a
-// bisection within the step below it. That assumes sparkjoy asks at every
-// context past the first it asks at, which holds with the figures in `AUTHOR`
-// at every lean from -2 to 4, where the threshold never falls back to 0.
+// The least context at which sparkjoy asks at a turn end (`turnEnd`) under
+// `settings`, with the figures `figuresAt` gives at each context, or undefined
+// where it asks at none short of `window`: the least multiple of STEP at which
+// it asks, then a bisection within the step below it. That assumes sparkjoy
+// asks at every context past the first it asks at, which holds with the
+// figures in `AUTHOR` at every lean from -2 to 4, where the threshold never
+// falls back to 0.
 export function firstAsked(
   figuresAt: (tokens: number) => Figures,
-  lean = 0,
+  settings: Pick<Settings, 'lean' | 'floor'> = { lean: 0 },
   window = WINDOW,
 ) {
   const asks = (x: number) =>
-    turnEnd(x, figuresAt(x), lean, window).skipped === undefined
+    turnEnd(x, figuresAt(x), settings, window).skipped === undefined
   for (let x = STEP; x < window; x += STEP) {
     if (!asks(x)) continue
     let [lo, hi] = [x - STEP, x]
@@ -539,20 +559,19 @@ export function leaned(lean: number) {
   return 2 ** (-lean / 2)
 }
 
-// The floors and figures sparkjoy uses, and where each floor comes from. A
-// floor the user set wins over `defaults`, and so does each figure
-// `/sparkjoy report` last saved, the idle floor among them, which the user's
-// still wins over. The report saves no floor at a turn end, where the
-// threshold its figures give decides where asking starts (`turnEnd`), so a
-// turn-end floor in its file counts for nothing. A source whose value the
-// question's threshold can't use gives way to the next: a floor outside the
-// window, a cache write no dearer than a read, a context after a compaction no
-// larger than the cached system prompt and tools or at least the FLOOR the
-// question is asked from at a turn end, a token held for less than one read or
+// The figures sparkjoy uses, and where the one it asks an idle session from
+// comes from (`idleSource`). Each figure `/sparkjoy report` last saved wins
+// over `defaults`, and the idle floor the user set wins over both. A source
+// whose value the question's threshold can't use gives way to the next: an
+// idle floor outside the window, a cache write no dearer than a read, a
+// context after a compaction no larger than the cached system prompt and
+// tools or no smaller than the window, a token held for less than one read or
 // more than a cache write, a free uncached input token, a context that doesn't
 // grow, or a negative count of a request's output or uncached input tokens.
-// The user's floor at a turn end must also lie above the context after a
-// compaction, since only above it does a compaction shrink the context.
+// At turn ends the context after a compaction needs no tighter bound: at one
+// too close to it for a compaction to be worthwhile, the threshold is 0, and
+// `turnEnd` asks nothing. An idle session is asked from K at the least, since
+// below K a compaction would leave the context larger than it found it.
 export function resolveFigures(
   saved: Record<string, unknown> | undefined,
   settings: Settings,
@@ -561,54 +580,39 @@ export function resolveFigures(
 ) {
   const sources = {
     report: saved,
-    setting: { FLOOR: settings.floor, IDLE_FLOOR: settings.idleFloor } as Record<
-      string,
-      unknown
-    >,
-  }
-  const value = (
-    name: keyof Figures,
-    isValid: (value: number) => boolean,
-    source: 'report' | 'setting',
-  ) => {
-    const v = sources[source]?.[name]
-    return typeof v === 'number' && Number.isFinite(v) && isValid(v) ? v : undefined
+    setting: { IDLE_FLOOR: settings.idleFloor } as Record<string, unknown>,
   }
   const figures = { ...defaults }
-  const from: Record<'FLOOR' | 'IDLE_FLOOR', Source> = {
-    FLOOR: 'author',
-    IDLE_FLOOR: 'author',
-  }
+  let idleSource: Source = 'author'
   const take = (
     name: keyof Figures,
     isValid: (value: number) => boolean,
     source: 'report' | 'setting' = 'report',
   ) => {
-    const v = value(name, isValid, source)
-    if (v === undefined) return
+    const v = sources[source]?.[name]
+    if (typeof v !== 'number' || !Number.isFinite(v) || !isValid(v)) return
     figures[name] = v
-    if (name === 'FLOOR' || name === 'IDLE_FLOOR') from[name] = source
+    if (name === 'IDLE_FLOOR') idleSource = source
   }
   const inWindow = (v: number) => v > 0 && v < window
-  const below = (floor: number) => (v: number) => v > 0 && v < floor
-  const contextAfter = (floor: number) =>
-    value('K', below(floor), 'report') ?? defaults.K
-  // FLOOR before K, and K before P, so each is held below the one before; the
-  // user's FLOOR is held above its K.
-  take('FLOOR', v => inWindow(v) && v > contextAfter(v), 'setting')
   take('IDLE_FLOOR', inWindow)
   take('IDLE_FLOOR', inWindow, 'setting')
   take('WRITE', v => v > 1)
   take('OUTPUT', v => v > 0)
   take('SUMMARY', v => v > 0)
-  take('K', below(figures.FLOOR))
+  // K before P, so P is held below it.
+  take('K', inWindow)
   take('P', v => v >= 0 && v < figures.K)
   take('READ', v => v >= 1 && v <= figures.WRITE)
   take('INPUT', v => v > 0)
   take('G', v => v > 0)
   take('OUT', v => v >= 0)
   take('IN', v => v >= 0)
-  return { figures, from }
+  if (figures.IDLE_FLOOR < figures.K) {
+    figures.IDLE_FLOOR = figures.K
+    idleSource = 'context'
+  }
+  return { figures, idleSource }
 }
 
 // Clause added to a verdict line when the judge missed the prompt cache, or "".
@@ -710,27 +714,83 @@ export function classifyVerdict(
   }
 }
 
-// Formats `/sparkjoy` status lines shared by Claude Code and Pi. `asksFrom` is
-// where it first asks at a turn end (`firstAsked`), which the line states
-// beside the floor where the threshold holds it past the floor.
+// Where sparkjoy asks from, as `/sparkjoy` reports it (`Status`): at a turn
+// end from `asksFrom`, undefined where it asks at none short of the window,
+// and the user's floor can hold that past `worthwhileFrom`, where compacting
+// can first be worthwhile, undefined where it never can; and in an idle
+// session from `idleFrom`, which comes from `idleSource`.
+export type Starts = {
+  asksFrom?: number
+  worthwhileFrom?: number
+  idleFrom: number
+  idleSource: Source
+}
+
+// Where sparkjoy first asks at a turn end under `settings` (`firstAsked`),
+// and where compacting at one can first be worthwhile, with the figures
+// `figuresAt` gives at each context: the two differ where the user's floor
+// lies past the second.
+export function turnStarts(
+  figuresAt: (tokens: number) => Figures,
+  settings: Pick<Settings, 'lean' | 'floor'>,
+  window = WINDOW,
+): Pick<Starts, 'asksFrom' | 'worthwhileFrom'> {
+  const asksFrom = firstAsked(figuresAt, settings, window)
+  const worthwhileFrom =
+    settings.floor === undefined
+      ? asksFrom
+      : firstAsked(figuresAt, { lean: settings.lean }, window)
+  return { asksFrom, worthwhileFrom }
+}
+
+// Where each of sparkjoy's questions starts, `at`, undefined where it never
+// comes, and why, as `/sparkjoy` says them in its text and draws them in its
+// row (hooks/status.tsx). An idle floor the user set is out of range where it
+// doesn't count (`resolveFigures`).
+export function starts(
+  { asksFrom, worthwhileFrom, idleFrom, idleSource }: Starts,
+  { floor, idleFloor }: Pick<Settings, 'floor' | 'idleFloor'>,
+): { turn: { at?: number; why: string }; idle: { at: number; why: string } } {
+  const worthwhile = 'where compacting can first be worthwhile'
+  const turn =
+    worthwhileFrom === undefined
+      ? { why: 'its cost model finds compacting at one never worthwhile' }
+      : asksFrom === undefined
+        ? { why: `your floor of ${thousands(floor!)} leaves no turn end to ask at` }
+        : asksFrom > worthwhileFrom
+          ? {
+              at: asksFrom,
+              why: `your floor, though compacting can first be worthwhile from ${thousands(worthwhileFrom)}`,
+            }
+          : {
+              at: asksFrom,
+              why:
+                floor === undefined
+                  ? worthwhile
+                  : `${worthwhile}, so your floor of ${thousands(floor)} changes nothing`,
+            }
+  const ignored =
+    idleFloor !== undefined && idleSource !== 'setting'
+      ? `; your idle floor of ${thousands(idleFloor)} is out of range`
+      : ''
+  return { turn, idle: { at: idleFrom, why: `${SOURCES[idleSource]}${ignored}` } }
+}
+
+// Formats `/sparkjoy` status lines shared by Claude Code and Pi: where each
+// question starts and why (`starts`), then the lean, `sessionLines`, and the
+// user's instructions, whole where `isWhole`.
 export function formatStatusLines(
   settings: Settings,
-  figures: Pick<Figures, 'FLOOR' | 'IDLE_FLOOR'>,
-  from: Record<'FLOOR' | 'IDLE_FLOOR', Source>,
-  asksFrom: number | undefined,
+  where: Starts,
   sessionLines: string[] = [],
   isWhole = false,
 ): string[] {
-  const floor = (name: 'FLOOR' | 'IDLE_FLOOR', set: number | undefined) =>
-    `${thousands(figures[name])} (${floorSource(from[name], set)})`
-  const turnFloor = floor('FLOOR', settings.floor)
-  const turn =
-    asksFrom === undefined
-      ? `at no turn end, since its cost model says to keep the context at every size past its floor of ${turnFloor},`
-      : asksFrom > figures.FLOOR
-        ? `at a turn end from ${thousands(asksFrom)} rather than its floor of ${turnFloor}, since below ${thousands(asksFrom)} its cost model says to keep the context however little of it the work ahead needs,`
-        : `at a turn end from ${turnFloor}`
-  const floors = `${turn} and in an idle session from ${floor('IDLE_FLOOR', settings.idleFloor)}`
+  const { turn, idle } = starts(where, settings)
+  const turnClause =
+    turn.at === undefined
+      ? `at no turn end, as ${turn.why}`
+      : `at a turn end from ${thousands(turn.at)}, ${turn.why}`
+  const asks = `${turnClause}, and in an idle session from ${thousands(idle.at)}, ${idle.why}`
   const { mode, lean, instructions } = settings
   const leanLine =
     lean === 0
@@ -739,23 +799,13 @@ export function formatStatusLines(
           `Its question at a turn end counts a compaction at ${leanShare(lean)} of its cost, as your lean of ${lean} sets.`,
         ]
   return [
-    MODES[mode].status(floors),
+    MODES[mode].status(asks),
     ...leanLine,
     ...sessionLines,
     instructions
       ? `Its question carries your instructions: "${isWhole ? instructions : excerpt(instructions)}"`
       : 'Its question carries no instructions of yours.',
   ]
-}
-
-// Where a floor comes from, `source`, and why the floor the user set, `set`,
-// doesn't count where it doesn't.
-export function floorSource(source: Source, set: number | undefined) {
-  const ignored =
-    set !== undefined && source !== 'setting'
-      ? `, as your ${thousands(set)} is out of range`
-      : ''
-  return `${SOURCES[source]}${ignored}`
 }
 
 // The share of its cost a compaction counts at under `lean`, to two

@@ -607,92 +607,6 @@
             "mid_turn_compactions": 374.0
           }
         },
-        "backstops_from_floor": {
-          "300k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 300000,
-            "saved": 0.40190219749031264,
-            "mid_turn_compactions": 374.0
-          },
-          "350k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 350000,
-            "saved": 0.38908382139888775,
-            "mid_turn_compactions": 217.0
-          },
-          "400k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 400000,
-            "saved": 0.3761628890921286,
-            "mid_turn_compactions": 133.0
-          },
-          "450k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 450000,
-            "saved": 0.3631659796384149,
-            "mid_turn_compactions": 87.0
-          },
-          "500k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 500000,
-            "saved": 0.3518447467911293,
-            "mid_turn_compactions": 51.0
-          },
-          "550k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 550000,
-            "saved": 0.3410558962705309,
-            "mid_turn_compactions": 34.0
-          },
-          "600k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 600000,
-            "saved": 0.33460650982177664,
-            "mid_turn_compactions": 19.0
-          },
-          "650k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 650000,
-            "saved": 0.32858933597001083,
-            "mid_turn_compactions": 14.0
-          },
-          "700k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 700000,
-            "saved": 0.3238129561575189,
-            "mid_turn_compactions": 9.0
-          },
-          "750k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 750000,
-            "saved": 0.3201290738981144,
-            "mid_turn_compactions": 6.0
-          },
-          "800k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 800000,
-            "saved": 0.3178443840252754,
-            "mid_turn_compactions": 3.0
-          },
-          "850k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 850000,
-            "saved": 0.316516331687573,
-            "mid_turn_compactions": 1.0
-          },
-          "900k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 900000,
-            "saved": 0.3158825648932698,
-            "mid_turn_compactions": 1.0
-          },
-          "950k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 950000,
-            "saved": 0.3159450572565423,
-            "mid_turn_compactions": 0.0
-          }
-        },
         "after_any_request_by_threshold": {
           "200k": {
             "turn_threshold": 200000,
@@ -811,92 +725,6 @@
             "any_request_threshold": 400000,
             "saved": 0.15047536828311392,
             "mid_turn_compactions": 181.0
-          }
-        },
-        "backstops_from_floor": {
-          "300k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 300000,
-            "saved": 0.12314793771702925,
-            "mid_turn_compactions": 374.0
-          },
-          "350k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 350000,
-            "saved": 0.13157330991488692,
-            "mid_turn_compactions": 217.0
-          },
-          "400k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 400000,
-            "saved": 0.1360766684861867,
-            "mid_turn_compactions": 133.0
-          },
-          "450k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 450000,
-            "saved": 0.13479437406813577,
-            "mid_turn_compactions": 87.0
-          },
-          "500k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 500000,
-            "saved": 0.13272963394727177,
-            "mid_turn_compactions": 51.0
-          },
-          "550k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 550000,
-            "saved": 0.12808551952923575,
-            "mid_turn_compactions": 34.0
-          },
-          "600k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 600000,
-            "saved": 0.12642199087883532,
-            "mid_turn_compactions": 19.0
-          },
-          "650k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 650000,
-            "saved": 0.12367164653836482,
-            "mid_turn_compactions": 14.0
-          },
-          "700k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 700000,
-            "saved": 0.12164584279563928,
-            "mid_turn_compactions": 9.0
-          },
-          "750k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 750000,
-            "saved": 0.12041733171035951,
-            "mid_turn_compactions": 6.0
-          },
-          "800k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 800000,
-            "saved": 0.11925221729417979,
-            "mid_turn_compactions": 3.0
-          },
-          "850k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 850000,
-            "saved": 0.11873858296108641,
-            "mid_turn_compactions": 1.0
-          },
-          "900k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 900000,
-            "saved": 0.11849768089236745,
-            "mid_turn_compactions": 1.0
-          },
-          "950k": {
-            "turn_threshold": 250000,
-            "any_request_threshold": 950000,
-            "saved": 0.11860486488115995,
-            "mid_turn_compactions": 0.0
           }
         },
         "after_any_request_by_threshold": {
@@ -1028,38 +856,37 @@
       "right": 1.0,
       "draws": 10,
       "steady": {
-        "saved_at_floor": -0.22948103440864442,
         "best_single_threshold": 642730.4609217765,
         "saved_best_single": 0.03252541503075712,
-        "judgment_saved": 0.18018241888021203,
-        "judgment_saved_nine_in_ten": 0.1313992228243166,
-        "judgment_beats_single_from": 0.6400000000000001
+        "judgment_saved": 0.18160115662932486,
+        "judgment_saved_nine_in_ten": 0.13436190977797846,
+        "judgment_beats_single_from": 0.6350000000000001
       },
       "replay": {
         "base": {
           "stretch": 5,
           "right": 1.0,
-          "pair": [320000, null],
-          "idle": [190000, 900000],
+          "pair": [317583, null],
+          "idle": [220000, 900000],
           "idle_policies": {
             "every": {
-              "pair": [310000, null]
+              "pair": [317583, null]
             },
             "gains_little": {
-              "pair": [320000, null]
+              "pair": [317583, null]
             },
             "never": {
-              "pair": [310000, null]
+              "pair": [317583, null]
             }
           },
           "background": {
             "judgment": {
-              "full_window": 0.1829349616712408,
-              "default": 0.2350265001313876
+              "full_window": 0.18841408988825115,
+              "default": 0.24074690637930596
             },
-            "floors": {
-              "full_window": -0.16401331493830096,
-              "default": -0.12719993637728688
+            "at_starts": {
+              "full_window": -0.06410490574761818,
+              "default": -0.022891976147470183
             },
             "default_against_full_window": -0.04217847831978094,
             "arms": {
@@ -1078,36 +905,36 @@
                 "context_by_kind": [244538.04468780712, 244305.28620517513]
               },
               "judgment": {
-                "cost": 0.6755029397614508,
-                "work": 0.7990760441555224,
-                "requests_per_compaction": 142.5296108291032,
-                "context": 267077.9573920769,
-                "context_by_kind": [219621.54652525357, 416071.713028733]
+                "cost": 0.6721500034734272,
+                "work": 0.7987925346462578,
+                "requests_per_compaction": 146.87881429816915,
+                "context": 266905.3494260968,
+                "context_by_kind": [219129.25772324254, 416902.7723754574]
               }
             },
             "idle_policies": {
               "every": {
-                "full_window": 0.15083389649170198,
-                "default": 0.20151183747980395
+                "full_window": 0.15579877512866314,
+                "default": 0.2066953487338128
               },
               "gains_little": {
-                "full_window": 0.18166653488120832,
-                "default": 0.2337022170981482
+                "full_window": 0.1871673219946166,
+                "default": 0.2394452360102297
               },
               "never": {
-                "full_window": 0.17419708512934218,
-                "default": 0.22590384382839424
+                "full_window": 0.17769031896392362,
+                "default": 0.22955090516029397
               }
             }
           },
           "open": {
             "judgment": {
-              "full_window": 0.10589828105139576,
-              "default": 0.20970662610541924
+              "full_window": 0.11102059011586984,
+              "default": 0.21530975554546417
             },
-            "floors": {
-              "full_window": -0.2184555635371208,
-              "default": -0.14509363149915933
+            "at_starts": {
+              "full_window": -0.12505352406196812,
+              "default": -0.04292413907763959
             },
             "default_against_full_window": -0.08581282669189683,
             "arms": {
@@ -1126,25 +953,25 @@
                 "context_by_kind": [239758.72105934448, 239551.52856827356]
               },
               "judgment": {
-                "cost": 0.800015325754493,
-                "work": 0.8847355735666661,
-                "requests_per_compaction": 142.5296108291032,
-                "context": 267077.9573920769,
-                "context_by_kind": [219621.54652525357, 416071.713028733]
+                "cost": 0.7960443579632284,
+                "work": 0.8844216723427146,
+                "requests_per_compaction": 146.87881429816915,
+                "context": 266905.3494260968,
+                "context_by_kind": [219129.25772324254, 416902.7723754574]
               }
             },
             "idle_policies": {
               "every": {
-                "full_window": 0.07588774458723035,
-                "default": 0.17687906371951478
+                "full_window": 0.08052929372403761,
+                "default": 0.18195630530890528
               },
               "gains_little": {
-                "full_window": 0.10471245845574373,
-                "default": 0.20840949283744625
+                "full_window": 0.10985501591685165,
+                "default": 0.21403477134851845
               },
               "never": {
-                "full_window": 0.09772944425070396,
-                "default": 0.2007709977798413
+                "full_window": 0.10099518701606791,
+                "default": 0.20434328894812204
               }
             }
           }
@@ -1152,16 +979,16 @@
         "turn_ends": {
           "stretch": 5,
           "right": 1.0,
-          "pair": [290000, null],
-          "idle": [200000, 880000],
+          "pair": [320000, null],
+          "idle": [210000, 880000],
           "background": {
             "judgment": {
-              "full_window": 0.13952098868487361,
-              "default": 0.18970075623892413
+              "full_window": 0.14038511144767418,
+              "default": 0.19060293137619255
             },
-            "floors": {
-              "full_window": -0.0016791317888329438,
-              "default": 0.04228276940353526
+            "at_starts": {
+              "full_window": 0.023798975403022338,
+              "default": 0.06888282652812494
             },
             "default_against_full_window": -0.04217847831978094,
             "arms": {
@@ -1180,23 +1007,23 @@
                 "context_by_kind": [244538.04468780712, 244305.28620517513]
               },
               "judgment": {
-                "cost": 0.7449470251991029,
-                "work": 0.8488827706727374,
-                "requests_per_compaction": 193.19954128440367,
-                "context": 319541.5100287045,
-                "context_by_kind": [286511.1397161006, 423243.3878794133]
+                "cost": 0.7504380133473708,
+                "work": 0.8557883374857126,
+                "requests_per_compaction": 209.40957116221256,
+                "context": 325974.2806809069,
+                "context_by_kind": [293999.98945876345, 426360.50134088093]
               }
             },
-            "anywhere": 0.03809844085142422
+            "anywhere": 0.04211645518556972
           },
           "open": {
             "judgment": {
-              "full_window": 0.06531157116888031,
-              "default": 0.1653101271525328
+              "full_window": 0.06611941936760823,
+              "default": 0.16619380636212466
             },
-            "floors": {
-              "full_window": -0.06669312526473481,
-              "default": 0.02091442757611106
+            "at_starts": {
+              "full_window": -0.04287423761590847,
+              "default": 0.04696914409836839
             },
             "default_against_full_window": -0.08581282669189683,
             "arms": {
@@ -1215,29 +1042,29 @@
                 "context_by_kind": [239758.72105934448, 239551.52856827356]
               },
               "judgment": {
-                "cost": 0.8822597237622136,
-                "work": 0.9398814925001462,
-                "requests_per_compaction": 193.19954128440367,
-                "context": 319541.5100287045,
-                "context_by_kind": [286511.1397161006, 423243.3878794133]
+                "cost": 0.8887628407933577,
+                "work": 0.9475273237821205,
+                "requests_per_compaction": 209.40957116221256,
+                "context": 325974.2806809069,
+                "context_by_kind": [293999.98945876345, 426360.50134088093]
               }
             },
-            "anywhere": 0.03809844085142422
+            "anywhere": 0.04211645518556972
           }
         },
         "long_stretches": {
           "stretch": 20,
           "right": 1.0,
-          "pair": [310000, null],
-          "idle": [180000, 870000],
+          "pair": [317583, null],
+          "idle": [220000, 840000],
           "background": {
             "judgment": {
-              "full_window": 0.20595097459309564,
-              "default": 0.26035510127693495
+              "full_window": 0.21161881119378134,
+              "default": 0.26627863127390583
             },
-            "floors": {
-              "full_window": -0.1626161689655372,
-              "default": -0.12483923027864796
+            "at_starts": {
+              "full_window": -0.06276163734645113,
+              "default": -0.02047995617615106
             },
             "default_against_full_window": -0.0431657130825428,
             "arms": {
@@ -1256,22 +1083,22 @@
                 "context_by_kind": [244716.70352135831, 243747.65040893672]
               },
               "judgment": {
-                "cost": 0.6873453412329912,
-                "work": 0.8289047841419496,
-                "requests_per_compaction": 136.24747270521632,
-                "context": 272925.4518937804,
-                "context_by_kind": [215855.7749711049, 451304.00494938664]
+                "cost": 0.6859261762536123,
+                "work": 0.8310810582390978,
+                "requests_per_compaction": 149.28666371289322,
+                "context": 275988.2277550675,
+                "context_by_kind": [219663.45178405454, 452038.49789245555]
               }
             }
           },
           "open": {
             "judgment": {
-              "full_window": 0.12923793285954166,
-              "default": 0.23499316224026878
+              "full_window": 0.134545226623207,
+              "default": 0.24079749392042182
             },
-            "floors": {
-              "full_window": -0.21588389056493718,
-              "default": -0.14244996083106698
+            "at_starts": {
+              "full_window": -0.1223813127257003,
+              "default": -0.04019069294508526
             },
             "default_against_full_window": -0.08563223879627635,
             "arms": {
@@ -1290,11 +1117,11 @@
                 "context_by_kind": [240131.52158576864, 238386.991910393]
               },
               "judgment": {
-                "cost": 0.8140405832527293,
-                "work": 0.9192455054960875,
-                "requests_per_compaction": 136.24747270521632,
-                "context": 272925.4518937804,
-                "context_by_kind": [215855.7749711049, 451304.00494938664]
+                "cost": 0.8123598300443449,
+                "work": 0.921658967477251,
+                "requests_per_compaction": 149.28666371289322,
+                "context": 275988.2277550675,
+                "context_by_kind": [219663.45178405454, 452038.49789245555]
               }
             }
           }
@@ -1307,12 +1134,12 @@
             "idle": [230000, 220000],
             "background": {
               "judgment": {
-                "full_window": 0.06084579376548316,
-                "default": 0.10756103277418316
+                "full_window": 0.06287146238524044,
+                "default": 0.10967590341960753
               },
-              "floors": {
-                "full_window": -0.16401331493830096,
-                "default": -0.12719993637728688
+              "at_starts": {
+                "full_window": -0.06410490574761818,
+                "default": -0.022891976147470183
               },
               "default_against_full_window": -0.04217847831978094,
               "arms": {
@@ -1331,8 +1158,8 @@
                   "context_by_kind": [244538.04468780712, 244305.28620517513]
                 },
                 "judgment": {
-                  "cost": 0.7777018247338183,
-                  "work": 0.8250217095726121,
+                  "cost": 0.7761684015460353,
+                  "work": 0.824967244008449,
                   "requests_per_compaction": 292.4826388888889,
                   "context": 351457.97228789545,
                   "context_by_kind": [349979.97898314474, 356098.267861419]
@@ -1341,12 +1168,12 @@
             },
             "open": {
               "judgment": {
-                "full_window": -0.008240031955449645,
-                "default": 0.08485438978074922
+                "full_window": -0.006346281650357333,
+                "default": 0.08692590244290965
               },
-              "floors": {
-                "full_window": -0.2184555635371208,
-                "default": -0.14509363149915933
+              "at_starts": {
+                "full_window": -0.12505352406196812,
+                "default": -0.04292413907763959
               },
               "default_against_full_window": -0.08581282669189683,
               "arms": {
@@ -1365,8 +1192,8 @@
                   "context_by_kind": [239758.72105934448, 239551.52856827356]
                 },
                 "judgment": {
-                  "cost": 0.921052066589089,
-                  "work": 0.913462568127762,
+                  "cost": 0.9192359944761728,
+                  "work": 0.9134022639520807,
                   "requests_per_compaction": 292.4826388888889,
                   "context": 351457.97228789545,
                   "context_by_kind": [349979.97898314474, 356098.267861419]
@@ -1377,16 +1204,16 @@
           "0.6": {
             "stretch": 5,
             "right": 0.6,
-            "pair": [600000, null],
+            "pair": [570000, null],
             "idle": [230000, 320000],
             "background": {
               "judgment": {
-                "full_window": 0.07135335699262657,
-                "default": 0.11853130540776435
+                "full_window": 0.07351338048912925,
+                "default": 0.12078644736021649
               },
-              "floors": {
-                "full_window": -0.16401331493830096,
-                "default": -0.12719993637728688
+              "at_starts": {
+                "full_window": -0.06410490574761818,
+                "default": -0.022891976147470183
               },
               "default_against_full_window": -0.04217847831978094,
               "arms": {
@@ -1405,22 +1232,22 @@
                   "context_by_kind": [244538.04468780712, 244305.28620517513]
                 },
                 "judgment": {
-                  "cost": 0.7753764501529834,
-                  "work": 0.8307021628044248,
-                  "requests_per_compaction": 310.11504832029453,
-                  "context": 349784.1354337175,
-                  "context_by_kind": [345195.2501755594, 364191.36169272306]
+                  "cost": 0.7621389374387397,
+                  "work": 0.8181663471322547,
+                  "requests_per_compaction": 296.86343612334804,
+                  "context": 342371.6442090298,
+                  "context_by_kind": [337774.89013293246, 356803.5753438527]
                 }
               }
             },
             "open": {
               "judgment": {
-                "full_window": 0.0015832436154403773,
-                "default": 0.09559975556327638
+                "full_window": 0.0036025991584012207,
+                "default": 0.09780866376273578
               },
-              "floors": {
-                "full_window": -0.2184555635371208,
-                "default": -0.14509363149915933
+              "at_starts": {
+                "full_window": -0.12505352406196812,
+                "default": -0.04292413907763959
               },
               "default_against_full_window": -0.08581282669189683,
               "arms": {
@@ -1439,11 +1266,11 @@
                   "context_by_kind": [239758.72105934448, 239551.52856827356]
                 },
                 "judgment": {
-                  "cost": 0.9182980662831174,
-                  "work": 0.9197519558336315,
-                  "requests_per_compaction": 310.11504832029453,
-                  "context": 349784.1354337175,
-                  "context_by_kind": [345195.2501755594, 364191.36169272306]
+                  "cost": 0.9026205430291034,
+                  "work": 0.9058723230377759,
+                  "requests_per_compaction": 296.86343612334804,
+                  "context": 342371.6442090298,
+                  "context_by_kind": [337774.89013293246, 356803.5753438527]
                 }
               }
             }
@@ -1455,12 +1282,12 @@
             "idle": [210000, 740000],
             "background": {
               "judgment": {
-                "full_window": 0.0867253954591869,
-                "default": 0.13458026454954108
+                "full_window": 0.08888171942239564,
+                "default": 0.13683154405663145
               },
-              "floors": {
-                "full_window": -0.16401331493830096,
-                "default": -0.12719993637728688
+              "at_starts": {
+                "full_window": -0.06410490574761818,
+                "default": -0.022891976147470183
               },
               "default_against_full_window": -0.04217847831978094,
               "arms": {
@@ -1479,8 +1306,8 @@
                   "context_by_kind": [244538.04468780712, 244305.28620517513]
                 },
                 "judgment": {
-                  "cost": 0.7627806102820569,
-                  "work": 0.8289330603573681,
+                  "cost": 0.7611255844667607,
+                  "work": 0.8287757351105423,
                   "requests_per_compaction": 285.421431596781,
                   "context": 336445.8737943895,
                   "context_by_kind": [323202.65995595476, 378024.1585918844]
@@ -1489,12 +1316,12 @@
             },
             "open": {
               "judgment": {
-                "full_window": 0.015954203530605726,
-                "default": 0.11131968725205965
+                "full_window": 0.01797010046625247,
+                "default": 0.11352481219201249
               },
-              "floors": {
-                "full_window": -0.2184555635371208,
-                "default": -0.14509363149915933
+              "at_starts": {
+                "full_window": -0.12505352406196812,
+                "default": -0.04292413907763959
               },
               "default_against_full_window": -0.08581282669189683,
               "arms": {
@@ -1513,8 +1340,8 @@
                   "context_by_kind": [239758.72105934448, 239551.52856827356]
                 },
                 "judgment": {
-                  "cost": 0.9033804925105305,
-                  "work": 0.9177932087536222,
+                  "cost": 0.9014204033105874,
+                  "work": 0.9176190185204084,
                   "requests_per_compaction": 285.421431596781,
                   "context": 336445.8737943895,
                   "context_by_kind": [323202.65995595476, 378024.1585918844]
@@ -1529,12 +1356,12 @@
             "idle": [180000, 850000],
             "background": {
               "judgment": {
-                "full_window": 0.1154220268895747,
-                "default": 0.16454057634129104
+                "full_window": 0.11903362125417494,
+                "default": 0.1683112103089479
               },
-              "floors": {
-                "full_window": -0.16401331493830096,
-                "default": -0.12719993637728688
+              "at_starts": {
+                "full_window": -0.06410490574761818,
+                "default": -0.022891976147470183
               },
               "default_against_full_window": -0.04217847831978094,
               "arms": {
@@ -1553,8 +1380,8 @@
                   "context_by_kind": [244538.04468780712, 244305.28620517513]
                 },
                 "judgment": {
-                  "cost": 0.6862828761435664,
-                  "work": 0.7654950367276638,
+                  "cost": 0.6838341473831437,
+                  "work": 0.7652334022834205,
                   "requests_per_compaction": 167.54848334162108,
                   "context": 279377.654672465,
                   "context_by_kind": [253946.11300181947, 359222.3128741363]
@@ -1563,12 +1390,12 @@
             },
             "open": {
               "judgment": {
-                "full_window": 0.0427820143563129,
-                "default": 0.1406657682396406
+                "full_window": 0.04615840961816531,
+                "default": 0.14435909862146423
               },
-              "floors": {
-                "full_window": -0.2184555635371208,
-                "default": -0.14509363149915933
+              "at_starts": {
+                "full_window": -0.12505352406196812,
+                "default": -0.04292413907763959
               },
               "default_against_full_window": -0.08581282669189683,
               "arms": {
@@ -1587,8 +1414,8 @@
                   "context_by_kind": [239758.72105934448, 239551.52856827356]
                 },
                 "judgment": {
-                  "cost": 0.8127822788034264,
-                  "work": 0.8475547419237514,
+                  "cost": 0.8098821870027219,
+                  "work": 0.8472650607328491,
                   "requests_per_compaction": 167.54848334162108,
                   "context": 279377.654672465,
                   "context_by_kind": [253946.11300181947, 359222.3128741363]
@@ -1599,16 +1426,16 @@
           "0.9": {
             "stretch": 5,
             "right": 0.9,
-            "pair": [340000, null],
-            "idle": [200000, 800000],
+            "pair": [317583, null],
+            "idle": [180000, 790000],
             "background": {
               "judgment": {
-                "full_window": 0.1507719249554007,
-                "default": 0.2014471369746489
+                "full_window": 0.15591424640617957,
+                "default": 0.20681590488639712
               },
-              "floors": {
-                "full_window": -0.16401331493830096,
-                "default": -0.12719993637728688
+              "at_starts": {
+                "full_window": -0.06410490574761818,
+                "default": -0.022891976147470183
               },
               "default_against_full_window": -0.04217847831978094,
               "arms": {
@@ -1627,22 +1454,22 @@
                   "context_by_kind": [244538.04468780712, 244305.28620517513]
                 },
                 "judgment": {
-                  "cost": 0.6822221831686727,
-                  "work": 0.7850821349722893,
-                  "requests_per_compaction": 159.9525278898647,
-                  "context": 274805.5240018263,
-                  "context_by_kind": [238682.92731676795, 388215.7302342078]
+                  "cost": 0.6703698074264025,
+                  "work": 0.7748900107647457,
+                  "requests_per_compaction": 142.80144098325917,
+                  "context": 266670.00163745874,
+                  "context_by_kind": [229304.24625074762, 383983.2186628694]
                 }
               }
             },
             "open": {
               "judgment": {
-                "full_window": 0.07582980884461521,
-                "default": 0.17681568967062566
+                "full_window": 0.08063724512580839,
+                "default": 0.18207438988165214
               },
-              "floors": {
-                "full_window": -0.2184555635371208,
-                "default": -0.14509363149915933
+              "at_starts": {
+                "full_window": -0.12505352406196812,
+                "default": -0.04292413907763959
               },
               "default_against_full_window": -0.08581282669189683,
               "arms": {
@@ -1661,11 +1488,11 @@
                   "context_by_kind": [239758.72105934448, 239551.52856827356]
                 },
                 "judgment": {
-                  "cost": 0.8079730967527222,
-                  "work": 0.869241542231073,
-                  "requests_per_compaction": 159.9525278898647,
-                  "context": 274805.5240018263,
-                  "context_by_kind": [238682.92731676795, 388215.7302342078]
+                  "cost": 0.7939360264717765,
+                  "work": 0.8579568404525915,
+                  "requests_per_compaction": 142.80144098325917,
+                  "context": 266670.00163745874,
+                  "context_by_kind": [229304.24625074762, 383983.2186628694]
                 }
               }
             }
@@ -1673,27 +1500,27 @@
           "1": {
             "stretch": 5,
             "right": 1.0,
-            "pair": [320000, null],
-            "idle": [190000, 900000],
+            "pair": [317583, null],
+            "idle": [220000, 900000],
             "idle_policies": {
               "every": {
-                "pair": [310000, null]
+                "pair": [317583, null]
               },
               "gains_little": {
-                "pair": [320000, null]
+                "pair": [317583, null]
               },
               "never": {
-                "pair": [310000, null]
+                "pair": [317583, null]
               }
             },
             "background": {
               "judgment": {
-                "full_window": 0.1829349616712408,
-                "default": 0.2350265001313876
+                "full_window": 0.18841408988825115,
+                "default": 0.24074690637930596
               },
-              "floors": {
-                "full_window": -0.16401331493830096,
-                "default": -0.12719993637728688
+              "at_starts": {
+                "full_window": -0.06410490574761818,
+                "default": -0.022891976147470183
               },
               "default_against_full_window": -0.04217847831978094,
               "arms": {
@@ -1712,36 +1539,36 @@
                   "context_by_kind": [244538.04468780712, 244305.28620517513]
                 },
                 "judgment": {
-                  "cost": 0.6755029397614508,
-                  "work": 0.7990760441555224,
-                  "requests_per_compaction": 142.5296108291032,
-                  "context": 267077.9573920769,
-                  "context_by_kind": [219621.54652525357, 416071.713028733]
+                  "cost": 0.6721500034734272,
+                  "work": 0.7987925346462578,
+                  "requests_per_compaction": 146.87881429816915,
+                  "context": 266905.3494260968,
+                  "context_by_kind": [219129.25772324254, 416902.7723754574]
                 }
               },
               "idle_policies": {
                 "every": {
-                  "full_window": 0.15083389649170198,
-                  "default": 0.20151183747980395
+                  "full_window": 0.15579877512866314,
+                  "default": 0.2066953487338128
                 },
                 "gains_little": {
-                  "full_window": 0.18166653488120832,
-                  "default": 0.2337022170981482
+                  "full_window": 0.1871673219946166,
+                  "default": 0.2394452360102297
                 },
                 "never": {
-                  "full_window": 0.17419708512934218,
-                  "default": 0.22590384382839424
+                  "full_window": 0.17769031896392362,
+                  "default": 0.22955090516029397
                 }
               }
             },
             "open": {
               "judgment": {
-                "full_window": 0.10589828105139576,
-                "default": 0.20970662610541924
+                "full_window": 0.11102059011586984,
+                "default": 0.21530975554546417
               },
-              "floors": {
-                "full_window": -0.2184555635371208,
-                "default": -0.14509363149915933
+              "at_starts": {
+                "full_window": -0.12505352406196812,
+                "default": -0.04292413907763959
               },
               "default_against_full_window": -0.08581282669189683,
               "arms": {
@@ -1760,25 +1587,25 @@
                   "context_by_kind": [239758.72105934448, 239551.52856827356]
                 },
                 "judgment": {
-                  "cost": 0.800015325754493,
-                  "work": 0.8847355735666661,
-                  "requests_per_compaction": 142.5296108291032,
-                  "context": 267077.9573920769,
-                  "context_by_kind": [219621.54652525357, 416071.713028733]
+                  "cost": 0.7960443579632284,
+                  "work": 0.8844216723427146,
+                  "requests_per_compaction": 146.87881429816915,
+                  "context": 266905.3494260968,
+                  "context_by_kind": [219129.25772324254, 416902.7723754574]
                 }
               },
               "idle_policies": {
                 "every": {
-                  "full_window": 0.07588774458723035,
-                  "default": 0.17687906371951478
+                  "full_window": 0.08052929372403761,
+                  "default": 0.18195630530890528
                 },
                 "gains_little": {
-                  "full_window": 0.10471245845574373,
-                  "default": 0.20840949283744625
+                  "full_window": 0.10985501591685165,
+                  "default": 0.21403477134851845
                 },
                 "never": {
-                  "full_window": 0.09772944425070396,
-                  "default": 0.2007709977798413
+                  "full_window": 0.10099518701606791,
+                  "default": 0.20434328894812204
                 }
               }
             }
@@ -1792,16 +1619,16 @@
             ],
             "stretch": 5,
             "right": 1.0,
-            "pair": [400000, 380000],
-            "idle": [220000, 210000],
+            "pair": [390000, 390000],
+            "idle": [220000, 220000],
             "background": {
               "judgment": {
-                "full_window": 0.16647926920820222,
-                "default": 0.02250067095109154
+                "full_window": 0.17125485989381706,
+                "default": 0.026686810224311186
               },
-              "floors": {
-                "full_window": 0.0995719265609325,
-                "default": -0.036148294833637795
+              "at_starts": {
+                "full_window": 0.16147787418620085,
+                "default": 0.018116598382738935
               },
               "default_against_full_window": 0.1408102726457745,
               "arms": {
@@ -1820,22 +1647,22 @@
                   "context_by_kind": [244538.04468780712, 244305.28620517513]
                 },
                 "judgment": {
-                  "cost": 0.6404699550568035,
-                  "work": 0.7470949251244702,
-                  "requests_per_compaction": 164.2808386153096,
-                  "context": 252221.83476653203,
-                  "context_by_kind": [254787.90476068045, 244165.42260490367]
+                  "cost": 0.6355106532592196,
+                  "work": 0.7443449411441554,
+                  "requests_per_compaction": 159.6872037914692,
+                  "context": 250179.54824911768,
+                  "context_by_kind": [250427.24194076122, 249401.89118042277]
                 }
               }
             },
             "open": {
               "judgment": {
-                "full_window": 0.06269929797128393,
-                "default": -0.005481352677677909
+                "full_window": 0.06705001126981158,
+                "default": -0.001409772398290099
               },
-              "floors": {
-                "full_window": 0.0017446047013027766,
-                "default": -0.06252531536263939
+              "at_starts": {
+                "full_window": 0.05814286982115857,
+                "default": -0.009745449557326369
               },
               "default_against_full_window": 0.06855643263455513,
               "arms": {
@@ -1854,11 +1681,11 @@
                   "context_by_kind": [239758.72105934448, 239551.52856827356]
                 },
                 "judgment": {
-                  "cost": 0.7585248702421333,
-                  "work": 0.8060838471000742,
-                  "requests_per_compaction": 164.2808386153096,
-                  "context": 252221.83476653203,
-                  "context_by_kind": [254787.90476068045, 244165.42260490367]
+                  "cost": 0.752651442889604,
+                  "work": 0.8031167306175919,
+                  "requests_per_compaction": 159.6872037914692,
+                  "context": 250179.54824911768,
+                  "context_by_kind": [250427.24194076122, 249401.89118042277]
                 }
               }
             }
@@ -1874,12 +1701,12 @@
             "idle": [180000, 250000],
             "background": {
               "judgment": {
-                "full_window": 0.16937339129566809,
-                "default": 0.034070012464699095
+                "full_window": 0.17401043908661995,
+                "default": 0.038170526554280215
               },
-              "floors": {
-                "full_window": 0.08395882221112938,
-                "default": -0.04146158862642191
+              "at_starts": {
+                "full_window": 0.14853925990895078,
+                "default": 0.015646512611599883
               },
               "default_against_full_window": 0.13084547197000163,
               "arms": {
@@ -1898,8 +1725,8 @@
                   "context_by_kind": [244538.04468780712, 244305.28620517513]
                 },
                 "judgment": {
-                  "cost": 0.6472935162015856,
-                  "work": 0.7569278142043456,
+                  "cost": 0.6446964231959994,
+                  "work": 0.7568803308739087,
                   "requests_per_compaction": 148.92375690607736,
                   "context": 255216.26112495025,
                   "context_by_kind": [231169.98076556047, 330711.7643540436]
@@ -1908,12 +1735,12 @@
             },
             "open": {
               "judgment": {
-                "full_window": 0.06698136434319202,
-                "default": 0.006314032888772081
+                "full_window": 0.07121238551687581,
+                "default": 0.010304483071703396
               },
-              "floors": {
-                "full_window": -0.010954181424296605,
-                "default": -0.06719018751056638
+              "at_starts": {
+                "full_window": 0.04797149966064218,
+                "default": -0.011614952783008947
               },
               "default_against_full_window": 0.06028667937807186,
               "arms": {
@@ -1932,8 +1759,8 @@
                   "context_by_kind": [239758.72105934448, 239551.52856827356]
                 },
                 "judgment": {
-                  "cost": 0.7666061873922502,
-                  "work": 0.8179545157377158,
+                  "cost": 0.7635303840395476,
+                  "work": 0.8179032041016202,
                   "requests_per_compaction": 148.92375690607736,
                   "context": 255216.26112495025,
                   "context_by_kind": [231169.98076556047, 330711.7643540436]
@@ -1952,12 +1779,12 @@
             "idle": [180000, 540000],
             "background": {
               "judgment": {
-                "full_window": 0.17602027526501995,
-                "default": 0.07243941994205727
+                "full_window": 0.18022715315830973,
+                "default": 0.07627576679979309
               },
-              "floors": {
-                "full_window": 0.032630860500515,
-                "default": -0.05832062223597634
+              "at_starts": {
+                "full_window": 0.10552342571105244,
+                "default": 0.008151752430234804
               },
               "default_against_full_window": 0.0965843416391381,
               "arms": {
@@ -1976,8 +1803,8 @@
                   "context_by_kind": [244538.04468780712, 244305.28620517513]
                 },
                 "judgment": {
-                  "cost": 0.6735381847865198,
-                  "work": 0.7920945614741449,
+                  "cost": 0.6710237227501478,
+                  "work": 0.7919604180030977,
                   "requests_per_compaction": 157.4118196683018,
                   "context": 271227.9777475606,
                   "context_by_kind": [230973.00750817935, 397612.1498637084]
@@ -1986,12 +1813,12 @@
             },
             "open": {
               "judgment": {
-                "full_window": 0.07822960599439366,
-                "default": 0.04505139713703055
+                "full_window": 0.08208666559511024,
+                "default": 0.04878977113655747
               },
-              "floors": {
-                "full_window": -0.05323642009130258,
-                "default": -0.08236928717093173
+              "at_starts": {
+                "full_window": 0.013594844232917236,
+                "default": -0.01759448803151431
               },
               "default_against_full_window": 0.03174792067476928,
               "arms": {
@@ -2010,8 +1837,8 @@
                   "context_by_kind": [239758.72105934448, 239551.52856827356]
                 },
                 "judgment": {
-                  "cost": 0.7976884164269743,
-                  "work": 0.8600912669503483,
+                  "cost": 0.7947104750343937,
+                  "work": 0.8599456080434732,
                   "requests_per_compaction": 157.4118196683018,
                   "context": 271227.9777475606,
                   "context_by_kind": [230973.00750817935, 397612.1498637084]
@@ -2026,16 +1853,16 @@
             ],
             "stretch": 5,
             "right": 1.0,
-            "pair": [320000, null],
-            "idle": [190000, 760000],
+            "pair": [317583, null],
+            "idle": [220000, 740000],
             "background": {
               "judgment": {
-                "full_window": 0.18292114583168995,
-                "default": 0.1398125267431396
+                "full_window": 0.18824712834869906,
+                "default": 0.144944417073694
               },
-              "floors": {
-                "full_window": -0.05286334252291769,
-                "default": -0.08737938235858722
+              "at_starts": {
+                "full_window": 0.032845856533883167,
+                "default": -0.004793641892026135
               },
               "default_against_full_window": 0.037820797786568994,
               "arms": {
@@ -2054,22 +1881,22 @@
                   "context_by_kind": [244538.04468780712, 244305.28620517513]
                 },
                 "judgment": {
-                  "cost": 0.6739218539221659,
-                  "work": 0.7971964116426253,
-                  "requests_per_compaction": 142.34896493451626,
-                  "context": 266533.4477799696,
-                  "context_by_kind": [219618.26062914132, 413827.981907607]
+                  "cost": 0.6706213022875972,
+                  "work": 0.7968638366527023,
+                  "requests_per_compaction": 146.68698302133217,
+                  "context": 266340.17664581776,
+                  "context_by_kind": [219129.198389743, 414563.3740846835]
                 }
               }
             },
             "open": {
               "judgment": {
-                "full_window": 0.0934131026892071,
-                "default": 0.11313196433421835
+                "full_window": 0.09833608431762086,
+                "default": 0.11814372813779794
               },
-              "floors": {
-                "full_window": -0.12453029099029078,
-                "default": -0.10874187028826854
+              "at_starts": {
+                "full_window": -0.045306446188857485,
+                "default": -0.028089284573832418
               },
               "default_against_full_window": -0.017714756450108227,
               "arms": {
@@ -2088,11 +1915,11 @@
                   "context_by_kind": [239758.72105934448, 239551.52856827356]
                 },
                 "judgment": {
-                  "cost": 0.7981428055502019,
-                  "work": 0.8726998014057147,
-                  "requests_per_compaction": 142.34896493451626,
-                  "context": 266533.4477799696,
-                  "context_by_kind": [219618.26062914132, 413827.981907607]
+                  "cost": 0.7942338782374185,
+                  "work": 0.8723357278556843,
+                  "requests_per_compaction": 146.68698302133217,
+                  "context": 266340.17664581776,
+                  "context_by_kind": [219129.198389743, 414563.3740846835]
                 }
               }
             }
@@ -2104,16 +1931,16 @@
             ],
             "stretch": 5,
             "right": 1.0,
-            "pair": [320000, null],
-            "idle": [190000, 900000],
+            "pair": [317583, null],
+            "idle": [220000, 900000],
             "background": {
               "judgment": {
-                "full_window": 0.1829349616712408,
-                "default": 0.2350265001313876
+                "full_window": 0.18841408988825115,
+                "default": 0.24074690637930596
               },
-              "floors": {
-                "full_window": -0.16401331493830096,
-                "default": -0.12719993637728688
+              "at_starts": {
+                "full_window": -0.06410490574761818,
+                "default": -0.022891976147470183
               },
               "default_against_full_window": -0.04217847831978094,
               "arms": {
@@ -2132,22 +1959,22 @@
                   "context_by_kind": [244538.04468780712, 244305.28620517513]
                 },
                 "judgment": {
-                  "cost": 0.6755029397614508,
-                  "work": 0.7990760441555224,
-                  "requests_per_compaction": 142.5296108291032,
-                  "context": 267077.9573920769,
-                  "context_by_kind": [219621.54652525357, 416071.713028733]
+                  "cost": 0.6721500034734272,
+                  "work": 0.7987925346462578,
+                  "requests_per_compaction": 146.87881429816915,
+                  "context": 266905.3494260968,
+                  "context_by_kind": [219129.25772324254, 416902.7723754574]
                 }
               }
             },
             "open": {
               "judgment": {
-                "full_window": 0.10589828105139576,
-                "default": 0.20970662610541924
+                "full_window": 0.11102059011586984,
+                "default": 0.21530975554546417
               },
-              "floors": {
-                "full_window": -0.2184555635371208,
-                "default": -0.14509363149915933
+              "at_starts": {
+                "full_window": -0.12505352406196812,
+                "default": -0.04292413907763959
               },
               "default_against_full_window": -0.08581282669189683,
               "arms": {
@@ -2166,11 +1993,11 @@
                   "context_by_kind": [239758.72105934448, 239551.52856827356]
                 },
                 "judgment": {
-                  "cost": 0.800015325754493,
-                  "work": 0.8847355735666661,
-                  "requests_per_compaction": 142.5296108291032,
-                  "context": 267077.9573920769,
-                  "context_by_kind": [219621.54652525357, 416071.713028733]
+                  "cost": 0.7960443579632284,
+                  "work": 0.8844216723427146,
+                  "requests_per_compaction": 146.87881429816915,
+                  "context": 266905.3494260968,
+                  "context_by_kind": [219129.25772324254, 416902.7723754574]
                 }
               }
             }
@@ -2182,16 +2009,16 @@
             ],
             "stretch": 5,
             "right": 1.0,
-            "pair": [310000, null],
-            "idle": [175000, 900000],
+            "pair": [317583, null],
+            "idle": [200000, 900000],
             "background": {
               "judgment": {
-                "full_window": 0.1754447173356335,
-                "default": 0.36244320578421707
+                "full_window": 0.18096645740550965,
+                "default": 0.36884338533444017
               },
-              "floors": {
-                "full_window": -0.28792174461972286,
-                "default": -0.17463903940237924
+              "at_starts": {
+                "full_window": -0.17622173263403818,
+                "default": -0.045168958698909356
               },
               "default_against_full_window": -0.13725231822852246,
               "arms": {
@@ -2210,22 +2037,22 @@
                   "context_by_kind": [244538.04468780712, 244305.28620517513]
                 },
                 "judgment": {
-                  "cost": 0.6729231685210832,
-                  "work": 0.7909839836108635,
-                  "requests_per_compaction": 133.17786561264822,
-                  "context": 263551.07075469324,
-                  "context_by_kind": [215430.03268601422, 414631.48446544283]
+                  "cost": 0.6722231917231123,
+                  "work": 0.7938730413150686,
+                  "requests_per_compaction": 143.47030019161167,
+                  "context": 266749.99162979546,
+                  "context_by_kind": [218869.94169752937, 417073.80097767414]
                 }
               }
             },
             "open": {
               "judgment": {
-                "full_window": 0.11474643494785286,
-                "default": 0.3393324946501679
+                "full_window": 0.11998304026567275,
+                "default": 0.345624109894618
               },
-              "floors": {
-                "full_window": -0.32469244628678284,
-                "default": -0.18863938720455686
+              "at_starts": {
+                "full_window": -0.21876046300566676,
+                "default": -0.06136546823681066
               },
               "default_against_full_window": -0.1676850674491973,
               "arms": {
@@ -2244,11 +2071,11 @@
                   "context_by_kind": [239758.72105934448, 239551.52856827356]
                 },
                 "judgment": {
-                  "cost": 0.7969600370092456,
-                  "work": 0.8884083600519652,
-                  "requests_per_compaction": 133.17786561264822,
-                  "context": 263551.07075469324,
-                  "context_by_kind": [215430.03268601422, 414631.48446544283]
+                  "cost": 0.7961310366702579,
+                  "work": 0.8916532588998173,
+                  "requests_per_compaction": 143.47030019161167,
+                  "context": 266749.99162979546,
+                  "context_by_kind": [218869.94169752937, 417073.80097767414]
                 }
               }
             }
@@ -2260,16 +2087,16 @@
             ],
             "stretch": 5,
             "right": 1.0,
-            "pair": [340000, null],
-            "idle": [190000, 900000],
+            "pair": [317583, null],
+            "idle": [180000, 900000],
             "background": {
               "judgment": {
-                "full_window": 0.1622839303457242,
-                "default": 0.5290203322841389
+                "full_window": 0.16651344892818098,
+                "default": 0.5345843943343012
               },
-              "floors": {
-                "full_window": -0.4115920226977211,
-                "default": -0.22593117096116588
+              "at_starts": {
+                "full_window": -0.2932619131891212,
+                "default": -0.07026426493568194
               },
               "default_against_full_window": -0.23985057241885244,
               "arms": {
@@ -2288,22 +2115,22 @@
                   "context_by_kind": [244538.04468780712, 244305.28620517513]
                 },
                 "judgment": {
-                  "cost": 0.6828743479832827,
-                  "work": 0.7936938811062838,
-                  "requests_per_compaction": 155.164632742344,
-                  "context": 274040.62099581957,
-                  "context_by_kind": [227492.40413742294, 420183.01822397864]
+                  "cost": 0.6721323834228838,
+                  "work": 0.7840514647229468,
+                  "requests_per_compaction": 139.8091286307054,
+                  "context": 266380.6663730673,
+                  "context_by_kind": [218356.17157542, 417157.9736273924]
                 }
               }
             },
             "open": {
               "judgment": {
-                "full_window": 0.12113156808891845,
-                "default": 0.5091533859644359
+                "full_window": 0.12521133438079213,
+                "default": 0.5146451527548583
               },
-              "floors": {
-                "full_window": -0.4324254676112502,
-                "default": -0.23598884223575034
+              "at_starts": {
+                "full_window": -0.3182850086736059,
+                "default": -0.08234455553092823
               },
               "default_against_full_window": -0.25711224682940315,
               "arms": {
@@ -2322,11 +2149,11 @@
                   "context_by_kind": [239758.72105934448, 239551.52856827356]
                 },
                 "judgment": {
-                  "cost": 0.8087454721428133,
-                  "work": 0.906710079368285,
-                  "requests_per_compaction": 155.164632742344,
-                  "context": 274040.62099581957,
-                  "context_by_kind": [227492.40413742294, 420183.01822397864]
+                  "cost": 0.7960234900888705,
+                  "work": 0.8956946534813532,
+                  "requests_per_compaction": 139.8091286307054,
+                  "context": 266380.6663730673,
+                  "context_by_kind": [218356.17157542, 417157.9736273924]
                 }
               }
             }
@@ -2342,12 +2169,12 @@
             "idle": [190000, 900000],
             "background": {
               "judgment": {
-                "full_window": 0.14323605370179204,
-                "default": 0.7394460537696503
+                "full_window": 0.1465227317234974,
+                "default": 0.744446770022742
               },
-              "floors": {
-                "full_window": -0.5253199387710692,
-                "default": -0.2777691390730277
+              "at_starts": {
+                "full_window": -0.4063795886886775,
+                "default": -0.09680010654917826
               },
               "default_against_full_window": -0.3427585459036102,
               "arms": {
@@ -2366,8 +2193,8 @@
                   "context_by_kind": [244538.04468780712, 244305.28620517513]
                 },
                 "judgment": {
-                  "cost": 0.6828743479832827,
-                  "work": 0.7806865747625925,
+                  "cost": 0.6802471308341773,
+                  "work": 0.7799187986910724,
                   "requests_per_compaction": 155.164632742344,
                   "context": 274040.62099581957,
                   "context_by_kind": [227492.40413742294, 420183.01822397864]
@@ -2376,12 +2203,12 @@
             },
             "open": {
               "judgment": {
-                "full_window": 0.12416496892230589,
-                "default": 0.7241295686642379
+                "full_window": 0.1273968196710331,
+                "default": 0.7290862517058134
               },
-              "floors": {
-                "full_window": -0.5332383941605019,
-                "default": -0.2841286569207264
+              "at_starts": {
+                "full_window": -0.41628216756055136,
+                "default": -0.10475312566424044
               },
               "default_against_full_window": -0.3479811556197323,
               "arms": {
@@ -2400,8 +2227,8 @@
                   "context_by_kind": [239758.72105934448, 239551.52856827356]
                 },
                 "judgment": {
-                  "cost": 0.8087454721428133,
-                  "work": 0.9091633285574814,
+                  "cost": 0.8056339920001635,
+                  "work": 0.9082692003998628,
                   "requests_per_compaction": 155.164632742344,
                   "context": 274040.62099581957,
                   "context_by_kind": [227492.40413742294, 420183.01822397864]
@@ -2420,12 +2247,12 @@
             "idle": [190000, 900000],
             "background": {
               "judgment": {
-                "full_window": 0.11994018582738653,
-                "default": 1.0010903423115978
+                "full_window": 0.12300716796758704,
+                "default": 1.00657037456552
               },
-              "floors": {
-                "full_window": -0.6238301933688645,
-                "default": -0.327866097989267
+              "at_starts": {
+                "full_window": -0.509538656663951,
+                "default": -0.12365189690745704
               },
               "default_against_full_window": -0.44033502029015537,
               "arms": {
@@ -2444,8 +2271,8 @@
                   "context_by_kind": [244538.04468780712, 244305.28620517513]
                 },
                 "judgment": {
-                  "cost": 0.6828743479832827,
-                  "work": 0.7647784241771531,
+                  "cost": 0.6802471308341773,
+                  "work": 0.7639224039161663,
                   "requests_per_compaction": 155.164632742344,
                   "context": 274040.62099581957,
                   "context_by_kind": [227492.40413742294, 420183.01822397864]
@@ -2454,12 +2281,12 @@
             },
             "open": {
               "judgment": {
-                "full_window": 0.12468724942050224,
-                "default": 0.9919204238252968
+                "full_window": 0.12776723150430946,
+                "default": 0.9973753440450399
               },
-              "floors": {
-                "full_window": -0.6222357314355524,
-                "default": -0.33094612539382606
+              "at_starts": {
+                "full_window": -0.5074597499363913,
+                "default": -0.12766772792770986
               },
               "default_against_full_window": -0.43537541160371973,
               "arms": {
@@ -2478,8 +2305,8 @@
                   "context_by_kind": [239758.72105934448, 239551.52856827356]
                 },
                 "judgment": {
-                  "cost": 0.8087454721428133,
-                  "work": 0.9095857205455862,
+                  "cost": 0.8056339920001635,
+                  "work": 0.9085676167637893,
                   "requests_per_compaction": 155.164632742344,
                   "context": 274040.62099581957,
                   "context_by_kind": [227492.40413742294, 420183.01822397864]
@@ -2501,8 +2328,8 @@
           "replay_threshold": 280000.0,
           "replay_saved": 0.11635844221967595,
           "turn_start": 317583,
-          "saved_from_floor": 0.11078250787052613,
-          "saved_from_floors": 0.12219328640597293
+          "saved_from_start": 0.11078250787052613,
+          "saved_from_starts": 0.12219328640597293
         },
         "5m": {
           "lapse_turn_end": 0.7397129186602871,
@@ -2513,8 +2340,8 @@
           "replay_threshold": 220000.0,
           "replay_saved": 0.19702233676246428,
           "turn_start": 276644,
-          "saved_from_floor": 0.1837658423237365,
-          "saved_from_floors": 0.20283204840806457
+          "saved_from_start": 0.1837658423237365,
+          "saved_from_starts": 0.20283204840806457
         }
       },
       "claude-sonnet-5-5": {
@@ -2527,8 +2354,8 @@
           "replay_threshold": 280000.0,
           "replay_saved": 0.11635844221967595,
           "turn_start": 317583,
-          "saved_from_floor": 0.11078250787052613,
-          "saved_from_floors": 0.12219328640597293
+          "saved_from_start": 0.11078250787052613,
+          "saved_from_starts": 0.12219328640597293
         },
         "5m": {
           "lapse_turn_end": 0.7397129186602871,
@@ -2539,8 +2366,8 @@
           "replay_threshold": 220000.0,
           "replay_saved": 0.19702233676246428,
           "turn_start": 276644,
-          "saved_from_floor": 0.1837658423237365,
-          "saved_from_floors": 0.20283204840806457
+          "saved_from_start": 0.1837658423237365,
+          "saved_from_starts": 0.20283204840806457
         }
       },
       "claude-fable-5-2": {
@@ -2553,8 +2380,8 @@
           "replay_threshold": 410000.0,
           "replay_saved": 0.07468106839125399,
           "turn_start": 395007,
-          "saved_from_floor": 0.07146848430173691,
-          "saved_from_floors": 0.09355368246751405
+          "saved_from_start": 0.07146848430173691,
+          "saved_from_starts": 0.09355368246751405
         },
         "5m": {
           "lapse_turn_end": 0.7397129186602871,
@@ -2565,8 +2392,8 @@
           "replay_threshold": 220000.0,
           "replay_saved": 0.18030219959570581,
           "turn_start": 323924,
-          "saved_from_floor": 0.16594016240895126,
-          "saved_from_floors": 0.19514059761534197
+          "saved_from_start": 0.16594016240895126,
+          "saved_from_starts": 0.19514059761534197
         }
       },
       "claude-haiku-5-5": {
@@ -2579,8 +2406,8 @@
           "replay_threshold": 220000.0,
           "replay_saved": 0.16130984014348138,
           "turn_start": 264224,
-          "saved_from_floor": 0.1546237999925929,
-          "saved_from_floors": 0.16134705832660878
+          "saved_from_start": 0.1546237999925929,
+          "saved_from_starts": 0.16134705832660878
         },
         "5m": {
           "lapse_turn_end": 0.7397129186602871,
@@ -2590,9 +2417,9 @@
           "steady_threshold": 255230.46092177648,
           "replay_threshold": 190000.0,
           "replay_saved": 0.21386706111979303,
-          "turn_start": 250000,
-          "saved_from_floor": 0.19978700342465372,
-          "saved_from_floors": 0.21328489491972147
+          "turn_start": 239146,
+          "saved_from_start": 0.20046638216486956,
+          "saved_from_starts": 0.21259638244724988
         }
       }
     }
@@ -3081,65 +2908,65 @@
         "single_saved": 0.023939434864353237,
         "by_accuracy": {
           "0.8": {
-            "saved": 0.06280993925943779,
+            "saved": 0.06469221182746498,
             "information": 0.2780719051126377
           },
           "0.9": {
-            "saved": 0.09926280441619695,
+            "saved": 0.10134962791754265,
             "information": 0.5310044064107189
           },
           "0.99": {
-            "saved": 0.1400903795858922,
+            "saved": 0.13714187891629115,
             "information": 0.9192068641040888
           },
           "1": {
-            "saved": 0.14522638472967297,
+            "saved": 0.14111879569392982,
             "information": 0.999999999958695
           }
         },
-        "beats_single_from": 0.66
+        "beats_single_from": 0.655
       },
       "0.25_at_beta_2": {
         "single_threshold": 965000.0,
         "single_saved": 0.0,
         "by_accuracy": {
           "0.8": {
-            "saved": 0.020641992044349355,
+            "saved": 0.02178240109364682,
             "information": 0.2614885747468653
           },
           "0.9": {
-            "saved": 0.08290482733005344,
+            "saved": 0.0845178865201831,
             "information": 0.5082046381027256
           },
           "0.99": {
-            "saved": 0.19949072531886636,
+            "saved": 0.19816243660958466,
             "information": 0.9100628029678415
           },
           "1": {
-            "saved": 0.22014345067447028,
+            "saved": 0.21378858702724257,
             "information": 0.9999999999490866
           }
         },
-        "beats_single_from": 0.7425
+        "beats_single_from": 0.7375
       },
       "0.1_at_beta_5": {
         "single_threshold": 965000.0,
         "single_saved": 0.0,
         "by_accuracy": {
           "0.8": {
-            "saved": -0.01661130001017863,
+            "saved": -0.0158642712694419,
             "information": 0.22349522903417557
           },
           "0.9": {
-            "saved": -0.0009423544412483498,
+            "saved": -6.972947164052279e-05,
             "information": 0.4500712906992712
           },
           "0.99": {
-            "saved": 0.12067660253530543,
+            "saved": 0.12203704368796897,
             "information": 0.8807344748005107
           },
           "1": {
-            "saved": 0.2539338404310395,
+            "saved": 0.24656537215241792,
             "information": 0.9999999999119289
           }
         },
@@ -3148,43 +2975,43 @@
     },
     "accuracy": {
       "0.5": {
-        "default": 0.09620771127746619,
-        "full_window": 0.026302880905016757
+        "default": 0.0983009029312586,
+        "full_window": 0.028262590367441554
       },
       "0.6": {
-        "default": 0.10706553048552037,
-        "full_window": 0.036468300304033474
+        "default": 0.10929755556147613,
+        "full_window": 0.03855798982376524
       },
       "0.7": {
-        "default": 0.12294997590080037,
-        "full_window": 0.05133979949489631
+        "default": 0.12517817812432197,
+        "full_window": 0.05342590994432406
       },
       "0.8": {
-        "default": 0.15260317229046583,
-        "full_window": 0.0791020206229438
+        "default": 0.15633515446520607,
+        "full_window": 0.08259601543617012
       },
       "0.9": {
-        "default": 0.18913141332263728,
-        "full_window": 0.11330086690000796
+        "default": 0.19444514738402463,
+        "full_window": 0.11827574576599398
       },
       "1": {
-        "default": 0.22236656311840342,
-        "full_window": 0.14441662136131828
+        "default": 0.22802833096238506,
+        "full_window": 0.1497173400020605
       }
     },
     "spread": {
       "0": {
         "background": {
           "judgment": {
-            "full_window": 0.16647926920820222,
-            "default": 0.02250067095109154
+            "full_window": 0.17125485989381706,
+            "default": 0.026686810224311186
           },
           "default_against_full_window": 0.1408102726457745
         },
         "open": {
           "judgment": {
-            "full_window": 0.06269929797128393,
-            "default": -0.005481352677677909
+            "full_window": 0.06705001126981158,
+            "default": -0.001409772398290099
           },
           "default_against_full_window": 0.06855643263455513
         },
@@ -3192,20 +3019,20 @@
           [0.75, 0.5],
           [0.25, 0.5]
         ],
-        "pair": [400000, 380000]
+        "pair": [390000, 390000]
       },
       "0.0625": {
         "background": {
           "judgment": {
-            "full_window": 0.16937339129566809,
-            "default": 0.034070012464699095
+            "full_window": 0.17401043908661995,
+            "default": 0.038170526554280215
           },
           "default_against_full_window": 0.13084547197000163
         },
         "open": {
           "judgment": {
-            "full_window": 0.06698136434319202,
-            "default": 0.006314032888772081
+            "full_window": 0.07121238551687581,
+            "default": 0.010304483071703396
           },
           "default_against_full_window": 0.06028667937807186
         },
@@ -3218,15 +3045,15 @@
       "0.125": {
         "background": {
           "judgment": {
-            "full_window": 0.17602027526501995,
-            "default": 0.07243941994205727
+            "full_window": 0.18022715315830973,
+            "default": 0.07627576679979309
           },
           "default_against_full_window": 0.0965843416391381
         },
         "open": {
           "judgment": {
-            "full_window": 0.07822960599439366,
-            "default": 0.04505139713703055
+            "full_window": 0.08208666559511024,
+            "default": 0.04878977113655747
           },
           "default_against_full_window": 0.03174792067476928
         },
@@ -3239,15 +3066,15 @@
       "0.1875": {
         "background": {
           "judgment": {
-            "full_window": 0.18292114583168995,
-            "default": 0.1398125267431396
+            "full_window": 0.18824712834869906,
+            "default": 0.144944417073694
           },
           "default_against_full_window": 0.037820797786568994
         },
         "open": {
           "judgment": {
-            "full_window": 0.0934131026892071,
-            "default": 0.11313196433421835
+            "full_window": 0.09833608431762086,
+            "default": 0.11814372813779794
           },
           "default_against_full_window": -0.017714756450108227
         },
@@ -3255,20 +3082,20 @@
           [0.75, 0.3125],
           [0.25, 1.0625]
         ],
-        "pair": [320000, null]
+        "pair": [317583, null]
       },
       "0.25": {
         "background": {
           "judgment": {
-            "full_window": 0.1829349616712408,
-            "default": 0.2350265001313876
+            "full_window": 0.18841408988825115,
+            "default": 0.24074690637930596
           },
           "default_against_full_window": -0.04217847831978094
         },
         "open": {
           "judgment": {
-            "full_window": 0.10589828105139576,
-            "default": 0.20970662610541924
+            "full_window": 0.11102059011586984,
+            "default": 0.21530975554546417
           },
           "default_against_full_window": -0.08581282669189683
         },
@@ -3276,20 +3103,20 @@
           [0.75, 0.25],
           [0.25, 1.25]
         ],
-        "pair": [320000, null]
+        "pair": [317583, null]
       },
       "0.3125": {
         "background": {
           "judgment": {
-            "full_window": 0.1754447173356335,
-            "default": 0.36244320578421707
+            "full_window": 0.18096645740550965,
+            "default": 0.36884338533444017
           },
           "default_against_full_window": -0.13725231822852246
         },
         "open": {
           "judgment": {
-            "full_window": 0.11474643494785286,
-            "default": 0.3393324946501679
+            "full_window": 0.11998304026567275,
+            "default": 0.345624109894618
           },
           "default_against_full_window": -0.1676850674491973
         },
@@ -3297,20 +3124,20 @@
           [0.75, 0.1875],
           [0.25, 1.4375]
         ],
-        "pair": [310000, null]
+        "pair": [317583, null]
       },
       "0.375": {
         "background": {
           "judgment": {
-            "full_window": 0.1622839303457242,
-            "default": 0.5290203322841389
+            "full_window": 0.16651344892818098,
+            "default": 0.5345843943343012
           },
           "default_against_full_window": -0.23985057241885244
         },
         "open": {
           "judgment": {
-            "full_window": 0.12113156808891845,
-            "default": 0.5091533859644359
+            "full_window": 0.12521133438079213,
+            "default": 0.5146451527548583
           },
           "default_against_full_window": -0.25711224682940315
         },
@@ -3318,20 +3145,20 @@
           [0.75, 0.125],
           [0.25, 1.625]
         ],
-        "pair": [340000, null]
+        "pair": [317583, null]
       },
       "0.4375": {
         "background": {
           "judgment": {
-            "full_window": 0.14323605370179204,
-            "default": 0.7394460537696503
+            "full_window": 0.1465227317234974,
+            "default": 0.744446770022742
           },
           "default_against_full_window": -0.3427585459036102
         },
         "open": {
           "judgment": {
-            "full_window": 0.12416496892230589,
-            "default": 0.7241295686642379
+            "full_window": 0.1273968196710331,
+            "default": 0.7290862517058134
           },
           "default_against_full_window": -0.3479811556197323
         },
@@ -3344,15 +3171,15 @@
       "0.5": {
         "background": {
           "judgment": {
-            "full_window": 0.11994018582738653,
-            "default": 1.0010903423115978
+            "full_window": 0.12300716796758704,
+            "default": 1.00657037456552
           },
           "default_against_full_window": -0.44033502029015537
         },
         "open": {
           "judgment": {
-            "full_window": 0.12468724942050224,
-            "default": 0.9919204238252968
+            "full_window": 0.12776723150430946,
+            "default": 0.9973753440450399
           },
           "default_against_full_window": -0.43537541160371973
         },
