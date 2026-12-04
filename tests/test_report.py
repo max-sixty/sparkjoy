@@ -264,10 +264,7 @@ def test_counts_questions_compactions_and_misses(tmp_path):
     # The questions by what prompted them: a failure doesn't say.
     assert '<tr><td>At turn ends</td><td class="num">5</td>' in page
     assert '<tr><td>In idle sessions</td><td class="num">1</td>' in page
-    assert (
-        '<tr><td>Not logged, as the question failed first</td><td class="num">1</td>'
-        in page
-    )
+    assert '<tr><td>Not recorded</td><td class="num">1</td>' in page
     # Both misses are known from their lines alone, so they list but give no rate.
     assert '<td class="num">30k of 227k</td>' in page
     assert '<td class="num">30k of 262k</td>' in page
@@ -453,7 +450,10 @@ def test_names_who_made_each_compaction_by_its_mark_wherever_the_log_puts_it(tmp
 def test_lists_the_returns_to_a_large_context_sparkjoy_never_asked_about(tmp_path):
     """A turn end at 300k that sparkjoy kept, and the user back two and a half hours later with no
     idle question between, as when the machine slept: the return wrote the whole context to the
-    cache again."""
+    cache again. Compacting while it sat idle would have saved that write of 300k, at 40 reads a
+    token, less the idle question and the compaction, each reading 300k, the summary's 6.4k of
+    output at 100, and the write of the 139k left after it less the 33k of system prompt, at 40:
+    about 6.5M reads, at $0.20 a million."""
     _, page = report(
         tmp_path,
         [
@@ -466,7 +466,7 @@ def test_lists_the_returns_to_a_large_context_sparkjoy_never_asked_about(tmp_pat
     )
     assert re.search(
         r"with no idle question between</span><span class=\"count\">1</span>"
-        r"<span class=\"cost\">\$2\.40</span>",
+        r"<span class=\"cost\">\$1\.31</span>",
         page,
     )
 
@@ -764,7 +764,7 @@ def test_saves_the_figures_the_question_uses(tmp_path):
         in page
     )
     assert (
-        '<tr><td>Context after a compaction <span class="small">K</span></td>'
+        '<tr><td>Context after a compaction <span class="small">(K)</span></td>'
         '<td class="num">139k</td><td class="num">225k</td>' in page
     )
     assert "Saved: from the next turn end, sparkjoy asks from these starts" in page
