@@ -1451,7 +1451,7 @@ test(
 // The line sparkjoy adds after one reporting a bug.
 const BUG = 'That looks like a bug: /sparkjoy bug drafts a report of it.'
 
-test('a question at a turn’s end that missed the prompt cache says so in its verdict’s line and calls it a bug', async ($, on) => {
+test('a question at a turn’s end that missed the prompt cache says so and points to the report, not to a bug', async ($, on) => {
   const { begin, compactions, logs, turn } = engine(on, { forkUsage: MISS })
   await begin($)
 
@@ -1459,8 +1459,7 @@ test('a question at a turn’s end that missed the prompt cache says so in its v
 
   expect(compactions).toEqual([''])
   expect(logs).toEqual([
-    'Compacting at 500k tokens, β 0.1 against 0.64, after missing the prompt cache the turn had just written to (read 30k of 502k): the PR merged',
-    BUG,
+    'Compacting at 500k tokens, β 0.1 against 0.64, after missing the prompt cache (read 30k of 502k; /sparkjoy report lists the misses): the PR merged',
   ])
 })
 
@@ -1471,22 +1470,8 @@ test('an unreadable verdict from a question that missed the prompt cache calls i
   await turn($, 't1')
 
   expect(logs).toEqual([
-    'Unreadable verdict at 500k tokens, after missing the prompt cache the turn had just written to (read 30k of 502k): compact it',
+    'Unreadable verdict at 500k tokens, after missing the prompt cache (read 30k of 502k; /sparkjoy report lists the misses): compact it',
     BUG,
-  ])
-})
-
-test('a question after a turn that wrote nothing to the cache says it missed, but not that it’s a bug', async ($, on) => {
-  const { begin, logs, turn } = engine(on, {
-    forkUsage: MISS,
-    usage: { ...HOUR, cache_creation_input_tokens: 0, ephemeral_1h_input_tokens: 0 },
-  })
-  await begin($)
-
-  await turn($, 't1')
-
-  expect(logs).toEqual([
-    'Compacting at 500k tokens, β 0.1 against 0.64, after missing the prompt cache (read 30k of 502k): the PR merged',
   ])
 })
 
@@ -1500,7 +1485,7 @@ test('an unreadable verdict says so and calls it a bug', async ($, on) => {
   expect(logs).toEqual(['Unreadable verdict at 500k tokens: compact it', BUG])
 })
 
-test('an idle question that missed the prompt cache says so in its verdict’s line, and not that it’s a bug', async ($, on) => {
+test('an idle question that missed the prompt cache says so in its verdict’s line and points to the report', async ($, on) => {
   const { begin, clock, logs, turn } = engine(on, {
     tokens: 200_000,
     forkUsage: { ...MISS, cache_creation_input_tokens: 170_000 },

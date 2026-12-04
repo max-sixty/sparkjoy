@@ -144,7 +144,7 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
 
 - **`/sparkjoy bug`** drafts a bug report from the session transcript, settings,
   and a description of what went wrong, then files an issue here once you
-  approve it. Failed checks and unexpected cache misses suggest this command.
+  approve it. A failed or unreadable check suggests this command.
 
 ## Surprising facts about compactions
 
@@ -392,17 +392,16 @@ That message means the check read less than 90% of the session context from the
 cache (in `read 31k of 162k`, the 31k is roughly the shared system prompt and
 tools).
 
-- **At a turn end** where the preceding turn just wrote to the cache, a miss is
-  a bug; the verdict says `after missing the prompt cache the turn had just
-  written to` and suggests running `/sparkjoy bug`.
-- **In an idle check**, the cache can expire naturally for two reasons: signing
-  in to another account while the session sat idle (caches are scoped to an
-  organization), or a slow final request that ate through the 1-minute (5m cache)
-  or 5-minute (1h cache) margin before sparkjoy fired.
+The usual cause is signing in to another account, at a turn end or while the
+session sat idle: the cache belongs to the account's organization, so a switch
+empties it for every session at once. An idle check can also miss when a slow
+final request used up the 1-minute (5m cache) or 5-minute (1h cache) margin
+before sparkjoy fired.
 
 `/sparkjoy report` shows beside each miss how many other sessions lost their
-cache at the same time, which makes an account switch easy to spot. For recurring unexplained idle misses, run
-`/sparkjoy bug idle questions keep missing the cache`.
+cache at the same time, which makes an account switch easy to spot. For misses
+that no other session shared, run `/sparkjoy bug questions keep missing the
+cache`.
 
 </details>
 
