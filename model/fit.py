@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import time
 from collections import Counter
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime, timedelta
@@ -867,8 +868,9 @@ class Params:
     )
     # Of the turn ends from K after which the session sat idle long enough for sparkjoy's idle
     # question, the share where the next request came after the cache the question renewed had
-    # lapsed (`idle_returns`): ℓ in docs/cost-model.md.
+    # lapsed, ℓ in docs/cost-model.md, and the share where none came, e (`idle_returns`).
     idle_lapsed: float
+    idle_ended: float
     compactions: int
     duration: float  # median seconds a compaction took
 
@@ -902,6 +904,7 @@ def priced(figures):
         turn_growth=1,
         idle_turns=0,
         idle_lapsed=f.get("LAPSED", np.nan),
+        idle_ended=f.get("ENDED", np.nan),
         compactions=0,
         duration=0,
     )
@@ -931,6 +934,7 @@ def measure(S, ttl, c):
     lapses = cat(lambda s: lapsed(s, ttl) & (s.kind == NORMAL))
     requests = cat(lambda s: s.kind != FIRST)
     K = float(np.median([a for a, _ in first])) + E
+    returns = idle_returns(S, ttl, K)
     return Params(
         K=K,
         E=E,
@@ -947,7 +951,8 @@ def measure(S, ttl, c):
         turn_median=float(np.median(m)),
         turn_growth=float(np.mean([sum(t[1]) for t in turns])),
         idle_turns=float((gaps > ttl).mean()),
-        idle_lapsed=idle_returns(S, ttl, K)["after"],
+        idle_lapsed=returns["after"],
+        idle_ended=returns["never"],
         compactions=len(first),
         duration=float(np.median([d for s in S for d in s.durations])),
     )
@@ -1180,11 +1185,11 @@ def leaned(lean):
 
 def least(holds, start, stop):
     """The least whole number from `start` short of `stop` at which `holds`, for a `holds` that is
-    false below some number and true from it: the first of every 1,000 from `start` at which it
-    holds, then a bisection within the step below; inf where it holds at none. `least` in
-    hooks/decision.ts searches the same way."""
+    false below some number and true from it: the first of every 1,000 from `start`, and `stop` - 1,
+    at which it holds, then a bisection within the step below; inf where it holds at none. `least`
+    in hooks/decision.ts searches the same way."""
     lo = start
-    for x in range(start, stop, 1_000):
+    for x in [*range(start, stop, 1_000), stop - 1]:
         if holds(x):
             hi = x
             while hi - lo > 1:
@@ -1227,13 +1232,23 @@ def keep_worth(p, c, x, beta, lean=0, window=WINDOW):
     return (later.max(initial=at) - at) / p.g
 
 
+def gives_up(p, c, x, beta, lean=0, window=WINDOW):
+    """What compacting an idle session with `x` tokens of context gives up, in cached reads, for work
+    at `beta`: what keeping is worth (`keep_worth`) where the session goes on, and where it ends,
+    after the share `p.idle_ended` of idle questions, the compaction's read of the context and its
+    summary, which nothing uses."""
+    return (1 - p.idle_ended) * keep_worth(
+        p, c, x, beta, lean, window
+    ) + p.idle_ended * leaned(lean) * (x + c.output * p.N)
+
+
 def idle_compacts(p, c, x, beta, lean=0, window=WINDOW):
     """Whether compacting an idle session with `x` tokens of context costs less than keeping it,
     for work at `beta`: where the cache write that keeping risks, the context but P written again
-    after the share `p.idle_lapsed` of idle questions, comes to at least what keeping is worth
-    (`keep_worth`). At a turn end, where keeping risks no cache write, the same rule compacts only
-    from the most efficient threshold."""
-    return p.idle_lapsed * (c.write - 1) * (x - p.P) >= keep_worth(
+    after the share `p.idle_lapsed` of idle questions, comes to at least what compacting gives up
+    (`gives_up`). At a turn end, where keeping risks no cache write and the session goes on, the
+    same rule compacts only from the most efficient threshold."""
+    return p.idle_lapsed * (c.write - 1) * (x - p.P) >= gives_up(
         p, c, x, beta, lean, window
     )
 
@@ -1287,20 +1302,27 @@ def default_idle_start():
     return idle_start(*defaults())
 
 
+# How long after a session's last turn end, with no request since, it counts as ended, in seconds.
+# Before then, `idle_returns` can't tell whether the user will return, and leaves the turn end out.
+SETTLED = 24 * 3600
+
+
 def idle_returns(S, ttl, floor):
-    """Of the turn ends from `floor` after which a session sat idle long enough for sparkjoy's idle
-    question (IDLE[ttl]), the shares where the next request came within `ttl` of the question,
-    while the cache it renewed still held, after that, and never. The question renews the cache by
-    reading it, so keeping the context costs a cache write only in the second share. After
-    a session's last turn end in the window, the next request is its first after the window
-    (`Session.resumed`)."""
+    """Of the turn ends that left a context of `floor` or more, the reply included, as sparkjoy
+    measures it, and after which a session sat idle long enough for sparkjoy's idle question
+    (IDLE[ttl]), the shares where the next request came within `ttl` of the question, while the
+    cache it renewed still held, after that, and never. The question renews the cache by reading
+    it, so keeping the context costs a cache write only in the second share. After a session's
+    last turn end in the window, the next request is its first after the window
+    (`Session.resumed`); a last turn end with none less than SETTLED before now is left out."""
     within = after = never = 0
+    now = time.time()
     for s in S:
-        for j in np.flatnonzero(s.end & (s.size >= floor)):
+        for j in np.flatnonzero(s.end & (s.size + s.out >= floor)):
             if j < len(s.size) - 1:
                 idle, back = s.idle[j + 1], s.t[j + 1] - s.done[j]
             elif s.resumed is None:
-                never += 1
+                never += now - s.done[j] > SETTLED
                 continue
             else:
                 idle = back = s.resumed - s.done[j]

@@ -121,11 +121,12 @@ function fittedItems({ figures: f, fitted }: Status): Part[][] {
       ],
     ],
     [
-      ['LAPSED'],
+      ['LAPSED', 'ENDED'],
       [
         'you return to ',
         v(`${Math.round(100 * f.LAPSED)}%`),
-        ' of idle sessions after their cache lapses',
+        ' of idle sessions after their cache lapses, and never to ',
+        v(`${Math.round(100 * f.ENDED)}%`),
       ],
     ],
   ]

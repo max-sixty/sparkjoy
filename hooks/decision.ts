@@ -76,11 +76,13 @@ export const AUTHOR = {
   // Of the turn ends from K after which a session sat idle long enough for the
   // idle question, the share where the next request came after the cache the
   // question renewed had lapsed, so that keeping the context cost a cache
-  // write (ℓ in docs/cost-model.md, "Idle sessions"): 112 of 198 in my
-  // sessions of 18-22 Nov 2026 on the one-hour cache. On the five-minute
-  // cache, 76% did. In the others the next request came while the cache held,
-  // or never came.
-  LAPSED: 0.5657,
+  // write (LAPSED, ℓ in docs/cost-model.md, "Idle sessions"), and the share
+  // where none came, so that a compaction would have gone unused (ENDED): 113
+  // and 13 of 199 in my sessions of 18-22 Nov 2026 on the one-hour cache. On
+  // the five-minute cache, 76% and 2%. In the others the next request came
+  // while the cache held.
+  LAPSED: 0.5678,
+  ENDED: 0.0653,
 }
 
 export type Figures = typeof AUTHOR
@@ -446,28 +448,41 @@ export function firstAsked(
   )
 }
 
-// Where sparkjoy starts asking in an idle session: the least context from K at
-// which compacting one costs less than keeping it for work that gains nothing
-// from a larger context (β = 0), since a larger β only raises it, or undefined
-// where it does at none short of `window`. Keeping risks a cache write of the
-// context but P, made after LAPSED of idle questions, and compacting gives up
-// what keeping is worth (`keepWorth`), so the two cost the same where
-// LAPSED (WRITE - 1) (x - P) = V(x), docs/cost-model.md's model of an idle
-// session ("Idle sessions"). With the figures in `AUTHOR` and no lean, that is
-// from 166k. tests/test_decision.py checks it against model/fit.py's
-// `idle_start`.
+// Where sparkjoy starts asking in an idle session, in docs/cost-model.md's
+// model of one ("Idle sessions"): the least context from K at which compacting
+// costs less than keeping it for work that gains nothing from a larger context
+// (β = 0), since a larger β only raises it, or undefined where it does at none
+// short of `window`. Keeping risks a cache write of the context but P, made
+// after LAPSED of idle questions. Compacting gives up what keeping is worth,
+// V(x), where the session goes on, and where it ends, after ENDED of them, it
+// spends its read of the context and its summary on nothing. At β = 0 the
+// cycle's most efficient threshold X* has a closed form, with the compaction
+// counted at its lean ("Cost alone"), and V(x) below it is what a cycle that
+// compacts at x costs beyond its work priced at J(X*), over g. With the
+// figures in `AUTHOR` and no lean, that is from 164k. tests/test_decision.py
+// checks it against model/fit.py's `idle_start`, which works it out for any β.
 //
 // Claude Code's own idle compaction acts only from 200k, only on a one-hour
 // cache, and only in a session someone is attending (a terminal, VS Code, the
 // desktop app), so a five-minute cache or a background session (`claude
 // --bg`, agent view) is left to this.
 export function idleStart(figures: Figures, lean = 0, window = WINDOW) {
-  const { K, P, WRITE, LAPSED } = figures
-  return least(
-    x => LAPSED * (WRITE - 1) * (x - P) >= keepWorth(x, figures, 0, lean, window),
-    Math.ceil(K),
+  const { K, P, G, READ, WRITE, OUTPUT, SUMMARY, LAPSED, ENDED } = figures
+  const share = leaned(lean)
+  const of = cycle(figures, lean, 0)
+  const best = Math.min(
+    K + Math.sqrt((2 * G * share * (terms(figures).F0 + K)) / READ),
     window,
   )
+  const rate = of(best).cost / of(best).effectiveness
+  const worth = (x: number) => {
+    if (x >= best) return 0
+    const { cost, effectiveness } = of(x)
+    return (cost - rate * effectiveness) / G
+  }
+  const givesUp = (x: number) =>
+    (1 - ENDED) * worth(x) + ENDED * share * (x + OUTPUT * SUMMARY)
+  return least(x => LAPSED * (WRITE - 1) * (x - P) >= givesUp(x), Math.ceil(K), window)
 }
 
 // The relevant_share, as a percentage, below which compacting at a turn end
@@ -555,31 +570,6 @@ function perUnit(figures: Figures, lean: number, beta: number) {
   }
 }
 
-// V(x) in docs/cost-model.md ("Idle sessions"): what keeping the context at
-// `tokens` is worth over compacting there, in cached reads, for work at
-// `beta`. J(X*), the least J at any X up to `window` (`perUnit`), prices the
-// work each later request gets done. V is the most that the requests up to a
-// later compaction get done at that price, less what they cost, and 0 where
-// compacting now is cheapest. Over a cycle from K that is E(X) (J(X*) - J(X)),
-// with E its effectiveness, at its most from `tokens` on, less its value at
-// `tokens`. model/fit.py's `keep_worth` works out the same.
-function keepWorth(
-  tokens: number,
-  figures: Figures,
-  beta: number,
-  lean: number,
-  window: number,
-) {
-  const of = cycle(figures, lean, beta)
-  const best = lowest(perUnit(figures, lean, beta), figures.K + 1, window)
-  const value = (X: number) => {
-    const { cost, effectiveness } = of(X)
-    return best * effectiveness - cost
-  }
-  const most = -lowest(X => -value(X), tokens, window)
-  return Math.max(most - value(tokens), 0) / figures.G
-}
-
 // Whether compacting at x costs, to within rounding, no more per unit of work
 // than the cheapest later compaction up to `window`, for a cycle whose J at
 // each X is `J`.
@@ -605,12 +595,14 @@ const STEP = 1_000
 
 // The least whole number from `start` short of `stop` at which `holds`, for a
 // `holds` that is false below some number and true from it: the first of every
-// STEP from `start` at which it holds, then a bisection within the step below;
-// undefined where it holds at none. `least` in model/fit.py searches the same
+// STEP from `start`, and `stop` - 1, at which it holds, then a bisection within
+// the step below; undefined where it holds at none. `least` in model/fit.py searches the same
 // way.
 function least(holds: (x: number) => boolean, start: number, stop: number) {
+  const points = []
+  for (let x = start; x < stop; x += STEP) points.push(x)
   let lo = start
-  for (let x = start; x < stop; x += STEP) {
+  for (const x of [...points, stop - 1]) {
     if (holds(x)) {
       let hi = x
       while (hi - lo > 1) {
@@ -689,14 +681,15 @@ export function leaned(lean: number) {
 // (`fitted`). Each figure `/sparkjoy report` last saved wins over `defaults`,
 // unless sparkjoy can't use it: a cache write no dearer than a read, a token
 // held for less than one read or more than a cache write, a free uncached
-// input token or cached read, a context that doesn't grow, a negative count of
-// a request's output or uncached input tokens, or a share of idle questions
-// outside 0 to 1. The report measures the context after a compaction (K) and
-// the cached system prompt and tools within it (P) from the same requests, so
-// the two give way together, where K is no larger than P or no smaller than
-// the window. The context after a compaction needs no tighter bound: at one
-// too close to it for a compaction to be worthwhile, `turnEnd` asks nothing
-// and `idleStart` starts past it.
+// input token or cached read, a context that doesn't grow, or a negative count
+// of a request's output or uncached input tokens. The report measures the
+// context after a compaction (K) and the cached system prompt and tools within
+// it (P) from the same requests, so the two give way together, where K is no
+// larger than P or no smaller than the window; and LAPSED and ENDED as shares
+// of the same idle questions, which give way together where either is
+// negative or the two come to more than all of them. The context after a
+// compaction needs no tighter bound: at one too close to it for a compaction
+// to be worthwhile, `turnEnd` asks nothing and `idleStart` starts past it.
 export function resolveFigures(
   saved: Record<string, unknown> | undefined,
   defaults: Figures = AUTHOR,
@@ -727,7 +720,17 @@ export function resolveFigures(
   take('OUT', v => v >= 0)
   take('IN', v => v >= 0)
   take('PRICE', v => v > 0)
-  take('LAPSED', v => v >= 0 && v <= 1)
+  const { LAPSED, ENDED } = saved ?? {}
+  if (
+    isNumber(LAPSED) &&
+    isNumber(ENDED) &&
+    LAPSED >= 0 &&
+    ENDED >= 0 &&
+    LAPSED + ENDED <= 1
+  ) {
+    take('LAPSED', () => true)
+    take('ENDED', () => true)
+  }
   return { figures, fitted }
 }
 

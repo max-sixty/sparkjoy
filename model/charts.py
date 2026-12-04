@@ -14,7 +14,7 @@ draws each of these as model-<name>-{light,dark}.svg, from one read of the sessi
   average        a request's mean cost over a cycle against the compaction threshold, with the marginal cost,
                  as a schematic
   idle           against the context, the cache write that keeping an idle session's context risks, and
-                 what keeping it is worth at five β, with where each β's idle session first compacts
+                 what compacting it gives up at five β, with where each β's idle session first compacts
   effectiveness  a request's effectiveness against its context, at the base case for β (fit.BASE),
                  at half and twice it, and at β = 0
   cost           the steady state's cost per unit of effectiveness against the compaction threshold, at the
@@ -627,8 +627,8 @@ IDLE_BETAS = (0, 0.25, fit.BASE, 1, 1.25)
 
 def idle(out, p, c):
     """The model of an idle session: against the context x, the cache write that keeping the context
-    risks, ℓ (w - 1)(x - P), and what keeping it is worth over compacting, V(x), at each of
-    IDLE_BETAS, in dollars (fit.keep_worth). An idle session compacts work at a β where the line is
+    risks, ℓ (w - 1)(x - P), and what compacting gives up, (1 - e) V(x) + e (x + oN), at each of
+    IDLE_BETAS, in dollars (fit.gives_up). An idle session compacts work at a β where the line is
     above that β's curve, and a dot marks where each curve first falls below the line, where
     compacting an idle session first costs less than keeping it (fit.idle_compacts), named in the
     clear space below the line, with a leader where its dot is crowded. The line is coloured as a
@@ -636,8 +636,7 @@ def idle(out, p, c):
     x = np.append(np.arange(p.K, fit.AUTO, 2_000.0), fit.AUTO)
     risk = lambda v: p.idle_lapsed * (c.write - 1) * (v - p.P) * c.read
     worth = {
-        b: np.array([fit.keep_worth(p, c, v, b) for v in x]) * c.read
-        for b in IDLE_BETAS
+        b: np.array([fit.gives_up(p, c, v, b) for v in x]) * c.read for b in IDLE_BETAS
     }
     start = {
         b: fit.least(
@@ -696,7 +695,7 @@ def idle(out, p, c):
             color=t["muted"],
             fontsize=10,
         )
-        axis_name(ax, "What keeping the context is worth, V(x), by β, and risks ($)", t)
+        axis_name(ax, "What compacting gives up, by β, and keeping risks ($)", t)
         save(fig, out / f"model-idle-{theme}.svg")
     return {f"beta_{b:g}": start[b] if start[b] < np.inf else None for b in IDLE_BETAS}
 

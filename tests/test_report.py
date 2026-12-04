@@ -238,7 +238,7 @@ def test_counts_verdicts_and_returns(tmp_path):
         "session, and from 651k at a turn end, where they raise its question's threshold above 0.",
         "None of sparkjoy's 2 compactions ended a session. Of the 2, the next request came once "
         "before the prompt cache lapsed, and once after it lapsed.",
-        "3 returns after an hour or more idle to sessions left with 166k or more in context; 2 had "
+        "3 returns after an hour or more idle to sessions left with 164k or more in context; 2 had "
         "been compacted in between (1 by /compact, 1 by sparkjoy). The other 1 wrote 230k tokens to "
         "the cache again, for $1.84.",
     ]
@@ -366,7 +366,7 @@ def test_names_who_made_each_compaction_by_its_mark_wherever_the_log_puts_it(tmp
     )
     assert "None of sparkjoy's 2 compactions ended a session." in " ".join(summary)
     assert (
-        "4 returns after an hour or more idle to sessions left with 166k or more in context; 4 "
+        "4 returns after an hour or more idle to sessions left with 164k or more in context; 4 "
         "had been compacted in between (2 by sparkjoy, 1 by another tool, 1 by /compact)."
         in summary
     )
@@ -574,7 +574,7 @@ def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path
         "this session's cost at $7.60, the cost of keeping the full window, replayed at Opus 5.5 list "
         "prices.",
         "sparkjoy logged no verdict in this session, which reached where it asks by default: 318k "
-        "at a turn end, or 166k before the session sat idle.",
+        "at a turn end, or 164k before the session sat idle.",
     ]
     assert "<b>$7.60</b>" in page and "Verdicts" not in page
 
@@ -609,7 +609,7 @@ def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
     assert summary == [
         "sparkjoy can't act in these 2 sessions. 1 of them compacted before 200k, at the end of a "
         "200k context window or of a smaller auto-compact window, and none of them passed 200k. "
-        "sparkjoy acts only in sessions with a 1M window, from 166k."
+        "sparkjoy acts only in sessions with a 1M window, from 164k."
     ]
     assert "Thresholds" not in page
 
@@ -625,7 +625,7 @@ def test_a_session_below_where_sparkjoy_asks_had_nothing_to_ask(tmp_path):
         ],
     )
     assert summary == [
-        "No session reached where sparkjoy asks by default: 318k at a turn end, or 166k before the "
+        "No session reached where sparkjoy asks by default: 318k at a turn end, or 164k before the "
         "session sat idle."
     ]
 
@@ -643,10 +643,10 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     # the first after a compaction, whose cache write the compaction's cost already counts.
     # G is the 150k the context grew from 300k to 450k, the one request the fit counts growth at.
     # Every request outputs 500 tokens and reads 2 uncached, and an uncached input token costs 20
-    # reads on Opus 5.5, where a read costs $0.20 a million. LAPSED is 1, since each turn end from K
-    # that sat idle long enough for an idle question, at 10:05 and 12:30, was followed by a request
-    # two and a half hours later, past the hour the question would have renewed the cache for; with
-    # it, compacting an idle session can first be worthwhile from 231k.
+    # reads on Opus 5.5, where a read costs $0.20 a million. LAPSED is 1 and ENDED 0, since each turn
+    # end from K that sat idle long enough for an idle question, at 10:05 and 12:30, was followed by
+    # a request two and a half hours later, past the hour the question would have renewed the cache
+    # for; with them, compacting an idle session can first be worthwhile from 231k.
     assert json.loads(figures.read_text()) == {
         "K": 225_002,
         "P": 30_000,
@@ -660,6 +660,7 @@ def test_saves_the_figures_the_question_uses(tmp_path):
         "OUTPUT": 100,
         "PRICE": 0.2e-6,
         "LAPSED": 1,
+        "ENDED": 0,
     }
     assert (
         "With this session's figures, compacting can first be worthwhile from 231k in an idle "

@@ -97,6 +97,7 @@ def parameters(S, p, c, boot):
                 "turn_growth",
                 "idle_turns",
                 "idle_lapsed",
+                "idle_ended",
             )
         },
         "compactions": {
@@ -293,9 +294,14 @@ def pairs_of_starts(S, p, c, ttl, cost, effectiveness):
             else 1 - (1 - saved[t, i]) / (1 - claude_open),
         }
 
-    policies = {}
-    for t, i in ((start, None), (start, idle), (400_000, None), (400_000, 200_000)):
-        policies[f"{k(t)}_and_{k(i) if i else 'none'}"] = pair(t, i)
+    # Sparkjoy's pair, and 400k with and without the 200k from which Claude Code compacts an idle
+    # session, which the grid lacks where sparkjoy starts asking idle sessions past it.
+    shown = ((start, None), (start, idle), (400_000, None), (400_000, 200_000))
+    for t, i in shown:
+        if (t, i) not in saved:
+            ((cost, work),) = fit.pairs(S, p, c, ttl, (t,), (i,)).values()
+            saved[t, i] = 1 - cost / work[0] / Jn
+    policies = {f"{k(t)}_and_{k(i) if i else 'none'}": pair(t, i) for t, i in shown}
     return {
         "claude_code_usd": never * c.read,
         "policies": policies,
@@ -335,19 +341,19 @@ IDLE_SIZES = (
 
 
 def idle_model(S, p, c, ttl, boot):
-    """The model of an idle session (`fit.idle_compacts`): the share of idle questions after which
-    keeping the context cost a cache write, ℓ; where sparkjoy starts asking in an idle session, with
+    """The model of an idle session (`fit.idle_compacts`): the shares of idle questions after which
+    keeping the context cost a cache write, ℓ, and after which the session ended, e; where sparkjoy starts asking in an idle session, with
     its 90% interval over `boot`, the sessions resampled, and on the five-minute cache; at each of
     IDLE_SIZES the β below which compacting an idle session is cheapest and the β below which
-    compacting at a turn end is (ℓ = 0), with the cache write keeping risks and what keeping is
-    worth at β = 0, in dollars; and a check by the replay, compacting every idle session from each
+    compacting at a turn end is (ℓ = e = 0), with the cache write keeping risks and what compacting
+    gives up at β = 0, in dollars; and a check by the replay, compacting every idle session from each
     of IDLE_CHECK and at turn ends from where sparkjoy asks, by cost alone, against compacting no
     idle session."""
     turn = fit.asks_from(p, c)
     idle = fit.idle_start(p, c)
     fast = fit.prices(fit.MODEL, 300)
     p5 = fit.measure(S, 300, fast)
-    at_turn_end = replace(p, idle_lapsed=0)
+    at_turn_end = replace(p, idle_lapsed=0, idle_ended=0)
     starts = (None, *sorted({*IDLE_CHECK, idle}))
     cost = {
         i: v[0]
@@ -361,13 +367,14 @@ def idle_model(S, p, c, ttl, boot):
         "start": interval(idle, [fit.idle_start(b, c) for b in boot]),
         "start_five_minutes": fit.idle_start(p5, fast),
         "lapsed_five_minutes": p5.idle_lapsed,
+        "ended": interval(p.idle_ended, [b.idle_ended for b in boot]),
         "closed_form_threshold": fit.closed_form(p, c),
         "by_size": {
             k(x): {
                 "beta": fit.idle_beta(p, c, x),
                 "beta_at_turn_end": fit.idle_beta(at_turn_end, c, x),
                 "cache_write_usd": p.idle_lapsed * (c.write - 1) * (x - p.P) * c.read,
-                "keep_worth_usd": fit.keep_worth(p, c, x, 0) * c.read,
+                "gives_up_usd": fit.gives_up(p, c, x, 0) * c.read,
             }
             for x in IDLE_SIZES
         },

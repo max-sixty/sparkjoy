@@ -478,6 +478,7 @@ export function createSparkjoyExtension(
       tokens: number,
       due: number,
       minutes: number,
+      figures: Figures,
     ) => {
       watch.idleTimer = undefined
       const isUntouched = () =>
@@ -486,7 +487,7 @@ export function createSparkjoyExtension(
         ctx.isIdle() &&
         ctx.getContextUsage()?.tokens === tokens
       if (now() > due + LATE_MS || !isUntouched()) return
-      const { figures, compactsAt } = resolveFor(model)
+      const { compactsAt } = resolveFor(model)
       const ask: Ask = {
         at: askedAt(tokens, minutes),
         tokens,
@@ -557,7 +558,7 @@ export function createSparkjoyExtension(
         const minutes = Math.max(1, Math.round(wait / 60_000))
         clearIdle()
         watch.idleTimer = setTimer(
-          () => void runIdle(ctx, model, changes, tokens, due, minutes),
+          () => void runIdle(ctx, model, changes, tokens, due, minutes, figures),
           wait,
         )
       }
@@ -580,20 +581,26 @@ export function createSparkjoyExtension(
     })
 
     // Where sparkjoy first asks at a turn end, priced as a turn end with the
-    // last turn's mix of cache writes would be.
+    // last turn's mix of cache writes would be, and in an idle session, priced
+    // as the last turn end was, which set the idle question's timer.
     const formatStatus = (ctx: ExtensionContext) => {
       const last = lastAssistantMessage(ctx)
       const model = resolvePhysicalModel(ctx, last)
-      const { figures, window } = resolveFor(model)
-      const asksFrom = firstAsked(
-        tokens => resolveFor(model, { tokens, usage: last?.usage }).figures,
-        settings.lean,
-        window,
-      )
+      const { window } = resolveFor(model)
+      const priced = (tokens: number | undefined) =>
+        resolveFor(
+          model,
+          tokens === undefined ? undefined : { tokens, usage: last?.usage },
+        ).figures
+      const asksFrom = firstAsked(priced, settings.lean, window)
+      const tokens = ctx.getContextUsage()?.tokens ?? contextTokensOf(last?.usage)
       return [
         ...formatStatusLines(
           settings,
-          { asksFrom, idleFrom: idleStart(figures, settings.lean, window) },
+          {
+            asksFrom,
+            idleFrom: idleStart(priced(tokens ?? undefined), settings.lean, window),
+          },
           [],
           true,
         ),

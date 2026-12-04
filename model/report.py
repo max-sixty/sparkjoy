@@ -182,10 +182,11 @@ def thresholds(S, p, model, ttl):
     sparkjoy asks with its default figures and never, and what the first two save per unit of
     effectiveness against never compacting, at the base case for β."""
     c = fit.prices(model, ttl)
-    # Where the window holds no idle question to measure LAPSED by, the question keeps its own, as
-    # `resolveFigures` in hooks/decision.ts does.
+    # Where the window holds no idle question to measure LAPSED and ENDED by, the question keeps
+    # its own, as `resolveFigures` in hooks/decision.ts does.
     if not np.isfinite(p.idle_lapsed):
-        p = replace(p, idle_lapsed=fit.defaults()[0].idle_lapsed)
+        mine = fit.defaults()[0]
+        p = replace(p, idle_lapsed=mine.idle_lapsed, idle_ended=mine.idle_ended)
     starts = (fit.asks_from(p, c), fit.idle_start(p, c))
     # Cost and effectiveness, summed over the sessions, for each policy.
     arms = {
@@ -315,6 +316,7 @@ FIGURES = (
         "idle questions after which the user returned once the cache had lapsed",
         "{:.0%}".format,
     ),
+    ("ENDED", "idle questions after which the user never returned", "{:.0%}".format),
 )
 
 
@@ -336,6 +338,7 @@ def figures(p, c):
         "OUTPUT": c.output,
         "PRICE": c.read,
         "LAPSED": p.idle_lapsed,
+        "ENDED": p.idle_ended,
     }
     return {k: v for k, v in fitted.items() if np.isfinite(v)}
 

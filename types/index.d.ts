@@ -55,6 +55,7 @@ export type Figure =
   | 'OUT'
   | 'IN'
   | 'LAPSED'
+  | 'ENDED'
 
 // A verdict as `/sparkjoy` reports it: its kind, past tense once its
 // compaction has settled, the context it was asked at, how long before the
