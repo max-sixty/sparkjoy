@@ -2119,12 +2119,6 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
     expect(drawn).toContain('┃ turn-end question at the next turn end')
     expect(drawn).toContain('┃ idle question in 50 min, if the session sits idle')
     expect(drawn).toContain('┃ compaction at 967k, the end of the context window')
-    expect(drawn).toContain(
-      'turn ends from 318k (where compacting can first be worthwhile)',
-    )
-    expect(drawn).toContain(
-      'idle sessions from 175k (where compacting can first be worthwhile, as sparkjoy estimates it)',
-    )
     expect(drawn).toContain('/config sets the lean and instructions')
     await ui.unmount()
   }
@@ -2215,9 +2209,6 @@ test('/sparkjoy promises no question that comes only past where the session comp
   expect(drawn).toContain('no turn-end question')
   expect(drawn).toContain(
     "┃ compaction at 247k, the end of Claude Code's 280k auto-compact window",
-  )
-  expect(drawn).toContain(
-    'no turn ends (the session compacts at 247k, before reaching 318k)',
   )
   await ui.unmount()
 })
