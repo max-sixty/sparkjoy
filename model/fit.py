@@ -1327,8 +1327,9 @@ def question(size, c, read=None):
 
 def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO):
     """One session's cost under a policy, with the context each request then carried, what each
-    request cost, a compaction before it included, and the context each compaction the policy or
-    Claude Code made before a request compacted (0 where none did).
+    request cost, a compaction before it included, the context each compaction the policy or
+    Claude Code made before a request compacted (0 where none did), and the context the one after
+    the session's last request compacted (0 where none did).
     The policy compacts at the end of any turn (or with `every`, after any request) whose
     context reaches `threshold`, and with `idle`, at any turn end from that size after which
     the session sits idle for IDLE[ttl] seconds, as sparkjoy's timer does. Each of `threshold`
@@ -1423,11 +1424,13 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
         and ctx >= asks[1]
     ):
         after += question(ctx, c)
+    closing = 0.0
     if pending or (idle is not None and ended and ctx >= idle[-1]):
         after += ctx + c.output * p.N
+        closing = ctx
     cost += after
     paid[-1] += after
-    return cost, trace, paid, compacted
+    return cost, trace, paid, compacted, closing
 
 
 def arm(S, p, c, ttl, threshold, betas=(BASE,), **kw):
@@ -1435,7 +1438,7 @@ def arm(S, p, c, ttl, threshold, betas=(BASE,), **kw):
     of its requests' η, for each β in `betas`."""
     cost, effectiveness = np.empty(len(S)), np.empty((len(S), len(betas)))
     for i, s in enumerate(S):
-        cost[i], trace, _, _ = replay(s, p, c, threshold, ttl, **kw)
+        cost[i], trace, *_ = replay(s, p, c, threshold, ttl, **kw)
         effectiveness[i] = [eta(trace, b).sum() for b in betas]
     return cost, effectiveness
 
@@ -1540,6 +1543,9 @@ class Run:
     # What each request cost in dollars, with a compaction before it and a question after it, or
     # None for a model with no price here.
     paid: np.ndarray | None
+    # Every compaction the arm makes: Claude Code's and, as the session ran, sparkjoy's, with those
+    # after the session's last request, and the ones every arm keeps, such as a typed /compact.
+    compactions: int
 
 
 def as_run(s, p, opened=None, model=None, windows=(AUTO, DEFAULT)):
@@ -1559,21 +1565,23 @@ def as_run(s, p, opened=None, model=None, windows=(AUTO, DEFAULT)):
     checks = sum(check(v, c) for v in s.verdicts if v.tokens)
     logged, last = as_logged(s)
     # The log holds every compaction Claude Code made, so the replay as it ran makes none of its own.
-    cost, trace, paid, _ = replay(logged, p, c, last, s.ttl, auto=np.inf)
+    cost, trace, paid, *_ = replay(logged, p, c, last, s.ttl, auto=np.inf)
     # Each question counts at the request it was asked after.
     for v in s.verdicts:
         if v.tokens:
             paid[max(int(np.searchsorted(s.t, v.t)) - 1, 0)] += check(v, c)
     # Claude Code's compactions, each of the context the request before it carried.
     compacted = np.where(np.isin(s.made, ("auto", "idle")), np.append(0, trace[:-1]), 0)
-    ran = Run(usd(cost + checks), trace, compacted, usd(paid))
+    ran = Run(usd(cost + checks), trace, compacted, usd(paid), len(s.compactions))
+    kept = sum(by not in DECIDED for _, by, _ in s.compactions)
     without = []
     for window in windows:
         threshold, every = claude_code(window)
-        cost, trace, paid, compacted = replay(
+        cost, trace, paid, compacted, closing = replay(
             s, p, c, threshold, s.ttl, every=every, idle=idle
         )
-        without.append(Run(usd(cost), trace, compacted, usd(paid)))
+        made = int((compacted > 0).sum()) + (closing > 0) + kept
+        without.append(Run(usd(cost), trace, compacted, usd(paid), made))
     return usd(checks), ran, without
 
 
@@ -1598,7 +1606,7 @@ def moments(S, p, c, ttl, betas, policies=MOMENTS):
         effectiveness = np.zeros(len(betas))
         for s in S:
             threshold = np.where(s.end, min(turn, anywhere), anywhere)
-            spent, trace, _, at = replay(
+            spent, trace, _, at, _ = replay(
                 s, p, c, threshold, ttl, every=True, idle=IDLE_FLOOR
             )
             cost, mid = cost + spent, mid + mid_turn(s, at > 0).sum()
@@ -1665,7 +1673,7 @@ def mixed(
     out = Mixed(*np.zeros((4, len(mix))), compactions=0)
     for i, s in enumerate(S):
         if not judged:
-            _, trace, paid, made = replay(
+            _, trace, paid, made, _ = replay(
                 s, p, c, threshold, ttl, every, idle, asks=asks
             )
         for draw in draws:
@@ -1673,7 +1681,7 @@ def mixed(
             if judged:
                 at = np.asarray(threshold, float)
                 idles = idle if np.ndim(idle) == 0 else np.asarray(idle, float)[said]
-                _, trace, paid, made = replay(
+                _, trace, paid, made, _ = replay(
                     s, p, c, at[said], ttl, every, idles, asks=asks
                 )
             out.cost += np.bincount(kind, paid, len(mix))
