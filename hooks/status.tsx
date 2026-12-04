@@ -43,20 +43,15 @@ export function statusText(status: Status, isWhole = false) {
 // then the latest verdict and when sparkjoy asks next. A user whose sessions
 // run on a smaller window would otherwise see the mod on and never see it act.
 function sessionLines(status: Status) {
-  const { tokens, window, compactsAt, threshold, autoWindow, last } = status
+  const { tokens, window, compactsAt, last } = status
   if (window < WINDOW)
     return [
       `This session's context window is ${size(window)}, and sparkjoy acts only in sessions with a 1M window, so it asks nothing here.`,
     ]
-  const held =
-    compactsAt === threshold
-      ? ''
-      : ` sparkjoy holds off the compaction at ${thousands(threshold!)}, the end of Claude Code's ${thousands(autoWindow)} auto-compact window.`
   const end =
     compactsAt === undefined
       ? ", and Claude Code's automatic compaction is off for it."
-      : ` and compacts at ${thousands(compactsAt)}, the end of ${autoCompactWindow(status) ?? 'its context window'}.${held}`
-  const note = windowNote(status)
+      : ` and compacts at ${thousands(compactsAt)}, the end of ${autoCompactWindow(status) ?? 'its context window'}.`
   const { idle, turn, isLive, isTurnFirst } = when(status)
   const next = [
     ...(idle === undefined ? [] : [`its idle question ${idle}`]),
@@ -64,7 +59,6 @@ function sessionLines(status: Status) {
   ]
   return [
     `This session holds about ${thousands(tokens)} tokens${end}`,
-    ...(note === undefined ? [] : [note]),
     last === undefined
       ? 'sparkjoy has asked nothing in this session yet.'
       : `sparkjoy's latest verdict, ${ago(last.agoMs)}: "${last.kind}${at(last)}: ${last.reason}"${last.cost === undefined ? '' : `. The cost model puts that compaction at ${dollars(last.cost)}, counting the cache write of the context after it.`}`,
@@ -74,12 +68,12 @@ function sessionLines(status: Status) {
   ]
 }
 
-// Claude Code's auto-compact window, where the session compacts at its end: at
-// Claude Code's threshold, under a window smaller than the model's. Otherwise
-// it compacts at the end of its context window, as where sparkjoy holds the
-// smaller window's compaction off.
-function autoCompactWindow({ window, compactsAt, threshold, autoWindow }: Status) {
-  if (compactsAt !== undefined && compactsAt === threshold && autoWindow < window)
+// Claude Code's auto-compact window, where the session compacts at its end and
+// it is smaller than the model's window, as where the user set a smaller one,
+// or sparkjoy, off or classifying, leaves the one an account or experiment
+// set. Otherwise the session compacts at the end of its context window.
+function autoCompactWindow({ window, compactsAt, autoWindow }: Status) {
+  if (compactsAt !== undefined && autoWindow < window)
     return `Claude Code's ${thousands(autoWindow)} auto-compact window`
 }
 
@@ -135,22 +129,6 @@ function fittedLine(status: Status) {
     .join('; ')
   const when = status.fitAgoMs === undefined ? '' : ` ${ago(status.fitAgoMs)}`
   return `Its cost model takes figures /sparkjoy report fitted to your sessions${when}: ${said}.`
-}
-
-// What the text and the row add where sparkjoy holds Claude Code's
-// compactions off below a limit past Claude Code's threshold, as in a session
-// whose smaller auto-compact window an account or experiment set. Where it
-// does, Claude Code's context percentage still counts against that window, as
-// the report also says (model/report.py, `summary`). Until one of Claude
-// Code's compactions has reached sparkjoy (HEARS in hooks/register.ts), it
-// can't tell whether it may hold them off. `/autocompact 1M` settles both.
-function windowNote({ window, compactsAt, threshold, autoWindow, holdsBelow }: Status) {
-  if (holdsBelow === undefined) return
-  const limit = thousands(holdsBelow)
-  if (compactsAt === threshold)
-    return `sparkjoy can hold off Claude Code's compactions only where they reach it, and none has yet. On Team and Enterprise plans, and on some machines with managed settings, none ever does; there, /autocompact 1M lets sparkjoy decide up to ${limit}.`
-  const small = thousands(autoWindow)
-  return `Claude Code's context percentage counts against its ${small} auto-compact window, though sparkjoy lets this session grow to ${limit}. From ${small} on, a status line reads 100%, and /context reads past 100% and suggests /compact. /autocompact 1M makes both count against the full ${size(window)} for this model. Subagents on it, which sparkjoy leaves to Claude Code, then compact at ${limit} instead of ${thousands(threshold!)}.`
 }
 
 // When sparkjoy asks each of its questions, as the text's last line about the
@@ -242,8 +220,7 @@ export function drawStatus(
 ) {
   const { Box, Text } = $.ui.resolve(e)
   const { settings, idleFrom, asksFrom, tokens, window } = status
-  const { compactsAt, threshold, last, fitAgoMs } = status
-  const note = windowNote(status)
+  const { compactsAt, last, fitAgoMs } = status
   const { idle, turn } = when(status)
   const fits = fittedItems(status)
   const look = LOOKS[settings.mode]
@@ -333,7 +310,6 @@ export function drawStatus(
       swatch(
         'end',
         `compaction at ${thousands(compactsAt)}, the end of ${autoCompactWindow(status) ?? 'the context window'}`,
-        compactsAt === threshold ? '' : `, not Claude Code's ${thousands(threshold!)}`,
       )
     )
   // While off, the questions are what sparkjoy would ask when on, and the
@@ -369,7 +345,6 @@ export function drawStatus(
           </Text>,
         )}
         {row('', legend)}
-        {note !== undefined && row('note', <Text>{note}</Text>)}
       </Box>
       <Box marginTop={1} flexDirection="column">
         {row(

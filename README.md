@@ -24,13 +24,13 @@ ran it cost 8% more _per request_.
 
 The ways a Claude Code session gets compacted, with and without sparkjoy:
 
-|                     | When it compacts                                                 |
-| ------------------- | ---------------------------------------------------------------- |
-| `/compact`          | when you run it                                                  |
-| Claude Code         | at ~370k tokens (~965k with `/autocompact 1M`), usually mid-turn |
-| Claude Code (idle)  | from 200k, just before the 1-hour cache expires[^idle]           |
-| **sparkjoy**        | at a turn end from ~320k, if the model says to                   |
-| **sparkjoy** (idle) | from ~175k, just before the cache expires, if the model says to  |
+|                     | When it compacts                                                                                |
+| ------------------- | ----------------------------------------------------------------------------------------------- |
+| `/compact`          | when you run it                                                                                 |
+| Claude Code         | at ~370k tokens, or at the end of the context window (~967k) with sparkjoy on, usually mid-turn |
+| Claude Code (idle)  | from 200k, just before the 1-hour cache expires[^idle]                                          |
+| **sparkjoy**        | at a turn end from ~320k, if the model says to                                                  |
+| **sparkjoy** (idle) | from ~175k, just before the cache expires, if the model says to                                 |
 
 Context size over a session with sparkjoy, compared
 with what the same requests would have carried under Claude Code's 400K default
@@ -69,13 +69,11 @@ To preview sparkjoy's verdicts without compacting anything, run
 `/sparkjoy classify`. Turn sparkjoy compaction back on anytime with
 `/sparkjoy on`.
 
-sparkjoy decides when to compact, up to the full window. If you set a window
-with `/autocompact`, Claude Code still compacts when the context reaches it.
-`/sparkjoy off` hands compaction back to Claude Code. Subagents keep Claude
-Code's compaction ([FAQ](#faq)).
-
-On Team and Enterprise plans, Claude Code doesn't let plugins stop its
-compactions, so run `/autocompact 1M` too ([Limits](#limits)).
+sparkjoy decides when to compact, up to the full window: while it is on, the
+session compacts at the end of its context window (~967k) rather than at
+Claude Code's ~370k. If you set a window with `/autocompact`, the session
+compacts when the context reaches it. `/sparkjoy off` hands compaction back to
+Claude Code. Subagents keep Claude Code's compaction ([FAQ](#faq)).
 
 <details>
 <summary>Pi and Pi Durable</summary>
@@ -476,29 +474,24 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   compacting can be worthwhile earlier. Run `/sparkjoy report` to fit the
   figures to your own usage, or set a positive `compact_bias` in [Settings](#settings).
 - sparkjoy holds off Claude Code's idle compaction[^idle] in a session it checks
-  when idle itself, so the model decides before the cache lapses. On accounts
-  where Claude Code compacts a 1M session from 367k, sparkjoy also holds off its
-  compactions within a turn until 967k, the end of the full 1M window, so the
-  model decides at turn ends. At 967k the session still compacts, mid-turn if a
-  turn fills the window. A window you set with `/autocompact` stands, and
-  subagents compact as they would without sparkjoy.
-- Claude Code doesn't tell plugins why it compacts, so on those accounts, below
-  967k, sparkjoy also holds off the rare compaction Claude Code needs within a
-  turn, such as the one auto mode asks for when the transcript outgrows its
-  safety check. If tool calls are refused for that check, or Claude Code says
-  the context limit is reached, run `/compact`.
-- On those accounts, Claude Code's context percentage, in `/context` and a
-  status line, still counts against its 400K window: a status line reads 100%
-  from 400k while the session runs on to 967k. `/autocompact 1M` makes it count
-  against 1M for the model you run it on, and subagents on that model then
-  compact at 967k too. `/sparkjoy` and `/sparkjoy report` say so where it
-  applies.
+  when idle itself, so the model decides before the cache lapses.
+- Where an account or experiment sets Claude Code's auto-compact window to 400K,
+  as Claude Code 2.1.334 does for 1M models, sparkjoy sets it back to the
+  model's full window while it is on, so the session compacts at the end of its
+  context window, 967k, mid-turn if a turn fills the window. sparkjoy sets the
+  window in the environment of Claude Code's process
+  (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`) and writes no settings file. As with
+  `/autocompact 1M`, subagents on the model then compact at 967k too, and the
+  context percentage in `/context` and a status line counts against the full
+  window. Commands the session runs inherit the variable. A Claude Code session
+  started from one, such as a `claude -p` script, decides its own window where
+  sparkjoy runs in it, so it keeps Claude Code's window unless sparkjoy is on
+  there with a person at the prompt; one without sparkjoy keeps the full
+  window. A window you set with `/autocompact` or `/config` (outside a turn),
+  in a settings file, or in `CLAUDE_CODE_AUTO_COMPACT_WINDOW` stands.
 - On organization accounts (Team, Enterprise) and some machines with managed
-  settings, Claude Code doesn't let plugins hold off its compaction. Where Claude
-  Code sets the 400K auto-compact window, sessions still compact at its end,
-  about 367k, unless you raise the window with `/autocompact`. The first time
-  sparkjoy notices such a compaction, it says so in one line. `/sparkjoy report`
-  counts these compactions, and stops once you set the window.
+  settings, Claude Code doesn't let plugins hold off its compaction, so its idle
+  compaction runs even in a session sparkjoy checked when idle.
 - If you set a window with `/autocompact`, keep its end above where sparkjoy
   starts asking at a turn end (about 320k). The session compacts mid-turn
   whenever the context reaches the end of that window, so a window that ends
@@ -592,7 +585,8 @@ To keep sparkjoy from compacting in similar situations, add guidance to its
 <summary>Does sparkjoy work in subagents?</summary>
 
 No. sparkjoy owns compaction only in the main conversation; subagents keep
-Claude Code's compaction (at about 370k by default).
+Claude Code's compaction, at the end of their context window (967k on a 1M
+model while sparkjoy is on).
 
 Claude Code tells plugins when a subagent's turn ends. But the three plugin
 calls sparkjoy is built on reach only the main conversation, so it has no way to
