@@ -952,8 +952,8 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
 
 def loaded(tmp_path, expr):
     """The value of `expr` over `S`, the sessions `transcript` wrote under `tmp_path` as fit.load
-    reads them from 1 to 3 November, in order of their ids, with model/fit.py and model/report.py
-    imported."""
+    reads them from 1 to 3 November (UNTIL, the end, in seconds since the epoch), in order of their
+    ids, with model/fit.py and model/report.py imported and sparkjoy's data folder in `tmp_path`."""
     code = f"""
 import json, sys
 from datetime import datetime
@@ -965,6 +965,7 @@ S = fit.load(
     datetime.fromisoformat("2026-11-03T00:00+00:00"),
 )
 S = sorted(S, key=lambda s: s.path.stem)
+UNTIL = datetime.fromisoformat("2026-11-03T00:00+00:00").timestamp()
 print(json.dumps(fit.jsonable({expr})))
 """
     run = subprocess.run(
@@ -972,15 +973,16 @@ print(json.dumps(fit.jsonable({expr})))
         cwd=ROOT,
         capture_output=True,
         text=True,
-        env=isolated(tmp_path),
+        env=isolated(tmp_path, SPARKJOY_DATA=str(tmp_path / "plugin-data")),
         check=True,
     )
     return json.loads(run.stdout)
 
 
-def next_day(entry):
-    """`entry` a day later, past the window `loaded` reads."""
-    return {**entry, "timestamp": entry["timestamp"].replace(DAY, "2026-11-03T")}
+def dated(entry, day):
+    """`entry` on `day` rather than DAY: "2026-11-03" is past the window `loaded` reads, and
+    "2026-10-31" before it."""
+    return {**entry, "timestamp": entry["timestamp"].replace(DAY, day + "T")}
 
 
 def five_minutes(entry):
@@ -1023,7 +1025,7 @@ def test_idle_returns_count_the_turn_ends_where_sparkjoy_sets_its_idle_timer(tmp
             prompt("22:59:00Z", "last"),
             request("23:00:00Z", 180_000, 1_000),
             prompt("23:54:00Z", "back"),
-            next_day(request("00:05:10Z", 185_000, 1_000)),
+            dated(request("00:05:10Z", 185_000, 1_000), "2026-11-03"),
         ],
     )
     assert loaded(tmp_path, "fit.idle_returns(S, 3600, 150_000)") == {
@@ -1064,8 +1066,8 @@ def test_idle_returns_start_a_turn_at_its_prompt_and_end_the_idle_at_the_next_re
             request("23:00:10Z", 0, 10_000),
             prompt("23:49:00Z", "go on"),
             request("23:50:00Z", 10_000, 170_000),
-            next_day(request("00:00:10Z", 180_000, 1_000)),
-            next_day(prompt("12:00:00Z", "back")),
+            dated(request("00:00:10Z", 180_000, 1_000), "2026-11-03"),
+            dated(prompt("12:00:00Z", "back"), "2026-11-03"),
         ],
         session="notified",
     )
@@ -1077,11 +1079,90 @@ def test_idle_returns_start_a_turn_at_its_prompt_and_end_the_idle_at_the_next_re
     }
 
 
+def test_idle_returns_leave_out_questions_sparkjoy_could_not_ask(tmp_path):
+    """Of four sessions whose users all returned hours after a turn end from the idle start, only
+    the one whose last reply in the window ran past the window's end counts: the rest of that reply
+    is no return. sparkjoy logged the end of the first session a minute after each of its turn ends,
+    which stopped its timer, though the user returned to the first and never to the second. The second's turn began before the window, which leaves its cache writes
+    unknown. In the third, the body of a skill the turn loaded, logged as a user line, is part of
+    the turn, which wrote at both lifetimes."""
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "start"),
+            request("10:00:10Z", 0, 10_000),
+            prompt("10:01:00Z", "go on"),
+            request("10:01:10Z", 10_000, 161_000),
+            prompt("13:00:00Z", "back"),
+            request("13:00:10Z", 171_000, 1_000),
+        ],
+        session="a-exited",
+    )
+    log(
+        tmp_path,
+        [
+            logged("10:02:10", event="session.end", reason="stop"),
+            logged("13:01:10", event="session.end", reason="stop"),
+        ],
+        "a-exited",
+    )
+    tool_use = request("23:59:50Z", 0, 150_000)
+    tool_use["message"]["stop_reason"] = "tool_use"
+    transcript(
+        tmp_path,
+        [
+            dated(prompt("23:59:00Z", "start"), "2026-10-31"),
+            dated(tool_use, "2026-10-31"),
+            dated(five_minutes(request("00:00:10Z", 150_000, 16_000)), "2026-11-01"),
+            dated(prompt("03:00:00Z", "back"), "2026-11-01"),
+            dated(request("03:00:10Z", 10_000, 1_000), "2026-11-01"),
+        ],
+        session="b-before",
+    )
+    skill = request("10:00:10Z", 0, 150_000)
+    skill["message"]["stop_reason"] = "tool_use"
+    body = prompt("10:00:20Z", "Base directory for this skill: ...")
+    body["turnCompanion"] = True
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "start"),
+            skill,
+            body,
+            five_minutes(request("10:00:30Z", 150_000, 16_000)),
+            prompt("13:00:00Z", "back"),
+            request("13:00:10Z", 10_000, 1_000),
+        ],
+        session="c-skill",
+    )
+    last = request("23:59:59Z", 10_000, 170_000)
+    transcript(
+        tmp_path,
+        [
+            prompt("23:00:00Z", "start"),
+            request("23:00:10Z", 0, 10_000),
+            prompt("23:59:00Z", "go on"),
+            last,
+            dated({**last, "timestamp": DAY + "00:00:01Z"}, "2026-11-03"),
+            dated(prompt("02:00:00Z", "back"), "2026-11-03"),
+            dated(request("02:00:10Z", 180_000, 1_000), "2026-11-03"),
+        ],
+        session="d-straddled",
+    )
+    assert loaded(tmp_path, "fit.idle_returns(S, 3600, 150_000)") == {
+        "turn_ends": 1,
+        "within": 0.0,
+        "after": 1.0,
+        "never": 0.0,
+    }
+
+
 def test_the_report_finds_an_idle_question_at_its_own_turns_wait(tmp_path):
-    """sparkjoy would have asked in both sessions, which never reach where it asks at turn ends.
-    In the first, which caches for an hour, a turn that wrote at five minutes sat idle ten minutes,
-    past that lifetime's wait. In the second, the user came back to its last turn in the window two
-    hours later."""
+    """sparkjoy would have asked in the first two sessions, none of which reach where it asks at turn
+    ends. In the first, which caches for an hour, a turn that wrote at five minutes sat idle ten
+    minutes, past that lifetime's wait. In the second, the user came back to its last turn in the
+    window two hours later. In the third, the user came back as late, but to a turn ten minutes
+    before the window's end, so the question would have come after it."""
     transcript(
         tmp_path,
         [
@@ -1101,9 +1182,25 @@ def test_the_report_finds_an_idle_question_at_its_own_turns_wait(tmp_path):
             request("22:00:10Z", 0, 10_000),
             prompt("23:00:00Z", "go on"),
             request("23:00:10Z", 10_000, 170_000),
-            next_day(prompt("01:00:00Z", "back")),
-            next_day(request("01:00:10Z", 180_000, 1_000)),
+            dated(prompt("01:00:00Z", "back"), "2026-11-03"),
+            dated(request("01:00:10Z", 180_000, 1_000), "2026-11-03"),
         ],
         session="b",
     )
-    assert loaded(tmp_path, "[report.reached(s) for s in S]") == [True, True]
+    transcript(
+        tmp_path,
+        [
+            prompt("22:00:00Z", "start"),
+            request("22:00:10Z", 0, 10_000),
+            prompt("23:49:00Z", "go on"),
+            request("23:50:00Z", 10_000, 170_000),
+            dated(prompt("01:50:00Z", "back"), "2026-11-03"),
+            dated(request("01:50:10Z", 180_000, 1_000), "2026-11-03"),
+        ],
+        session="c",
+    )
+    assert loaded(tmp_path, "[report.reached(s, UNTIL) for s in S]") == [
+        True,
+        True,
+        False,
+    ]

@@ -196,9 +196,9 @@ class Session:
     grew: np.ndarray  # tokens the context gained since the request before
     recent: np.ndarray  # among the SPAN requests after a compaction
     gap: np.ndarray  # seconds since the request before
-    idle: (
-        np.ndarray
-    )  # seconds from the reply before to what started this request's turn, or 0
+    # Seconds sparkjoy's idle timer could run after the turn end before this request: from that
+    # reply to what started this request's turn, or to the session's end (`exited`) if sooner; or 0.
+    idle: np.ndarray
     rewrote: np.ndarray  # the log shows the whole context written again
     end: np.ndarray  # the request ended a turn (stop_reason end_turn)
     begins: np.ndarray  # the first request after a prompt or a turn end
@@ -218,6 +218,9 @@ class Session:
     # When the session's next turn started after the window's last request, in the window or after
     # it: the first prompt or request after that request's reply; None where neither came.
     returned: float | None
+    # When sparkjoy logged the session's end (session.end) after that request, which stops its idle
+    # timer; None where it logged none.
+    exited: float | None
 
 
 @dataclass
@@ -479,6 +482,8 @@ def transcript(path, since=None, until=None):
             e = json.loads(raw)
         except json.JSONDecodeError:
             continue
+        # A skill's body is a user line Claude Code logs within the turn that loaded it.
+        prompt = prompt and not e.get("turnCompanion")
         # A session's name and first prompt carry no time, or come before the window.
         if title:
             titles[e["type"]] = e.get(TITLES[e["type"]])
@@ -488,7 +493,7 @@ def transcript(path, since=None, until=None):
         if e.get("isSidechain"):
             continue
         if e.get("timestamp", "") >= hi:
-            if resumed is None and is_request(e):
+            if resumed is None and is_request(e) and e["message"]["id"] not in reqs:
                 resumed = epoch(e["timestamp"])
             if prompted is None and prompt and e.get("type") == "user":
                 prompted = epoch(e["timestamp"])
@@ -605,7 +610,10 @@ def transcript(path, since=None, until=None):
     name = (
         next((titles[k] for k in TITLES if titles.get(k)), None) or first or "untitled"
     )
-    records = logged(path, lo, hi)
+    records = logged(path, lo)
+    # sparkjoy's idle timer stops where it logs the session's end.
+    exits = [epoch(r["t"]) for r in records if r["event"] == "session.end"]
+    records = [r for r in records if r["t"] < hi]
     if records:
         # A verdict's record stands for its line, timed within a second of it. A line whose record
         # was never written, as when the process exited with the write still queued, still counts.
@@ -636,6 +644,7 @@ def transcript(path, since=None, until=None):
         summaries=summaries,
         resumed=resumed,
         prompted=prompted,
+        exits=exits,
     )
 
 
@@ -736,22 +745,27 @@ def origin(start, end, trigger, marks, made=()):
     return "other"
 
 
-def session(reqs, comps, prompts, failed, prompted=None, **meta):
+def session(reqs, comps, prompts, failed, prompted=None, exits=(), **meta):
     n = len(reqs)
     t = np.array([q[0] for q in reqs])
     k = np.searchsorted(prompts, reqs[-1][4], side="right")
     later = [x for x in (prompted, meta.get("resumed")) if x is not None]
     returned = prompts[k] if k < len(prompts) else min(later, default=None)
+
+    def exit_after(done):
+        k = np.searchsorted(exits, done)
+        return exits[k] if k < len(exits) else None
+
     # After a turn ends, the session sits idle until the next message arrives (the user's,
-    # or a notification's), and sparkjoy's timer runs from the reply to that message.
+    # or a notification's), and sparkjoy's timer runs from the reply to that message, or until
+    # the session ends.
     idle = np.zeros(n)
     for j in range(1, n):
         if reqs[j - 1][2]:
             done = reqs[j - 1][4]
             k = np.searchsorted(prompts, done, side="right")
-            idle[j] = (
-                prompts[k] if k < len(prompts) and prompts[k] <= t[j] else t[j]
-            ) - done
+            stop = prompts[k] if k < len(prompts) and prompts[k] <= t[j] else t[j]
+            idle[j] = min(stop, exit_after(done) or stop) - done
     inp, read, write, write5, out, write1h = (
         np.array([q[1][k] for q in reqs]) for k in range(6)
     )
@@ -765,9 +779,8 @@ def session(reqs, comps, prompts, failed, prompted=None, **meta):
             kind[j] = POLICY if by in DECIDED else USER
             made[j] = by
     end = np.array([q[2] for q in reqs])
-    # A turn starts at the first request after a prompt, or after the turn before it ended. The
-    # window's first request starts one.
-    begins = np.diff(np.searchsorted(prompts, t, side="right"), prepend=-1) > 0
+    # A turn starts at the first request after a prompt, or after the turn before it ended.
+    begins = np.diff(np.searchsorted(prompts, t, side="right"), prepend=0) > 0
     begins[1:] |= end[:-1]
     grew = np.maximum(np.diff(size, prepend=0), 0)
     grew[kind != NORMAL] = 0
@@ -803,6 +816,7 @@ def session(reqs, comps, prompts, failed, prompted=None, **meta):
         failed=[[failed[i] for i in q[5] if i in failed] for q in reqs],
         compactions=[(ct, by, before) for ct, _, by, before in comps],
         returned=returned,
+        exited=exit_after(reqs[-1][4]),
     )
 
 
@@ -1306,11 +1320,15 @@ def idle_turn_ends(s, floor):
     """The turn ends after which sparkjoy sets its idle question's timer from `floor`, as
     hooks/register.ts decides, each with the cache lifetime its wait is for: where the turn's last
     request read `floor` or more, and the turn's requests (from `Session.begins`) wrote to the cache
-    at one lifetime, an hour or five minutes, and not both."""
+    at one lifetime, an hour or five minutes, and not both. A turn that began before the window
+    is left out, since its writes before the window are unknown."""
     begun = np.flatnonzero(s.begins)
     ends = []
     for j in np.flatnonzero(s.end):
-        i = begun[np.searchsorted(begun, j, side="right") - 1]
+        k = np.searchsorted(begun, j, side="right") - 1
+        if k < 0:
+            continue
+        i = begun[k]
         hour, five = s.write1h[i : j + 1].any(), s.write5[i : j + 1].any()
         if s.size[j] >= floor and hour != five:
             ends.append((j, 3600 if hour else 300))
@@ -1318,12 +1336,13 @@ def idle_turn_ends(s, floor):
 
 
 def idle_after(s, j):
-    """How long the session sat idle after the turn end at request `j`: until the next turn started
-    (`Session.idle`), or after the window's last request until `Session.returned`, or until now
-    where it hasn't."""
+    """How long sparkjoy's idle timer could run after the turn end at request `j`: `Session.idle`,
+    or after the window's last request, until the next turn started (`Session.returned`), the
+    session ended (`Session.exited`) or now, whichever came first."""
     if j < len(s.size) - 1:
         return s.idle[j + 1]
-    return (time.time() if s.returned is None else s.returned) - s.done[j]
+    stop = time.time() if s.returned is None else s.returned
+    return min(stop, s.exited or stop) - s.done[j]
 
 
 def idle_returns(S, ttl, floor):
@@ -1340,6 +1359,9 @@ def idle_returns(S, ttl, floor):
     now = time.time()
     for s in S:
         for j, _ in idle_turn_ends(s, floor):
+            # The question comes IDLE[ttl] after the turn end, and the cache it renews lives `ttl`.
+            if idle_after(s, j) <= IDLE[ttl]:
+                continue
             if j < len(s.size) - 1:
                 back = s.t[j + 1] - s.done[j]
             elif s.returned is None:
@@ -1349,12 +1371,10 @@ def idle_returns(S, ttl, floor):
                 continue  # the user has typed, and no request has come yet
             else:
                 back = s.resumed - s.done[j]
-            # The question comes IDLE[ttl] after the turn end, and the cache it renews lives `ttl`.
-            if idle_after(s, j) > IDLE[ttl]:
-                if back <= IDLE[ttl] + ttl:
-                    within += 1
-                else:
-                    after += 1
+            if back <= IDLE[ttl] + ttl:
+                within += 1
+            else:
+                after += 1
     n = within + after + never
     share = lambda k: k / n if n else np.nan
     return {
