@@ -169,12 +169,12 @@ const FIGURES = 'figures.json'
 //   model/fit.py tells from another by the time between them. Its end carries
 //   `error` where the engine refused it, or `skip` where a hook held it off.
 // - `session.compact`: each compaction that reaches the mod's hook, Claude
-//   Code's own, a subagent's, a typed `/compact` or a plugin's, whether it came
-//   between turns (`between_turns`), as Claude Code's idle compaction does,
-//   whether the mod held it off (`held`), and what it came to, or the error it
-//   failed with. Claude Code asks again before each request, so of the holds
-//   of each trigger within a turn only the first has a record of its own, and
-//   the turn's record counts them all.
+//   Code's automatic one, a subagent's, a typed `/compact` or a plugin's,
+//   whether it came between turns (`between_turns`), as Claude Code's idle
+//   compaction does, whether the mod held it off (`held`), and what it came to,
+//   or the error it failed with. Claude Code asks again before each request, so
+//   of the holds of each trigger within a turn only the first has a record of
+//   its own, and the turn's record counts them all.
 // - `session.end`: each end, with its reason.
 //
 // `$.fs` writes only whole files, so each record reads its file and writes it
@@ -767,7 +767,7 @@ async function tellUnheard(
   await $.store.set(TOLD, true)
   const [at, below] = [thousands(threshold), thousands(holdsBelow)]
   $.ui.log(
-    `This conversation compacted at ${at}, the end of its ${thousands(autoWindow)} context window, where sparkjoy would have held the compaction off. On Team and Enterprise plans, and on some machines with managed settings, Claude Code doesn't let sparkjoy hold its compactions off. /autocompact 1M moves the end of the window to ${below} for this model, so sparkjoy decides at turn ends before then, and subagents on it then compact at ${below} instead of ${at}. This line shows once; /sparkjoy repeats the advice.`,
+    `This conversation compacted at ${at}, the end of Claude Code's ${thousands(autoWindow)} auto-compact window, where sparkjoy would have held the compaction off. On Team and Enterprise plans, and on some machines with managed settings, Claude Code doesn't let sparkjoy hold its compactions off. /autocompact 1M moves the end of that window to ${below} for this model, so sparkjoy decides at turn ends before then, and subagents on it then compact at ${below} instead of ${at}. This line shows once; /sparkjoy repeats the advice.`,
   )
 }
 
@@ -846,18 +846,17 @@ function hash(text: string) {
 // Where Claude Code's automatic compaction stands for the main conversation, by
 // the breakdown `$.session.usage` estimates without a request. `threshold` is
 // where it compacts, at the end of the auto-compact window, absent where
-// automatic compaction is off: then nothing compacts the session at the end of
-// its context window, and a context that fills the window stops the session.
-// `limit` is where the mod lets it compact while on: the end of the model's
-// whole context window, the threshold's margin below the window's size, where
-// an account or experiment set a smaller window (IMPOSED), and the threshold
-// otherwise. 2.1.334's 400k window puts the threshold of a 1M model at 367k and
-// its limit at 967k. `autoWindow` is the auto-compact window Claude Code
-// applies, whoever set it: the account, an experiment, the user or the model.
-// Claude Code's context percentage, in /context and a status line, counts
-// against it. `tokens` is Claude Code's estimate of the context with what the
-// next request adds, which `context.tokens`, what the last request read, leaves
-// out.
+// automatic compaction is off, in which case a context that fills the window
+// stops the session. `limit` is where the mod lets it compact while on. Where
+// an account or experiment set a smaller window (IMPOSED), that is the end of
+// the model's context window, the threshold's margin below the window's size;
+// otherwise it is the threshold. 2.1.334's 400k window puts the threshold of a
+// 1M model at 367k and its limit at 967k. `autoWindow` is the auto-compact
+// window Claude Code applies, whoever set it: the account, an experiment, the
+// user or the model. Claude Code's context percentage, in /context and a status
+// line, counts against it. `tokens` is Claude Code's estimate of the context
+// with what the next request adds, which `context.tokens`, what the last
+// request read, leaves out.
 async function autoCompaction($: EngineInterface) {
   const { context } = await $.session.usage({ breakdown: 'summary' })
   const {
