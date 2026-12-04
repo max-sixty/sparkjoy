@@ -143,15 +143,14 @@ FIRST, USER, POLICY, NORMAL = range(4)
 
 @dataclass
 class TurnEnd:
-    """What sparkjoy logged of a question at a turn end that asked for the share of the context the
-    work ahead needs: the figures and bias its threshold took, that threshold, and Claude's answer."""
+    """What sparkjoy logged of a question at a turn end that asked for β: the figures and bias its
+    threshold took, that threshold, and Claude's answer."""
 
     figures: dict  # by the names of their constants in hooks/decision.ts
     bias: float
     window: int  # the context window the threshold took
-    threshold: int  # the share threshold the question stated, in percent
-    share: float  # relevant_share, in percent
-    mistake: bool  # mistake_likely
+    threshold: float  # the β below which the question said to compact, to two decimals
+    beta: float  # the β Claude gave
     compact: bool
 
 
@@ -171,7 +170,7 @@ class Verdict:
         None  # tokens of its question's input read from the cache, and in all, when it missed
     )
     turn_end: TurnEnd | None = (
-        None  # from sparkjoy's log, where its question asked for the share
+        None  # from sparkjoy's log, where its question asked for β
     )
     beta: float | None = None  # the β its answer gave, where it gave one
 
@@ -665,19 +664,17 @@ def logged_verdict(r):
             r["figures"],
             r["compact_bias"],
             r["window"],
-            r["share_threshold"],
-            a["relevant_share"],
-            a["mistake_likely"],
+            r["beta_threshold"],
+            beta,
             a["compact"],
         )
         # The hook acts on an answer with no more than `compact` and `reason`, so an answer can
-        # carry a share without the rest, or an idle question's answer one it wasn't asked for.
-        if isinstance(r.get("share_threshold"), int)
+        # carry a β without the rest, or an idle question's answer one it wasn't asked for.
+        if type(r.get("beta_threshold")) in (int, float)
         and isinstance(r.get("window"), int)
         and type(r.get("compact_bias")) in (int, float)
-        and type(a.get("relevant_share")) in (int, float)
-        and 0 <= a["relevant_share"] <= 100
-        and isinstance(a.get("mistake_likely"), bool)
+        and type(beta) in (int, float)
+        and isinstance(a.get("compact"), bool)
         else None,
         beta=beta if type(beta) in (int, float) else None,
     )
@@ -823,9 +820,9 @@ class Params:
 
 def priced(figures):
     """The parameters and prices that the figures sparkjoy's question uses stand for, by the names
-    of their constants in hooks/decision.ts, which `report.figures` gives them: what `is_cheapest`
-    reads to work out the question's threshold. The rest are left at no effect, and the prices are
-    in cached reads alone, so no dollar figure comes from them."""
+    of their constants in hooks/decision.ts, which `report.figures` gives them: what
+    `beta_is_cheapest` reads to work out the question's threshold. The rest are left at no effect,
+    and the prices are in cached reads alone, so no dollar figure comes from them."""
     f = figures
     p = Params(
         K=f["K"],
@@ -1082,34 +1079,6 @@ def closed_form(p, c):
     return p.K + np.sqrt(2 * p.g * (F0 + p.K) / h)
 
 
-# What a later compaction reads back of the context, as `readBack` in hooks/decision.ts says: the
-# share the work ahead needs at the turn end, drifting to MEAN_SHARE over FADE tokens of new context.
-# tests/test_decision.py checks these agree with that file's.
-MEAN_SHARE = 0.2558
-FADE = 200_000
-
-
-def is_cheapest(p, c, x, share, bias=0, window=WINDOW):
-    """Whether compacting at a turn end with `x` tokens of context, where the work ahead needs `share`
-    of it, costs no more per unit of work than the cheapest later compaction up to `window`, every
-    100 tokens: `cycle` at β = BASE with K + r for K, which makes the cache write of r, what the
-    compaction reads back, and each compaction's g F(X) counted at `biased(bias)`. The share
-    threshold `breakEven` in hooks/decision.ts restates this rule, which tests/test_decision.py
-    checks."""
-    X = np.arange(x + 100, window + 1, 100.0)
-    later = MEAN_SHARE + (share - MEAN_SHARE) * np.exp(-(X - x) / FADE)
-
-    def J(X, r):
-        q = replace(p, K=p.K + r)
-        cost, effectiveness = cycle(q, c, X, BASE)
-        cost = cost - (1 - biased(bias)) * q.g * (X + terms(q, c)[2])
-        with np.errstate(divide="ignore", invalid="ignore"):
-            return np.where(X > q.K, cost / effectiveness, np.inf)
-
-    # With no later compaction short of the window, compacting now is cheapest, as in `breakEven`.
-    return bool(X.size == 0 or J(x, share * (x - p.K)) <= J(X, later * (X - p.K)).min())
-
-
 def biased(bias):
     """The share of its cost a compaction counts at under a bias, as `biased` in hooks/decision.ts
     says: 2^(-bias/2)."""
@@ -1135,21 +1104,27 @@ def beta_is_cheapest(p, c, x, beta, bias=0, window=WINDOW):
     return bool(J(x) <= J(np.arange(x + 100, window + 1, 100.0)).min())
 
 
-def asks_from(p, c, bias=0, window=WINDOW):
-    """The least context at a turn end at which the β threshold sparkjoy's question states, rounded to
-    two decimals, is above 0: where compacting is cheapest for work of β 0.005 (`beta_is_cheapest`),
-    found every 1,000 tokens and then by bisection within the step, as `firstAsked` in
-    hooks/decision.ts finds it; inf where the threshold is 0 short of `window`. sparkjoy asks at a
-    turn end from there."""
-    asks = lambda x: beta_is_cheapest(p, c, x, 0.005, bias, window)
+def compacts_from(p, c, beta, bias=0, window=WINDOW):
+    """The least context at a turn end from which the question's rule compacts work of `beta`: where
+    compacting is cheapest for it (`beta_is_cheapest`), which is X*(β) of the steady state, found
+    every 1,000 tokens and then by bisection within the step, as `firstAsked` in hooks/decision.ts
+    finds where sparkjoy starts asking; inf where the rule keeps it short of `window`."""
+    compacts = lambda x: beta_is_cheapest(p, c, x, beta, bias, window)
     for x in range(1_000, window, 1_000):
-        if asks(x):
+        if compacts(x):
             lo, hi = x - 1_000, x
             while hi - lo > 1:
                 mid = (lo + hi) // 2
-                lo, hi = (lo, mid) if asks(mid) else (mid, hi)
+                lo, hi = (lo, mid) if compacts(mid) else (mid, hi)
             return hi
     return np.inf
+
+
+def asks_from(p, c, bias=0, window=WINDOW):
+    """The least context at a turn end at which the β threshold sparkjoy's question states, rounded to
+    two decimals, is above 0: where the rule compacts work of β 0.005 (`compacts_from`). sparkjoy
+    asks at a turn end from there."""
+    return compacts_from(p, c, 0.005, bias, window)
 
 
 @cache
@@ -1589,42 +1564,36 @@ def shared(m, mix=MIX):
     )
 
 
-def judging(S, p, c, ttl, draws, start, asks, mix=MIX, every=True, idle=None):
-    """The thresholds with the least cost per unit of work in `mixed`, one per kind of work the
-    judgment names after any request, or with `every` false at a turn end, then one per kind in an
-    idle session (`most_efficient`, from `start`, which holds both); and that cost. sparkjoy asks
-    at a turn end and in an idle session from `asks`, as `replay` takes it, and compacts nothing
-    below. With `idle`, the idle thresholds stay at it, and only the others are searched."""
+def judging(S, p, c, ttl, draws, turn, start, asks, mix=MIX, every=True):
+    """The thresholds in an idle session, one per kind of work the judgment names, with the least
+    cost per unit of work in `mixed` (`most_efficient`, from `start`), where a turn end, or with
+    `every` any request, compacts from turn[k] where the judgment names kind k; all the thresholds,
+    the turn ends' first, and that cost. sparkjoy asks at a turn end and in an idle session from
+    `asks`, as `replay` takes it, and compacts nothing below."""
     seen = {}
-    n = len(mix)
 
-    def J(at):
-        if at not in seen:
-            seen[at] = shared(
+    def J(idle):
+        if idle not in seen:
+            seen[idle] = shared(
                 mixed(
                     S,
                     p,
                     c,
                     ttl,
                     draws,
-                    at[:n],
+                    turn,
                     mix,
                     judged=True,
                     every=every,
-                    idle=at[n:],
+                    idle=idle,
                     asks=asks,
                 ),
                 mix,
             )
-        return seen[at]
+        return seen[idle]
 
-    turn, idles = asks
-    if idle is None:
-        at = most_efficient(J, start, (turn,) * n + (idles,) * n)
-    else:
-        idle = tuple(idle)
-        at = (*most_efficient(lambda t: J((*t, *idle)), start[:n], (turn,) * n), *idle)
-    return at, J(at)
+    idle = most_efficient(J, start, (asks[1],) * len(mix))
+    return (*turn, *idle), J(idle)
 
 
 def most_efficient(J, start, floors):

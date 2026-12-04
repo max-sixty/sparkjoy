@@ -29,7 +29,7 @@ The ways a Claude Code session gets compacted, with and without sparkjoy:
 | `/compact`          | when you run it                                                                                 |
 | Claude Code         | at ~370k tokens, or at the end of the context window (~967k) with sparkjoy on, usually mid-turn |
 | Claude Code (idle)  | from 200k, just before the 1-hour cache expires[^idle]                                          |
-| **sparkjoy**        | at a turn end from ~320k, if the model says to                                                  |
+| **sparkjoy**        | at a turn end from ~260k, if the model says to                                                  |
 | **sparkjoy** (idle) | from ~175k, just before the cache expires, if the model says to                                 |
 
 Context size over a session with sparkjoy, compared
@@ -135,7 +135,7 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
   with why it asked nothing where it didn't, each verdict, and each compaction
   it sees, including Claude Code's automatic ones and those sparkjoy holds off. Each verdict
   entry records what the dim transcript line leaves out: context size in
-  tokens, the figures behind the prompt, the share threshold it stated, the
+  tokens, the figures behind the prompt, the threshold on β it stated, the
   model's full answer with its estimates, and how much the check read from the
   prompt cache. `/sparkjoy report` reads these logs,
   and uninstalling sparkjoy deletes the data folder along with them.
@@ -258,7 +258,7 @@ windows.
 ## How it decides
 
 sparkjoy asks the session's model whether now is a good time to compact at the
-end of every turn where compacting can be worthwhile (from about 320k tokens),
+end of every turn where compacting can be worthwhile (from about 260k tokens),
 and just before an idle session's prompt cache expires from where sparkjoy
 estimates compacting one can first be worthwhile (about 175k tokens). Turn
 boundaries are when earlier details in the context are most likely no longer
@@ -270,14 +270,14 @@ back a verdict and a one-line reason in about 100 tokens. Claude Code sends the
 fork to the same model running the session, so the conversation never goes to
 another model or external service.
 
-At a turn end, the prompt asks the model for two estimates about the work
-ahead: whether compacting now would likely lead to a mistake, such as a wrong
-edit or a lost decision, and what share of the context the work might draw on.
-It states the share below which the [cost
-model](docs/cost-model.md#the-share-at-a-turn-end) says compacting now costs
-less per unit of work than any later compaction. That share grows with the
-context, from 14% at 350k to 41% past 800k, and the prompt says to compact below
-it only where no mistake is likely. Just before an idle session's cache
+At a turn end, the prompt asks the model to estimate β for the work ahead: how
+much more a request gets done with a larger context, the exponent in the [cost
+model](docs/cost-model.md#β-at-a-turn-end). Work that leans on detail a summary
+drops has a high β, and a real chance that compacting now leads to a mistake,
+such as a wrong edit or a lost decision, puts it above 1. The prompt states the
+β below which the cost model says compacting now costs less per unit of work
+than any later compaction. That threshold grows with the context, from 0 at
+260k to 0.5 at 380k and 0.78 at 850k. Just before an idle session's cache
 expires, the prompt says instead that answering it renews the cache, so keeping
 costs a cache write of the context only if the user returns after that lapses
 too, and tells the model to compact unless the next turns need detail a summary
@@ -459,7 +459,7 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 - sparkjoy only runs in interactive sessions with a 1M-token context window (the
   window size its defaults are fitted to). It stays inactive in `-p` runs and
   SDK hosts.
-- Where sparkjoy starts checking (about 320k at turn ends and 175k when idle)
+- Where sparkjoy starts checking (about 260k at turn ends and 175k when idle)
   comes from figures fitted to my sessions
   ([Where sparkjoy starts asking](docs/cost-model.md#where-sparkjoy-starts-asking)),
   which still hold about 139k tokens after a compaction, much of it from my
@@ -486,9 +486,9 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   settings, Claude Code doesn't let plugins hold off its compaction, so its idle
   compaction runs even in a session sparkjoy checked when idle.
 - If you set a window with `/autocompact`, keep its end above where sparkjoy
-  starts asking at a turn end (about 320k). The session compacts mid-turn
+  starts asking at a turn end (about 260k). The session compacts mid-turn
   whenever the context reaches the end of that window, so a window that ends
-  below 320k leaves the context too small at every turn end, and sparkjoy never
+  below 260k leaves the context too small at every turn end, and sparkjoy never
   gets to ask.
 
 ## FAQ
@@ -498,7 +498,7 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 
 No. Because the context is already cached, appending a short prompt to it is
 cheap. On Opus 5.5, reading a full 1M-token window from the cache costs \$0.20,
-and reading 320k, about where sparkjoy starts asking, costs \$0.06.
+and reading 260k, about where sparkjoy starts asking, costs \$0.05.
 Across my sessions from November 18 to 22, sparkjoy's checks came to less than
 1% of total session cost.
 
@@ -615,8 +615,8 @@ interrupting mid-turn:
 Both plugins base their decision on fewer than 8,000 characters of the
 transcript, and neither tells the model what keeping or compacting costs.
 sparkjoy asks the session's own model, which reads the full cached transcript,
-and tells it, for the current context size, the share of the context below
-which compacting now costs less per unit of work than any later compaction.
+and tells it, for the current context size, the β below which compacting now
+costs less per unit of work than any later compaction.
 
 </details>
 

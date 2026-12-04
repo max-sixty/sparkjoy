@@ -387,38 +387,6 @@ Reply with only one JSON object matching this schema:
 \`\`\``
 }
 
-// What a compaction at X reads back beyond K when the work ahead at a turn
-// end with `x` tokens of context needs the share `s` of it:
-// compacting at the turn end, X = x, reads back s (x - K), and a later
-// compaction the share of all its context, the context added since included,
-// starting at s and drifting to MEAN_SHARE over FADE tokens of new context.
-// MEAN_SHARE is the mean relevant_share Claude gave across round 26 of the
-// evals, 65 runs at 13 turn ends from my sessions. FADE is a guess: nothing
-// yet measures how fast what the work needs stops depending on what it needs
-// now. This is the one place that says what later compactions read back.
-export const MEAN_SHARE = 0.2558
-export const FADE = 200_000
-
-export function readBack(s: number, x: number, X: number, K: number) {
-  return (MEAN_SHARE + (s - MEAN_SHARE) * Math.exp(-(X - x) / FADE)) * (X - K)
-}
-
-// β, how much more a request gets done with more context: doubling the
-// context makes a request 2^β times as effective. docs/cost-model.md's base
-// case, which no session measures.
-export const BETA = 0.5
-
-// The relevant_share, as a whole percentage, below which the question at a
-// turn end with `tokens` of context says to compact (`breakEven`, rounded).
-export function shareThreshold(
-  tokens: number,
-  figures: Figures,
-  bias = 0,
-  window = WINDOW,
-) {
-  return Math.round(breakEven(tokens, figures, bias, window))
-}
-
 // Whether sparkjoy asks at a turn end with `tokens` of context: the threshold
 // its question would state there (`betaThreshold`), and why it asks nothing
 // (`skipped`), undefined where it asks. It asks nothing where the threshold is
@@ -457,35 +425,16 @@ export function firstAsked(
   }
 }
 
-// The relevant_share, as a percentage, below which compacting at a turn end
-// with `tokens` of context costs less per unit of work than any later
-// compaction up to `window`, in the cycle model of docs/cost-model.md ("The
-// share at a turn end"). A cycle that restarts at K + r and compacts at X
-// costs J(X, r): its requests' cost and g times its compaction's, which reads
-// X, outputs the summary and writes K + r but P to the cache, over the
-// requests' effectiveness, at β = BETA, with r what the compaction reads
-// back (`readBack`). The bias counts each compaction at `biased(bias)` of its
-// cost.
-//
-// Compacting now is cheapest where J at `tokens` is no more than the lowest J
-// at a later X, found every STEP tokens and then by a ternary search around
-// the lowest. It is cheapest at every share below some threshold and at none
-// above it, so a bisection finds that threshold; tests/test_decision.py checks
-// both against model/fit.py's cycle.
-export function breakEven(tokens: number, figures: Figures, bias = 0, window = WINDOW) {
-  const J = perUnit(figures, bias, BETA)
-  const at = (s: number) => (X: number) => J(X, readBack(s, tokens, X, figures.K))
-  return 100 * highest(s => isCheapest(at(s), tokens, window), 1)
-}
-
-// The beta below which compacting at a turn end with `tokens` of context
-// costs less per unit of work than any later compaction up to `window`, where
-// beta is the work's own and a compaction reads nothing back beyond K: the
-// cycle model of docs/cost-model.md ("Cost and context"), whose most efficient
-// threshold X*(beta) this inverts. It is 0 up to X*(0), 259k on my sessions'
-// figures, and rises to about 0.8 near the full window, past which no beta up
-// to BETA_TOP compacts. tests/test_decision.py checks it against model/fit.py's
-// cycle.
+// The β below which compacting at a turn end with `tokens` of context costs
+// less per unit of work than any later compaction up to `window`, for work of
+// that β, in the cycle model of docs/cost-model.md ("Cost and context"): it
+// inverts that model's most efficient threshold X*(β). With the figures in
+// `AUTHOR` it is 0 up to X*(0), 259k, 0.5 at 380k and 0.81 at 1M. Compacting
+// now is cheapest where J at `tokens` is no more than the lowest J at a later
+// X, found every STEP tokens and then by a ternary search around the lowest;
+// that holds for every β below the threshold and none above it, so a
+// bisection finds the threshold. tests/test_decision.py checks it against
+// model/fit.py's cycle.
 export function betaBreakEven(
   tokens: number,
   figures: Figures,
@@ -498,11 +447,11 @@ export function betaBreakEven(
   )
 }
 
-// The most a question lets beta be.
+// The most β the bisection in `betaBreakEven` searches to.
 export const BETA_TOP = 3
 
-// The beta, to two decimals, below which a question that asks for beta says
-// to compact at a turn end with `tokens` of context (`betaBreakEven`).
+// The β, to two decimals, below which the question at a turn end with
+// `tokens` of context says to compact (`betaBreakEven`).
 export function betaThreshold(
   tokens: number,
   figures: Figures,
@@ -607,9 +556,8 @@ export function compactionCost(tokens: number, figures: Figures) {
 // The share of its cost a compaction counts at under a bias: 2^(-bias/2), so
 // every two steps halve it, a bias of 2 counting it at half its cost and -2 at
 // twice. The exponent is negative because a positive bias favors compacting.
-// Two steps to a halving keep each step, with the figures in `AUTHOR`, to 4 to
-// 9 points of the share between 350k and 600k, close to the 5-point steps most
-// of Claude's estimates of the share come in.
+// With the figures in `AUTHOR`, each step from -1 to 1 moves the threshold on
+// β by 0.02 to 0.1 between 350k and 600k.
 export function biased(bias: number) {
   return 2 ** (-bias / 2)
 }

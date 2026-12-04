@@ -206,21 +206,19 @@ BIASES = (-2, -1, 0, 1, 2)
 
 
 def recount(verdicts):
-    """How the turn-end verdicts that recorded Claude's share, and that the conversation didn't
-    move on from, would have gone at each bias in BIASES and at the latest question's own, by the
-    rule each question states: compact where the share is below the threshold, unless a mistake is
-    likely. For each bias, where sparkjoy starts asking at a turn end with the latest question's
-    figures, and how many of the verdicts would have compacted, with each question's figures and
-    window. Also how many verdicts the rule gives as Claude gave them, at the thresholds their
-    questions stated. None where no verdict recorded a share.
+    """How the turn-end verdicts that recorded Claude's β, and that the conversation didn't move on
+    from, would have gone at each bias in BIASES and at the latest question's own, by the rule each
+    question states: compact where β is below the threshold. For each bias, where sparkjoy starts
+    asking at a turn end with the latest question's figures, and how many of the verdicts would have
+    compacted, with each question's figures and window. Also how many verdicts the rule gives as
+    Claude gave them, at the thresholds their questions stated. None where no verdict recorded β.
 
-    A share is below the threshold rounded to a whole percent, as the question states it, exactly
-    when the threshold is at least the share's whole part plus a half, so one `is_cheapest` call at
-    that share replays a verdict at another bias."""
+    The question states the threshold to two decimals, and β is below it exactly when the threshold
+    is at least β's hundredths, rounded down, plus 0.005, so one `beta_is_cheapest` call at that β
+    replays a verdict at another bias."""
     asked = [v for _, v in verdicts if v.turn_end and v.kind != "dropped"]
     if not asked:
         return None
-    rule = lambda e, threshold: not e.mistake and e.share < threshold
     latest = max(asked, key=lambda v: v.t).turn_end
     p, c = fit.priced(latest.figures)
     each = [(v.tokens, v.turn_end, fit.priced(v.turn_end.figures)) for v in asked]
@@ -231,9 +229,13 @@ def recount(verdicts):
                 bias,
                 fit.asks_from(p, c, bias, latest.window),
                 sum(
-                    not e.mistake
-                    and fit.is_cheapest(
-                        q, cq, x, (e.share // 1 + 0.5) / 100, bias, e.window
+                    fit.beta_is_cheapest(
+                        q,
+                        cq,
+                        x,
+                        (np.floor(round(e.beta * 100, 6)) + 0.5) / 100,
+                        bias,
+                        e.window,
                     )
                     for x, e, (q, cq) in each
                 ),
@@ -241,7 +243,7 @@ def recount(verdicts):
             for bias in sorted({*BIASES, latest.bias})
         ],
         "verdicts": len(asked),
-        "matched": sum(rule(e, e.threshold) == e.compact for _, e, _ in each),
+        "matched": sum((e.beta < e.threshold) == e.compact for _, e, _ in each),
     }
 
 
@@ -968,8 +970,8 @@ def page(
             "compacts at more turn ends and starts asking at a smaller context, a lower one does "
             "the opposite, and 0 is the default. Set it under sparkjoy in <code>/config</code>. "
             f"The table replays at each bias the {n:,} turn {'end' if n == 1 else 'ends'} in this "
-            "window where Claude estimated the share of the context the work ahead needs, and "
-            "the conversation waited for its verdict.</p>"
+            "window where Claude estimated β for the work ahead, and the conversation waited for "
+            "its verdict.</p>"
         )
         mine = lambda bias, cell: f"<b>{cell}</b>" if bias == biases["bias"] else cell
         parts.append(
@@ -994,12 +996,11 @@ def page(
         )
         parts.append(
             "<p class=note>A bias of 2 counts each compaction at half its cost, 4 at a quarter and "
-            "-2 at twice, so every two steps halve or double it. That moves the share below which "
-            "the question tells Claude to compact. "
-            "The replay compacts where Claude's estimate is below that share and Claude judged no "
-            "mistake likely, as the question tells it to. At the shares the questions stated, this "
-            f"rule matches what Claude decided at {biases['matched']:,} of the {n:,} turn ends. The "
-            "replay holds each estimate and judgment of a mistake as Claude gave them, at any bias. "
+            "-2 at twice, so every two steps halve or double it. That moves the β below which the "
+            "question tells Claude to compact. The replay compacts where Claude's estimate of β is "
+            "below it, as the question says. At the thresholds the questions stated, this rule "
+            f"matches what Claude decided at {biases['matched']:,} of the {n:,} turn ends. The "
+            "replay holds each estimate of β as Claude gave it, at any bias. "
             "A bias that starts asking earlier would also ask at turn ends where Claude gave no "
             "estimate to replay. Where sparkjoy starts asking takes the figures of the latest "
             "question.</p>"
