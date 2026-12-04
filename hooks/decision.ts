@@ -530,10 +530,11 @@ export function terms({
 }
 
 // The share of its cost a compaction counts at under a lean: 2^(-lean/2), so
-// each step of 1 counts it at 71% of the step below, a lean of 2 at half its
-// cost and -2 at twice it. With the figures in `AUTHOR`, each step moves the
-// question's threshold by 4 to 9 points of the share between 350k and 600k,
-// close to the 5-point steps most of Claude's estimates of the share come in.
+// every two steps halve it, a lean of 2 counting it at half its cost and -2 at
+// twice. The exponent is negative because a positive lean leans toward
+// compacting. Two steps to a halving keep each step, with the figures in
+// `AUTHOR`, to 4 to 9 points of the share between 350k and 600k, close to the
+// 5-point steps most of Claude's estimates of the share come in.
 export function leaned(lean: number) {
   return 2 ** (-lean / 2)
 }
