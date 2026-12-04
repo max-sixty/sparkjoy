@@ -10,7 +10,7 @@ Claude Code transcripts, for publishing.
 
 Claude Code records each request a session sends in the session's transcript
 (the `api-request`, `api-request-shape` and `api-request-blob` lines). A
-case's turn end is the line of its reply in one of my sessions (`cases.json`).
+case is the line of its reply in one of my sessions (`cases.json`).
 `fork_request` rebuilds the request that reply answered: its parameters,
 system prompt and tools as recorded, and its messages as
 `fit.request_messages` rebuilds them, each checked against the hash the record
@@ -27,6 +27,8 @@ removes:
   item where that sentence opens one, such as a skill in Claude Code's
   listing. The terms are in a file of mine outside the repository (`TERMS`),
   one to a line, since a list here would name them, hashed or not;
+- each line that holds Claude Code's own source, as a grep of its binary
+  prints it;
 - email addresses, other than those that name no person, private hostnames,
   page tokens and credentials;
 - the images `OMITTED_IMAGES` names;
@@ -34,12 +36,12 @@ removes:
   and covers all that comes before it, so after any removal the API would
   drop it anyway.
 
-It then searches every string again for the terms, as plain text rather than
-words, and for Claude Code's own source, and stops on any it finds. It prints
-how many sentences it removed from each request and how many images the
-request holds. It can't read images, so each request waits, named for the hash
-of its JSON, until `sparkjoy_assets.py publish` publishes it after a look at
-each new image.
+It then searches every string again for the terms, Claude Code's source and
+email addresses, and stops on any it finds. It prints how many sentences and
+lines it removed from each request and how many images the request holds. It
+can't read images, so each request waits, named for the hash of its JSON,
+until `sparkjoy_assets.py publish` publishes it after a look at each new
+image.
 """
 
 import base64
@@ -89,8 +91,15 @@ SCRUB = [
     (re.compile(r"\bop://[^\s\"'`)]+"), "<1password-reference>"),
 ]
 # Claude Code ships as a bundle under its own license; a session that greps
-# the installed binary pulls minified source into the transcript.
-CLAUDE_CODE_SOURCE = re.compile(r"\btengu_\w+")
+# the installed binary pulls minified source into the transcript: its event
+# names, and the functions the minifier names in three characters or fewer.
+CLAUDE_CODE_SOURCE = re.compile(
+    r"\btengu_\w+|\bfunction [A-Za-z_$][\w$]{0,2}\([\w$,]{0,20}\)\{"
+)
+# The line that holds it goes whole, with its newline: grep prints a line of
+# the binary for each match, and a sentence there would end wherever one of
+# the bundle's strings holds ". ".
+SOURCE_LINE = re.compile(rf"^.*(?:{CLAUDE_CODE_SOURCE.pattern}).*\n?", re.MULTILINE)
 
 WORD = re.compile(r"[a-z0-9]+")
 PARAGRAPH = re.compile(r"\n[ \t]*\n")
@@ -109,16 +118,27 @@ def terms() -> frozenset[str]:
     return frozenset(line for line in lines if line)
 
 
+@functools.cache
+def term_pattern() -> re.Pattern:
+    """The private terms as plain text, inside words too: each one's words
+    with anything but letters and digits between them, longest first."""
+    return re.compile(
+        "|".join(
+            r"[^a-z0-9]+".join(map(re.escape, term.split()))
+            for term in sorted(terms(), key=len, reverse=True)
+        )
+    )
+
+
 def private_spans(text: str) -> list[tuple[int, int]]:
-    """Where in `text` the private terms are, as whole words."""
-    words = [(m.start(), m.end(), m.group()) for m in WORD.finditer(text.lower())]
-    longest = max(len(term.split()) for term in terms())
-    spans = []
-    for n in range(1, longest + 1):
-        for i in range(len(words) - n + 1):
-            if " ".join(w for _, _, w in words[i : i + n]) in terms():
-                spans.append((words[i][0], words[i + n - 1][1]))
-    return spans
+    """Where in `text` the private terms are, but for those inside an opaque
+    id."""
+    lower = text.lower()
+    return [
+        m.span()
+        for m in term_pattern().finditer(lower)
+        if not is_id(lower, m.start(), m.end())
+    ]
 
 
 def unit(text: str, start: int, end: int) -> tuple[int, int]:
@@ -148,8 +168,11 @@ def unit(text: str, start: int, end: int) -> tuple[int, int]:
 
 
 def scrub_text(text: str, removed: list[str]) -> str:
-    """`text` without its private sentences, which go on `removed`, and with
-    emails, hostnames, tokens and credentials replaced."""
+    """`text` without its lines of Claude Code's source and its private
+    sentences, which go on `removed`, and with emails, hostnames, tokens and
+    credentials replaced."""
+    removed.extend(SOURCE_LINE.findall(text))
+    text = SOURCE_LINE.sub("", text)
     while spans := private_spans(text):
         left, right = unit(text, *spans[0])
         removed.append(text[left:right])
@@ -164,7 +187,8 @@ def scrub_text(text: str, removed: list[str]) -> str:
 
 
 def published(request: dict) -> tuple[dict, list[str]]:
-    """`request` as it can be published, and the sentences taken out of it."""
+    """`request` as it can be published, and the sentences and lines taken out
+    of it."""
     removed = []
     return scrub(request, removed), removed
 
@@ -229,13 +253,11 @@ def left_over(request: dict) -> list[str]:
     terms anywhere in the text, inside words too, emails that name a person,
     and Claude Code's source."""
     found = []
-    joined = [r"[^a-z0-9]+".join(map(re.escape, term.split())) for term in terms()]
-    term = re.compile("|".join(joined))
     for text in strings(request):
         lower = text.lower()
         found += [
             f"private term at {text[max(0, m.start() - 40) : m.end() + 40]!r}"
-            for m in term.finditer(lower)
+            for m in term_pattern().finditer(lower)
             if not is_id(lower, m.start(), m.end())
         ]
         found += [
@@ -364,7 +386,7 @@ def write(case: str, request: dict) -> Path:
         ".json.gz",
     )
     print(
-        f"{case}: {target.stat().st_size / 1e6:.1f} MB, {len(removed)} sentences"
+        f"{case}: {target.stat().st_size / 1e6:.1f} MB, {len(removed)} sentences and lines"
         f" ({sum(map(len, removed))} characters) removed, {images(request)} images"
     )
     return target

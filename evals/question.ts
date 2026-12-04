@@ -1,52 +1,71 @@
 // Prints the question a checkout of sparkjoy asks, for one case, so the evals
 // and the README's copies of the question show exactly what the plugin asks.
 //
-//   bun evals/question.ts <checkout>/hooks/register.ts <tokens> [--idle <minutes>] [--instructions <text>] < reply
+//   bun evals/question.ts <file> <tokens> [--idle <minutes>] [--instructions <text>] [--compacts-at <tokens>] < reply
 //
-// `question()` isn't exported, so this imports a copy of register.ts that
-// exports it, written beside the original so that the copy's imports of the
-// files next to it resolve, and removed once imported. It passes each
-// parameter by name: `reply`, `tokens` (the context's size), `idleMinutes`,
-// `figures` and `instructions`, so a checkout whose question takes fewer of
-// them is called with just those. `figures` is left out, so the question
-// states the figures in `AUTHOR`, which come from my sessions, as the cases do.
+// <file> is a checkout's hooks/register.ts, or a file that exports
+// `question()` itself, such as a scratch copy of hooks/decision.ts with a
+// variant of the question. Checkouts since Pi support export `question()` and
+// the figures from hooks/decision.ts, which imports nothing, so bun loads it
+// as it is, and loads a scratch copy of it the same way; the hooks module
+// beside it may not load outside Claude Code. Older checkouts
+// define `question()` unexported inside hooks/register.ts, so for those this
+// imports a copy of register.ts that re-exports it, written beside the
+// original so relative imports resolve, and removed once imported. It passes
+// each parameter by name: `reply`, `tokens` (the context's
+// size), `compactsAt`, `idleMinutes`, `figures`, `instructions`, `lean`,
+// `harness`, `window` and `threshold`, so a checkout whose question takes
+// fewer of them is called with just those. `figures`, `lean`, `harness`,
+// `window` and `threshold` are left out, so the question is Claude Code's on
+// a 1M window and states the figures in `AUTHOR`, which come from my
+// sessions, as the cases do, with no lean, and the threshold they give.
+// `compactsAt`, where the question says Claude Code compacts on its own, is
+// 967k unless told otherwise: where it compacts a 1M model while sparkjoy is
+// on, and where it compacted every case's session.
 
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 const {
-  positionals: [registerPath, tokens],
-  values: { idle, instructions, bounds },
+  positionals: [file, tokens],
+  values: { idle, instructions, bounds, 'compacts-at': compactsAt },
 } = parseArgs({
   allowPositionals: true,
   options: {
     idle: { type: 'string' },
     instructions: { type: 'string' },
     bounds: { type: 'boolean' },
+    'compacts-at': { type: 'string', default: '967000' },
   },
 })
-const source = readFileSync(registerPath, 'utf8')
-// A checkout from before the plugin's figures has no AUTHOR.
-const has = (name: string) => new RegExp(`^const ${name}\\b`, 'm').test(source)
-const copy = resolve(dirname(registerPath), `.question-${process.pid}.ts`)
-writeFileSync(
-  copy,
-  `${source}
-export { question }
-export const BOUNDS = {
-  floor: ${has('AUTHOR') ? 'AUTHOR.FLOOR' : 'null'},
-  idleFloor: ${has('AUTHOR') ? 'AUTHOR.IDLE_FLOOR' : 'null'},
-}
-`,
-)
-const { question, BOUNDS } = await import(copy).finally(() => unlinkSync(copy))
+const isDecision = /^export function question\b/m.test(readFileSync(file, 'utf8'))
+const decisionPath = isDecision ? resolve(file) : resolve(dirname(file), 'decision.ts')
+const loaded = existsSync(decisionPath)
+  ? await import(decisionPath)
+  : await fromRegister(file)
+const { question } = loaded
 
-// With --bounds, the sizes from which the checkout asks at all, as JSON:
-// `floor` at a turn end and `idleFloor` in an idle session. A bound the
-// checkout doesn't have is null.
+async function fromRegister(path: string) {
+  const copy = resolve(dirname(path), `.question-${process.pid}.ts`)
+  writeFileSync(copy, `${readFileSync(path, 'utf8')}\nexport { question }\n`)
+  return await import(copy).finally(() => unlinkSync(copy))
+}
+
+// With --bounds, the sizes from which the checkout asks at all, as JSON, with
+// the figures in `AUTHOR`, no lean and a 1M window: `turnEnd`, the least
+// context at which it asks at a turn end (`firstAsked`, or the window where it
+// asks at none short of it), and `idle`, where it asks an idle session from.
+// evals/run.py asks this only of the checkout it runs from, whose
+// hooks/decision.ts exports `firstAsked`.
 if (bounds) {
-  process.stdout.write(JSON.stringify(BOUNDS))
+  const { AUTHOR, WINDOW, firstAsked } = loaded
+  process.stdout.write(
+    JSON.stringify({
+      turnEnd: firstAsked(() => AUTHOR) ?? WINDOW,
+      idle: AUTHOR.IDLE_FLOOR,
+    }),
+  )
   process.exit(0)
 }
 
@@ -55,9 +74,14 @@ const names = params.split(',').map(p => p.trim().split(/[\s:=?]/)[0])
 const values: Record<string, unknown> = {
   reply: await Bun.stdin.text(),
   tokens: Number(tokens),
+  compactsAt: Number(compactsAt),
   idleMinutes: idle === undefined ? undefined : Number(idle),
   figures: undefined,
   instructions,
+  lean: undefined,
+  harness: undefined,
+  window: undefined,
+  threshold: undefined,
 }
 const unknown = names.filter(name => !(name in values))
 if (unknown.length > 0)

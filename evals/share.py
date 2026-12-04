@@ -3,42 +3,44 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy>=2.1", "matplotlib>=3.9"]
 # ///
-"""Asks the model, at each case's turn end, how much of its context might be
-helpful for the work ahead, and checks the answer against what that work used.
+"""Asks the model, at each case, how much of its context might be helpful for
+the work ahead, and checks the answer against what that work used.
 
     uv run --script evals/share.py [--case ID ...] [--repeat N] [--jobs N]
     uv run --script evals/share.py --build     # the made-up cases' requests, to publish
     uv run --script evals/share.py --report    # the tables, and the chart to publish
 
-Whether compacting pays turns on that share: what the work ahead uses of what
-a compaction drops has to be read back after it, and each token read back is
-written to the cache again. A run asks for it with `SHARE`, after the case's
-request as the fork sends it (`run.body_of`), alone, since the plugin's
-question asks for no share yet, stating the size the plugin states.
+Whether compacting now costs less than compacting later depends on that share:
+what the work ahead uses of what a compaction drops has to be read back after
+it, and each token read back is written to the cache again. A run asks for it
+with `SHARE`, after the case's request as the fork sends it (`run.body_of`),
+alone, since the plugin's question asks for no share yet, stating the size the
+plugin states.
 
 Two kinds of case check the answer:
 
-- the turn ends in `cases.json`, but for the idle one, since the question
-  says the turn just ended. `parts.py` cuts the request into its parts, each
-  with its tokens as the API counts them (`counted`), and the same model,
-  shown what the session did next (`next_work`), through any compaction,
-  as far as one window would have held it (`horizon`), one JSON record per
-  message, tool call or result, with the parts listed a line each, both cut
-  where they don't fit the window beside the request and the answer
-  (`fitted`), labels each part needed, helpful or neither (`LABEL`), in
-  `RUNS` runs.
+- the `turn` cases in `cases.json`, but not the `idle` ones, since the
+  question says the turn just ended. `parts.py` cuts the request into its
+  parts, each with its tokens as the API counts them (`counted`), and the
+  same model, shown what the session did next (`next_work`), through any
+  compaction, as far as one window would have held it (`horizon`), one JSON
+  record per message, tool call or result, with the parts listed a line
+  each, both cut where they don't fit the window beside the request and the
+  answer (`fitted`), labels each part needed, helpful or neither (`LABEL`),
+  in `RUNS` runs.
   Only I can label a case, since labelling reads my transcripts. Each label
   names the request and a hash of the question it was asked (`shown`), which
   holds the next work and the parts, and a case labelled on both is not
   labelled again;
-- the turn ends `contrived.py` makes up, whose share is known by
-  construction, from a turn end just after loading the skills the next step
-  needs to one after the work moved on to something else.
+- the cases `contrived.py` makes up, whose share is known by
+  construction, from one just after loading the skills the next step needs
+  to one after the work moved on to something else.
 
-A turn end's run sends its request rebuilt from the transcript where that is
-on this machine, as the live fork sends it, thinking and all, and otherwise
-the published one (`run.request_of`); each row says which (`source`), and
-names the published request, which the made-up cases always send. Each
+A run at a case in `cases.json` sends its request rebuilt from the transcript
+where that is on this machine, as the live fork sends it, thinking and all,
+and otherwise the published one (`run.request_of`); each row says which
+(`source`), and names the published request, which the made-up cases always
+send. Each
 run's row goes to a batch of its own, published to `evals/share/` in
 sparkjoy-assets when the batch ends: the parts as kind and tokens, the
 labels' part ids, and the share's answer. What the session did next, and
@@ -155,7 +157,7 @@ def grown(session: fit.Session) -> np.ndarray:
 
 
 def horizon(session: fit.Session, after: float, context: int) -> slice:
-    """The requests of the work after a turn end at `after`, with `context`
+    """The requests of the work after a case at `after`, with `context`
     tokens: from the first after it, while the context, grown from `context`
     by each request's new tokens (`grown`), stays within the window, through
     any compaction, or to the session's end."""
@@ -165,7 +167,7 @@ def horizon(session: fit.Session, after: float, context: int) -> slice:
 
 
 def next_work(case: dict) -> list[dict]:
-    """What the session did after the case's turn end, as `parts.next_work`
+    """What the session did after the case, as `parts.next_work`
     reads it from the transcript, up to the end of the reply of the last
     request within its `horizon`: the input of the first past it, such as
     the prompt that opened it, stays out with it."""
@@ -480,7 +482,7 @@ def label(base, request, headers, x, cut, asked, then, n, write) -> None:
     asking `asked` `n` times, and keep what each part holds and the labels
     in `LOCAL`, beside those of its earlier runs of the same question. An
     answer that marks no part needed is unreadable, since the work after any
-    turn end uses the system prompt and tools."""
+    case uses the system prompt and tools."""
     model = request["params"]["model"]
     write(
         base
@@ -665,7 +667,7 @@ def report() -> None:
     # fall in the range their construction gives, on what a compaction drops
     # and on all the context.
     print(
-        "\n| made-up case | the turn end | context | should be: lost | of all | "
+        "\n| made-up case | the moment | context | should be: lost | of all | "
         + " | ".join(f"model's share ({q})" for q in questions)
         + " |"
     )
@@ -803,7 +805,7 @@ def main() -> None:
     parser.add_argument(
         "--case",
         action="append",
-        help="case id to run (default: every turn end and made-up case)",
+        help="case id to run (default: every `turn` case and made-up case)",
     )
     parser.add_argument(
         "--repeat", type=int, default=2, help="times to ask the share at each case"

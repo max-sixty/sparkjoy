@@ -1,6 +1,6 @@
 {
   "name": "sparkjoy",
-  "description": "Delegates when to compact to the model. At each turn end, and before an idle session's prompt cache lapses, it asks the session's own model whether to compact.",
+  "description": "Lets Claude decide when to compact. At each turn end, and before an idle session's prompt cache lapses, it asks the session's own model whether to compact.",
   "author": { "name": "Maximilian Roos" },
   "homepage": "https://github.com/max-sixty/sparkjoy",
   "icon": "./assets/icon.png",
@@ -12,19 +12,15 @@
     "mode": {
       "type": "string",
       "title": "Mode",
-      "description": "on asks the session's model whether to compact at turn ends and in idle sessions, and compacts when it says to; classify asks and shows each verdict but never compacts; off asks nothing.",
+      "description": "on lets Claude decide when to compact, asking at turn ends and in idle sessions; classify asks and shows Claude's verdicts but never compacts; off asks nothing.",
       "options": ["on", "classify", "off"],
       "default": "on"
     },
-    "floor": {
+    "lean": {
       "type": "number",
-      "title": "Floor at turn ends",
-      "description": "The context, in tokens, from which sparkjoy asks at a turn end: above the context after a compaction and below 1000000. Unset, it is the floor /sparkjoy report fitted, or 250000."
-    },
-    "idle_floor": {
-      "type": "number",
-      "title": "Floor in idle sessions",
-      "description": "The context, in tokens, from which sparkjoy asks before an idle session's prompt cache lapses: below 1000000. Unset, it is the floor /sparkjoy report fitted, or 175000."
+      "title": "Lean toward compacting",
+      "description": "A positive lean compacts at more turn ends and starts asking earlier, and a negative one the opposite: its question at a turn end counts a compaction at 71% of its cost at 1, half at 2 and twice at -2. /sparkjoy report shows what each lean would have done at your turn ends. From -20 to 20.",
+      "default": 0
     },
     "instructions": {
       "type": "string",

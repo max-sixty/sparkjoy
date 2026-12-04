@@ -1,0 +1,57 @@
+{
+  "name": "sparkjoy",
+  "version": "0.1.0",
+  "description": "Lets Claude decide when to compact. Works with Claude Code, Pi, and Pi Durable.",
+  "keywords": [
+    "compaction",
+    "context",
+    "cost",
+    "pi-package",
+    "prompt-cache"
+  ],
+  "homepage": "https://github.com/max-sixty/sparkjoy",
+  "license": "MIT",
+  "repository": "https://github.com/max-sixty/sparkjoy",
+  "type": "module",
+  "exports": {
+    "./pi": "./pi/extension.ts",
+    "./durable": "./pi/durable.ts"
+  },
+  "devDependencies": {
+    "@earendil-works/chord": "1.7.0",
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-durable": "1.7.0",
+    "@earendil-works/pi-tui": "1.7.0"
+  },
+  "peerDependencies": {
+    "@earendil-works/chord": "*",
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-durable": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/chord": {
+      "optional": true
+    },
+    "@earendil-works/pi-ai": {
+      "optional": true
+    },
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    },
+    "@earendil-works/pi-durable": {
+      "optional": true
+    },
+    "@earendil-works/pi-tui": {
+      "optional": true
+    }
+  },
+  "pi": {
+    "extensions": [
+      "./pi/extension.ts"
+    ],
+    "skills": []
+  }
+}

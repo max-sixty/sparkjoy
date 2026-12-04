@@ -3,19 +3,20 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy>=2.1"]
 # ///
-"""Asks a checkout's question at each case's turn end, as the plugin's fork
-asks it, and scores the verdicts.
+"""Asks a checkout's question at each case, as the plugin's fork asks it,
+and scores the verdicts.
 
     uv run --script evals/run.py [--question-from CHECKOUT ...] [--case ID ...] [--repeat N] [--told TOKENS] [--published]
     uv run --script evals/run.py --report
 
 A case's request is the one the turn's reply answered, with the reply after
 it. `$.model.fork` sends that request again with its prompt after the reply,
-so a run sends the same straight to the API, with the question `question()`
-in `<checkout>/hooks/register.ts` renders for the case's recorded context size
+so a run sends the same straight to the API, with the question the checkout's
+`question()` renders (from `hooks/decision.ts`, or `hooks/register.ts` in a
+checkout from before it) for the case's recorded context size
 (`question.ts`), or for `--told` tokens. It asks only at the sizes where that
 checkout's plugin asks, and `--report` counts older runs at other sizes in no
-total, since the plugin keeps below its floor without asking. Where the
+total, since the plugin keeps there without asking. Where the
 case's session is on this
 machine, a run rebuilds the request from its transcript, as the live fork
 sends it (`build.fork_request`); elsewhere, or with `--published`, it sends the
@@ -29,11 +30,14 @@ README.md shows from every batch's results, and for each question asked at
 several `--told` sizes, how often it compacted at each.
 
 Runs of one case go in sequence and share one cache write of its context, so
-each run after the first costs about a twentieth of it, whatever question it
-asks. Cases run `--jobs` at a time.
+each run after the first costs about a fortieth of it, whatever question it
+asks. The cache keeps a context for an hour after the last run that read it,
+and a later batch that runs the case within that hour reads it rather than
+writing it again. Cases run `--jobs` at a time.
 
-`--question-from` takes a checkout or a `register.ts` file, so a variant of the
-question can be tried from a scratch copy before it is committed.
+`--question-from` takes a checkout, or a file that `question.ts` reads: a
+scratch copy of `hooks/decision.ts`, so a variant of the question can be tried
+before it is committed, or an older checkout's `register.ts`.
 
 Credentials come from `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` when set,
 or else from the local Claude Code login's access token (never its refresh
@@ -121,28 +125,26 @@ def headers_of(request: dict, auth: dict[str, str]) -> dict[str, str]:
 
 def cost_of(used: dict, model: str) -> float:
     """What a run's requests cost, in dollars, at `model`'s list prices. A
-    run's cache writes last five minutes."""
-    i, o, w5, _, r = fit.PRICES[model]
+    run's cache writes last an hour (`body_of`)."""
+    i, o, _, w1, r = fit.PRICES[model]
     return (
         used["input_tokens"] * i
         + used["output_tokens"] * o
         + used["cache_read_input_tokens"] * r
-        + used["cache_creation_input_tokens"] * w5
+        + used["cache_creation_input_tokens"] * w1
     ) / 1e6
 
 
 def body_of(request: dict, question: str) -> dict:
     """The fork's request: the recorded one, the reply, then the question, with
-    the cache breakpoints on the system prompt and the reply."""
+    the cache breakpoints on the system prompt and the reply. Both write for an
+    hour, at twice the input price rather than 1.25 times for five minutes,
+    since batches that run the same case often start minutes to an hour apart."""
+    cache = {"cache_control": {"type": "ephemeral", "ttl": "1h"}}
     system = [*request["system"]]
-    system[-1] = system[-1] | {"cache_control": {"type": "ephemeral"}}
+    system[-1] = system[-1] | cache
     *messages, reply = request["messages"]
-    reply = reply | {
-        "content": [
-            *reply["content"][:-1],
-            reply["content"][-1] | {"cache_control": {"type": "ephemeral"}},
-        ]
-    }
+    reply = reply | {"content": [*reply["content"][:-1], reply["content"][-1] | cache]}
     params = {k: v for k, v in request["params"].items() if k != "betas"}
     return params | {
         "system": system,
@@ -279,10 +281,10 @@ def bounds(source: Path) -> dict:
 
 
 def asks(case: dict, stated: int, bound: dict) -> bool:
-    """Whether the plugin asks at the case's turn end with `stated` tokens:
-    from its floor, which is lower for an idle session."""
-    floor = bound["idleFloor" if case["kind"] == "idle" else "floor"] or 0
-    return floor <= stated
+    """Whether the plugin asks at the case with `stated` tokens: at a turn end
+    from where its threshold first rises above 0, and in an idle session from
+    where it asks idle sessions from."""
+    return bound["idle" if case["kind"] == "idle" else "turnEnd"] <= stated
 
 
 def stated_of(row: dict, case: dict) -> int:
@@ -321,9 +323,14 @@ def label(source: Path, told: int | None = None) -> str:
         )
 
     commit = f"{git('rev-parse', '--abbrev-ref', 'HEAD').stdout.strip()}@{git('rev-parse', '--short', 'HEAD').stdout.strip()}"
-    if git("diff", "--quiet", "HEAD", "--", "hooks/register.ts").returncode:
-        text = register(source).read_bytes()
-        commit += "+" + hashlib.sha256(text).hexdigest()[:8]
+    watched = ["hooks/register.ts"]
+    if (source / "hooks/decision.ts").exists():
+        watched.append("hooks/decision.ts")
+    if git("diff", "--quiet", "HEAD", "--", *watched).returncode:
+        h = hashlib.sha256()
+        for rel in watched:
+            h.update((source / rel).read_bytes())
+        commit += "+" + h.hexdigest()[:8]
     return commit + suffix
 
 
@@ -391,23 +398,9 @@ def run(
     auth = credential()
     # Before the cases' threads start, so that none of them clones.
     sparkjoy_assets.fetch()
-    bound = {source: bounds(source) for source in sources}
 
     def one_case(case: dict) -> list[dict]:
-        # Only where the plugin asks: below its floor it keeps without asking.
-        pairs = []
-        for source in sources:
-            for size in told:
-                if asks(case, size or case["tokens"], bound[source]):
-                    pairs.append((source, size))
-                else:
-                    print(
-                        f"SKIP {case['id']} [{label(source, size)}]: the plugin doesn't "
-                        f"ask at {(size or case['tokens']) // 1000}k",
-                        flush=True,
-                    )
-        if not pairs:
-            return []
+        pairs = [(source, size) for source in sources for size in told]
         if (found := request_of(case, published)) is None:
             print(f"SKIP {case['id']}: no transcript or published request", flush=True)
             return []
@@ -546,7 +539,7 @@ def main() -> None:
         "--question-from",
         type=Path,
         action="append",
-        help="checkout, or register.ts file, whose question to ask (default: this checkout)",
+        help="checkout, or file (a copy of decision.ts, or an older register.ts), whose question to ask (default: this checkout)",
     )
     parser.add_argument("--case", action="append", help="case id to run (default: all)")
     parser.add_argument(
