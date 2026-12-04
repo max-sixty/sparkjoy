@@ -1038,7 +1038,7 @@ def eta(x, beta):
     return (np.asarray(x, float) / WINDOW) ** beta
 
 
-def cycle(p, c, X, beta, asks=None):
+def cycle(p, c, X, beta, asks=None, scale=WINDOW):
     """A cycle that compacts at X, as integrals over its context from K to X, so each is g times the sum
     over its (X - K) / g requests: its cost, the requests' c(x) plus g F(X) for the compaction, and its
     effectiveness, the requests' η(x) with exponent β. With `asks`, where sparkjoy starts asking at a
@@ -1055,9 +1055,11 @@ def cycle(p, c, X, beta, asks=None):
             + p.g * ((X**2 - a**2) / 2 + q0 * (X - a)) / p.turn_growth
             + np.where(X < AUTO, p.g * (X + q0), 0)
         )
-    # The integral of (x / WINDOW)^β from K to X, which is X - K at β = 0.
+    # The integral of (x / WINDOW)^β from K to X, which is X - K at β = 0. `scale` in place of WINDOW
+    # only scales it, and keeps a large β's powers of the context from underflowing on a smaller
+    # window.
     effectiveness = (
-        WINDOW * ((X / WINDOW) ** (beta + 1) - (K / WINDOW) ** (beta + 1)) / (beta + 1)
+        scale * ((X / scale) ** (beta + 1) - (K / scale) ** (beta + 1)) / (beta + 1)
     )
     return cost, effectiveness
 
@@ -1233,7 +1235,7 @@ def keep_worth(p, c, x, beta, bias=0, window=WINDOW):
     _, _, F0 = terms(p, c)
 
     def cost_and_work(X):
-        cost, effectiveness = cycle(p, c, X, beta)
+        cost, effectiveness = cycle(p, c, X, beta, scale=window)
         return cost - (1 - biased(bias)) * p.g * (X + F0), effectiveness
 
     X = np.append(np.arange(p.K + 100, window, 100.0), window)
@@ -1277,18 +1279,18 @@ def idle_start(p, c, bias=0, window=WINDOW):
     )
 
 
-def idle_beta(p, c, x, top=3, window=WINDOW):
+def idle_beta(p, c, x, window=WINDOW):
     """The β below which compacting an idle session with `x` tokens of context costs less than
     keeping it to a later compaction up to `window` (`idle_compacts`), to within a thousandth: by
-    bisection from 0 to `top`, doubled while compacting still costs less there, as `betaBelow` in
-    hooks/decision.ts searches; 0 where it costs more at every β. sparkjoy's idle question states
-    it, to two decimals (`idleThreshold` in hooks/decision.ts)."""
+    bisection from 0 to 3, doubled while compacting still costs less there until past 1,000, as
+    `betaBelow` in hooks/decision.ts searches; 0 where it costs more at every β. sparkjoy's idle
+    question states it, to two decimals (`idleThreshold` in hooks/decision.ts)."""
     compacts = lambda beta: idle_compacts(p, c, x, beta, window=window)
     if not compacts(0):
         return 0.0
-    while top < 10_000 and compacts(top):
-        top *= 2
-    lo, hi = 0.0, float(top)
+    lo, hi = 0.0, 3.0
+    while hi < 1_000 and compacts(hi):
+        lo, hi = hi, 2 * hi
     while hi - lo > 1e-3:
         mid = (lo + hi) / 2
         lo, hi = (mid, hi) if compacts(mid) else (lo, mid)

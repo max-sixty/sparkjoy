@@ -1075,8 +1075,9 @@ cache write that keeping risks costs at least what compacting gives up:
 
 $`\displaystyle \ell\,(w - 1)(x - P) \ge (1 - e)\,V(x) + e\,(x + oN)`$
 
-At ℓ = e = 0 this compacts from X\*(β), as a session does in [Cost and
-context](docs/cost-model.md#cost-and-context). The rule weighs a single idle question against the
+At ℓ = e = 0 this compacts where keeping is worth nothing; with my figures,
+from X\*(β), as a session does in [Cost and context](docs/cost-model.md#cost-and-context). The
+rule weighs a single idle question against the
 cycle it interrupts, whose later work is priced at the rate of a session that
 otherwise compacts only at its most efficient threshold. Where idle questions
 come often, the cheapest start for work at β = 0 moves later: with one after 1%

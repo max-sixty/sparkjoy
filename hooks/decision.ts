@@ -471,8 +471,8 @@ export function idleThreshold(
 // there.
 function idleCompacts(figures: Figures, bias: number, beta: number, window: number) {
   const { K, P, G, WRITE, OUTPUT, SUMMARY, LAPSED, ENDED } = figures
-  const of = cycle(figures, bias, beta)
-  const rate = lowest(perUnit(figures, bias, beta), K, window)
+  const of = cycle(figures, bias, beta, window)
+  const rate = lowest(perUnit(figures, bias, beta, window), K, window)
   const surplus = (X: number) => {
     const { cost, effectiveness } = of(X)
     return rate * effectiveness - cost
@@ -517,7 +517,7 @@ function idleCompacts(figures: Figures, bias: number, beta: number, window: numb
 // above it, so a bisection finds that threshold; tests/test_decision.py checks
 // both against model/fit.py's cycle.
 export function breakEven(tokens: number, figures: Figures, bias = 0, window = WINDOW) {
-  const J = perUnit(figures, bias, BETA)
+  const J = perUnit(figures, bias, BETA, window)
   const at = (s: number) => (X: number) => J(X, readBack(s, tokens, X, figures.K))
   return 100 * highest(s => isCheapest(at(s), tokens, window), 1)
 }
@@ -536,24 +536,33 @@ export function betaBreakEven(
   bias = 0,
   window = WINDOW,
 ) {
-  return betaBelow(beta => isCheapest(perUnit(figures, bias, beta), tokens, window))
+  return betaBelow(beta =>
+    isCheapest(perUnit(figures, bias, beta, window), tokens, window),
+  )
 }
 
 // The β below which `compacts` holds, for a `compacts` that holds below some β
-// and not above it: by bisection from 0 to BETA_TOP, doubled while `compacts`
-// still holds there, up to BETA_MOST. Near the end of the window an idle
-// session compacts work at a β far past 3, since keeping is worth little
-// there and the cache write it risks is largest. 0 where it doesn't hold at 0.
+// and not above it, or 0 where it doesn't hold at 0: by bisection from 0 to
+// BETA_TOP, the most Claude's estimates of β usually reach, doubled while
+// `compacts` still holds there. Near the end of the window an idle session
+// compacts work at a β far past 3, since keeping is worth little there and the
+// cache write it risks is largest, and at its last tokens at any β. So the
+// doubling stops once past BETA_MOST, and where `compacts` holds up to there
+// the question states 1,536, a β no estimate reaches.
 function betaBelow(compacts: (beta: number) => boolean) {
-  let top = BETA_TOP
-  while (top < BETA_MOST && compacts(top)) top *= 2
-  return highest(compacts, top)
+  if (!compacts(0)) return 0
+  let [lo, hi] = [0, BETA_TOP]
+  while (hi < BETA_MOST && compacts(hi)) [lo, hi] = [hi, 2 * hi]
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2
+    if (compacts(mid)) lo = mid
+    else hi = mid
+  }
+  return lo
 }
 
-// Where a search for a β threshold starts, the most Claude's estimates of β
-// usually reach, and the most it goes to.
 const BETA_TOP = 3
-const BETA_MOST = 10_000
+const BETA_MOST = 1_000
 
 // The beta, to two decimals, below which a question that asks for beta says
 // to compact at a turn end with `tokens` of context (`betaBreakEven`).
@@ -570,8 +579,10 @@ export function betaThreshold(
 // requests' and its compaction's, which reads X, outputs the summary and
 // writes K + r but P to the cache, and its requests' effectiveness, each g
 // times its sum over the requests. The bias counts each compaction at
-// `biased(bias)` of its cost.
-function cycle(figures: Figures, bias: number, beta: number) {
+// `biased(bias)` of its cost. Effectiveness is the integral of
+// (x / window)^β, which only scales it, so that no power of a context
+// overflows at a large β.
+function cycle(figures: Figures, bias: number, beta: number, window: number) {
   const { K, READ, WRITE, G } = figures
   const { c0, F0 } = terms(figures)
   const weight = G * biased(bias)
@@ -581,14 +592,16 @@ function cycle(figures: Figures, bias: number, beta: number) {
     const held = (READ * (X ** 2 - k ** 2)) / 2 + c0 * (X - k)
     return {
       cost: compaction + held,
-      effectiveness: (X ** (beta + 1) - k ** (beta + 1)) / (beta + 1),
+      effectiveness:
+        (window * ((X / window) ** (beta + 1) - (k / window) ** (beta + 1))) /
+        (beta + 1),
     }
   }
 }
 
 // J(X, r) at `beta`: a cycle's cost per unit of work (`cycle`).
-function perUnit(figures: Figures, bias: number, beta: number) {
-  const of = cycle(figures, bias, beta)
+function perUnit(figures: Figures, bias: number, beta: number, window: number) {
+  const of = cycle(figures, bias, beta, window)
   return (X: number, r = 0) => {
     if (X <= figures.K + r) return Infinity
     const { cost, effectiveness } = of(X, r)
