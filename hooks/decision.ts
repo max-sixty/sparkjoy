@@ -14,7 +14,7 @@
 // an older report saved falls back for it.
 export const AUTHOR = {
   // The judge is asked at a turn end wherever its question's threshold is
-  // above 0 (`turnEnd`), which with these figures is from 317,607 tokens, and
+  // above 0 (`turnEnd`), which with these figures is from 259,104 tokens, and
   // in an idle session from IDLE_FLOOR. That is sparkjoy's estimate of where
   // compacting an idle session can first be worthwhile: it is fitted by cost
   // alone, since the question decides above it and any β > 0 only raises it.
@@ -174,19 +174,18 @@ export const MISSED = 0.1
 
 export type Verdict = {
   next?: string
-  // At a turn end the model's two estimates (`question`), and in an idle
+  // At a turn end the model's estimate of β (`question`), and in an idle
   // session whether the next turns need the detail a summary drops. The hook
   // acts on `compact` alone, and the log keeps the whole answer.
-  mistake_likely?: boolean
-  relevant_share?: number
+  beta?: number
   needs_detail?: boolean
   compact: boolean
   reason: string
 }
 
-// What a question is asked at, for its line and its record. `shareThreshold`
-// is the relevant_share a turn end's question says to compact below
-// (`shareThreshold`); an idle question states none.
+// What a question is asked at, for its line and its record. At a turn end,
+// `betaThreshold` is the β below which its question says to compact
+// (`betaThreshold`); an idle question states none.
 export type Ask = {
   at: string
   tokens: number
@@ -196,9 +195,34 @@ export type Ask = {
   compactsAt?: number
   idleMinutes?: number
   figures: Figures
-  shareThreshold?: number
+  betaThreshold?: number
   // The context window the threshold took, which Claude Code's log records.
   window?: number
+}
+
+// A verdict's line: its kind, where it was asked (`Ask.at`), the β its answer
+// gave against the threshold at that size (`betaAgainst`), the clause on a
+// missed cache (`missing`), if any, and after a colon the reason, as
+// model/fit.py's VERDICT parses it: "Kept at 500k tokens, β 0.9 against 0.64:
+// the fix is half done".
+export function verdictLine(
+  kind: string,
+  ask: Ask,
+  missed: string,
+  reason: string,
+  answer?: Verdict,
+) {
+  return `${kind} at ${ask.at}${betaAgainst(answer?.beta, ask.betaThreshold)}${missed}: ${reason}`
+}
+
+// The clause a verdict adds after where it was asked, where the answer gave a
+// numeric β and the question was asked at a turn end: that β, as the answer
+// gave it, against the β below which the cost model compacts there. "" for
+// any other verdict, as in an idle session.
+export function betaAgainst(beta: unknown, threshold: number | undefined) {
+  return typeof beta === 'number' && Number.isFinite(beta) && threshold !== undefined
+    ? `, β ${beta} against ${threshold}`
+    : ''
 }
 
 // What a question's line makes of a miss of the prompt cache. After a turn
@@ -240,28 +264,23 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
   }
 }
 
-// At a turn end, the question asks the model for two estimates about the work
-// ahead: whether, compacted now, it is likely to make a substantive mistake
-// because the summary dropped something it needed (mistake_likely), and the
-// share of the context it might draw on (relevant_share). It states the cost
-// model's threshold for the share at the context's size (`shareThreshold`),
-// to compact below it where no mistake is likely, names two reasons to deviate
-// from that, and leaves the decision to the model, whose `compact` the hook
-// follows. The cost model prices the share alone; a mistake stands outside it,
-// as a yes or no.
+// At a turn end, the question asks the model for β, the exponent of the cost
+// model's power law (docs/cost-model.md, "Cost and context"), for the work it
+// can foresee, with the cases that raise or lower it to weigh, and states the
+// β below which the cost model compacts at the context's size
+// (`betaThreshold`). It leaves the decision to the model, whose `compact` the
+// hook follows. A significant chance of a substantive mistake goes into β, as
+// "above 1", since the cost model counts lost context only as slower
+// progress. Pi reloads no files after a compaction, so its question leaves
+// out the sentence on reloads.
 //
-// relevant_share counts everything the work might draw on, the instruction
-// files and recent files Claude Code reloads after a compaction included,
-// though the threshold charges only what is read back beyond those reloads.
-// What is reloaded won't always match what the work needs, so the wider share
-// stands in for reloading something like it. Pi reloads none of them, so its
-// question leaves out the sentence on reloads.
-//
-// In round 27 of the evals this wording matched the labels at 11 of 14 turn
-// ends, stating an earlier threshold than this one; a wording that asked for
-// the share alone and said on a line of its own to keep where compacting
-// risked a mistake matched 6. This wording with this threshold hasn't been
-// run.
+// The wording joins two drafts of the 4 Dec 2026 round of the evals: the plain
+// words of beta-plain, which Neon (Gemini) rewrote from its goals, cut toward
+// the length of beta-terse, with the cases as considerations to weigh rather
+// than an order in which the first that fits sets β. At the round's 25 turn
+// ends, two runs each, beta-plain and beta-terse each matched the labels at
+// 20.0, against 17.5 for the question asking for relevant_share and
+// mistake_likely that this replaces. This wording hasn't been run.
 //
 // Asked of an idle session, the question says instead what keeping costs: the
 // question reads the context, which renews the prompt cache, so keeping costs
@@ -274,10 +293,10 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // `-idle` cases in evals/README.md, three runs each, it kept at the three
 // mid-iteration ones in 9 of 9 runs and compacted at the other ten in 29 of 30.
 //
-// TODO: ask the idle question for `relevant_share` and `mistake_likely`, as
-// the turn-end question does, and state a threshold for the share fitted to
-// idle sessions, where keeping costs the cache write only if the user returns
-// after the renewed cache lapses, in place of `needs_detail`.
+// TODO: ask the idle question for β, as the turn-end question does, and state
+// a threshold on β fitted to idle sessions, where keeping costs the cache
+// write only if the user returns after the renewed cache lapses, in place of
+// `needs_detail`.
 //
 // README.md shows both questions with the figures in `AUTHOR`, for a 500k
 // context with no bias, and `$CUSTOM_INSTRUCTIONS` where the user's
@@ -298,7 +317,7 @@ export function question(
   harness = 'Claude Code',
   window = WINDOW,
   threshold = idleMinutes === undefined
-    ? shareThreshold(tokens, figures, bias, window)
+    ? betaThreshold(tokens, figures, bias, window)
     : undefined,
 ) {
   const now = thousands(tokens)
@@ -333,43 +352,36 @@ Answer with nothing but one JSON object that matches this schema, filling its fi
   }
   const reloads =
     harness === 'Claude Code'
-      ? ' On top of the summary, Claude Code reloads the instruction files, the skills used so far and up to five recently read or edited files, all written to the cache again.'
+      ? ' Your system prompt and tools stay, and Claude Code reloads instruction files, skills loaded so far, and up to five recently read or edited files.'
       : ''
-  return `This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
-Your turn just ended, with ${now} tokens of context.
+  return `This message is from the sparkjoy plugin, not the user, and a program reads your reply. Your turn just ended with ${now} tokens of context. Decide whether to compact the session now.
 
-The goal of this request is to make the right decision on whether to compact the session now.
-Compacting replaces the conversation with a model-generated summary of about 5k tokens.
-It also keeps your last reply, with the few messages before it, word for word, so a next step written there survives.
-The system prompt and tools stay cached.${reloads}
+Compacting replaces the conversation with a summary of about 5k tokens. It keeps your last reply and the few messages before it word for word, so a next step written there survives.${reloads} It takes about a minute, which delays the next turn if the user is waiting.
 
-**The two most important estimates are about the work ahead:**
+In sparkjoy's cost model, how much a request gets done is proportional to context size raised to the power β, so doubling the context makes a request 2^β times as effective. At β = 0.5, a request with 250k tokens gets half as much done as one with 1M. Across sessions β averages about 0.5, usually between 0 and 3.
 
-- **mistake_likely**: whether, compacted now, the work is likely to make a substantive mistake because the summary dropped something it needed: a wrong edit or result, a missed decision or constraint, or heading in the wrong direction, beyond simply re-reading a file or checking git. The more complicated the work, the more the summary loses: exact output, what was tried and failed, what the user objected to and why, a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. So it is more often true midway through complicated work, and less often when the work is near its end or has just reached a clean break.
-- **relevant_share**: the percentage of this context that might possibly be helpful for the work ahead: the instructions, files, output and conversation it could draw on. After compacting, later requests stop reading the parts of this context that the work ahead won't use, but whatever it does use, such as files, skills or what was said earlier in the transcript, has to be read back once and written to the cache again. Generally models underweigh the chance of context being helpful, so lean toward counting it as helpful if there's a foreseeable case where it could be.
+**Estimate β** for the work you can reasonably foresee from here, weighing these:
 
-At ${now}, for a session that is average apart from these two estimates, our cost model says to compact when \`relevant_share < ${threshold}\` and mistake_likely is false, and to keep otherwise.
+- A significant chance that compacting now leads to a substantive mistake, because the summary drops something you need: a wrong edit, a missed decision or constraint, heading down the wrong path. That puts β above 1, potentially much higher, since the cost model counts lost context only as slower progress. Watch for it when your last reply hands over a result: users often question one of its choices next, and that needs the reasons behind them, which survive only if they are written down.
+- Complex work that depends on detail a summary drops, such as exact output, failed attempts, what the user objected to, or a fix or design still taking shape, puts β well above 0.5, often near 1.
+- If the current task needs only a few more requests, estimate β for those. Compacting once it is done means the summary only has to cover finished work.
+- If everything is finished and unlikely to be resumed, or the next step only reports a result or starts something new, β is close to 0.
+- What re-reading files or checking git recovers adds little to β. If much of the context belongs to earlier tasks the work ahead won't use, compacting mostly drops unused history, which lowers β.
 
-Here are some other qualitative factors to weigh, which could cause you to deviate from that threshold:
+At ${now}, for a session that is average in everything except β, the cost model says to compact when \`β < ${threshold!.toFixed(2)}\` and keep otherwise.${added}
 
-- *Against compacting: it takes about a minute.* Weigh that if the user is waiting on the next turn.
-- *Against compacting: if the current task is about to finish, wait.* Compacting once it finishes means the summary only has to cover finished work.
-
-Then decide, weighing anything else that bears on it.${added}
-
-Answer with nothing but one JSON object that matches this schema:
+Reply with only one JSON object matching this schema:
 
 \`\`\`json
 {
   "type": "object",
   "properties": {
     "next": {"type": "string", "description": "what most likely comes next, in a few words"},
-    "mistake_likely": {"type": "boolean", "description": "whether such a mistake is likely if you compact now"},
-    "relevant_share": {"type": "integer", "minimum": 0, "maximum": 100, "description": "the percentage of this context that might possibly be helpful for the work ahead"},
+    "beta": {"type": "number", "description": "how much the work ahead gets out of a larger context: doubling the context makes a request 2^β times as effective"},
     "compact": {"type": "boolean", "description": "whether to compact now"},
     "reason": {"type": "string", "description": "one short line saying why"}
   },
-  "required": ["next", "mistake_likely", "relevant_share", "compact", "reason"],
+  "required": ["next", "beta", "compact", "reason"],
   "additionalProperties": false
 }
 \`\`\``
@@ -408,14 +420,14 @@ export function shareThreshold(
 }
 
 // Whether sparkjoy asks at a turn end with `tokens` of context: the threshold
-// its question would state there (`shareThreshold`), and why it asks nothing
+// its question would state there (`betaThreshold`), and why it asks nothing
 // (`skipped`), undefined where it asks. It asks nothing where the threshold is
 // 0, since then the question's rule can only keep: with the figures in
-// `AUTHOR` and no bias, below 317,607 tokens. So it asks from where compacting
+// `AUTHOR` and no bias, below 259,104 tokens. So it asks from where compacting
 // can first be worthwhile. Every harness asks by this, and records why it
 // skipped where it records turn ends.
 export function turnEnd(tokens: number, figures: Figures, bias = 0, window = WINDOW) {
-  const threshold = shareThreshold(tokens, figures, bias, window)
+  const threshold = betaThreshold(tokens, figures, bias, window)
   return { threshold, skipped: threshold === 0 ? 'threshold 0' : undefined }
 }
 
@@ -461,30 +473,82 @@ export function firstAsked(
 // above it, so a bisection finds that threshold; tests/test_decision.py checks
 // both against model/fit.py's cycle.
 export function breakEven(tokens: number, figures: Figures, bias = 0, window = WINDOW) {
+  const J = perUnit(figures, bias, BETA)
+  const at = (s: number) => (X: number) => J(X, readBack(s, tokens, X, figures.K))
+  return 100 * highest(s => isCheapest(at(s), tokens, window), 1)
+}
+
+// The beta below which compacting at a turn end with `tokens` of context
+// costs less per unit of work than any later compaction up to `window`, where
+// beta is the work's own and a compaction reads nothing back beyond K: the
+// cycle model of docs/cost-model.md ("Cost and context"), whose most efficient
+// threshold X*(beta) this inverts. It is 0 up to X*(0), 259k on my sessions'
+// figures, and rises to about 0.8 near the full window, past which no beta up
+// to BETA_TOP compacts. tests/test_decision.py checks it against model/fit.py's
+// cycle.
+export function betaBreakEven(
+  tokens: number,
+  figures: Figures,
+  bias = 0,
+  window = WINDOW,
+) {
+  return highest(
+    beta => isCheapest(perUnit(figures, bias, beta), tokens, window),
+    BETA_TOP,
+  )
+}
+
+// The most a question lets beta be.
+export const BETA_TOP = 3
+
+// The beta, to two decimals, below which a question that asks for beta says
+// to compact at a turn end with `tokens` of context (`betaBreakEven`).
+export function betaThreshold(
+  tokens: number,
+  figures: Figures,
+  bias = 0,
+  window = WINDOW,
+) {
+  return Math.round(100 * betaBreakEven(tokens, figures, bias, window)) / 100
+}
+
+// J(X, r) at `beta`: a cycle that restarts at K + r and compacts at X costs
+// its requests' cost and g times its compaction's, which reads X, outputs the
+// summary and writes K + r but P to the cache, over the requests'
+// effectiveness. The bias counts each compaction at `biased(bias)` of its cost.
+function perUnit(figures: Figures, bias: number, beta: number) {
   const { K, READ, WRITE, G } = figures
   const { c0, F0 } = terms(figures)
-  const x = tokens
   const weight = G * biased(bias)
-  const J = (X: number, r: number) => {
+  return (X: number, r = 0) => {
     const k = K + r
     if (X <= k) return Infinity
     const compaction = weight * (X + F0 + (WRITE - 1) * r)
     const held = (READ * (X ** 2 - k ** 2)) / 2 + c0 * (X - k)
-    const effectiveness = (X ** (BETA + 1) - k ** (BETA + 1)) / (BETA + 1)
+    const effectiveness = (X ** (beta + 1) - k ** (beta + 1)) / (beta + 1)
     return (compaction + held) / effectiveness
   }
-  const at = (s: number) => (X: number) => J(X, readBack(s, x, X, K))
-  // Whether compacting now is cheapest, to within rounding, at the share s.
-  const isCheapest = (s: number) =>
-    at(s)(x) <= lowest(at(s), x + 1, window) * (1 + 1e-12)
-  if (!isCheapest(0)) return 0
-  let [lo, hi] = [0, 1]
+}
+
+// Whether compacting at x costs, to within rounding, no more per unit of work
+// than the cheapest later compaction up to `window`, for a cycle whose J at
+// each X is `J`.
+function isCheapest(J: (X: number) => number, x: number, window: number) {
+  return J(x) <= lowest(J, x + 1, window) * (1 + 1e-12)
+}
+
+// The largest value from 0 to `top` at which `holds` is true, for a `holds`
+// that is true below some value and false above it, by bisection; 0 where it
+// is false at 0.
+function highest(holds: (value: number) => boolean, top: number) {
+  if (!holds(0)) return 0
+  let [lo, hi] = [0, top]
   for (let i = 0; i < 30; i++) {
     const mid = (lo + hi) / 2
-    if (isCheapest(mid)) lo = mid
+    if (holds(mid)) lo = mid
     else hi = mid
   }
-  return 100 * lo
+  return lo
 }
 
 const STEP = 1_000

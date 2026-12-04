@@ -293,44 +293,37 @@ drops.
 <!-- Generated from question() in hooks/decision.ts, at a turn end, by docs/embed.py; edit that function. -->
 
 ````
-This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
-Your turn just ended, with 500k tokens of context.
+This message is from the sparkjoy plugin, not the user, and a program reads your reply. Your turn just ended with 500k tokens of context. Decide whether to compact the session now.
 
-The goal of this request is to make the right decision on whether to compact the session now.
-Compacting replaces the conversation with a model-generated summary of about 5k tokens.
-It also keeps your last reply, with the few messages before it, word for word, so a next step written there survives.
-The system prompt and tools stay cached. On top of the summary, Claude Code reloads the instruction files, the skills used so far and up to five recently read or edited files, all written to the cache again.
+Compacting replaces the conversation with a summary of about 5k tokens. It keeps your last reply and the few messages before it word for word, so a next step written there survives. Your system prompt and tools stay, and Claude Code reloads instruction files, skills loaded so far, and up to five recently read or edited files. It takes about a minute, which delays the next turn if the user is waiting.
 
-**The two most important estimates are about the work ahead:**
+In sparkjoy's cost model, how much a request gets done is proportional to context size raised to the power β, so doubling the context makes a request 2^β times as effective. At β = 0.5, a request with 250k tokens gets half as much done as one with 1M. Across sessions β averages about 0.5, usually between 0 and 3.
 
-- **mistake_likely**: whether, compacted now, the work is likely to make a substantive mistake because the summary dropped something it needed: a wrong edit or result, a missed decision or constraint, or heading in the wrong direction, beyond simply re-reading a file or checking git. The more complicated the work, the more the summary loses: exact output, what was tried and failed, what the user objected to and why, a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. So it is more often true midway through complicated work, and less often when the work is near its end or has just reached a clean break.
-- **relevant_share**: the percentage of this context that might possibly be helpful for the work ahead: the instructions, files, output and conversation it could draw on. After compacting, later requests stop reading the parts of this context that the work ahead won't use, but whatever it does use, such as files, skills or what was said earlier in the transcript, has to be read back once and written to the cache again. Generally models underweigh the chance of context being helpful, so lean toward counting it as helpful if there's a foreseeable case where it could be.
+**Estimate β** for the work you can reasonably foresee from here, weighing these:
 
-At 500k, for a session that is average apart from these two estimates, our cost model says to compact when `relevant_share < 34` and mistake_likely is false, and to keep otherwise.
+- A significant chance that compacting now leads to a substantive mistake, because the summary drops something you need: a wrong edit, a missed decision or constraint, heading down the wrong path. That puts β above 1, potentially much higher, since the cost model counts lost context only as slower progress. Watch for it when your last reply hands over a result: users often question one of its choices next, and that needs the reasons behind them, which survive only if they are written down.
+- Complex work that depends on detail a summary drops, such as exact output, failed attempts, what the user objected to, or a fix or design still taking shape, puts β well above 0.5, often near 1.
+- If the current task needs only a few more requests, estimate β for those. Compacting once it is done means the summary only has to cover finished work.
+- If everything is finished and unlikely to be resumed, or the next step only reports a result or starts something new, β is close to 0.
+- What re-reading files or checking git recovers adds little to β. If much of the context belongs to earlier tasks the work ahead won't use, compacting mostly drops unused history, which lowers β.
 
-Here are some other qualitative factors to weigh, which could cause you to deviate from that threshold:
-
-- *Against compacting: it takes about a minute.* Weigh that if the user is waiting on the next turn.
-- *Against compacting: if the current task is about to finish, wait.* Compacting once it finishes means the summary only has to cover finished work.
-
-Then decide, weighing anything else that bears on it.
+At 500k, for a session that is average in everything except β, the cost model says to compact when `β < 0.64` and keep otherwise.
 
 The user added these instructions for this decision:
 $CUSTOM_INSTRUCTIONS
 
-Answer with nothing but one JSON object that matches this schema:
+Reply with only one JSON object matching this schema:
 
 ```json
 {
   "type": "object",
   "properties": {
     "next": {"type": "string", "description": "what most likely comes next, in a few words"},
-    "mistake_likely": {"type": "boolean", "description": "whether such a mistake is likely if you compact now"},
-    "relevant_share": {"type": "integer", "minimum": 0, "maximum": 100, "description": "the percentage of this context that might possibly be helpful for the work ahead"},
+    "beta": {"type": "number", "description": "how much the work ahead gets out of a larger context: doubling the context makes a request 2^β times as effective"},
     "compact": {"type": "boolean", "description": "whether to compact now"},
     "reason": {"type": "string", "description": "one short line saying why"}
   },
-  "required": ["next", "mistake_likely", "relevant_share", "compact", "reason"],
+  "required": ["next", "beta", "compact", "reason"],
   "additionalProperties": false
 }
 ```

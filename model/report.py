@@ -83,8 +83,8 @@ MADE_BY = {
 ARMS = {"ran": "With sparkjoy", "default": "400K default", "full": "Full 1M window"}
 # How docs/cost-model.md writes each measured figure.
 SYMBOLS = {"K": "K", "P": "P", "N": "N", "g": "g", "out": "", "inp": "", "h": "h"}
-# Context sizes at which the figures table compares the share threshold at a turn end.
-SHARE_AT = (350_000, 400_000, 500_000, 700_000)
+# Context sizes at which the figures table compares the β threshold at a turn end.
+BETA_AT = (300_000, 400_000, 500_000, 700_000)
 
 
 @dataclass
@@ -363,7 +363,7 @@ def usual_model(S):
 
 def thresholds(S, p, model, ttl):
     """Where sparkjoy asks with the figures fitted to these sessions, at `model`'s prices: at turn
-    ends from where the share threshold its question states first rises above 0 (fit.asks_from),
+    ends from where the β threshold its question states first rises above 0 (fit.asks_from),
     and in idle sessions from the idle floor that costs least for these sessions in the replay
     (fit.idle_floor). Then what the sessions cost in dollars compacting wherever sparkjoy asks,
     its questions included, from there, from where it asks with its default figures and never, and
@@ -2114,22 +2114,21 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
     rows.insert(0, ['<span class="group">Where sparkjoy asks</span>', "", "", ""])
     rows.append(
         [
-            '<span class="group">At a turn end, compact when the work ahead needs less than this share of the context</span>',
+            '<span class="group">At a turn end, compact when Claude puts the work ahead\'s β '
+            "below this</span>",
             "",
             "",
             "",
         ]
     )
-    for x in SHARE_AT:
-        a, b = fit.share_threshold(dp, dc, x), fit.share_threshold(p, c, x)
+    for x in BETA_AT:
+        a, b = fit.beta_threshold(dp, dc, x), fit.beta_threshold(p, c, x)
         rows.append(
             [
                 f"at {tokens(x)}",
-                f"{a:.0%}",
-                f"{b:.0%}",
-                "same"
-                if (d := round(100 * b) - round(100 * a)) == 0
-                else f"{'+' if d > 0 else '−'}{abs(d)} {'pt' if abs(d) == 1 else 'pts'}",
+                f"{a:.2f}",
+                f"{b:.2f}",
+                "same" if a == b else f"{'+' if b > a else '−'}{abs(b - a):.2f}",
             ]
         )
     rows.append(['<span class="group">Measured in the sessions</span>', "", "", ""])
@@ -2246,6 +2245,52 @@ def bias_section(biases):
     )
 
 
+def work_mix(verdicts):
+    """The β Claude gave at turn ends, their mean and the share above 1, and the two kinds of work
+    with the same mean, spread and skew (fit.mix_of), a dash where every β is the same, beside the
+    cost model's base case where work differs (fit.MIX); "" where no answer gave one. An idle
+    question's β is left out, since its work is often that of the turn end before it, which would
+    then count twice."""
+    asked = [(s, v) for s, v in verdicts if v.beta is not None and v.idle is None]
+    if not asked:
+        return ""
+    betas = np.array([v.beta for _, v in asked])
+    lo, hi = (tokens(f(v.tokens for _, v in asked)) for f in (min, max))
+    sessions = len({id(s) for s, _ in asked})
+    fitted, base = fit.mix_of(betas), fit.MIX
+    kind = lambda share, beta: f"{share:.0%} at β = {beta:.2f}"
+    fitted_kind = lambda i: kind(*fitted[i]) if fitted else "—"
+    return section(
+        "mix-of-work",
+        "Mix of work",
+        f"At {plural(len(asked), 'turn end')} in {plural(sessions, 'session')}, Claude estimated "
+        "β for the work ahead: how much more a request gets done with more context, where "
+        "doubling the context makes a request 2<sup>β</sup> times as effective.",
+        table(
+            ["", "These turn ends", "The cost model's base case"],
+            [
+                ["Mean β", f"{betas.mean():.2f}", f"{sum(w * b for w, b in base):.2f}"],
+                [
+                    "Turns above β = 1",
+                    f"{(betas > 1).mean():.0%}",
+                    f"{sum(w for w, b in base if b > 1):.0%}",
+                ],
+                ["Kind of work that gains less", fitted_kind(0), kind(*base[0])],
+                ["Kind of work that gains more", fitted_kind(1), kind(*base[1])],
+            ],
+            numeric=(1, 2),
+        ),
+        '<p class="small">The cost model\'s base case where work differs, which no session '
+        "measures, splits the turns into two kinds of work, each with its own β. The last two rows "
+        "give the two kinds with the same mean, spread and skew as these estimates: they are "
+        "fitted, not counted, so no estimate need lie at either kind's β. sparkjoy asks at a turn "
+        "end only where compacting can be worthwhile, so these estimates come from contexts of "
+        f"{lo if lo == hi else f'{lo} to {hi}'} and miss the work at smaller ones. Each β is "
+        "Claude's estimate rather than a measurement, and nothing sparkjoy decides uses this fit "
+        "yet.</p>",
+    )
+
+
 def page(S, since, until, headline, sections, data, notes):
     zone = datetime.now().astimezone().strftime("%Z")
     window = (
@@ -2260,6 +2305,7 @@ def page(S, since, until, headline, sections, data, notes):
             ("problems", "Fell short"),
             ("figures", "Figures"),
             ("compact-bias", "Compact bias"),
+            ("mix-of-work", "Mix of work"),
             ("sessions", "Sessions"),
         )
         if f'id="{key}"' in sections
@@ -2402,6 +2448,8 @@ def main():
         sections.append(section("figures", "Fitted figures", "", f"<p>{unfit}</p>"))
     if biases := recount(verdicts):
         sections.append(bias_section(biases))
+    if mix := work_mix(verdicts):
+        sections.append(mix)
     if rows:
         listing, data = sessions_list(rows, replays)
         sections.append(

@@ -44,8 +44,8 @@ shows, each section only where it has something to show:
 
 - **At a glance**: tiles for how often the sessions compacted in the middle of
   a turn and at all, against the 400K default, what sparkjoy's questions cost,
-  and the share of them that missed the prompt cache beside the share of the
-  sessions' own requests that did.
+  and the share of them that missed the prompt cache, with how many of those
+  came while other sessions lost their cache too.
 - **Cost and effectiveness**: sparkjoy, the 400K default and the full window
   side by side, each row saying which way is better: cost, cost with the
   subagents (the same in every column, since sparkjoy leaves subagents to
@@ -65,12 +65,8 @@ shows, each section only where it has something to show:
   or more with no idle question between; and sessions sparkjoy asked in that
   cost more with it than at the full window. Misses that keep coming with no other session losing its
   cache are worth `/sparkjoy bug`.
-- **Sessions**: every session, sortable and searchable, with its context per
-  request, its compactions, sparkjoy's questions and its cost in each column. Opening one shows its
-  context over time, as it ran and replayed, and each question with its reason
-  and each of Claude Code's compactions.
 - **Fitted figures**: each figure fitted to these sessions beside sparkjoy's
-  default: where it asks at turn ends and in idle sessions, the share
+  default: where it asks at turn ends and in idle sessions, the β
   threshold its question states at a few sizes, and the measured figures, and
   whether they were saved. A window without compactions has nothing to fit them
   to, and the plugin keeps the ones it had.
@@ -78,6 +74,16 @@ shows, each section only where it has something to show:
   starts asking at a turn end and how many of the turn-end verdicts that
   recorded Claude's share of the context would have compacted, recounted by
   the rule the question states.
+- **Mix of work**: where Claude's answers at turn ends gave β, how much more a
+  request gets done with more context, their mean and the share above 1, and
+  the two kinds of work fitted to them with the same mean, spread and skew,
+  beside the cost model's base case. They come only from the turn ends sparkjoy
+  asks at, where compacting can be worthwhile, each β is Claude's estimate,
+  and nothing sparkjoy decides uses the fit yet.
+- **Sessions**: every session, sortable and searchable, with its context per
+  request, its compactions, sparkjoy's questions and its cost in each column.
+  Opening one shows its context at each request, as it ran and replayed, and
+  each question with its reason and each of Claude Code's compactions.
 
 The savings come from replaying each session's logged requests with sparkjoy's
 compactions where it made them and without them, at list prices for the

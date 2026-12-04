@@ -14,6 +14,7 @@ import type { Color, EngineInterface, RenderChildren, RenderInput } from 'claude
 import type { Figure, Last, Status } from '../types'
 import {
   askedAt,
+  betaAgainst,
   excerpt,
   formatStatusLines,
   biasShare,
@@ -433,10 +434,12 @@ export function drawStatus(
   )
 }
 
-// Where a verdict was asked, after its kind, as its line in the transcript
-// says it.
-function at({ tokens, idleMinutes }: Last) {
-  return tokens === undefined ? '' : ` at ${askedAt(tokens, idleMinutes)}`
+// Where a verdict was asked, after its kind, with the β it gave against the
+// threshold there, as its line in the transcript says them (`verdictLine`).
+function at({ tokens, idleMinutes, beta, betaThreshold }: Last) {
+  return tokens === undefined
+    ? ''
+    : ` at ${askedAt(tokens, idleMinutes)}${betaAgainst(beta, betaThreshold)}`
 }
 
 function ago(ms: number) {

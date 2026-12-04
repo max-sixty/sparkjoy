@@ -60,7 +60,8 @@ BASE = 0.5
 CHART_BETAS = tuple(i / 20 for i in range(21))
 # The base case where work differs, as (share of the turns, β): three quarters of the turns gain
 # little from a larger context (β = 0.25), and a quarter gain much more (β = 1.25). Its mean β is
-# BASE. No session measures it either.
+# BASE. No session measures it either; the report fits a mix of the same form to the β Claude
+# estimates at turn ends (`mix_of`), which nothing here takes yet.
 MIX = ((0.75, 0.25), (0.25, 1.25))
 RIGHT = 1.0  # how often sparkjoy names the kind of work that comes next: always
 STRETCH = 5  # turns in a row of one kind of work, on average
@@ -76,12 +77,14 @@ IDLE = {
     3600: 55 * 60,
     300: 4 * 60,
 }  # seconds idle before sparkjoy asks, by cache lifetime (IDLE_MS, hooks/decision.ts)
-# The line sparkjoy writes in the transcript for each verdict (`judge` in hooks/register.ts),
-# under its current name and the one it had before it was published. A question that missed the
-# prompt cache (MISSED in hooks/decision.ts) says how much of its input it read from it, then may say more.
+# The line sparkjoy writes in the transcript for each verdict (`verdictLine` in hooks/decision.ts),
+# under its current name and the one it had before it was published. An answer that gave β says it
+# against the threshold at that size. A question that missed the prompt cache (MISSED in
+# hooks/decision.ts) says how much of its input it read from it, then may say more.
 VERDICT = re.compile(
     r"(?P<plugin>sparkjoy|compact-when-done): (?:(?P<kind>Compacting|Would compact|Kept|Unreadable verdict|"
     r"No verdict|Dropped the verdict) at (?P<tokens>\d+)k tokens(?:, idle (?P<idle>\d+) minutes)?"
+    r"(?:, β (?P<beta>-?\d+(?:\.\d+)?(?:e[+-]\d+)?) against \d+(?:\.\d+)?)?"
     r"(?:, after missing the prompt cache[^(]* \(read (?P<read>\d+)k of (?P<input>\d+)k(?:;[^)]*)?\))?"
     r"|Failed): (?P<reason>.*)",
     re.S,
@@ -176,6 +179,7 @@ class Verdict:
     # question since 28 November 2026. A line says so only when the question missed, so a line
     # alone can't tell a hit from a question asked before lines said it.
     measured: bool = False
+    beta: float | None = None  # the β its answer gave, where it gave one
 
 
 @dataclass
@@ -639,6 +643,7 @@ def transcript(path, since=None, until=None):
                         line["reason"],
                         line["read"]
                         and (int(line["read"]) * 1000, int(line["input"]) * 1000),
+                        beta=None if line["beta"] is None else float(line["beta"]),
                     )
                 )
         elif e.get("subtype") == "compact_boundary":
@@ -713,6 +718,7 @@ def logged_verdict(r):
     u = r.get("usage")
     read = u and u["cache_read_input_tokens"]
     a = r.get("answer") or {}
+    beta = a.get("beta")
     return Verdict(
         epoch(r["t"]),
         "sparkjoy",
@@ -742,6 +748,7 @@ def logged_verdict(r):
         and isinstance(a.get("mistake_likely"), bool)
         else None,
         measured=bool(u),
+        beta=beta if type(beta) in (int, float) else None,
     )
 
 
@@ -1172,32 +1179,55 @@ def is_cheapest(p, c, x, share, bias=0, window=WINDOW):
     return bool(X.size == 0 or J(x, share * (x - p.K)) <= J(X, later * (X - p.K)).min())
 
 
-def share_threshold(p, c, x):
-    """The share threshold sparkjoy's question states at a turn end with `x` tokens of context: the
-    largest share of the context the work ahead can need for compacting to be cheapest
-    (`is_cheapest`), to a tenth of a percent, as `breakEven` in hooks/decision.ts works it out."""
-    if not is_cheapest(p, c, x, 0):
-        return 0.0
-    lo, hi = 0.0, 1.0
-    while hi - lo > 0.001:
-        mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if is_cheapest(p, c, x, mid) else (lo, mid)
-    return lo
-
-
 def biased(bias):
     """The share of its cost a compaction counts at under a bias, as `biased` in hooks/decision.ts
     says: 2^(-bias/2)."""
     return 2.0 ** (-bias / 2)
 
 
+def beta_is_cheapest(p, c, x, beta, bias=0, window=WINDOW):
+    """Whether compacting at a turn end with `x` tokens of context costs no more per unit of work than
+    the cheapest later compaction up to `window`, every 100 tokens, for work of `beta` with nothing read
+    back beyond K: `cycle` at `beta`, each compaction's g F(X) counted at `biased(bias)`. The β threshold
+    `betaBreakEven` in hooks/decision.ts restates this rule, which tests/test_decision.py checks."""
+    F0 = terms(p, c)[2]
+
+    def J(X):
+        cost, effectiveness = cycle(p, c, X, beta)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return np.where(
+                X > p.K,
+                (cost - (1 - biased(bias)) * p.g * (X + F0)) / effectiveness,
+                np.inf,
+            )
+
+    return bool(J(x) <= J(np.arange(x + 100, window + 1, 100.0)).min())
+
+
+BETA_TOP = 3  # the most a question lets β be (BETA_TOP in hooks/decision.ts)
+
+
+def beta_threshold(p, c, x, bias=0, window=WINDOW):
+    """The β below which sparkjoy's question says to compact at a turn end with `x` tokens of
+    context: the largest β, up to BETA_TOP, for which compacting there is cheapest
+    (`beta_is_cheapest`), to two decimals, as `betaThreshold` in hooks/decision.ts works it out."""
+    holds = lambda beta: beta_is_cheapest(p, c, x, beta, bias, window)
+    if not holds(0):
+        return 0.0
+    lo, hi = 0.0, BETA_TOP
+    for _ in range(30):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if holds(mid) else (lo, mid)
+    return round(lo, 2)
+
+
 def asks_from(p, c, bias=0, window=WINDOW):
-    """The least context at a turn end at which the share threshold sparkjoy's question states,
-    rounded to a whole percent, is above 0: where compacting is cheapest when the work needs half a
-    percent of the context (`is_cheapest`), found every 1,000 tokens and then by bisection within the step, as
-    `firstAsked` in hooks/decision.ts finds it; inf where the threshold is 0 short of `window`.
-    sparkjoy asks at a turn end from there."""
-    asks = lambda x: is_cheapest(p, c, x, 0.005, bias, window)
+    """The least context at a turn end at which the β threshold sparkjoy's question states, rounded to
+    two decimals, is above 0: where compacting is cheapest for work of β 0.005 (`beta_is_cheapest`),
+    found every 1,000 tokens and then by bisection within the step, as `firstAsked` in
+    hooks/decision.ts finds it; inf where the threshold is 0 short of `window`. sparkjoy asks at a
+    turn end from there."""
+    asks = lambda x: beta_is_cheapest(p, c, x, 0.005, bias, window)
     for x in range(1_000, window, 1_000):
         if asks(x):
             lo, hi = x - 1_000, x
@@ -1221,7 +1251,7 @@ def defaults():
 @cache
 def default_start():
     """Where sparkjoy starts asking at a turn end with its default figures (`defaults`), where the
-    share threshold its question states first rises above 0 (`asks_from`). tests/test_decision.py
+    β threshold its question states first rises above 0 (`asks_from`). tests/test_decision.py
     checks it against `firstAsked` in hooks/decision.ts, which works it out from the rounded
     figures."""
     return asks_from(*defaults())
@@ -1561,6 +1591,22 @@ def moments(S, p, c, ttl, betas, policies=MOMENTS):
             effectiveness += [eta(trace, b).sum() for b in betas]
         out[turn, anywhere] = cost, mid, effectiveness
     return out
+
+
+def mix_of(betas):
+    """Two kinds of work in the form of MIX, (share of the turns, β), whose mean, variance and skew
+    match those of `betas`: the two-point distribution of Gauss quadrature on them, so the mean of
+    any cubic in β is the same over the mix as over `betas`. Two kinds are what `kinds` and
+    `judging` take, and three moments are as many as two kinds can match. None where every β is
+    the same, which leaves nothing to split."""
+    b = np.asarray(betas, float)
+    if not np.ptp(b):
+        return None
+    m, sd = b.mean(), b.std()
+    skew = (((b - m) / sd) ** 3).mean()
+    p = (1 - skew / np.sqrt(skew**2 + 4)) / 2  # the share of the kind with the larger β
+    gap = sd / np.sqrt(p * (1 - p))
+    return ((1 - p, m - p * gap), (p, m + (1 - p) * gap))
 
 
 def kinds(S, rng, mix=MIX, stretch=STRETCH, right=RIGHT):

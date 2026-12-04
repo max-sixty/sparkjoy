@@ -663,7 +663,7 @@ def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path
         ],
     )
     assert summary == [
-        "Compacting at every turn end from 651k and in every idle session from 250k would have left "
+        "Compacting at every turn end from 752k and in every idle session from 250k would have left "
         "this session's cost at $7.60, the cost of compacting only at the end of the full window, "
         "replayed at Opus 5.5 list prices.",
     ]
@@ -718,7 +718,7 @@ def test_a_session_below_where_sparkjoy_asks_had_nothing_to_ask(tmp_path):
         ],
     )
     assert summary == [
-        "No session reached where sparkjoy asks by default: 318k at a turn end, or 175k before the "
+        "No session reached where sparkjoy asks by default: 259k at a turn end, or 175k before the "
         "session sat idle."
     ]
 
@@ -735,7 +735,7 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     # reads on Opus 5.5, at one request in five. The request at 15:00 also came after an hour, but as
     # the first after a compaction, whose cache write the compaction's cost already counts.
     # IDLE_FLOOR is the replay's cheapest on fit.py's grid from K up, counting the questions each
-    # asks, with turn ends asked from 651k, where these figures raise the question's threshold above
+    # asks, with turn ends asked from 752k, where these figures raise the question's threshold above
     # 0; with K at 225k, 250k is the grid's one start from K.
     # G is the 150k the context grew from 300k to 450k, the one request the fit counts growth at.
     # Every request outputs 500 tokens and reads 2 uncached, and an uncached input token costs 20
@@ -755,12 +755,12 @@ def test_saves_the_figures_the_question_uses(tmp_path):
         "PRICE": 0.2e-6,
     }
     assert summary[-1] == (
-        "Saved figures fitted to these sessions: sparkjoy now asks from 651k at turn ends "
-        "(default 318k) and 250k in idle sessions (default 175k)."
+        "Saved figures fitted to these sessions: sparkjoy now asks from 752k at turn ends "
+        "(default 259k) and 250k in idle sessions (default 175k)."
     )
     # Each figure beside sparkjoy's default.
     assert (
-        '<tr><td>At turn ends, from</td><td class="num">318k</td><td class="num">651k</td>'
+        '<tr><td>At turn ends, from</td><td class="num">259k</td><td class="num">752k</td>'
         in page
     )
     assert (
@@ -970,20 +970,22 @@ def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
         section,
     )
     assert rows == [
-        ("-2", "353k", "0"),
-        ("-1", "335k", "0"),
-        ("0", "318k", "1"),
-        ("1 (last used)", "300k", "2"),
-        ("2", "283k", "2"),
+        ("-2", "309k", "0"),
+        ("-1", "282k", "0"),
+        ("0", "259k", "1"),
+        ("1 (last used)", "240k", "2"),
+        ("2", "224k", "2"),
     ]
     assert "<td><b>1 (last used)</b></td>" in section
     assert "this rule matches what Claude decided at 3 of the 3 turn ends" in section
 
 
 def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
-    """A session whose log records the first and last of three verdicts to keep: the middle one's
-    record was lost, as when its process exited with the write still queued. All three count, the
-    recorded ones as their records give them."""
+    """A session whose log records the first and last of three verdicts to keep at turn ends, then
+    one in the idle session after them: the middle one's record was lost, as when its process exited
+    with the write still queued. All four count, the recorded ones as their records give them. The
+    mix of work comes from the β of the three at turn ends, the middle one's from its line, and
+    matches their two values exactly; the idle question's β is left out."""
     log(
         tmp_path,
         [
@@ -993,6 +995,7 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
                 kind="Kept",
                 reason="as recorded first",
                 tokens=301_000,
+                answer={"beta": 0.25, "compact": False, "reason": "as recorded first"},
             ),
             logged(
                 "12:00:59",
@@ -1000,6 +1003,16 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
                 kind="Kept",
                 reason="as recorded last",
                 tokens=301_000,
+                answer={"beta": 1.25, "compact": False, "reason": "as recorded last"},
+            ),
+            logged(
+                "13:00:59",
+                event="verdict",
+                kind="Kept",
+                reason="as recorded idle",
+                tokens=301_000,
+                idle_minutes=55,
+                answer={"beta": 3, "compact": False, "reason": "as recorded idle"},
             ),
         ],
     )
@@ -1011,7 +1024,10 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
             line("10:00:59Z", "sparkjoy: Kept at 300k tokens: as the line said first"),
             prompt("11:00:00Z", "go on"),
             request("11:00:10Z", 290_000, 10_000),
-            line("11:00:59Z", "sparkjoy: Kept at 300k tokens: the fix is half done"),
+            line(
+                "11:00:59Z",
+                "sparkjoy: Kept at 300k tokens, β 0.25 against 0.17: the fix is half done",
+            ),
             prompt("12:00:00Z", "and on"),
             request("12:00:10Z", 290_000, 10_000),
             line("12:00:59Z", "sparkjoy: Kept at 300k tokens: as the line said last"),
@@ -1019,21 +1035,23 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
     )
     assert (
         summary[-1]
-        == "3 questions: 0 compact, 3 keep, 0 other; 0 compactions by sparkjoy."
+        == "4 questions: 0 compact, 4 keep, 0 other; 0 compactions by sparkjoy."
     )
     assert "the fix is half done" in page
     assert "as recorded first" in page and "as recorded last" in page
     assert "as the line said" not in page
-
-
-PERCENTAGE = (
-    "Claude Code's context percentage counts against its 400k auto-compact window, though "
-    "sparkjoy lets a session grow to 967k."
-)
-
-
-# The turn end before the compaction, or, where there is none, the one after it, finds sparkjoy
-# holding Claude Code's compactions off.
+    mix = page.split('<section id="mix-of-work">')[1].split("</section>")[0]
+    assert "At 3 turn ends in 1 session," in mix
+    assert re.findall(
+        r'<tr><td>(.*?)</td><td class="num">(.*?)</td><td class="num">(.*?)</td></tr>',
+        mix,
+    ) == [
+        ("Mean β", "0.58", "0.50"),
+        ("Turns above β = 1", "33%", "25%"),
+        ("Kind of work that gains less", "67% at β = 0.25", "75% at β = 0.25"),
+        ("Kind of work that gains more", "33% at β = 1.25", "25% at β = 1.25"),
+    ]
+    assert "from contexts of 300k to 301k" in mix
 
 
 def test_draws_questions_past_800k_in_the_last_bar(tmp_path):
