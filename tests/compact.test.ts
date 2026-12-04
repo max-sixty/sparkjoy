@@ -2145,7 +2145,7 @@ test('/sparkjoy says a compaction sparkjoy made, what it cost, and no idle quest
   // cached reads: reading the context, a 6.4k summary at 100 reads a token,
   // and the next requests writing 105k to the cache at 39 reads more a token.
   expect(text?.split('\n').slice(2, 4)).toEqual([
-    `sparkjoy's latest verdict, just now: "Compacted at 500k tokens: the PR merged" The cost model puts that compaction at $1.05, counting the cache write of the context after it.`,
+    `sparkjoy's latest verdict, just now: "Compacted at 500k tokens: the PR merged". The cost model puts that compaction at $1.05, counting the cache write of the context after it.`,
     'Next, sparkjoy asks its idle question from 175k (175k away) and its turn-end question from 318k (318k away).',
   ])
   const ui = await row($, 'terminal', text!)
