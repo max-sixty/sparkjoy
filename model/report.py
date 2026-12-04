@@ -35,7 +35,6 @@ import webbrowser
 from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from decimal import ROUND_FLOOR, Decimal
 from pathlib import Path
 
 import fit
@@ -450,8 +449,7 @@ def recount(verdicts):
     which it draws as dots. None where no verdict recorded β.
 
     A β is below the threshold rounded to two decimals, as the question states it, exactly when the
-    unrounded threshold is at least (floor(100 * β) + 0.5) / 100 (or 0.005 for negative β, where the
-    threshold must still rise above 0 for sparkjoy to ask), so one `beta_is_cheapest` call at that
+    unrounded threshold is at least `fit.stated_above(β)`, so one `beta_is_cheapest` call at that
     value replays a verdict at another bias."""
     asked = [v for _, v in verdicts if v.turn_end and v.kind != "dropped"]
     if not asked:
@@ -461,12 +459,6 @@ def recount(verdicts):
     p, c = fit.priced(latest.figures)
     each = [(v.tokens, v.turn_end, fit.priced(v.turn_end.figures)) for v in asked]
 
-    def cutoff(beta):
-        hundredths = int(
-            (Decimal(str(beta)) * 100).to_integral_value(rounding=ROUND_FLOOR)
-        )
-        return (max(0, hundredths) + 0.5) / 100
-
     return {
         "bias": latest.bias,
         "rows": [
@@ -474,7 +466,9 @@ def recount(verdicts):
                 bias,
                 fit.asks_from(p, c, bias, latest.window),
                 sum(
-                    fit.beta_is_cheapest(q, cq, x, cutoff(e.beta), bias, e.window)
+                    fit.beta_is_cheapest(
+                        q, cq, x, fit.stated_above(e.beta), bias, e.window
+                    )
                     for x, e, (q, cq) in each
                 ),
             )
@@ -1811,10 +1805,10 @@ def cost_section(rows, since, until):
         + DOC
         + "\">cost model</a> estimates the requests got done, as a share of the full window's: "
         "a request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what one at 1M does, "
-        "where β says how much the work gains from context. A turn after Claude said keep counts "
-        f"at β&nbsp;=&nbsp;{hi:g} and one after it said compact at {lo:g}, the two kinds of work "
-        f"in the cost model's base case, as if Claude's answers were always right, and every "
-        f"other turn at {fit.BASE:g}.</p>"
+        "where β says how much the work gains from context. A turn after a verdict counts at the β "
+        "Claude gave for the work ahead, as if its answers were always right, or, where the "
+        f"verdict gave none, at β&nbsp;=&nbsp;{hi:g} after keep and {lo:g} after compact, the two "
+        f"kinds of work in the cost model's base case. Every other turn counts at {fit.BASE:g}.</p>"
         + "<h3>Work done against cost</h3>"
         + work_against_cost(a, e)
         + against_default(rows, a, e)

@@ -15,10 +15,11 @@ the cache lifetime most sessions used. It writes every figure to docs/figures.js
   window    the window, and the sessions and requests in it
   fit       the model's parameters, with 90% intervals from resampling sessions; at the base case
             fit.BASE for β, the steady state's most efficient threshold and how it moves with each
-            parameter and with β; the replay's most efficient turn-end threshold and pairs of starts;
-            what sparkjoy saved as the sessions ran, against the full window and Claude Code's 400K
-            default; compacting mid-turn against at turn ends; the model of an idle session; work
-            that differs, by how often sparkjoy's judgment is right; and each model's prices
+            parameter and with β; the threshold on β at a turn end, as hooks/decision.ts states it;
+            the replay's most efficient turn-end threshold and pairs of starts; what sparkjoy saved
+            as the sessions ran, against the full window and Claude Code's 400K default;
+            compacting mid-turn against at turn ends; the model of an idle session; work that
+            differs, by how often sparkjoy's judgment is right; and each model's prices
   context   what fills the context after a compaction (context.py)
   charts    the figures the cost model quotes from its charts (charts.py)
   replay    the figures the README quotes from its charts (replay_charts.py)
@@ -29,6 +30,8 @@ and shares and savings as fractions; a threshold never reached is null.
 """
 
 import argparse
+import json
+import subprocess
 import tempfile
 from dataclasses import replace
 from pathlib import Path
@@ -38,6 +41,7 @@ import context
 import fit
 import numpy as np
 import replay_charts
+import report
 import sparkjoy_assets
 from fit import (
     AUTO,
@@ -179,6 +183,32 @@ def steady_state(p, c, boot, BX):
     }
 
 
+# The contexts at which docs/cost-model.md tabulates the threshold on β at a turn end.
+BETA_SIZES = (300_000, 350_000, 400_000, 500_000, 600_000, 700_000, 850_000, 965_000)
+
+
+def beta_thresholds(p, c):
+    """The β below which the question at a turn end says to compact, at each of BETA_SIZES and at
+    each compact_bias the report recounts at, as `betaThreshold` in hooks/decision.ts works it out from the
+    figures fitted here, which report.figures names as the hook does. The hook is the one place
+    that works out the threshold, and tests/test_decision.py checks it against fit.cycle."""
+    figures = fit.jsonable(report.figures(p, c))
+    code = (
+        "import { AUTHOR, betaThreshold } from './hooks/decision'\n"
+        f"const figures = {{ ...AUTHOR, ...{json.dumps(figures)} }}\n"
+        f"console.log(JSON.stringify({json.dumps(BETA_SIZES)}.map(x => Object.fromEntries("
+        f"{json.dumps(report.BIASES)}.map(bias => [bias, betaThreshold(x, figures, bias)])))))"
+    )
+    run = subprocess.run(
+        ["bun", "-e", code],
+        cwd=Path(__file__).parents[1],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return dict(zip(map(k, BETA_SIZES), json.loads(run.stdout), strict=True))
+
+
 def replayed(p, c, cost, effectiveness, cost_r, work_r, BT):
     """The replay at the base case: the most efficient threshold at turn ends and after any request,
     and what other thresholds give up."""
@@ -227,7 +257,7 @@ IDLE_CHECK = range(140_000, 250_001, 5_000)
 def pairs_of_starts(S, p, c, ttl, cost, effectiveness):
     """Turn-end and idle starts chosen together at the base case, the turn-end starts running to
     compacting only idle sessions, against the full window, with sparkjoy's own pair among them:
-    at turn ends from where the β threshold is above 0 (`fit.asks_from`), and in idle sessions
+    at turn ends from where the threshold on β is above 0 (`fit.asks_from`), and in idle sessions
     from where the model of an idle session first compacts one (`fit.idle_start`). Each start is
     held at those or above, as sparkjoy asks nowhere below them."""
     ib = list(CHART_BETAS).index(BASE)
@@ -516,55 +546,79 @@ def spread(d):
 
 def mixed_work(S, p, c, ttl):
     """Work that differs: MIX's kinds of turns, the judgment naming the kind of the work ahead at
-    each request, and the session compacting after any request from that kind's threshold. Each
-    policy is set against the full window and Claude Code's 400K default, the latter compacting after
-    any request from DEFAULT; in a session someone has open on the one-hour cache, Claude Code also
-    compacts each of its own windows' idle contexts from CC_IDLE, a compaction sparkjoy holds off in
-    the sessions it asks about (hooks/register.ts). The judgment also names the kind of the work
-    ahead in an idle session, which compacts from that kind's idle threshold. It doesn't know which
-    kind of session it is in, so it compacts from the same thresholds in both. Every policy of
-    sparkjoy's counts the cost of the questions it asks, from where it starts asking at turn ends
-    (`fit.asks_from`) and in idle sessions (`fit.idle_start`), and compacts nowhere below them. The
-    replay runs at each of ACCURACIES, each with its own most efficient thresholds, with the base
-    case's judgment in longer stretches, on each mix of SPREADS, and compacting only at turn ends,
-    as sparkjoy does."""
+    each request, and the session compacting by the rule sparkjoy's questions state for that kind's
+    β. After any request, or at a turn end, it compacts from X*(β), where compacting is cheapest for
+    work of that β (`fit.compacts_from`); in an idle session, from where the model of an idle
+    session first compacts it (`fit.idle_compacts`). Each policy is set against the full window and
+    Claude Code's 400K default, the latter compacting after any request from DEFAULT; in a session
+    someone has open on the one-hour cache, Claude Code also compacts each of its own windows' idle
+    contexts from CC_IDLE, a compaction sparkjoy holds off in the sessions it asks about
+    (hooks/register.ts). The judgment doesn't know which kind of session it is in, so it compacts
+    from the same thresholds in both. Every policy of sparkjoy's counts the cost of the questions it
+    asks, from where it starts asking at turn ends (`fit.asks_from`) and in idle sessions
+    (`fit.idle_start`), and compacts nowhere below them. The replay runs at each of ACCURACIES, with
+    the base case's judgment in longer stretches, on each mix of SPREADS, and compacting only at
+    turn ends, as sparkjoy does."""
     asks = (fit.asks_from(p, c), fit.idle_start(p, c))
     # The steady state on the same mix, each kind running whole cycles, as under "Work that differs
     # in β", where the full window compacts at AUTO, the last point of `curve`.
     X = fit.curve(p, c, 0)[0]
     Js = np.array([fit.curve(p, c, b)[1] for _, b in MIX])
+    Xq = fit.curve(p, c, 0, asks=asks[0])[0]
+    # Where the question's rule compacts each kind's work at a turn end, on that grid.
+    named = [
+        np.abs(Xq - min(fit.compacts_from(p, c, fit.stated_above(b)), AUTO)).argmin()
+        for _, b in MIX
+    ]
     Jq = np.array(
         [fit.curve(p, c, b, asks=asks[0])[1] for _, b in MIX]
     )  # with its questions
     w = np.array([share for share, _ in MIX])
     single = (w[:, None] * Js).sum(0)
 
-    def judged(a):  # J with the judgment right a of the time in each kind
+    # J with the judgment right a of the time in each kind, each kind's work compacting where the
+    # rule compacts the kind it is named.
+    def judged(a):
         keep = np.array([1 - a, a]) * w
-        return (keep[:, None] * Jq).sum(0).min() + ((w - keep)[:, None] * Jq).sum(
+        return (keep[:, None] * Jq).sum(0)[named[1]] + ((w - keep)[:, None] * Jq).sum(
             0
-        ).min()
+        )[named[0]]
 
-    def replay(
-        stretch, right, mix=MIX, anywhere=True, against=None, idle_policies=False
-    ):
-        """The replay's entry; with `against`, the thresholds compacting after any request, also how
-        much more work per dollar they get than these. The judgment's thresholds are one per kind of
-        work at a turn end, or after any request, then one per kind in an idle session."""
+    def replay(stretch, right, mix=MIX, anywhere=True, compare=False):
+        """The replay's entry. Each kind of work compacts where the threshold the question states
+        there, to two decimals, first lies above its β: at a turn end, or after any request, on the
+        1M window the turn-end question is priced on, and in an idle session, to AUTO, where the
+        session compacts on its own, as the idle question is priced. With `compare`, also how much
+        more work per dollar other policies get: the replay's most efficient thresholds, and other
+        idle policies with the rule's turn-end thresholds."""
         rng = np.random.default_rng(0)
         draws = [fit.kinds(S, rng, mix, stretch, right) for _ in range(MIX_DRAWS)]
         n = len(mix)
-        at, _ = fit.judging(
-            S,
-            p,
-            c,
-            ttl,
-            draws,
-            (400_000, 800_000, asks[1], asks[1]),
-            asks,
-            mix,
-            every=anywhere,
+        turn = tuple(fit.compacts_from(p, c, fit.stated_above(b)) for _, b in mix)
+        idle = tuple(
+            fit.idle_compacts_from(p, c, fit.stated_above(b), window=AUTO)
+            for _, b in mix
         )
+        at = (*turn, *idle)
+
+        def judgment(at, anywhere):
+            return fit.shared(
+                fit.mixed(
+                    S,
+                    p,
+                    c,
+                    ttl,
+                    draws,
+                    at[:n],
+                    mix,
+                    judged=True,
+                    every=anywhere,
+                    idle=at[n:],
+                    asks=asks,
+                ),
+                mix,
+            )
+
         # Compacting from where sparkjoy starts asking, whatever the work ahead.
         at_starts = fit.shared(
             fit.mixed(
@@ -584,71 +638,42 @@ def mixed_work(S, p, c, ttl):
         entry = {
             "stretch": stretch,
             "right": right,
-            "pair": list(at[:n]),
-            "idle": list(at[n:]),
+            "pair": list(turn),
+            "idle": list(idle),
         }
-        # Other idle policies, each with its own most efficient turn-end thresholds: compacting every
-        # idle session from where sparkjoy asks them, as sparkjoy's idle question did until it
-        # weighed the work ahead; only before work that gains little, as it did until it asked for
-        # β; never; and from where sparkjoy's idle question says to compact each kind of work, where
-        # Claude judges β right: where the threshold it states, the model's (`fit.idle_compacts`) to
-        # two decimals, first lies above the work's β.
-        by_model = tuple(
-            fit.least(
-                lambda x, b=b: fit.idle_compacts(p, c, x, b + 0.005, window=AUTO),
-                int(np.ceil(p.K)),
-                AUTO,
-            )
-            for _, b in mix
-        )
-        policies = {
-            name: fit.judging(
+        policies = {}
+        if compare:
+            # The thresholds, at turn ends and in idle sessions, with the least cost per unit of
+            # work in this replay, which needn't be the rule's, since the steady state the rule
+            # comes from runs whole cycles from K.
+            best, J_best = fit.judging(
                 S,
                 p,
                 c,
                 ttl,
                 draws,
-                (*at[:n], *idle),
+                (400_000, 800_000, asks[1], asks[1]),
                 asks,
                 mix,
                 every=anywhere,
-                idle=idle,
             )
-            for name, idle in (
-                ("every", (asks[1], asks[1])),
-                ("gains_little", (asks[1], np.inf)),
-                ("never", (np.inf, np.inf)),
-                ("model", by_model),
-            )
-            if idle_policies
-        }
-        if policies:
-            entry["idle_policies"] = {
-                name: {"pair": list(t[:n])} for name, (t, _) in policies.items()
+            entry["best"] = {"pair": list(best[:n]), "idle": list(best[n:])}
+            # Other idle policies: compacting every idle session from where sparkjoy asks them, as
+            # sparkjoy's idle question did until it weighed the work ahead; only before work that
+            # gains little, as it did until it asked for β; and never.
+            policies = {"best": J_best} | {
+                name: judgment((*turn, *i), anywhere)
+                for name, i in (
+                    ("every", (asks[1], asks[1])),
+                    ("gains_little", (asks[1], np.inf)),
+                    ("never", (np.inf, np.inf)),
+                )
             }
         for where, claude in (("background", None), ("open", CC_IDLE)):
             full, default = (
                 fit.mixed(S, p, c, ttl, draws, threshold, mix, every=every, idle=claude)
                 for threshold, every in map(fit.claude_code, (AUTO, DEFAULT))
             )
-
-            def judgment(at, anywhere):
-                return fit.shared(
-                    fit.mixed(
-                        S,
-                        p,
-                        c,
-                        ttl,
-                        draws,
-                        at[:n],
-                        mix,
-                        judged=True,
-                        every=anywhere,
-                        idle=at[n:],
-                        asks=asks,
-                    ),
-                    mix,
-                )
 
             arms = {
                 "full_window": full,
@@ -697,21 +722,19 @@ def mixed_work(S, p, c, ttl):
                     for arm, v in arms.items()
                 },
             }
-            if against is not None:
-                entry[where]["anywhere"] = J["judgment"] / judgment(against, True) - 1
+            if not anywhere:
+                entry[where]["anywhere"] = J["judgment"] / judgment(at, True) - 1
             if policies:
-                entry[where]["idle_policies"] = {
+                entry[where]["policies"] = {
                     name: {
                         "full_window": J["full_window"] / Ji - 1,
                         "default": J["default"] / Ji - 1,
                     }
-                    for name, (_, Ji) in policies.items()
+                    for name, Ji in policies.items()
                 }
         return entry
 
-    by_accuracy = {
-        f"{a:g}": replay(STRETCH, a, idle_policies=a == RIGHT) for a in ACCURACIES
-    }
+    by_accuracy = {f"{a:g}": replay(STRETCH, a, compare=a == RIGHT) for a in ACCURACIES}
     base = by_accuracy[f"{RIGHT:g}"]
     return {
         "mix": [{"share": share, "beta": b} for share, b in MIX],
@@ -732,9 +755,7 @@ def mixed_work(S, p, c, ttl):
             "base": base,
             # sparkjoy as it runs, compacting only at turn ends, against compacting after any
             # request: "anywhere" is how much more work per dollar compacting after any request gets.
-            "turn_ends": replay(
-                STRETCH, RIGHT, anywhere=False, against=(*base["pair"], *base["idle"])
-            ),
+            "turn_ends": replay(STRETCH, RIGHT, anywhere=False, compare=True),
             "long_stretches": replay(20, RIGHT),
             "by_accuracy": by_accuracy,
             "by_spread": {
@@ -812,6 +833,7 @@ def main():
         },
         **parameters(S, p, c, boot),
         "steady": steady_state(p, c, boot, BX),
+        "beta_threshold": beta_thresholds(p, c),
         "replay": replayed(p, c, cost, effectiveness, cost_r, work_r, BT),
         "starts": pairs_of_starts(S, p, c, ttl, cost, effectiveness),
         "as_ran": saved,

@@ -452,14 +452,16 @@ function idleCompacts(figures: Figures, bias: number, beta: number, window: numb
       (1 - ENDED) * worth(x) + ENDED * biased(bias) * (x + OUTPUT * SUMMARY)
 }
 
-// The beta below which compacting at a turn end with `tokens` of context
-// costs less per unit of work than any later compaction up to `window`, where
-// beta is the work's own and a compaction reads nothing back beyond K: the
-// cycle model of docs/cost-model.md ("Cost and context"), whose most efficient
-// threshold X*(beta) this inverts. It is 0 up to X*(0), 259k on my sessions'
-// figures, and rises to about 0.8 near the full window, past which no beta up
-// to BETA_TOP compacts. tests/test_decision.py checks it against model/fit.py's
-// cycle.
+// The β below which compacting at a turn end with `tokens` of context costs
+// less per unit of work than any later compaction up to `window`, for work of
+// that β, in the cycle model of docs/cost-model.md ("Cost and context"): it
+// inverts that model's most efficient threshold X*(β). With the figures in
+// `AUTHOR` it is 0 up to X*(0), 259k, 0.5 at 380k and 0.81 at 965k. Compacting
+// now is cheapest where J at `tokens` is no more than the lowest J at a later
+// X, found every STEP tokens and then by a ternary search around the lowest;
+// that holds for every β below the threshold and none above it, so a
+// bisection finds the threshold. tests/test_decision.py checks it against
+// model/fit.py's cycle.
 export function betaBreakEven(
   tokens: number,
   figures: Figures,
@@ -495,8 +497,8 @@ function betaBelow(compacts: (beta: number) => boolean) {
 const BETA_TOP = 3
 const BETA_MOST = 1_000
 
-// The beta, to two decimals, below which a question that asks for beta says
-// to compact at a turn end with `tokens` of context (`betaBreakEven`).
+// The β, to two decimals, below which the question at a turn end with
+// `tokens` of context says to compact (`betaBreakEven`).
 export function betaThreshold(
   tokens: number,
   figures: Figures,
@@ -508,8 +510,8 @@ export function betaThreshold(
 
 // A cycle that restarts at K and compacts at X, at `beta`: its cost, its
 // requests' and its compaction's, which reads X, outputs the summary and
-// writes K but P to the cache, and its requests' effectiveness, each g
-// times its sum over the requests. The bias counts each compaction at
+// writes K but P to the cache, and its requests' effectiveness, each g times
+// its sum over the requests. The bias counts each compaction at
 // `biased(bias)` of its cost. Effectiveness is the integral of
 // (x / window)^β, which only scales it, so that no power of a context
 // overflows at a large β.
@@ -629,6 +631,8 @@ export function compactionCost(tokens: number, figures: Figures) {
 // The share of its cost a compaction counts at under a bias: 2^(-bias/2), so
 // every two steps halve it, a bias of 2 counting it at half its cost and -2 at
 // twice. The exponent is negative because a positive bias favors compacting.
+// With the figures in `AUTHOR`, each step from -1 to 1 moves the threshold on
+// β by 0.02 to 0.1 between 350k and 600k.
 export function biased(bias: number) {
   return 2 ** (-bias / 2)
 }
