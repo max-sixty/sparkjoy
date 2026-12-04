@@ -45,11 +45,12 @@
 //   beta-unused.ts    beta-risk, with the share of the context the coming
 //                     work won't use lowering beta
 //
-// And one rewrites beta-unused.ts's words, with what it says kept:
+// And one rewrites beta-unused.ts from its goals:
 //
-//   beta-plain.ts     beta-unused in plain language, as Neon (Gemini, through
-//                     Antigravity) rewrote it on 3 December 2026 when asked for
-//                     words that don't read like Claude wrote them
+//   beta-plain.ts     beta-unused as Neon (Gemini, through Antigravity) rewrote
+//                     it on 3 December 2026 from the cost model, the drafts'
+//                     history and the eval findings, when asked for plain words
+//                     that don't read like Claude wrote them
 //
 // An idle session is asked the question in hooks/decision.ts, unchanged. The
 // drafts go once the round picks one, which then replaces the turn-end
@@ -231,25 +232,31 @@ function shape(
   const rule = `At ${now}, for a session that is average in everything but β, our cost model says to compact when \`β < ${threshold}\`, and to keep otherwise.`
   const answer = `Answer with nothing but one JSON object that matches this schema:\n\n${SCHEMA(false)}`
   if (arm === 'plain')
-    return `This message is from the sparkjoy plugin, not the user, and a program reads your answer. Your turn just ended with ${now} tokens of context. Decide whether to compact the session now.
+    return `This message is from the sparkjoy plugin, not the user, and a program reads your reply. Your turn just ended with ${now} tokens of context. Decide whether to compact the session now.
 
-Compacting replaces the conversation with a model-generated summary of about 5k tokens. It keeps your last reply and the few messages before it word for word, so any next step written there survives. The system prompt and tools stay cached. On top of the summary, Claude Code reloads the instruction files, the skills used so far, and up to five recently read or edited files, and writes them all to the cache again. Compacting takes about a minute, which delays the next turn if the user is waiting.
+Compacting replaces the conversation history with a model-generated summary of about 5k tokens. It keeps your last reply and the few messages before it word for word, so any next step written there survives. Your system prompt and tools remain, and Claude Code reloads instruction files, skills loaded so far, and up to five recently read or edited files. Compacting takes about a minute, which delays the next turn if the user is waiting.
 
-Work through these steps before answering:
+Work through these steps, then answer:
 
-1. Describe what comes next (\`next\`): the work you can reasonably foresee from here.
-2. Estimate beta (β) for that work (\`beta\`): how much it benefits from a larger context. Our cost model assumes the amount of work a request gets done is proportional to context size raised to the power β, so doubling the context makes a request 2^β times as effective. For example, at β = 0.5, a request with 250k of context gets half as much done as one with 1M; at β = 0, a request gets the same amount done at any size. Across sessions, we expect β to average about 0.5 and range from 0 to 3. Check these cases in order and take the first one that fits:
-   - There's a significant chance compacting now leads to a real mistake because the summary drops something you need: a wrong edit or result, a missed decision or constraint, or heading in the wrong direction (not just having to re-read a file or check git). In that case, β is likely above 1, and possibly much higher, because our cost model counts a mistake only as lost work, which understates the actual cost. When your last reply hands over a result or proposal, the user's next message often questions one of its choices, asks to change one, or asks for the same change in a similar case. To handle that, you need the reasons behind those choices, such as what a review or test found, which alternatives were rejected and why, and what the user asked for along the way. Your last reply is kept word for word, but those reasons only survive if they're written in the reply itself, a commit, a page, or a file. Changing a choice without knowing why it was made can bring back the problem it solved.
-   - The current task is still in progress, with only a few requests left to finish it. Estimate β for those remaining requests, since they still draw on this context. Compacting once the task is done means the summary only has to cover completed work.
-   - The upcoming work is complicated and draws on this context. A summary drops exact output, what was tried and failed, what the user objected to and why, and a design or fix that's still taking shape. If you're iterating with the user on something just shown, or picking up a half-done fix or design, you need those details. After compacting, you have to re-read and re-run what you can, and the rest is lost. That puts β above average.
-   - The work is finished with nothing left open, or what comes next is just reporting a result or starting something new. Since the summary has everything you'll need, β is close to 0. If there are open items the user might pick up next, β stays closer to average.
-   - Otherwise, β is near average.
+1. State what comes next (\`next\`): the work you can reasonably foresee from here. If the current task still needs a few requests to finish, focus on those remaining requests rather than on what might follow. Waiting until the task finishes lets compaction summarize finished work.
 
-   Anything you can recover after compacting by re-reading files, checking git, or opening a page adds little to β, so count what would be hard to find again. Unused context works the same way. If a larger share of the current context is from earlier tasks the upcoming requests won't touch, compacting loses less of what those requests need, and β is lower.
-3. Apply the rule (\`compact\`). At ${now} tokens, for a session that's average in every way except β, our cost model says to compact when \`β < ${threshold}\` and keep the context otherwise.
-4. Explain why (\`reason\`) in one short line.
+2. Estimate \`beta\` (β) for that work. In sparkjoy's cost model, how much work a request gets done is proportional to context size raised to the power β, so doubling the context makes a request 2^β times as effective. At β = 0, context size makes no difference. At β = 0.5, a request with 250k tokens gets half as much done as one with 1M. Across sessions, we expect β to average about 0.5, typically between 0 and 3.
 
-Reply with only a single JSON object matching this schema:\n\n${SCHEMA(false)}`
+   Check these cases in order and take the first that fits:
+   - There is a significant chance that compacting now leads to a substantive mistake because the summary drops something you need: a wrong edit or result, a missed decision or constraint, or heading down the wrong path, not just having to re-read a file or check git. In that case, β is likely above 1, and potentially much higher, because the cost model counts lost context only as slower progress, which understates what a mistake costs.
+
+     This risk is easy to miss when your last reply hands over a result or proposal. Users often follow up by questioning one of its choices, asking to change it, or asking for the same change in a similar case. Doing that safely requires the reasons behind those choices: what a review or test found, which alternatives were rejected and why, and what the user asked for along the way. Your last reply survives word for word, but those reasons survive only if they are recorded in the reply, a commit, a file, or a page. Without them, changing a choice can bring back the problem it solved.
+   - The upcoming work is complex and depends on conversation details a summary drops: exact tool or test output, earlier attempts that failed, what the user objected to and why, or a design or fix still taking shape. Iterating with the user on something you just showed them, or continuing a half-done fix, design, or investigation, relies on that detail. After compacting, you have to re-read or re-run what you can and lose the rest. That puts β well above the 0.5 average, often near 1.
+   - Everything is finished with nothing left open, or the next step only reports a result or starts something new. The summary has everything you need, so β is close to 0.
+   - Otherwise, β is near the 0.5 average. Finished work that leaves open items the user may pick up next falls between 0 and the average, depending on how much unrecorded conversation context those items still need.
+
+   Count only the context you will actually need and cannot easily reconstruct. Material you can recover by re-reading files, checking git, or opening a page adds little to β. If a large share of the context belongs to earlier tasks you won't need for the work ahead, compacting drops mostly unused history, which also lowers β. Even if most of the context is recoverable or from unrelated earlier tasks, β still stays above 1 when losing a small unrecorded detail leaves a significant chance of a substantive mistake.
+
+3. Apply the rule (\`compact\`). At ${now} tokens, for a session that is average in everything except β, the cost model says to compact when \`β < ${threshold}\` and keep otherwise.
+
+4. Explain your decision (\`reason\`) in one short line.
+
+Reply with only one JSON object matching this schema:\n\n${SCHEMA(false)}`
   if (arm === 'sections')
     return `${OPENING}
 Your turn just ended, with ${now} tokens of context. Decide whether to compact the session now.
