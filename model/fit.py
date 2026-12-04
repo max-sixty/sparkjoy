@@ -141,10 +141,10 @@ FIRST, USER, POLICY, NORMAL = range(4)
 @dataclass
 class TurnEnd:
     """What sparkjoy logged of a question at a turn end that asked for the share of the context the
-    work ahead needs: the figures and lean its threshold took, that threshold, and Claude's answer."""
+    work ahead needs: the figures and bias its threshold took, that threshold, and Claude's answer."""
 
     figures: dict  # by the names of their constants in hooks/decision.ts
-    lean: float
+    bias: float
     window: int  # the context window the threshold took
     threshold: int  # the share threshold the question stated, in percent
     share: float  # relevant_share, in percent
@@ -718,7 +718,7 @@ def logged_verdict(r):
         else None,
         TurnEnd(
             r["figures"],
-            r["lean"],
+            r["compact_bias"],
             r["window"],
             r["share_threshold"],
             a["relevant_share"],
@@ -729,6 +729,7 @@ def logged_verdict(r):
         # carry a share without the rest, or an idle question's answer one it wasn't asked for.
         if isinstance(r.get("share_threshold"), int)
         and isinstance(r.get("window"), int)
+        and type(r.get("compact_bias")) in (int, float)
         and type(a.get("relevant_share")) in (int, float)
         and 0 <= a["relevant_share"] <= 100
         and isinstance(a.get("mistake_likely"), bool)
@@ -1156,11 +1157,11 @@ MEAN_SHARE = 0.2558
 FADE = 200_000
 
 
-def is_cheapest(p, c, x, share, lean=0, window=WINDOW):
+def is_cheapest(p, c, x, share, bias=0, window=WINDOW):
     """Whether compacting at a turn end with `x` tokens of context, where the work ahead needs `share`
     of it, costs no more per unit of work than the cheapest later compaction up to `window`, every
     100 tokens: `cycle` at β = BASE with K + r for K, which makes the cache write of r, what the
-    compaction reads back, and each compaction's g F(X) counted at `leaned(lean)`. The share
+    compaction reads back, and each compaction's g F(X) counted at `biased(bias)`. The share
     threshold `breakEven` in hooks/decision.ts restates this rule, which tests/test_decision.py
     checks."""
     X = np.arange(x + 100, window + 1, 100.0)
@@ -1169,7 +1170,7 @@ def is_cheapest(p, c, x, share, lean=0, window=WINDOW):
     def J(X, r):
         q = replace(p, K=p.K + r)
         cost, effectiveness = cycle(q, c, X, BASE)
-        cost = cost - (1 - leaned(lean)) * q.g * (X + terms(q, c)[2])
+        cost = cost - (1 - biased(bias)) * q.g * (X + terms(q, c)[2])
         with np.errstate(divide="ignore", invalid="ignore"):
             return np.where(X > q.K, cost / effectiveness, np.inf)
 
@@ -1177,10 +1178,10 @@ def is_cheapest(p, c, x, share, lean=0, window=WINDOW):
     return bool(X.size == 0 or J(x, share * (x - p.K)) <= J(X, later * (X - p.K)).min())
 
 
-def leaned(lean):
-    """The share of its cost a compaction counts at under a lean, as `leaned` in hooks/decision.ts
-    says: 2^(-lean/2)."""
-    return 2.0 ** (-lean / 2)
+def biased(bias):
+    """The share of its cost a compaction counts at under a bias, as `biased` in hooks/decision.ts
+    says: 2^(-bias/2)."""
+    return 2.0 ** (-bias / 2)
 
 
 def least(holds, start, stop):
@@ -1202,15 +1203,15 @@ def least(holds, start, stop):
     return np.inf
 
 
-def asks_from(p, c, lean=0, window=WINDOW):
+def asks_from(p, c, bias=0, window=WINDOW):
     """The least context at a turn end at which the share threshold sparkjoy's question states,
     rounded to a whole percent, is above 0: where compacting is cheapest when the work needs half a
     percent of the context (`is_cheapest`), as `firstAsked` in hooks/decision.ts finds it; inf where
     the threshold is 0 short of `window`. sparkjoy asks at a turn end from there."""
-    return least(lambda x: is_cheapest(p, c, x, 0.005, lean, window), 1_000, window)
+    return least(lambda x: is_cheapest(p, c, x, 0.005, bias, window), 1_000, window)
 
 
-def keep_worth(p, c, x, beta, lean=0, window=WINDOW):
+def keep_worth(p, c, x, beta, bias=0, window=WINDOW):
     """V(x) in docs/cost-model.md ("Idle sessions"): what keeping the context at `x` tokens is worth
     over compacting there, in cached reads, for work at `beta`. J(X*), the least cost per unit of
     work of a cycle that compacts at any X up to `window` (`cycle`), prices the work each later
@@ -1218,12 +1219,12 @@ def keep_worth(p, c, x, beta, lean=0, window=WINDOW):
     price, less what they cost, their reads of the growing context and the g tokens each adds to
     the compaction's read; 0 where compacting now is cheapest. Over a cycle from K that is
     E(X) (J(X*) - J(X)), J and E its cost per unit of work and its effectiveness, at its most from
-    x on, less its value at x. Each compaction counts at `leaned(lean)` of its cost."""
+    x on, less its value at x. Each compaction counts at `biased(bias)` of its cost."""
     _, _, F0 = terms(p, c)
 
     def cost_and_work(X):
         cost, effectiveness = cycle(p, c, X, beta)
-        return cost - (1 - leaned(lean)) * p.g * (X + F0), effectiveness
+        return cost - (1 - biased(bias)) * p.g * (X + F0), effectiveness
 
     X = np.append(np.arange(p.K + 100, window, 100.0), window)
     cost, effectiveness = cost_and_work(X)
@@ -1234,34 +1235,34 @@ def keep_worth(p, c, x, beta, lean=0, window=WINDOW):
     return (later.max(initial=at) - at) / p.g
 
 
-def gives_up(p, c, x, beta, lean=0, window=WINDOW):
+def gives_up(p, c, x, beta, bias=0, window=WINDOW):
     """What compacting an idle session with `x` tokens of context gives up, in cached reads, for work
     at `beta`: what keeping is worth (`keep_worth`) where the session goes on, and where it ends,
     after the share `p.idle_ended` of idle questions, the compaction's read of the context and its
     summary, which nothing uses."""
     return (1 - p.idle_ended) * keep_worth(
-        p, c, x, beta, lean, window
-    ) + p.idle_ended * leaned(lean) * (x + c.output * p.N)
+        p, c, x, beta, bias, window
+    ) + p.idle_ended * biased(bias) * (x + c.output * p.N)
 
 
-def idle_compacts(p, c, x, beta, lean=0, window=WINDOW):
+def idle_compacts(p, c, x, beta, bias=0, window=WINDOW):
     """Whether compacting an idle session with `x` tokens of context costs less than keeping it,
     for work at `beta`: where the cache write that keeping risks, the context but P written again
     after the share `p.idle_lapsed` of idle questions, comes to at least what compacting gives up
     (`gives_up`). At a turn end, where keeping risks no cache write and the session goes on, the
     same rule compacts only from the most efficient threshold."""
     return p.idle_lapsed * (c.write - 1) * (x - p.P) >= gives_up(
-        p, c, x, beta, lean, window
+        p, c, x, beta, bias, window
     )
 
 
-def idle_start(p, c, lean=0, window=WINDOW):
+def idle_start(p, c, bias=0, window=WINDOW):
     """Where sparkjoy starts asking in an idle session: the least context from K at which compacting
     one is cheapest for work that gains nothing from a larger context (`idle_compacts` at β = 0),
     since a larger β only raises it; inf where it is cheapest at none short of `window`.
     `idleStart` in hooks/decision.ts finds the same, which tests/test_decision.py checks."""
     return least(
-        lambda x: idle_compacts(p, c, x, 0, lean, window), int(np.ceil(p.K)), window
+        lambda x: idle_compacts(p, c, x, 0, bias, window), int(np.ceil(p.K)), window
     )
 
 

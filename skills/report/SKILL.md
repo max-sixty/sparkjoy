@@ -59,7 +59,7 @@ have saved; or why it had nothing to do. The page then shows:
   and 170k) and never compacting, with what
   each costs and what each saves per unit of work against never compacting, at
   the cost model's base case for how much past context is worth to the work.
-- **Lean**: at each lean from -2 to 2 and at the one last used, where sparkjoy
+- **Compact bias**: at each bias from -2 to 2 and at the one last used, where sparkjoy
   starts asking at a turn end and how many of the turn-end verdicts that
   recorded Claude's share of the context would have compacted, recounted by
   the rule the question states.

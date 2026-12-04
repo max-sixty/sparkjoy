@@ -17,7 +17,7 @@ import {
   betaAgainst,
   excerpt,
   formatStatusLines,
-  leanShare,
+  biasShare,
   MODES,
   thousands,
   WINDOW,
@@ -28,7 +28,7 @@ export const WORDS = ['on', 'classify', 'off', 'report', 'bug'] as const
 
 // How to change the settings, the last line of the text.
 export const HOW =
-  '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the lean and instructions.'
+  '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the compact bias and instructions.'
 
 // The status's lines of text, quoting the user's instructions whole where
 // `isWhole`, as formatStatusLines says, then what the report fitted.
@@ -429,13 +429,13 @@ export function drawStatus(
           'settings',
           items(
             <Text>
-              lean <Text bold>{settings.lean}</Text>
+              compact bias <Text bold>{settings.compact_bias}</Text>
               <Text dimColor>
                 {' '}
                 (
-                {settings.lean === 0
+                {settings.compact_bias === 0
                   ? 'the default'
-                  : `a compaction counts at ${leanShare(settings.lean)} of its cost`}
+                  : `a compaction counts at ${biasShare(settings.compact_bias)} of its cost`}
                 )
               </Text>
             </Text>,
@@ -460,7 +460,7 @@ export function drawStatus(
                 </Text>
               ))}
             </Text>,
-            <Text dimColor>/config sets the lean and instructions</Text>,
+            <Text dimColor>/config sets the compact bias and instructions</Text>,
           ),
         )}
       </Box>

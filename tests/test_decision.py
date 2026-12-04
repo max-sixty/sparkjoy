@@ -20,8 +20,8 @@ PICKED = {
     855_000: 40.7,
 }
 
-# Contexts, leans and windows at which the threshold is checked against fit.cycle. On a 600k window,
-# at 500k and a lean of -12, the cheapest later compaction would lie past the window, which raises the
+# Contexts, biases and windows at which the threshold is checked against fit.cycle. On a 600k window,
+# at 500k and a bias of -12, the cheapest later compaction would lie past the window, which raises the
 # threshold from 2 to 6.
 POINTS = [
     (280_000, 0, 1_000_000),
@@ -35,8 +35,8 @@ POINTS = [
     (500_000, -12, 600_000),
 ]
 
-# Leans, windows and figures in place of the author's at which where sparkjoy starts asking in an
-# idle session is checked against fit.idle_start: at a lean of 4 it starts at K, at -14 near the full
+# Biases, windows and figures in place of the author's at which where sparkjoy starts asking in an
+# idle session is checked against fit.idle_start: at a bias of 4 it starts at K, at -14 near the full
 # window, at -20 nowhere short of it, and on a 200k window below where it starts on 1M. With hardly
 # any idle question followed by a cache write and no session ending after one, it starts in the last
 # thousand tokens short of the 200k window.
@@ -58,12 +58,12 @@ console.log(JSON.stringify({{
   figures: AUTHOR,
   terms: terms(AUTHOR),
   model: {{ beta: BETA, fade: FADE, mean_share: MEAN_SHARE }},
-  thresholds: {json.dumps(POINTS)}.map(([x, lean, window]) => breakEven(x, AUTHOR, lean, window)),
-  betas: {json.dumps(POINTS)}.map(([x, lean, window]) => betaBreakEven(x, AUTHOR, lean, window)),
+  thresholds: {json.dumps(POINTS)}.map(([x, bias, window]) => breakEven(x, AUTHOR, bias, window)),
+  betas: {json.dumps(POINTS)}.map(([x, bias, window]) => betaBreakEven(x, AUTHOR, bias, window)),
   picked: picked.map(x => breakEven(x, AUTHOR)),
   stated: picked.map(x => shareThreshold(x, AUTHOR)),
   first_asked: firstAsked(() => AUTHOR),
-  idle_starts: {json.dumps(IDLE_POINTS)}.map(([lean, window, put]) => idleStart({{ ...AUTHOR, ...put }}, lean, window) ?? null),
+  idle_starts: {json.dumps(IDLE_POINTS)}.map(([bias, window, put]) => idleStart({{ ...AUTHOR, ...put }}, bias, window) ?? null),
 }}))
 """
 
@@ -71,7 +71,7 @@ console.log(JSON.stringify({{
 # more per unit of work than the cheapest later compaction at each whole percentage the work ahead
 # needs (fit.is_cheapest), and where sparkjoy starts asking at a turn end (fit.asks_from) and in an idle
 # session (fit.idle_start, at each of IDLE_POINTS). Then whether compacting now is cheapest at each
-# hundredth of beta up to 3 with nothing read back: fit.cycle at that beta, with the lean.
+# hundredth of beta up to 3 with nothing read back: fit.cycle at that beta, with the bias.
 PY = """
 import json, sys
 sys.path.insert(0, "model")
@@ -82,20 +82,20 @@ d = json.load(sys.stdin)
 p, c = fit.priced(d["figures"])
 _, c0, F0 = fit.terms(p, c)
 cheapest = [
-    [fit.is_cheapest(p, c, x, s, lean, window) for s in np.arange(0, 0.99, 0.01)]
-    for x, lean, window in d["points"]
+    [fit.is_cheapest(p, c, x, s, bias, window) for s in np.arange(0, 0.99, 0.01)]
+    for x, bias, window in d["points"]
 ]
 
-def beta_cheapest(x, beta, lean, window):
+def beta_cheapest(x, beta, bias, window):
     def J(X):
         cost, effectiveness = fit.cycle(p, c, X, beta)
-        return (cost - (1 - fit.leaned(lean)) * p.g * (X + F0)) / effectiveness
+        return (cost - (1 - fit.biased(bias)) * p.g * (X + F0)) / effectiveness
 
     return bool(J(x) <= J(np.arange(x + 100, window + 1, 100.0)).min())
 
 betas = [
-    [beta_cheapest(x, b, lean, window) for b in np.arange(0, 3, 0.01)]
-    for x, lean, window in d["points"]
+    [beta_cheapest(x, b, bias, window) for b in np.arange(0, 3, 0.01)]
+    for x, bias, window in d["points"]
 ]
 
 # The long-run cost per unit of work of a session that compacts at turn ends from the most efficient
@@ -136,8 +136,8 @@ print(json.dumps({
     "asks_from": fit.asks_from(p, c),
     "turn_start": fit.default_start(),
     "idle_starts": [
-        fit.idle_start(*fit.priced({**d["figures"], **put}), lean, window)
-        for lean, window, put in d["idle_points"]
+        fit.idle_start(*fit.priced({**d["figures"], **put}), bias, window)
+        for bias, window, put in d["idle_points"]
     ],
     "idle_start": fit.default_idle_start(),
     "renewals": renewals,
@@ -174,19 +174,19 @@ def test_the_threshold_restates_the_cost_model():
     assert py["model"] == ts["model"]
     # Compacting now is cheapest at every share below each point's threshold and at none above it, leaving
     # out the shares within half a point of it, where the cycle's coarser grid can't tell.
-    for (x, lean, _), threshold, row in zip(
+    for (x, bias, _), threshold, row in zip(
         POINTS, ts["thresholds"], py["cheapest"], strict=True
     ):
         for i, cheapest in enumerate(row):
             if abs(i - threshold) >= 0.5:
-                assert cheapest == (i < threshold), (x, lean, i, threshold)
+                assert cheapest == (i < threshold), (x, bias, i, threshold)
     # The same for beta, leaving out the hundredths within half of one of it.
-    for (x, lean, _), threshold, row in zip(
+    for (x, bias, _), threshold, row in zip(
         POINTS, ts["betas"], py["beta_cheapest"], strict=True
     ):
         for i, cheapest in enumerate(row):
             if abs(i - 100 * threshold) >= 0.5:
-                assert cheapest == (i < 100 * threshold), (x, lean, i / 100, threshold)
+                assert cheapest == (i < 100 * threshold), (x, bias, i / 100, threshold)
 
 
 def test_sparkjoy_starts_asking_at_a_turn_end_where_the_cost_model_says():
@@ -201,7 +201,7 @@ def test_sparkjoy_starts_asking_at_a_turn_end_where_the_cost_model_says():
 
 def test_sparkjoy_starts_asking_in_an_idle_session_where_the_cost_model_says():
     """Where the plugin first asks in an idle session is where model/fit.py's model of one first
-    finds compacting cheapest, with the plugin's figures at each lean and window and with the docs'
+    finds compacting cheapest, with the plugin's figures at each bias and window and with the docs'
     fit they round, to within a hundred tokens, the width of fit.py's grid."""
     ts = decision()
     py = model(ts)

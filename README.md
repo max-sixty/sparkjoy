@@ -92,7 +92,7 @@ Or try it for one session:
 pi -e git:github.com/max-sixty/sparkjoy
 ```
 
-Use `/sparkjoy` inside Pi to view or change settings (`on`, `classify`, `off`, `lean`, `instructions`). Settings and logs are stored in `~/.pi/agent/sparkjoy/`.
+Use `/sparkjoy` inside Pi to view or change settings (`on`, `classify`, `off`, `compact_bias`, `instructions`). Settings and logs are stored in `~/.pi/agent/sparkjoy/`.
 
 #### Pi Durable (`@earendil-works/pi-durable`)
 
@@ -444,7 +444,7 @@ about 20 output tokens per check.
 | Setting        | Default | What it controls                                                                                                                                                          |
 | -------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `mode`         | `on`    | `on`, `classify`, or `off`, matching the commands above                                                                                                                   |
-| `lean`         | `0`     | Compacts at more turn ends and starts checking earlier when positive, the opposite when negative, from -20 to 20; `/sparkjoy report` shows what each lean would have done |
+| `compact_bias` | `0`     | Compacts at more turn ends and starts checking earlier when positive, the opposite when negative, from -20 to 20; `/sparkjoy report` shows what each bias would have done |
 | `instructions` | none    | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                                                        |
 
 These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
@@ -455,7 +455,7 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
     "sparkjoy@sparkjoy": {
       "options": {
         "mode": "classify",
-        "lean": 1,
+        "compact_bias": 1,
         "instructions": "Keep the context while a pull request awaits review."
       }
     }
@@ -474,7 +474,7 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   which still hold about 139k tokens after a compaction, much of it from my
   instructions and skills. If your sessions hold less after a compaction,
   compacting can be worthwhile earlier. Run `/sparkjoy report` to fit the
-  figures to your own usage, or set a positive `lean` in [Settings](#settings).
+  figures to your own usage, or set a positive `compact_bias` in [Settings](#settings).
 - sparkjoy holds off Claude Code's idle compaction[^idle] in a session it checks
   when idle itself, so the model decides before the cache lapses. On accounts
   where Claude Code compacts a 1M session from 367k, sparkjoy also holds off its
@@ -857,6 +857,8 @@ a compaction cost, first in symbols and then using figures from my sessions.
 | F₀     | Fixed cost of a compaction, in cached reads: the compaction request's output plus the extra cache-write cost for the K − P tokens outside the shared cache, $`F_0 = oN + (w - 1)(K - P)`$.                                                                     |
 | s̄      | Mean share of the context beyond K that the work after a turn end needs.                                                                                                                                                                                       |
 | τ      | How fast the share a later compaction reads back drifts from s to s̄: the gap between them shrinks by a factor of e every τ tokens of new context.                                                                                                              |
+| ℓ      | Share of idle questions after which the user returns once the cache the question renewed has lapsed, so that keeping the context costs a cache write.                                                                                                          |
+| e      | Share of idle questions after which the user never returns, so that a compaction would go unused.                                                                                                                                                              |
 
 **Result**
 
@@ -864,6 +866,7 @@ a compaction cost, first in symbols and then using figures from my sessions.
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | X\*(β) | Most efficient threshold: the value of X that minimizes J at a given β, in tokens. X\*(0) is the most efficient threshold when only token cost counts. Written X\* when β is clear. |
 | T(x)   | Share threshold at a turn end with context x: compacting there costs less per unit of effectiveness than any later compaction when s < T(x).                                        |
+| V(x)   | What keeping the context at x is worth over compacting there, in cached reads: 0 from X\*(β) on.                                                                                    |
 
 </details>
 
@@ -1284,12 +1287,12 @@ material. Counting reloads twice makes T(x) slightly low: K includes E, the 11k
 tokens of files re-read right after a compaction, which s can count again.
 
 T(x) takes the parameters of my sessions, or those `/sparkjoy report` fits to
-yours. The `lean` setting counts each compaction at 2^(−lean/2) of its cost, so
-every two steps of lean halve it: a lean of 2 counts it at half its cost, 4 at a
-quarter and −2 at twice. That raises T(x) for a positive lean and lowers it for
-a negative one. With my parameters, two steps to a halving keep each step to 4
-to 9 points of the share between 350k and 600k, about as fine as Claude's
-estimates of the share, which mostly come in steps of 5.
+yours. The `compact_bias` setting counts each compaction at 2^(−bias/2) of its
+cost, so every two steps of bias halve it: a bias of 2 counts it at half its
+cost, 4 at a quarter and −2 at twice. That raises T(x) for a positive bias and
+lowers it for a negative one. With my parameters, two steps to a halving keep
+each step to 4 to 9 points of the share between 350k and 600k, about as fine as
+Claude's estimates of the share, which mostly come in steps of 5.
 
 ## A replay of my sessions
 
@@ -1349,20 +1352,21 @@ raises that to 20.3%.
 <details>
 <summary>My sessions' parameter values and sources</summary>
 
-| Parameter                                           | Value                       | Source                                                                                                                                                                                                                                                                                                                                                                                                       |
-| --------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| K, context after a compaction                       | 139k                        | Measured[^sessions] (90% interval: 135–142k): the first request after compaction holds 128k tokens, and the next few requests re-read 11k of files.                                                                                                                                                                                                                                                          |
-| g, context growth per request                       | 1,627                       | Measured (1,585–1,667): mean growth across requests, excluding the first few after compaction (since K already counts the files those re-read).                                                                                                                                                                                                                                                              |
-| P, system prompt and tools                          | 33.5k                       | Measured (33.3–33.5k).                                                                                                                                                                                                                                                                                                                                                                                       |
-| h, average per-request cost per context token       | 1.11                        | Measured (1.09–1.12): cache reads blended with cache-lapse rewrites across requests, excluding lapses on the first request after compaction. Most lapses happened within the 1-hour cache lifetime, meaning the cache was invalidated rather than expired.                                                                                                                                                   |
-| N, output of the compaction request                 | 6.4k                        | Measured (6.3–6.6k from resampling sessions): summaries are a median 11.9k characters at 0.54 output tokens per character, because the request first generates an analysis that Claude Code drops and the text runs about 2.5 characters per token. Across 13 compaction requests rebuilt at the eval cases, that ratio had a 90% interval of 0.49–0.59 (putting N at 5.8–7.0k); none of them used thinking. |
-| w, price of a cache write                           | 40 cached reads             | List price for the 1-hour cache; a 5-minute cache write costs 25 cached reads.                                                                                                                                                                                                                                                                                                                               |
-| o, price of an output token                         | 100 cached reads            | List price.                                                                                                                                                                                                                                                                                                                                                                                                  |
-| β, context-effectiveness exponent                   | 0.5                         | Assumed, since no session measures it: a request at 250k is half as effective as one at 1M.                                                                                                                                                                                                                                                                                                                  |
-| s̄, mean share the work after a turn end needs       | 26%                         | The mean relevant_share Claude gave across 65 eval runs at 13 turn ends from my sessions, each labelled compact or keep from what the session did next, in the evals.                                                                                                                                                                                                                                        |
-| τ, drift of the share a later compaction reads back | 200k tokens                 | Assumed, since nothing measures it yet.                                                                                                                                                                                                                                                                                                                                                                      |
-| c₀, fixed cost of a request                         | 131k cached reads (\$0.026) | Derived.                                                                                                                                                                                                                                                                                                                                                                                                     |
-| F₀, fixed cost of a compaction                      | 4.75M cached reads (\$0.95) | Derived.                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Parameter                                            | Value                       | Source                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| K, context after a compaction                        | 139k                        | Measured[^sessions] (90% interval: 135–142k): the first request after compaction holds 128k tokens, and the next few requests re-read 11k of files.                                                                                                                                                                                                                                                          |
+| g, context growth per request                        | 1,627                       | Measured (1,585–1,667): mean growth across requests, excluding the first few after compaction (since K already counts the files those re-read).                                                                                                                                                                                                                                                              |
+| P, system prompt and tools                           | 33.5k                       | Measured (33.3–33.5k).                                                                                                                                                                                                                                                                                                                                                                                       |
+| h, average per-request cost per context token        | 1.11                        | Measured (1.09–1.12): cache reads blended with cache-lapse rewrites across requests, excluding lapses on the first request after compaction. Most lapses happened within the 1-hour cache lifetime, meaning the cache was invalidated rather than expired.                                                                                                                                                   |
+| N, output of the compaction request                  | 6.4k                        | Measured (6.3–6.6k from resampling sessions): summaries are a median 11.9k characters at 0.54 output tokens per character, because the request first generates an analysis that Claude Code drops and the text runs about 2.5 characters per token. Across 13 compaction requests rebuilt at the eval cases, that ratio had a 90% interval of 0.49–0.59 (putting N at 5.8–7.0k); none of them used thinking. |
+| w, price of a cache write                            | 40 cached reads             | List price for the 1-hour cache; a 5-minute cache write costs 25 cached reads.                                                                                                                                                                                                                                                                                                                               |
+| o, price of an output token                          | 100 cached reads            | List price.                                                                                                                                                                                                                                                                                                                                                                                                  |
+| β, context-effectiveness exponent                    | 0.5                         | Assumed, since no session measures it: a request at 250k is half as effective as one at 1M.                                                                                                                                                                                                                                                                                                                  |
+| s̄, mean share the work after a turn end needs        | 26%                         | The mean relevant_share Claude gave across 65 eval runs at 13 turn ends from my sessions, each labelled compact or keep from what the session did next, in the evals.                                                                                                                                                                                                                                        |
+| τ, drift of the share a later compaction reads back  | 200k tokens                 | Assumed, since nothing measures it yet.                                                                                                                                                                                                                                                                                                                                                                      |
+| ℓ, share of idle questions followed by a cache write | 57%                         | Measured (51–62%): of the 198 turn ends from K after which a session sat idle long enough to be asked, those after which the next request came once the cache the question renewed had lapsed. On the 5-minute cache, 76%.                                                                                                                                                                                   |
+| c₀, fixed cost of a request                          | 131k cached reads (\$0.026) | Derived.                                                                                                                                                                                                                                                                                                                                                                                                     |
+| F₀, fixed cost of a compaction                       | 4.75M cached reads (\$0.95) | Derived.                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 </details>
 
@@ -1386,12 +1390,11 @@ Prices are for the 1-hour cache. Figures in all other sections use Opus 5.5.
 
 `/sparkjoy report` fits this model to your sessions from the last 14 days, and
 its Thresholds section reports where sparkjoy would start asking with your
-figures: at turn ends where T(x) rises above 0, and in idle sessions where
-asking costs your sessions least. From then on, sparkjoy asks from there and
-plugs your measured parameters into its prompt calculations instead of mine.
-Neither question comes below K, where a compaction would leave the context
-larger than it found it, so an idle start below K rises to K. Fitting requires
-some compactions in those sessions to measure K and N.
+figures: at turn ends where T(x) rises above 0, and in idle sessions where your
+ℓ first makes compacting one cheaper than keeping it. From then on, sparkjoy
+asks from there and plugs your measured parameters into its prompt calculations
+instead of mine. Fitting requires some compactions in those sessions to measure
+K and N, and some idle sessions from K to measure ℓ.
 
 ## Questions about the model
 

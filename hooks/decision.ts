@@ -91,7 +91,7 @@ export type Mode = 'on' | 'classify' | 'off'
 
 export type Settings = {
   mode: Mode
-  lean: number
+  compact_bias: number
   instructions: string
 }
 
@@ -235,17 +235,17 @@ export type CacheUsage = {
   cacheWrite: number
 }
 
-// A lean is held within LEAN either way. At 20 a compaction counts at a
+// A bias is held within BIAS either way. At 20 a compaction counts at a
 // thousandth of its cost; far past it the cost of a compaction overflows or
 // vanishes beside the rest of the cycle's.
-export const LEAN = 20
+export const BIAS = 20
 
 export function settingsOf(options: Record<string, unknown> = {}): Settings {
   const number = (value: unknown) =>
     typeof value === 'number' && Number.isFinite(value) ? value : undefined
   return {
     mode: options.mode === 'classify' || options.mode === 'off' ? options.mode : 'on',
-    lean: Math.min(LEAN, Math.max(-LEAN, number(options.lean) ?? 0)),
+    compact_bias: Math.min(BIAS, Math.max(-BIAS, number(options.compact_bias) ?? 0)),
     instructions:
       typeof options.instructions === 'string' ? options.instructions.trim() : '',
   }
@@ -291,10 +291,10 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // session, in place of `needs_detail`.
 //
 // README.md shows both questions with the figures in `AUTHOR`, for a 500k
-// context with no lean, and `$CUSTOM_INSTRUCTIONS` where the user's
+// context with no bias, and `$CUSTOM_INSTRUCTIONS` where the user's
 // `instructions` add a paragraph of their own. They change nothing else, so
 // the question keeps its figures and the format the hook parses whatever they
-// say. The user's `lean` changes the threshold at a turn end and where each
+// say. The user's `compact_bias` changes the threshold at a turn end and where each
 // question starts; the idle question states no cost of a compaction. `window` bounds the later
 // compactions the threshold weighs. A caller that records the threshold passes
 // the one it records (`threshold`), so the question states that one. The fork
@@ -305,11 +305,11 @@ export function question(
   idleMinutes?: number,
   figures: Figures = AUTHOR,
   instructions = '',
-  lean = 0,
+  bias = 0,
   harness = 'Claude Code',
   window = WINDOW,
   threshold = idleMinutes === undefined
-    ? shareThreshold(tokens, figures, lean, window)
+    ? shareThreshold(tokens, figures, bias, window)
     : undefined,
 ) {
   const now = thousands(tokens)
@@ -412,37 +412,37 @@ export const BETA = 0.5
 export function shareThreshold(
   tokens: number,
   figures: Figures,
-  lean = 0,
+  bias = 0,
   window = WINDOW,
 ) {
-  return Math.round(breakEven(tokens, figures, lean, window))
+  return Math.round(breakEven(tokens, figures, bias, window))
 }
 
 // Whether sparkjoy asks at a turn end with `tokens` of context: the threshold
 // its question would state there (`shareThreshold`), and why it asks nothing
 // (`skipped`), undefined where it asks. It asks nothing where the threshold is
 // 0, since then the question's rule can only keep: with the figures in
-// `AUTHOR` and no lean, below 317,607 tokens. So it asks from where compacting
+// `AUTHOR` and no bias, below 317,607 tokens. So it asks from where compacting
 // can first be worthwhile. Every harness asks by this, and records why it
 // skipped where it records turn ends.
-export function turnEnd(tokens: number, figures: Figures, lean = 0, window = WINDOW) {
-  const threshold = shareThreshold(tokens, figures, lean, window)
+export function turnEnd(tokens: number, figures: Figures, bias = 0, window = WINDOW) {
+  const threshold = shareThreshold(tokens, figures, bias, window)
   return { threshold, skipped: threshold === 0 ? 'threshold 0' : undefined }
 }
 
 // The least context at which sparkjoy asks at a turn end (`turnEnd`) under
-// `lean`, with the figures `figuresAt` gives at each context, or undefined
+// `bias`, with the figures `figuresAt` gives at each context, or undefined
 // where it asks at none short of `window` (`least`). That assumes sparkjoy
 // asks at every context past the first it asks at, which holds with the
-// figures in `AUTHOR` at every lean from -2 to 4, where the threshold never
+// figures in `AUTHOR` at every bias from -2 to 4, where the threshold never
 // falls back to 0.
 export function firstAsked(
   figuresAt: (tokens: number) => Figures,
-  lean = 0,
+  bias = 0,
   window = WINDOW,
 ) {
   return least(
-    x => turnEnd(x, figuresAt(x), lean, window).skipped === undefined,
+    x => turnEnd(x, figuresAt(x), bias, window).skipped === undefined,
     STEP,
     window,
   )
@@ -457,19 +457,19 @@ export function firstAsked(
 // V(x), where the session goes on, and where it ends, after ENDED of them, it
 // spends its read of the context and its summary on nothing. At β = 0 the
 // cycle's most efficient threshold X* has a closed form, with the compaction
-// counted at its lean ("Cost alone"), and V(x) below it is what a cycle that
+// counted at its bias ("Cost alone"), and V(x) below it is what a cycle that
 // compacts at x costs beyond its work priced at J(X*), over g. With the
-// figures in `AUTHOR` and no lean, that is from 164k. tests/test_decision.py
+// figures in `AUTHOR` and no bias, that is from 164k. tests/test_decision.py
 // checks it against model/fit.py's `idle_start`, which works it out for any β.
 //
 // Claude Code's own idle compaction acts only from 200k, only on a one-hour
 // cache, and only in a session someone is attending (a terminal, VS Code, the
 // desktop app), so a five-minute cache or a background session (`claude
 // --bg`, agent view) is left to this.
-export function idleStart(figures: Figures, lean = 0, window = WINDOW) {
+export function idleStart(figures: Figures, bias = 0, window = WINDOW) {
   const { K, P, G, READ, WRITE, OUTPUT, SUMMARY, LAPSED, ENDED } = figures
-  const share = leaned(lean)
-  const of = cycle(figures, lean, 0)
+  const share = biased(bias)
+  const of = cycle(figures, bias, 0)
   const best = Math.min(
     K + Math.sqrt((2 * G * share * (terms(figures).F0 + K)) / READ),
     window,
@@ -492,7 +492,7 @@ export function idleStart(figures: Figures, lean = 0, window = WINDOW) {
 // costs J(X, r): its requests' cost and g times its compaction's, which reads
 // X, outputs the summary and writes K + r but P to the cache, over the
 // requests' effectiveness, at β = BETA, with r what the compaction reads
-// back (`readBack`). The lean counts each compaction at `leaned(lean)` of its
+// back (`readBack`). The bias counts each compaction at `biased(bias)` of its
 // cost.
 //
 // Compacting now is cheapest where J at `tokens` is no more than the lowest J
@@ -500,8 +500,8 @@ export function idleStart(figures: Figures, lean = 0, window = WINDOW) {
 // the lowest. It is cheapest at every share below some threshold and at none
 // above it, so a bisection finds that threshold; tests/test_decision.py checks
 // both against model/fit.py's cycle.
-export function breakEven(tokens: number, figures: Figures, lean = 0, window = WINDOW) {
-  const J = perUnit(figures, lean, BETA)
+export function breakEven(tokens: number, figures: Figures, bias = 0, window = WINDOW) {
+  const J = perUnit(figures, bias, BETA)
   const at = (s: number) => (X: number) => J(X, readBack(s, tokens, X, figures.K))
   return 100 * highest(s => isCheapest(at(s), tokens, window), 1)
 }
@@ -517,11 +517,11 @@ export function breakEven(tokens: number, figures: Figures, lean = 0, window = W
 export function betaBreakEven(
   tokens: number,
   figures: Figures,
-  lean = 0,
+  bias = 0,
   window = WINDOW,
 ) {
   return highest(
-    beta => isCheapest(perUnit(figures, lean, beta), tokens, window),
+    beta => isCheapest(perUnit(figures, bias, beta), tokens, window),
     BETA_TOP,
   )
 }
@@ -534,21 +534,21 @@ export const BETA_TOP = 3
 export function betaThreshold(
   tokens: number,
   figures: Figures,
-  lean = 0,
+  bias = 0,
   window = WINDOW,
 ) {
-  return Math.round(100 * betaBreakEven(tokens, figures, lean, window)) / 100
+  return Math.round(100 * betaBreakEven(tokens, figures, bias, window)) / 100
 }
 
 // A cycle that restarts at K + r and compacts at X, at `beta`: its cost, its
 // requests' and its compaction's, which reads X, outputs the summary and
 // writes K + r but P to the cache, and its requests' effectiveness, each g
-// times its sum over the requests. The lean counts each compaction at
-// `leaned(lean)` of its cost.
-function cycle(figures: Figures, lean: number, beta: number) {
+// times its sum over the requests. The bias counts each compaction at
+// `biased(bias)` of its cost.
+function cycle(figures: Figures, bias: number, beta: number) {
   const { K, READ, WRITE, G } = figures
   const { c0, F0 } = terms(figures)
-  const weight = G * leaned(lean)
+  const weight = G * biased(bias)
   return (X: number, r = 0) => {
     const k = K + r
     const compaction = weight * (X + F0 + (WRITE - 1) * r)
@@ -561,8 +561,8 @@ function cycle(figures: Figures, lean: number, beta: number) {
 }
 
 // J(X, r) at `beta`: a cycle's cost per unit of work (`cycle`).
-function perUnit(figures: Figures, lean: number, beta: number) {
-  const of = cycle(figures, lean, beta)
+function perUnit(figures: Figures, bias: number, beta: number) {
+  const of = cycle(figures, bias, beta)
   return (X: number, r = 0) => {
     if (X <= figures.K + r) return Infinity
     const { cost, effectiveness } = of(X, r)
@@ -669,14 +669,14 @@ export function compactionCost(tokens: number, figures: Figures) {
   return (tokens + terms(figures).F0) * figures.PRICE
 }
 
-// The share of its cost a compaction counts at under a lean: 2^(-lean/2), so
-// every two steps halve it, a lean of 2 counting it at half its cost and -2 at
-// twice. The exponent is negative because a positive lean leans toward
-// compacting. Two steps to a halving keep each step, with the figures in
-// `AUTHOR`, to 4 to 9 points of the share between 350k and 600k, close to the
-// 5-point steps most of Claude's estimates of the share come in.
-export function leaned(lean: number) {
-  return 2 ** (-lean / 2)
+// The share of its cost a compaction counts at under a bias: 2^(-bias/2), so
+// every two steps halve it, a bias of 2 counting it at half its cost and -2 at
+// twice. The exponent is negative because a positive bias favors compacting.
+// Two steps to a halving keep each step, with the figures in `AUTHOR`, to 4 to
+// 9 points of the share between 350k and 600k, close to the 5-point steps most
+// of Claude's estimates of the share come in.
+export function biased(bias: number) {
+  return 2 ** (-bias / 2)
 }
 
 // The figures sparkjoy uses, and which of them `/sparkjoy report` fitted
@@ -845,7 +845,7 @@ export type Starts = {
 }
 
 // Formats `/sparkjoy` status lines shared by Claude Code and Pi: where each
-// question starts and why, then the lean, `sessionLines`, and the user's
+// question starts and why, then the bias, `sessionLines`, and the user's
 // instructions, whole where `isWhole`.
 export function formatStatusLines(
   settings: Settings,
@@ -862,16 +862,16 @@ export function formatStatusLines(
       ? 'in no idle session, as its cost model finds compacting one never worthwhile'
       : `in an idle session from ${thousands(idleFrom)}, where compacting can first be worthwhile`
   const asks = `${turnClause}, and ${idleClause}`
-  const { mode, lean, instructions } = settings
-  const leanLine =
-    lean === 0
+  const { mode, compact_bias: bias, instructions } = settings
+  const biasLine =
+    bias === 0
       ? []
       : [
-          `Its question at a turn end counts a compaction at ${leanShare(lean)} of its cost, as your lean of ${lean} sets.`,
+          `Its question at a turn end counts a compaction at ${biasShare(bias)} of its cost, as your compact bias of ${bias} sets.`,
         ]
   return [
     MODES[mode].status(asks),
-    ...leanLine,
+    ...biasLine,
     ...sessionLines,
     instructions
       ? `Its question carries your instructions: "${isWhole ? instructions : excerpt(instructions)}"`
@@ -879,10 +879,10 @@ export function formatStatusLines(
   ]
 }
 
-// The share of its cost a compaction counts at under `lean`, to two
-// significant figures: 71% at a lean of 1, 50% at 2, 200% at -2.
-export function leanShare(lean: number) {
-  return `${Number((100 * leaned(lean)).toPrecision(2))}%`
+// The share of its cost a compaction counts at under `bias`, to two
+// significant figures: 71% at a bias of 1, 50% at 2, 200% at -2.
+export function biasShare(bias: number) {
+  return `${Number((100 * biased(bias)).toPrecision(2))}%`
 }
 
 // The first 60 characters of the user's instructions, cut at a space.

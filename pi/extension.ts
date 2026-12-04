@@ -119,7 +119,10 @@ function readSettingsFile(dataDir: string): Record<string, unknown> {
 
 function writeSettingsFile(dataDir: string, settings: Settings) {
   mkdirSync(dataDir, { recursive: true })
-  const out: Record<string, unknown> = { mode: settings.mode, lean: settings.lean }
+  const out: Record<string, unknown> = {
+    mode: settings.mode,
+    compact_bias: settings.compact_bias,
+  }
   if (settings.instructions) out.instructions = settings.instructions
   writeFileSync(join(dataDir, 'settings.json'), `${JSON.stringify(out, null, 2)}\n`)
 }
@@ -411,7 +414,7 @@ export function createSparkjoyExtension(
           figures: ask.figures,
           beta_threshold: ask.betaThreshold,
           share_threshold: ask.shareThreshold,
-          lean: settings.lean,
+          compact_bias: settings.compact_bias,
           usage,
           missed: missed !== '',
           answer: outcome.verdict,
@@ -500,7 +503,7 @@ export function createSparkjoyExtension(
         minutes,
         figures,
         settings.instructions,
-        settings.lean,
+        settings.compact_bias,
         'Pi',
       )
       await askJudge(ctx, model, isUntouched, ask, prompt, 'idle')
@@ -524,14 +527,19 @@ export function createSparkjoyExtension(
       let compacted = false
 
       // Pi logs no turn end it asks nothing of.
-      const { threshold, skipped } = turnEnd(tokens, figures, settings.lean, window)
+      const { threshold, skipped } = turnEnd(
+        tokens,
+        figures,
+        settings.compact_bias,
+        window,
+      )
       if (skipped === undefined) {
         const ask: Ask = {
           at: askedAt(tokens),
           tokens,
           compactsAt,
           figures,
-          betaThreshold: betaThreshold(tokens, figures, settings.lean, window),
+          betaThreshold: betaThreshold(tokens, figures, settings.compact_bias, window),
           shareThreshold: threshold,
         }
         const prompt = question(
@@ -539,7 +547,7 @@ export function createSparkjoyExtension(
           undefined,
           figures,
           settings.instructions,
-          settings.lean,
+          settings.compact_bias,
           'Pi',
           window,
           threshold,
@@ -552,7 +560,8 @@ export function createSparkjoyExtension(
         !compacted &&
         isCurrent() &&
         tokens >=
-          (idleStart(figures, settings.lean, compactsAt ?? window) ?? Infinity) &&
+          (idleStart(figures, settings.compact_bias, compactsAt ?? window) ??
+            Infinity) &&
         wait !== undefined
       ) {
         const due = now() + wait
@@ -593,7 +602,7 @@ export function createSparkjoyExtension(
           model,
           tokens === undefined ? undefined : { tokens, usage: last?.usage },
         ).figures
-      const asksFrom = firstAsked(priced, settings.lean, window)
+      const asksFrom = firstAsked(priced, settings.compact_bias, window)
       const tokens = ctx.getContextUsage()?.tokens ?? contextTokensOf(last?.usage)
       return [
         ...formatStatusLines(
@@ -602,14 +611,14 @@ export function createSparkjoyExtension(
             asksFrom,
             idleFrom: idleStart(
               priced(tokens ?? undefined),
-              settings.lean,
+              settings.compact_bias,
               compactsAt ?? window,
             ),
           },
           [],
           true,
         ),
-        '/sparkjoy on | classify | off | lean <n> | instructions <text|clear>',
+        '/sparkjoy on | classify | off | compact_bias <n> | instructions <text|clear>',
       ].join('\n')
     }
 
@@ -636,17 +645,17 @@ export function createSparkjoyExtension(
           notify(MODES[settings.mode].set)
           return
         }
-        if (word === 'lean') {
+        if (word === 'compact_bias') {
           const parsed = Number(value)
           if (value === '' || !Number.isFinite(parsed)) {
-            notify('Usage: /sparkjoy lean <number>')
+            notify('Usage: /sparkjoy compact_bias <number>')
             return
           }
-          // Held within the bounds `settingsOf` reads a lean with.
-          const { lean } = settingsOf({ lean: parsed })
-          settings = { ...settings, lean }
+          // Held within the bounds `settingsOf` reads a bias with.
+          const { compact_bias } = settingsOf({ compact_bias: parsed })
+          settings = { ...settings, compact_bias }
           writeSettingsFile(dataDir, settings)
-          notify(`Set lean to ${lean}.`)
+          notify(`Set compact_bias to ${compact_bias}.`)
           return
         }
         if (word === 'instructions') {
@@ -663,7 +672,7 @@ export function createSparkjoyExtension(
           return
         }
         notify(
-          `/sparkjoy takes on, classify, off, lean, or instructions, not "${word}".`,
+          `/sparkjoy takes on, classify, off, compact_bias, or instructions, not "${word}".`,
         )
       },
     })
