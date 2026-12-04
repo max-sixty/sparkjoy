@@ -2162,7 +2162,12 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
     const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)
     expect(drawn).toContain('● sparkjoy on')
     expect(drawn).toContain(' 500k of 1M')
-    expect(drawn).toContain('Kept at 500k tokens, 5 min ago: mid-debug')
+    expect(drawn).toContain('Kept at 500k tokens, 5 min ago')
+    // The reason, on a line of its own in italics.
+    expect(await ui.find({ type: 'Text', text: 'mid-debug' })).toMatchObject({
+      props: { italic: true },
+      text: 'mid-debug',
+    })
     expect(drawn).toContain('┃ turn-end question at the next turn end')
     expect(drawn).toContain('┃ idle question in 50 min, if the session sits idle')
     expect(drawn).toContain(

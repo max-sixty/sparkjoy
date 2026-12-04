@@ -331,15 +331,16 @@ export function drawStatus(
           last === undefined ? (
             <Text dimColor>no question yet in this session</Text>
           ) : (
-            <Text>
-              <Text color={KINDS[last.kind] ?? 'text'} bold>
-                {last.kind}
-              </Text>
-              {at(last)}
-              <Text dimColor>
-                , {ago(last.agoMs)}: {last.reason}
-              </Text>
-            </Text>
+            [
+              <Text>
+                <Text color={KINDS[last.kind] ?? 'text'} bold>
+                  {last.kind}
+                </Text>
+                {at(last)}
+                <Text dimColor>, {ago(last.agoMs)}</Text>
+              </Text>,
+              <Text italic>{last.reason}</Text>,
+            ]
           ),
         )}
       </Box>
