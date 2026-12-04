@@ -1072,7 +1072,7 @@ def sessions_list(rows, replayed):
         }
         attrs = " ".join(f'data-{k}="{esc(v)}"' for k, v in keys.items())
         body = (
-            f'<div class="detail">{LEGEND}<div class="big" data-i="{i}"></div>'
+            f'<div class="detail"><div class="big" data-i="{i}"></div>'
             + (
                 events(s)
                 if s.verdicts or s.compactions
@@ -1136,7 +1136,9 @@ def sessions_list(rows, replayed):
         '<span><i class="line full"></i>at the full 1M window</span></span></div>'
     )
     return (
-        search + f'<div class="list">{head}{"".join(items)}{foot}</div>',
+        search
+        + f'<template id="legend">{LEGEND}</template>'
+        + f'<div class="list">{head}{"".join(items)}{foot}</div>',
         data,
     )
 
@@ -1331,7 +1333,10 @@ for (const box of document.querySelectorAll('.spark[data-i]'))
   box.appendChild(draw(data[box.dataset.i], 150, 30, [1, 1, 2, 2], ['full', 'ran'], false))
 for (const det of document.querySelectorAll('details.session')) det.addEventListener('toggle', () => {
   const box = det.querySelector('.big')
-  if (det.open && !box.firstChild) box.appendChild(draw(data[box.dataset.i], 900, 190, [40, 8, 8, 22], ['full', 'default', 'ran'], true))
+  if (det.open && !box.firstChild) {
+    box.before(document.getElementById('legend').content.cloneNode(true))
+    box.appendChild(draw(data[box.dataset.i], 900, 190, [40, 8, 8, 22], ['full', 'default', 'ran'], true))
+  }
 })
 const list = document.querySelector('.list')
 if (list) {
