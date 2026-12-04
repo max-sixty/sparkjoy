@@ -63,6 +63,7 @@ console.log(JSON.stringify({{
   picked: picked.map(x => breakEven(x, AUTHOR)),
   stated: picked.map(x => shareThreshold(x, AUTHOR)),
   first_asked: firstAsked(() => AUTHOR),
+  first_asked_never: [firstAsked(() => AUTHOR, 0, 200_000) ?? null, firstAsked(() => AUTHOR, -14) ?? null],
   idle_starts: {json.dumps(IDLE_POINTS)}.map(([bias, window, put]) => idleStart({{ ...AUTHOR, ...put }}, bias, window) ?? null),
 }}))
 """
@@ -127,6 +128,7 @@ print(json.dumps({
     "cheapest": cheapest,
     "beta_cheapest": betas,
     "asks_from": fit.asks_from(p, c),
+    "asks_from_never": [fit.asks_from(p, c, 0, 200_000), fit.asks_from(p, c, -14)],
     "turn_start": fit.default_start(),
     "idle_starts": [
         fit.idle_start(*fit.priced({**d["figures"], **put}), bias, window)
@@ -190,6 +192,16 @@ def test_sparkjoy_starts_asking_at_a_turn_end_where_the_cost_model_says():
     py = model(ts)
     assert abs(py["turn_start"] - ts["first_asked"]) < 1_000
     assert abs(py["asks_from"] - ts["first_asked"]) < 1_000
+
+
+def test_sparkjoy_asks_at_no_turn_end_where_the_cost_model_finds_none_worthwhile():
+    """On a 200k window, short of the most efficient threshold at any β, and on 1M at a bias of
+    -14, which counts a compaction at 128 times its cost, neither the plugin nor model/fit.py asks
+    at any turn end, the last token short of the window included."""
+    ts = decision()
+    py = model(ts)
+    assert ts["first_asked_never"] == [None, None]
+    assert py["asks_from_never"] == [float("inf"), float("inf")]
 
 
 def test_sparkjoy_starts_asking_in_an_idle_session_where_the_cost_model_says():

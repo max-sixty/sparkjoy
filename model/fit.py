@@ -189,6 +189,8 @@ class Session:
     size: np.ndarray  # prompt tokens: uncached input + cache read + cache write
     read: np.ndarray  # cache-read tokens
     write: np.ndarray  # cache-write tokens
+    write5: np.ndarray  # cache-write tokens at the five-minute lifetime
+    write1h: np.ndarray  # cache-write tokens at the one-hour lifetime
     inp: np.ndarray  # uncached input tokens
     out: np.ndarray  # output tokens
     grew: np.ndarray  # tokens the context gained since the request before
@@ -212,6 +214,9 @@ class Session:
     resumed: (
         float | None
     )  # when its first request after the window was logged, or None if none was
+    # When the user started the turn after the window's last request, in the window or after it:
+    # the first prompt after that request's reply, else `resumed`; None where neither came.
+    returned: float | None
 
 
 @dataclass
@@ -449,7 +454,7 @@ def transcript(path, since=None, until=None):
     # When each mark of a compaction's origin was logged, and each compaction's boundary.
     marks, bounds = {"sparkjoy": [], "typed": [], "idle": []}, []
     titles, first, models, said, failed, summaries = {}, None, Counter(), [], {}, []
-    resumed = None
+    resumed = prompted = None
     for raw in path.open(errors="replace"):
         summary = '"isCompactSummary":true' in raw  # its text may quote a tool result
         # A message that starts a turn. A compaction's summary is a user line too, which Claude Code
@@ -484,6 +489,8 @@ def transcript(path, since=None, until=None):
         if e.get("timestamp", "") >= hi:
             if resumed is None and is_request(e):
                 resumed = epoch(e["timestamp"])
+            if prompted is None and prompt and e.get("type") == "user":
+                prompted = epoch(e["timestamp"])
             continue
         if e.get("timestamp", "") < lo:
             continue
@@ -538,12 +545,13 @@ def transcript(path, since=None, until=None):
                 u.get("cache_creation_input_tokens") or 0,
                 (u.get("cache_creation") or {}).get("ephemeral_5m_input_tokens") or 0,
                 u.get("output_tokens") or 0,
+                (u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0,
             )
             # Claude Code logs each content block as an entry of its own,
             # each repeating the usage, which streaming grows.
             if m["id"] not in reqs:
                 models[m.get("model")] += 1
-            q = reqs.setdefault(m["id"], [t, (0,) * 5, False, set(), t, {}])
+            q = reqs.setdefault(m["id"], [t, (0,) * 6, False, set(), t, {}])
             q[4] = t  # when its last block was logged
             q[1] = tuple(map(max, q[1], v))
             q[2] = q[2] or m.get("stop_reason") == "end_turn"
@@ -626,6 +634,7 @@ def transcript(path, since=None, until=None):
         said=sorted(said),
         summaries=summaries,
         resumed=resumed,
+        prompted=prompted,
     )
 
 
@@ -726,9 +735,11 @@ def origin(start, end, trigger, marks, made=()):
     return "other"
 
 
-def session(reqs, comps, prompts, failed, **meta):
+def session(reqs, comps, prompts, failed, prompted=None, **meta):
     n = len(reqs)
     t = np.array([q[0] for q in reqs])
+    k = np.searchsorted(prompts, reqs[-1][4], side="right")
+    returned = prompts[k] if k < len(prompts) else prompted or meta.get("resumed")
     # After a turn ends, the session sits idle until the next message arrives (the user's,
     # or a notification's), and sparkjoy's timer runs from the reply to that message.
     idle = np.zeros(n)
@@ -739,8 +750,8 @@ def session(reqs, comps, prompts, failed, **meta):
             idle[j] = (
                 prompts[k] if k < len(prompts) and prompts[k] <= t[j] else t[j]
             ) - done
-    inp, read, write, write5, out = (
-        np.array([q[1][k] for q in reqs]) for k in range(5)
+    inp, read, write, write5, out, write1h = (
+        np.array([q[1][k] for q in reqs]) for k in range(6)
     )
     size = inp + read + write
     kind = np.full(n, NORMAL)
@@ -767,6 +778,8 @@ def session(reqs, comps, prompts, failed, **meta):
         size=size,
         read=read,
         write=write,
+        write5=write5,
+        write1h=write1h,
         inp=inp,
         out=out,
         grew=grew,
@@ -781,6 +794,7 @@ def session(reqs, comps, prompts, failed, **meta):
         calls=[list(q[5].values()) for q in reqs],
         failed=[[failed[i] for i in q[5] if i in failed] for q in reqs],
         compactions=[(ct, by, before) for ct, _, by, before in comps],
+        returned=returned,
     )
 
 
@@ -1134,7 +1148,7 @@ def biased(bias):
 
 def beta_is_cheapest(p, c, x, beta, bias=0, window=WINDOW):
     """Whether compacting at a turn end with `x` tokens of context costs no more per unit of work than
-    the cheapest later compaction up to `window`, every 100 tokens, for work of `beta` with nothing read
+    the cheapest later compaction, every 100 tokens and at `window`, for work of `beta` with nothing read
     back beyond K: `cycle` at `beta`, each compaction's g F(X) counted at `biased(bias)`. The β threshold
     `betaBreakEven` in hooks/decision.ts restates this rule, which tests/test_decision.py checks."""
     F0 = terms(p, c)[2]
@@ -1148,7 +1162,7 @@ def beta_is_cheapest(p, c, x, beta, bias=0, window=WINDOW):
                 np.inf,
             )
 
-    return bool(J(x) <= J(np.arange(x + 100, window + 1, 100.0)).min())
+    return bool(J(x) <= J(np.append(np.arange(x + 100, window, 100.0), window)).min())
 
 
 def least(holds, start, stop):
@@ -1280,31 +1294,44 @@ def default_idle_start():
 SETTLED = 24 * 3600
 
 
+def idle_turn_ends(s, floor):
+    """The turn ends after which sparkjoy sets its idle question's timer from `floor`, as
+    hooks/register.ts decides: where the turn's last request read `floor` or more, and the turn's
+    requests wrote to the cache at one lifetime, an hour or five minutes, and not both."""
+    ends = np.flatnonzero(s.end)
+    # Each turn's requests run from the one after the turn end before it.
+    starts = ends - np.diff(ends, prepend=-1) + 1
+    return [
+        j
+        for i, j in zip(starts, ends, strict=True)
+        if s.size[j] >= floor
+        and (s.write1h[i : j + 1].any() != s.write5[i : j + 1].any())
+    ]
+
+
 def idle_returns(S, ttl, floor):
-    """Of the turn ends at which sparkjoy would set its idle question's timer, whose last request
-    read `floor` or more and whose requests wrote to the cache, and after which a session sat idle
-    long enough for that question (IDLE[ttl]), the shares where the next request came within `ttl` of the question, while the
-    cache it renewed still held, after that, and never. The question renews the cache by reading
+    """Of the turn ends at which sparkjoy would set its idle question's timer (`idle_turn_ends`),
+    after which a session sat idle long enough for that question (IDLE[ttl]), the shares where the
+    next request came within `ttl` of the question, while the cache it renewed still held, after
+    that, and never. The question renews the cache by reading
     it, so keeping the context costs a cache write only in the second share. After a session's
-    last turn end in the window, the next request is its first after the window
-    (`Session.resumed`); a last turn end with none less than SETTLED before now is left out. Every
+    last turn end in the window, the user returns at `Session.returned` and the next request comes
+    at `Session.resumed`; a last turn end with neither less than SETTLED before now is left out. Every
     session's turn ends count at `ttl`, whatever lifetime its own cache writes had, as `measure`
     counts each of its figures: how long a user stays away doesn't depend on the cache's lifetime."""
     within = after = never = 0
     now = time.time()
     for s in S:
-        ends = np.flatnonzero(s.end)
-        # Each turn's requests run from the one after the turn end before it.
-        for i, j in zip(ends - np.diff(ends, prepend=-1) + 1, ends, strict=True):
-            if s.size[j] < floor or not s.write[i : j + 1].any():
-                continue
+        for j in idle_turn_ends(s, floor):
             if j < len(s.size) - 1:
                 idle, back = s.idle[j + 1], s.t[j + 1] - s.done[j]
-            elif s.resumed is None:
+            elif s.returned is None:
                 never += now - s.done[j] > SETTLED
                 continue
+            elif s.resumed is None:
+                continue  # the user has typed, and no request has come yet
             else:
-                idle = back = s.resumed - s.done[j]
+                idle, back = s.returned - s.done[j], s.resumed - s.done[j]
             # The question comes IDLE[ttl] after the turn end, and the cache it renews lives `ttl`.
             if idle > IDLE[ttl]:
                 if back <= IDLE[ttl] + ttl:
@@ -1424,9 +1451,10 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
         pending = (every or ended) and ctx + out >= threshold[j]
     # A compaction after the session's last turn still runs its summary, and so does an idle
     # one, with its question: the policy can't know the session is over, and takes it to have sat
-    # idle, unless its next request, past the window, came before the idle question would have.
+    # idle, unless its user started the next turn, in the window or past it, before the idle
+    # question would have come.
     after = 0.0
-    idled = s.resumed is None or s.resumed - s.done[-1] > IDLE[ttl]
+    idled = s.returned is None or s.returned - s.done[-1] > IDLE[ttl]
     if (
         asks is not None
         and asks[1] is not None

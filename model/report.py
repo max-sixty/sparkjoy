@@ -153,16 +153,14 @@ def cramped(s):
 
 
 def reached(s):
-    """sparkjoy would have asked in the session with its default figures: a turn end left its context
-    where it starts asking at turn ends or above, or where it starts asking in idle sessions or above
-    before it sat idle as long as sparkjoy waits."""
-    context = s.size + s.out
-    idle = (
-        s.end[:-1]
-        & (context[:-1] >= fit.default_idle_start())
-        & (s.idle[1:] > fit.IDLE[s.ttl])
+    """sparkjoy would have asked in the session with its default figures: a turn end's last request
+    read where it starts asking at turn ends or more, or a turn end at which it sets its idle timer
+    (`fit.idle_turn_ends`) came before the session sat idle as long as sparkjoy waits."""
+    idle = any(
+        j < len(s.size) - 1 and s.idle[j + 1] > fit.IDLE[s.ttl]
+        for j in fit.idle_turn_ends(s, fit.default_idle_start())
     )
-    return bool((s.end & (context >= fit.default_start())).any() or idle.any())
+    return bool((s.end & (s.size >= fit.default_start())).any() or idle)
 
 
 def usual_model(S):

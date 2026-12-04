@@ -978,13 +978,21 @@ print(json.dumps(fit.jsonable(fit.idle_returns(S, 3600, {floor}))))
 
 def test_idle_returns_count_the_turn_ends_where_sparkjoy_sets_its_idle_timer(tmp_path):
     """sparkjoy sets the idle question's timer after a turn whose last request read the idle start
-    or more and whose requests wrote to the cache, as hooks/register.ts reads them. The first turn
-    counts though its last request wrote nothing, and its user returned three hours later, after
-    the cache the question renewed had lapsed. The second doesn't, as its last request read less
-    than the start, though its reply takes the context past it; its user returned 56 minutes later,
-    which would count as a return within the cache. The last turn's context is small."""
+    or more and whose requests wrote to the cache at one lifetime, as hooks/register.ts reads them,
+    and the user's next prompt cancels it. Only the first turn counts: its last request wrote
+    nothing, and its user returned three hours later, after the cache the question renewed had
+    lapsed. The second's last request read less than the start, though its reply takes the context
+    past it. The third wrote at both lifetimes. The fourth's context is small. The last ends the
+    window, and its user typed 54 minutes later, before the question, though the request came after
+    the window, 65 minutes after the turn end."""
     tool_use = request("10:00:10Z", 150_000, 10_000)
     tool_use["message"]["stop_reason"] = "tool_use"
+    both = request("13:56:10Z", 160_000, 5_000)
+    both["message"]["stop_reason"] = "tool_use"
+    five = request("13:56:20Z", 165_000, 5_000)
+    five["message"]["usage"]["cache_creation"] = {"ephemeral_5m_input_tokens": 5_000}
+    after = request("00:05:10Z", 185_000, 1_000)
+    after["timestamp"] = "2026-11-03T00:05:10Z"
     returns = idle_returns(
         tmp_path,
         [
@@ -994,7 +1002,14 @@ def test_idle_returns_count_the_turn_ends_where_sparkjoy_sets_its_idle_timer(tmp
             prompt("13:00:00Z", "next"),
             request("13:00:10Z", 140_000, 5_000, output=10_000),
             prompt("13:56:00Z", "and on"),
-            request("13:56:10Z", 10_000, 1_000),
+            both,
+            five,
+            prompt("17:00:00Z", "later"),
+            request("17:00:10Z", 10_000, 1_000),
+            prompt("22:59:00Z", "last"),
+            request("23:00:00Z", 180_000, 1_000),
+            prompt("23:54:00Z", "back"),
+            after,
         ],
         150_000,
     )

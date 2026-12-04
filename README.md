@@ -1067,8 +1067,8 @@ At ℓ = e = 0 this compacts from X\*(β), as a session does in [Cost and
 context](docs/cost-model.md#cost-and-context). The rule weighs a single idle question against the
 cycle it interrupts, whose later work is priced at the rate of a session that
 otherwise compacts only at its most efficient threshold. Where idle questions
-come often, the cheapest start moves later: with one after 1% of requests it is
-about 165k, and after 5%, about 172k.
+come often, the cheapest start for work at β = 0 moves later: with one after 1%
+of requests it is about 165k, and after 5%, about 172k.
 
 At β = 0, and where the window doesn't end the cycle short of X\*(0), V(x) is
 $`h\,(X^*(0) - x)^2 / 2g`$ below X\*(0): what a cycle loses by compacting that
@@ -1124,8 +1124,8 @@ and Claude Code's 400K default, without idle compaction (agent view) and with it
 
 sparkjoy asks from 164k and tells the model to compact unless the next turns
 need detail a summary drops. If the model always judged the work ahead right,
-that would be the second row, about 0.1 points short of the most efficient
-thresholds. Compacting every idle session gets less than never
+its idle decisions would be the second row's, about 0.1 points short of the
+most efficient idle thresholds. Compacting every idle session gets less than never
 compacting one, since it cuts the context that work gaining a lot needs.
 
 ## Mid-turn or at a turn end
