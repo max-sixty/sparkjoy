@@ -38,15 +38,14 @@
 // engine's own compaction, so sparkjoy never adds a judge's request to a
 // script's cost or changes its conversation.
 //
-// The user's settings (`userConfig` in .claude-plugin/plugin.json) set the mod's
-// mode, a floor below which it asks nothing at turn ends, the context it asks
-// idle sessions from, how far it leans toward compacting, and
-// instructions of their own for the question. In the mode `classify` the mod
-// asks as it does when on and shows each verdict, but compacts nothing, so a
-// user can watch what it would do before letting it act. `/sparkjoy` shows the
-// settings with the session's context and latest verdict (hooks/status.tsx),
-// sets the mode, runs the report, and drafts a bug report, which the line
-// after any bug the mod logs suggests.
+// The user's settings (`userConfig` in .claude-plugin/plugin.json) set the
+// mod's mode, how far it leans toward compacting, and instructions of their own
+// for the question. In the mode `classify` the mod asks as it does when on and
+// shows each verdict, but compacts nothing, so a user can watch what it would
+// do before letting it act. `/sparkjoy` shows the settings with the session's
+// context and latest verdict (hooks/status.tsx), sets the mode, runs the
+// report, and drafts a bug report, which the line after any bug the mod logs
+// suggests.
 //
 // A compaction the mod announces still happens if the process ends before it
 // finishes. Claude Code's background daemon restarts a session's process when
@@ -70,8 +69,8 @@ import type { Last, Status } from '../types'
 import {
   type Ask,
   askedAt,
-  AUTHOR,
   classifyVerdict,
+  firstAsked,
   IDLE_MS,
   LATE_MS,
   type Miss,
@@ -83,7 +82,6 @@ import {
   settingsOf,
   thousands,
   turnEnd,
-  turnStarts,
   WINDOW,
 } from './decision'
 import { drawStatus, HOW, statusText, WORDS } from './status'
@@ -130,10 +128,9 @@ const TOLD = 'told-unheard'
 // threshold takes live in `AUTHOR` (hooks/decision.ts), which says where each
 // comes from. `/sparkjoy report` fits the same figures to the user's own
 // sessions and saves them (`FIGURES`), and sparkjoy uses those instead
-// (`fitted`), falling back figure by figure. The idle floor the user set in
-// their settings wins over both. Each key is the name model/report.py saves its
-// figure under: a figure whose meaning changes takes a new name, so a file an
-// older report saved falls back for it.
+// (`fitted`), falling back figure by figure. Each key is the name
+// model/report.py saves its figure under: a figure whose meaning changes takes
+// a new name, so a file an older report saved falls back for it.
 const FIGURES = 'figures.json'
 
 // sparkjoy's log, beside FIGURES: a JSON line for each event the mod sees and
@@ -492,7 +489,7 @@ async function afterTurn(
   try {
     const { context } = await $.session.usage()
     const tokens = context.tokens
-    const { figures } = await fitted($, settings)
+    const { figures } = await fitted($)
     const own = await ownCompaction($, settings).catch(() => undefined)
     const facts = {
       event: 'turn.complete',
@@ -545,7 +542,12 @@ async function afterTurn(
         () => void idle($, settings, watch, pending, say, wait / 60_000),
       )
     }
-    const { threshold, skipped } = turnEnd(tokens, figures, settings, context.window)
+    const { threshold, skipped } = turnEnd(
+      tokens,
+      figures,
+      settings.lean,
+      context.window,
+    )
     if (skipped !== undefined) return skip(skipped)
     void record($, { ...facts, skipped: null })
     const ask: Ask = {
@@ -612,7 +614,7 @@ async function idle(
           : null
     void record($, { event: 'idle', tokens, idle_minutes: minutes, skipped })
     if (skipped !== null) return
-    const { figures } = await fitted($, settings)
+    const { figures } = await fitted($)
     const { at: compactsAt } = await ownCompaction($, settings)
     const at = askedAt(tokens, minutes)
     const ask: Ask = { at, tokens, compactsAt, idleMinutes: minutes, figures }
@@ -899,16 +901,16 @@ async function ownCompaction($: EngineInterface, settings: Settings) {
 }
 
 // Read for each question, so a report run mid-session counts from the next one;
-// a data folder (`dataDir`) or file that can't be made or read leaves every
-// figure but the user's idle floor at `AUTHOR`'s.
-async function fitted($: EngineInterface, settings: Settings) {
+// a data folder (`dataDir`) or file that can't be made or read leaves the
+// figures at `AUTHOR`'s.
+async function fitted($: EngineInterface) {
   let saved: Record<string, unknown> | undefined
   try {
     saved = JSON.parse(await $.fs.read(`${await dataDir($)}/${FIGURES}`))
   } catch {
     saved = undefined
   }
-  return resolveFigures(saved, settings, AUTHOR, WINDOW)
+  return resolveFigures(saved)
 }
 
 // Answers `/sparkjoy`. Bare, it says how the mod stands, in text the model
@@ -975,7 +977,7 @@ async function command(
 // idle session, with where that comes from, the session's context and where it
 // compacts on its own, the latest verdict, and when the idle question comes.
 async function status($: EngineInterface, settings: Settings, watch: Watch) {
-  const { figures, idleSource } = await fitted($, settings)
+  const { figures, idleSource } = await fitted($)
   const { tokens, window, at, threshold, autoWindow, holdsBelow } = await ownCompaction(
     $,
     settings,
@@ -986,7 +988,7 @@ async function status($: EngineInterface, settings: Settings, watch: Watch) {
     pending !== undefined && pending.due > now && (await isUntouched($, watch, pending))
   return {
     settings,
-    ...turnStarts(() => figures, settings, Math.max(window, WINDOW)),
+    asksFrom: firstAsked(() => figures, settings.lean, Math.max(window, WINDOW)),
     idleFrom: figures.IDLE_FLOOR,
     idleSource,
     tokens,

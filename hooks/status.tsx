@@ -27,7 +27,7 @@ export const WORDS = ['on', 'classify', 'off', 'report', 'bug'] as const
 
 // How to change the settings, the last line of the text.
 export const HOW =
-  '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.'
+  '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the lean and instructions.'
 
 // The status's lines of text, quoting the user's instructions whole where
 // `isWhole`, as formatStatusLines says.
@@ -180,7 +180,7 @@ export function drawStatus(
   const { compactsAt, threshold, last } = status
   const note = windowNote(status)
   const { idle, turn } = when(status)
-  const start = starts(status, settings)
+  const start = starts(status)
   const look = LOOKS[settings.mode]
   const isActing = window >= WINDOW
   // What sparkjoy does from a context of `x`, and its color: none where it
@@ -388,7 +388,7 @@ export function drawStatus(
                 </Text>
               ))}
             </Text>,
-            <Text dimColor>/config sets the floors, lean and instructions</Text>,
+            <Text dimColor>/config sets the lean and instructions</Text>,
           ),
         )}
       </Box>
