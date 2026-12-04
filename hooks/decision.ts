@@ -16,10 +16,13 @@ export const AUTHOR = {
   // What a token costs, in cached reads: on Opus and Sonnet 5.5 a read is
   // 0.05x the input price (i), a one-hour cache write 2x (w) and an output
   // token 5x (o). The report prices the model most of the user's requests
-  // used, at the cache lifetime most of their sessions did.
+  // used, at the cache lifetime most of their sessions did. A cached read
+  // costs PRICE dollars, $0.20 per million tokens on Opus 5.5, which only
+  // `/sparkjoy` reads, to state costs in dollars.
   INPUT: 20,
   WRITE: 40,
   OUTPUT: 100,
+  PRICE: 0.2e-6,
   // The output tokens of the compaction request (N): an analysis, which
   // Claude Code drops, then the summary. Transcripts log the summary but not
   // the request that wrote it, which outputs about 0.54 tokens for each of
@@ -151,19 +154,22 @@ export const MISSED = 0.1
 
 export type Verdict = {
   next?: string
-  // At a turn end the model's two estimates (`question`), and in an idle
+  // At a turn end the model's two estimates (`question`), or β where a draft
+  // of the question asks for it (evals/arms/drafts.ts), and in an idle
   // session whether the next turns need the detail a summary drops. The hook
   // acts on `compact` alone, and the log keeps the whole answer.
   mistake_likely?: boolean
   relevant_share?: number
+  beta?: number
   needs_detail?: boolean
   compact: boolean
   reason: string
 }
 
-// What a question is asked at, for its line and its record. `shareThreshold`
-// is the relevant_share a turn end's question says to compact below
-// (`shareThreshold`); an idle question states none.
+// What a question is asked at, for its line and its record. At a turn end,
+// `shareThreshold` is the relevant_share its question says to compact below
+// (`shareThreshold`), and `betaThreshold` the β below which the cost model
+// compacts there (`betaThreshold`); an idle question states neither.
 export type Ask = {
   at: string
   tokens: number
@@ -172,9 +178,35 @@ export type Ask = {
   compactsAt?: number
   idleMinutes?: number
   figures: Figures
+  betaThreshold?: number
   shareThreshold?: number
   // The context window the threshold took, which Claude Code's log records.
   window?: number
+}
+
+// A verdict's line: its kind, where it was asked (`Ask.at`), the β its answer
+// gave against the threshold at that size (`betaAgainst`), the clause on a
+// missed cache (`missing`), if any, and after a colon the reason, as
+// model/fit.py's VERDICT parses it: "Kept at 500k tokens, β 0.9 against 0.64:
+// the fix is half done".
+export function verdictLine(
+  kind: string,
+  ask: Ask,
+  missed: string,
+  reason: string,
+  answer?: Verdict,
+) {
+  return `${kind} at ${ask.at}${betaAgainst(answer?.beta, ask.betaThreshold)}${missed}: ${reason}`
+}
+
+// The clause a verdict adds after where it was asked, where the answer gave a
+// numeric β and the question was asked at a turn end: that β, as the answer
+// gave it, against the β below which the cost model compacts there. "" for
+// any other verdict, as in an idle session.
+export function betaAgainst(beta: unknown, threshold: number | undefined) {
+  return typeof beta === 'number' && Number.isFinite(beta) && threshold !== undefined
+    ? `, β ${beta} against ${threshold}`
+    : ''
 }
 
 // What a question's line makes of a miss of the prompt cache. After a turn
@@ -635,49 +667,67 @@ export function terms({
   }
 }
 
+// What compacting at `tokens` costs in dollars, F(X) of docs/cost-model.md
+// with the prompt cache warm: reading the context, writing the summary, and
+// the requests after it writing K but P to the cache.
+export function compactionCost(tokens: number, figures: Figures) {
+  return (tokens + terms(figures).F0) * figures.PRICE
+}
+
 // The share of its cost a compaction counts at under a lean: 2^(-lean/2), so
-// each step of 1 counts it at 71% of the step below, a lean of 2 at half its
-// cost and -2 at twice it. With the figures in `AUTHOR`, each step moves the
-// question's threshold by 4 to 9 points of the share between 350k and 600k,
-// close to the 5-point steps most of Claude's estimates of the share come in.
+// every two steps halve it, a lean of 2 counting it at half its cost and -2 at
+// twice. The exponent is negative because a positive lean leans toward
+// compacting. Two steps to a halving keep each step, with the figures in
+// `AUTHOR`, to 4 to 9 points of the share between 350k and 600k, close to the
+// 5-point steps most of Claude's estimates of the share come in.
 export function leaned(lean: number) {
   return 2 ** (-lean / 2)
 }
 
-// The figures sparkjoy uses. Each figure `/sparkjoy report` last saved wins
-// over `defaults`, unless sparkjoy can't use it: a cache write no dearer than a
-// read, a context after a compaction no larger than the cached system prompt
-// and tools or no smaller than the window, a token held for less than one read
-// or more than a cache write, a free uncached input token, a context that
-// doesn't grow, a negative count of a request's output or uncached input
-// tokens, or a share of idle questions outside 0 to 1. The context after a
-// compaction needs no tighter bound: at one too close to it for a compaction
-// to be worthwhile, `turnEnd` asks nothing and `idleStart` starts past it.
+// The figures sparkjoy uses, and which of them `/sparkjoy report` fitted
+// (`fitted`). Each figure `/sparkjoy report` last saved wins over `defaults`,
+// unless sparkjoy can't use it: a cache write no dearer than a read, a token
+// held for less than one read or more than a cache write, a free uncached
+// input token or cached read, a context that doesn't grow, a negative count of
+// a request's output or uncached input tokens, or a share of idle questions
+// outside 0 to 1. The report measures the context after a compaction (K) and
+// the cached system prompt and tools within it (P) from the same requests, so
+// the two give way together, where K is no larger than P or no smaller than
+// the window. The context after a compaction needs no tighter bound: at one
+// too close to it for a compaction to be worthwhile, `turnEnd` asks nothing
+// and `idleStart` starts past it.
 export function resolveFigures(
   saved: Record<string, unknown> | undefined,
   defaults: Figures = AUTHOR,
   window = WINDOW,
 ) {
   const figures = { ...defaults }
+  const fitted: (keyof Figures)[] = []
+  const isNumber = (v: unknown): v is number =>
+    typeof v === 'number' && Number.isFinite(v)
   const take = (name: keyof Figures, isValid: (value: number) => boolean) => {
     const v = saved?.[name]
-    if (typeof v !== 'number' || !Number.isFinite(v) || !isValid(v)) return
+    if (!isNumber(v) || !isValid(v)) return
     figures[name] = v
+    fitted.push(name)
   }
   const inWindow = (v: number) => v > 0 && v < window
   take('WRITE', v => v > 1)
   take('OUTPUT', v => v > 0)
   take('SUMMARY', v => v > 0)
-  // K before P, so P is held below it.
-  take('K', inWindow)
-  take('P', v => v >= 0 && v < figures.K)
+  const { K, P } = saved ?? {}
+  if (isNumber(K) && isNumber(P) && inWindow(K) && P >= 0 && P < K) {
+    take('K', () => true)
+    take('P', () => true)
+  }
   take('READ', v => v >= 1 && v <= figures.WRITE)
   take('INPUT', v => v > 0)
   take('G', v => v > 0)
   take('OUT', v => v >= 0)
   take('IN', v => v >= 0)
+  take('PRICE', v => v > 0)
   take('LAPSED', v => v >= 0 && v <= 1)
-  return { figures }
+  return { figures, fitted }
 }
 
 // Clause added to a verdict line when the judge missed the prompt cache, or "".

@@ -17,11 +17,12 @@ SPARKJOY_DATA="${CLAUDE_PLUGIN_DATA}" uv run --script --locked "${CLAUDE_PLUGIN_
 With `--figures` it also saves the figures sparkjoy's cost model takes, such as
 the context after a compaction, the tokens a request adds and how often the user
 returns to an idle session after its prompt cache lapsed, fitted to the same
-sessions, to `figures.json` in sparkjoy's data folder, where it also reads
-sparkjoy's log. Those figures set the threshold sparkjoy's question states and
-where sparkjoy starts asking: where compacting can first be worthwhile, at a
-turn end and in an idle session. From the next turn end, the plugin uses them
-in place of its defaults.
+sessions, with the price of a cached read, which `/sparkjoy` states costs in, to
+`figures.json` in sparkjoy's data folder, where it also reads sparkjoy's log.
+Those figures set the threshold sparkjoy's question states and where sparkjoy
+starts asking: where compacting can first be worthwhile, at a turn end and in an
+idle session. From the next turn end, the plugin uses them in place of its
+defaults.
 
 It covers the last 14 days. When the user names another window, pass it as
 `--since` and `--until`, each an ISO date or time, read as local time unless it
@@ -62,6 +63,12 @@ have saved; or why it had nothing to do. The page then shows:
   starts asking at a turn end and how many of the turn-end verdicts that
   recorded Claude's share of the context would have compacted, recounted by
   the rule the question states.
+- **Mix of work**: where Claude's answers at turn ends gave β, how much more a
+  request gets done with more context, their mean and the share above 1, and
+  the two kinds of work fitted to them with the same mean, spread and skew,
+  beside the cost model's base case. They come only from the turn ends sparkjoy
+  asks at, where compacting can be worthwhile, each β is Claude's estimate,
+  and nothing sparkjoy decides uses the fit yet.
 - **Fitted figures**: the figures it saved. A window without
   compactions has nothing to fit them to, and the plugin keeps the ones it
   had.

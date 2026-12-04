@@ -308,6 +308,7 @@ FIGURES = (
     ("INPUT", "cached reads an uncached input token costs", "{:g}".format),
     ("WRITE", "cached reads a cache write costs", "{:g}".format),
     ("OUTPUT", "cached reads an output token costs", "{:g}".format),
+    ("PRICE", "dollars a million cached reads cost", lambda v: f"${v * 1e6:.2f}"),
     (
         "LAPSED",
         "idle questions after which the user returned once the cache had lapsed",
@@ -332,6 +333,7 @@ def figures(p, c):
         "INPUT": c.input,
         "WRITE": c.write,
         "OUTPUT": c.output,
+        "PRICE": c.read,
         "LAPSED": p.idle_lapsed,
     }
     return {k: v for k, v in fitted.items() if np.isfinite(v)}
@@ -500,6 +502,56 @@ td.wrap { white-space: normal; min-width: 160px; }
 """
 # Each long table shows its first ROWS rows until the toggle above it opens.
 CSS += f".more:not([open]) + .scroll tbody tr:nth-child(n+{ROWS + 1}) {{ display: none; }}\n"
+
+
+def work_mix(verdicts):
+    """The section on the mix of work, from the β Claude gave at turn ends, or "" where no answer
+    gave one: their mean and the share above 1, and the two kinds of work with the same mean,
+    spread and skew (fit.mix_of), a dash where every β is the same, beside the cost model's base
+    case where work differs (fit.MIX).
+    An idle question's β is left out, since its work is often that of the turn end before it, which
+    would then count twice."""
+    asked = [(s, v) for s, v in verdicts if v.beta is not None and v.idle is None]
+    if not asked:
+        return ""
+    betas = np.array([v.beta for _, v in asked])
+    lo, hi = (tokens(f([v.tokens for _, v in asked])) for f in (min, max))
+    sessions = len({id(s) for s, _ in asked})
+    fitted, base = fit.mix_of(betas), fit.MIX
+    kind = lambda share, beta: f"{share:.0%} at β = {beta:.2f}"
+    fitted_kind = lambda i: kind(*fitted[i]) if fitted else "—"
+    return (
+        h2("Mix of work")
+        + f"<p>At {len(asked):,} {'turn end' if len(asked) == 1 else 'turn ends'} in {sessions:,} "
+        f"{'session' if sessions == 1 else 'sessions'}, Claude estimated β "
+        "for the work ahead: how much more a request gets done with more context, where doubling "
+        "the context makes a request 2<sup>β</sup> times as effective. The table gives the "
+        "estimates' mean and the share above 1. The cost model's base case where work differs, "
+        "which no session measures, splits the turns into two kinds of work, each with its own β. "
+        "Beside it, the last two rows give the two kinds with the same mean, spread and skew as "
+        "these estimates. They are fitted, not counted, so no estimate need lie at either kind's "
+        "β.</p>"
+        + '<div class="narrow">'
+        + table(
+            ["", "These turn ends", "The cost model's base case"],
+            [
+                ("Mean β", f"{betas.mean():.2f}", f"{sum(w * b for w, b in base):.2f}"),
+                (
+                    "Turns above β = 1",
+                    f"{(betas > 1).mean():.0%}",
+                    f"{sum(w for w, b in base if b > 1):.0%}",
+                ),
+                ("Kind of work that gains less", fitted_kind(0), kind(*base[0])),
+                ("Kind of work that gains more", fitted_kind(1), kind(*base[1])),
+            ],
+            numeric=(1, 2),
+        )
+        + "</div>"
+        + "<p class=note>sparkjoy asks at a turn end only where compacting can be worthwhile, so "
+        "the work at smaller contexts is missing from these estimates, which come from contexts of "
+        f"{lo if lo == hi else f'{lo} to {hi}'}. Each β is Claude's estimate rather than a "
+        "measurement. Nothing sparkjoy decides uses this fit yet.</p>"
+    )
 
 
 def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, projects):
@@ -784,11 +836,13 @@ def page(
                 "cost, are missing here.</p>"
             )
     parts.extend(f"<p>{bold(p)}</p>" for p in rest)
+    mix = work_mix(verdicts)
     sections = (
         ["Sessions", "Verdicts"] * bool(verdicts)
         + ["Cache misses"] * bool(missed)
         + ["Thresholds"] * bool(S)
         + ["Lean"] * bool(leans)
+        + ["Mix of work"] * bool(mix)
         + ["Fitted figures"] * bool(saved)
         + ["Idle returns"] * bool(rows)
     )
@@ -969,6 +1023,7 @@ def page(
             )
         else:
             parts.append(f"<p>{unfit}</p>")
+    parts.append(mix)
 
     if leans:
         n = leans["verdicts"]
@@ -1003,8 +1058,9 @@ def page(
             + "</div>"
         )
         parts.append(
-            "<p class=note>A lean counts each compaction at 71% of its cost at 1, half at 2 and "
-            "twice at -2, which moves the share below which the question tells Claude to compact. "
+            "<p class=note>A lean of 2 counts each compaction at half its cost, 4 at a quarter and "
+            "-2 at twice, so every two steps halve or double it. That moves the share below which "
+            "the question tells Claude to compact. "
             "The replay compacts where Claude's estimate is below that share and Claude judged no "
             "mistake likely, as the question tells it to. At the shares the questions stated, this "
             f"rule matches what Claude decided at {leans['matched']:,} of the {n:,} turn ends. The "

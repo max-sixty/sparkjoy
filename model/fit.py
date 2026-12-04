@@ -58,7 +58,8 @@ BASE = 0.5
 CHART_BETAS = tuple(i / 20 for i in range(21))
 # The base case where work differs, as (share of the turns, β): three quarters of the turns gain
 # little from a larger context (β = 0.25), and a quarter gain much more (β = 1.25). Its mean β is
-# BASE. No session measures it either.
+# BASE. No session measures it either; the report fits a mix of the same form to the β Claude
+# estimates at turn ends (`mix_of`), which nothing here takes yet.
 MIX = ((0.75, 0.25), (0.25, 1.25))
 RIGHT = 1.0  # how often sparkjoy names the kind of work that comes next: always
 STRETCH = 5  # turns in a row of one kind of work, on average
@@ -70,12 +71,14 @@ IDLE = {
     3600: 55 * 60,
     300: 4 * 60,
 }  # seconds idle before sparkjoy asks, by cache lifetime (IDLE_MS, hooks/decision.ts)
-# The line sparkjoy writes in the transcript for each verdict (`judge` in hooks/register.ts),
-# under its current name and the one it had before it was published. A question that missed the
-# prompt cache (MISSED in hooks/decision.ts) says how much of its input it read from it, then may say more.
+# The line sparkjoy writes in the transcript for each verdict (`verdictLine` in hooks/decision.ts),
+# under its current name and the one it had before it was published. An answer that gave β says it
+# against the threshold at that size. A question that missed the prompt cache (MISSED in
+# hooks/decision.ts) says how much of its input it read from it, then may say more.
 VERDICT = re.compile(
     r"(?P<plugin>sparkjoy|compact-when-done): (?:(?P<kind>Compacting|Would compact|Kept|Unreadable verdict|"
     r"No verdict|Dropped the verdict) at (?P<tokens>\d+)k tokens(?:, idle (?P<idle>\d+) minutes)?"
+    r"(?:, β (?P<beta>-?\d+(?:\.\d+)?(?:e[+-]\d+)?) against \d+(?:\.\d+)?)?"
     r"(?:, after missing the prompt cache[^(]* \(read (?P<read>\d+)k of (?P<input>\d+)k(?:;[^)]*)?\))?"
     r"|Failed): (?P<reason>.*)",
     re.S,
@@ -166,6 +169,7 @@ class Verdict:
     turn_end: TurnEnd | None = (
         None  # from sparkjoy's log, where its question asked for the share
     )
+    beta: float | None = None  # the β its answer gave, where it gave one
 
 
 @dataclass
@@ -578,6 +582,7 @@ def transcript(path, since=None, until=None):
                         line["reason"],
                         line["read"]
                         and (int(line["read"]) * 1000, int(line["input"]) * 1000),
+                        beta=None if line["beta"] is None else float(line["beta"]),
                     )
                 )
         elif e.get("subtype") == "compact_boundary":
@@ -693,6 +698,7 @@ def logged_verdict(r):
     u = r.get("usage")
     read = u and u["cache_read_input_tokens"]
     a = r.get("answer") or {}
+    beta = a.get("beta")
     return Verdict(
         epoch(r["t"]),
         "sparkjoy",
@@ -720,6 +726,7 @@ def logged_verdict(r):
         and 0 <= a["relevant_share"] <= 100
         and isinstance(a.get("mistake_likely"), bool)
         else None,
+        beta=beta if type(beta) in (int, float) else None,
     )
 
 
@@ -1570,6 +1577,22 @@ def moments(S, p, c, ttl, betas, policies=MOMENTS):
             effectiveness += [eta(trace, b).sum() for b in betas]
         out[turn, anywhere] = cost, mid, effectiveness
     return out
+
+
+def mix_of(betas):
+    """Two kinds of work in the form of MIX, (share of the turns, β), whose mean, variance and skew
+    match those of `betas`: the two-point distribution of Gauss quadrature on them, so the mean of
+    any cubic in β is the same over the mix as over `betas`. Two kinds are what `kinds` and
+    `judging` take, and three moments are as many as two kinds can match. None where every β is
+    the same, which leaves nothing to split."""
+    b = np.asarray(betas, float)
+    if not np.ptp(b):
+        return None
+    m, sd = b.mean(), b.std()
+    skew = (((b - m) / sd) ** 3).mean()
+    p = (1 - skew / np.sqrt(skew**2 + 4)) / 2  # the share of the kind with the larger β
+    gap = sd / np.sqrt(p * (1 - p))
+    return ((1 - p, m - p * gap), (p, m + (1 - p) * gap))
 
 
 def kinds(S, rng, mix=MIX, stretch=STRETCH, right=RIGHT):

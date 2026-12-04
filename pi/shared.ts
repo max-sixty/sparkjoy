@@ -66,7 +66,7 @@ export function modelFigures(
 export type TurnEnd = { tokens: number; usage?: Usage }
 
 // What an uncached input token, a cache write and an output token cost in
-// cached reads at turn end `at`, as pi-ai's `calculateCost` prices a request
+// cached reads, and a cached read in dollars (PRICE), at turn end `at`, as pi-ai's `calculateCost` prices a request
 // holding its context, with the turn's mix of cache writes: at the model's
 // price tier for that size, and a one-hour write at twice the input price. A
 // model that prices no cache read bills each request's whole context as input,
@@ -95,6 +95,7 @@ function prices(model: Model<Api>, { tokens, usage }: TurnEnd) {
     INPUT: cost.input / each / read,
     WRITE: (cost.cacheWrite > 0 ? cost.cacheWrite : cost.input) / each / read,
     OUTPUT: cost.output / each / read,
+    PRICE: read,
   }
 }
 

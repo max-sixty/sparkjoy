@@ -6,13 +6,16 @@
 // session's context, in the color of what sparkjoy does at that size, and a
 // tick marks each size from which it does more: a question in an idle session,
 // then one at each turn end, then Claude Code's own compaction. A legend under
-// the bar says when each comes. Then come the latest verdict, where each
-// question starts and why, the settings, and the commands that change them.
+// the bar says when each comes. Then come the latest verdict and what its
+// compaction cost, where each question starts and why, what the report
+// measured in the user's sessions, the settings, and the commands that change
+// them.
 
 import type { Color, EngineInterface, RenderChildren, RenderInput } from 'claude-code'
-import type { Last, Status } from '../types'
+import type { Figure, Last, Status } from '../types'
 import {
   askedAt,
+  betaAgainst,
   excerpt,
   formatStatusLines,
   leanShare,
@@ -30,9 +33,12 @@ export const HOW =
   '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the lean and instructions.'
 
 // The status's lines of text, quoting the user's instructions whole where
-// `isWhole`, as formatStatusLines says.
+// `isWhole`, as formatStatusLines says, then what the report fitted.
 export function statusText(status: Status, isWhole = false) {
-  return formatStatusLines(status.settings, status, sessionLines(status), isWhole)
+  return [
+    ...formatStatusLines(status.settings, status, sessionLines(status), isWhole),
+    fittedLine(status),
+  ]
 }
 
 // What the text says of the session: its context and where Claude Code
@@ -64,11 +70,73 @@ function sessionLines(status: Status) {
     ...(note === undefined ? [] : [note]),
     last === undefined
       ? 'sparkjoy has asked nothing in this session yet.'
-      : `sparkjoy's latest verdict, ${ago(last.agoMs)}: "${last.kind}${at(last)}: ${last.reason}"`,
+      : `sparkjoy's latest verdict, ${ago(last.agoMs)}: "${last.kind}${at(last)}: ${last.reason}"${last.cost === undefined ? '' : `. The cost model puts that compaction at ${dollars(last.cost)}, counting the cache write of the context after it.`}`,
     ...(isLive && next.length > 0
       ? [`Next, sparkjoy asks ${(isTurnFirst ? next.reverse() : next).join(' and ')}.`]
       : []),
   ]
+}
+
+// What `/sparkjoy report` measured in the user's sessions and the cost model
+// takes, as the text and the row state it: the words around each value, in
+// groups of the figures the report measures together, each shown where the
+// report fitted all of it. The prices the report saves are the list prices of the
+// model the sessions used, which neither states.
+type Part = string | { value: string }
+
+function fittedItems({ figures: f, fitted }: Status): Part[][] {
+  const v = (value: string) => ({ value })
+  const groups: [Figure[], Part[]][] = [
+    [['SUMMARY'], ['compactions output ', v(count(f.SUMMARY))]],
+    [
+      ['K', 'P'],
+      [
+        'compactions leave ',
+        v(count(f.K)),
+        ', ',
+        v(count(f.P)),
+        ' of it system prompt and tools',
+      ],
+    ],
+    [['G'], ['requests add ', v(count(f.G)), ' to the context']],
+    [
+      ['OUT', 'IN'],
+      ['requests output ', v(count(f.OUT)), ' and read ', v(count(f.IN)), ' uncached'],
+    ],
+    [
+      ['READ'],
+      [
+        'cache lapses add ',
+        v(`${Math.round(100 * (f.READ - 1))}%`),
+        ' to the context’s cost',
+      ],
+    ],
+    [
+      ['LAPSED'],
+      [
+        'you return to ',
+        v(`${Math.round(100 * f.LAPSED)}%`),
+        ' of idle sessions after their cache lapses',
+      ],
+    ],
+  ]
+  return groups
+    .filter(([names]) => names.every(name => fitted.includes(name)))
+    .map(([, parts]) => parts)
+}
+
+// The text's line of what the report measured, and when it saved it.
+function fittedLine(status: Status) {
+  const items = fittedItems(status)
+  if (items.length === 0)
+    return "Its cost model takes sparkjoy's default figures, which /sparkjoy report fits to your sessions."
+  const said = items
+    .map(parts =>
+      parts.map(part => (typeof part === 'string' ? part : part.value)).join(''),
+    )
+    .join('; ')
+  const when = status.fitAgoMs === undefined ? '' : ` ${ago(status.fitAgoMs)}`
+  return `Its cost model takes figures /sparkjoy report fitted to your sessions${when}: ${said}.`
 }
 
 // What the text and the row add where sparkjoy holds Claude Code's
@@ -177,10 +245,11 @@ export function drawStatus(
 ) {
   const { Box, Text } = $.ui.resolve(e)
   const { settings, idleFrom, asksFrom, tokens, window } = status
-  const { compactsAt, threshold, last } = status
+  const { compactsAt, threshold, last, fitAgoMs } = status
   const note = windowNote(status)
   const { idle, turn } = when(status)
   const start = starts(status)
+  const fits = fittedItems(status)
   const look = LOOKS[settings.mode]
   const isActing = window >= WINDOW
   // What sparkjoy does from a context of `x`, and its color: none where it
@@ -338,6 +407,9 @@ export function drawStatus(
                 </Text>
                 {at(last)}
                 <Text dimColor>, {ago(last.agoMs)}</Text>
+                {last.cost !== undefined && (
+                  <Text>, about {dollars(last.cost)} with the cache rewrite</Text>
+                )}
               </Text>,
               <Text italic>{last.reason}</Text>,
             ]
@@ -353,6 +425,27 @@ export function drawStatus(
               asksAt('turn ends', start.turn, turn !== undefined),
             ),
           )}
+        {row(
+          'fitted',
+          fits.length === 0 ? (
+            <Text dimColor>
+              nothing yet: /sparkjoy report fits the cost model to your sessions
+            </Text>
+          ) : (
+            items(
+              ...fits.map(parts => (
+                <Text>
+                  {parts.map(part =>
+                    typeof part === 'string' ? part : <Text bold>{part.value}</Text>,
+                  )}
+                </Text>
+              )),
+              <Text dimColor>
+                by /sparkjoy report{fitAgoMs === undefined ? '' : `, ${ago(fitAgoMs)}`}
+              </Text>,
+            )
+          ),
+        )}
         {row(
           'settings',
           items(
@@ -396,10 +489,12 @@ export function drawStatus(
   )
 }
 
-// Where a verdict was asked, after its kind, as its line in the transcript
-// says it.
-function at({ tokens, idleMinutes }: Last) {
-  return tokens === undefined ? '' : ` at ${askedAt(tokens, idleMinutes)}`
+// Where a verdict was asked, after its kind, with the β it gave against the
+// threshold there, as its line in the transcript says them (`verdictLine`).
+function at({ tokens, idleMinutes, beta, betaThreshold }: Last) {
+  return tokens === undefined
+    ? ''
+    : ` at ${askedAt(tokens, idleMinutes)}${betaAgainst(beta, betaThreshold)}`
 }
 
 function ago(ms: number) {
@@ -408,6 +503,19 @@ function ago(ms: number) {
   if (m < 60) return `${m} min ago`
   const h = Math.round(m / 60)
   return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`
+}
+
+// A count of tokens: 142k, 6.9k, 741.
+function count(tokens: number) {
+  if (tokens >= 10_000) return thousands(tokens)
+  if (tokens >= 1_000) return `${Number((tokens / 1000).toFixed(1))}k`
+  return `${Math.round(tokens)}`
+}
+
+// Dollars, to the cent where they have any: $1, $0.20, $1.02.
+function dollars(usd: number) {
+  const cents = Math.round(usd * 100)
+  return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`
 }
 
 function minutes(ms: number) {
