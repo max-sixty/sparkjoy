@@ -22,6 +22,7 @@ uv run --script evals/run.py --question-from a.ts --question-from b.ts  # two va
 uv run --script evals/run.py --case leaf-menu-design --repeat 4
 uv run --script evals/run.py --told recorded --told 500000      # also as though the context held 500k
 uv run --script evals/run.py --report                           # the results table, from every batch's results
+uv run --script evals/ceiling.py                                # the made-up cases' requests, waiting to publish
 uv run --script model/sparkjoy_assets.py publish                # publish rebuilt requests, and results still waiting
 ```
 

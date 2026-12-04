@@ -103,9 +103,6 @@ def fetch() -> None:
             git("pull", "--quiet", "--ff-only")
         except subprocess.CalledProcessError:
             print(f"Reading {CLONE} as it is.", file=sys.stderr)
-        # A clone set to check out other directories checks out only `BATCHES`.
-        if git("sparse-checkout", "list").split() != [BATCHES]:
-            git("sparse-checkout", "set", BATCHES)
         return
     CLONE.parent.mkdir(exist_ok=True)
     # Cloned beside the target and moved into place once checked out, so an

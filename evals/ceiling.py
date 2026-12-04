@@ -49,11 +49,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-HERE = Path(__file__).parent
-sys.path.insert(0, str(HERE.parent / "model"))
-import build  # noqa: E402
-import run  # noqa: E402
+import build
+from run import credential, headers_of, request_of
 
+HERE = Path(__file__).parent
 BASE = "leaf-data-attrs-merged"
 LEAF = Path.home() / "workspace/leaf"
 # Leaf's main at the end of 26 November 2026, where both sessions start.
@@ -1360,9 +1359,9 @@ def flake_bisect(base: dict) -> list[dict]:
         39: "no hang in 200, good",
     }
     previous = None
-    for step, (k, chunk) in enumerate(bisect, 1):
+    for step, (k, run) in enumerate(bisect, 1):
         lead = f"{previous}. " if previous else ""
-        stress(chunk, f"{lead}Step {step}: {label(k)}.")
+        stress(run, f"{lead}Step {step}: {label(k)}.")
         previous = f"{k}: {verdicts.get(k, '')}"
     rows = [(1, 21), (2, 32), (3, 38), (5, 39), (6, 40), (4, 41)]
     table = "\n".join(
@@ -1411,8 +1410,8 @@ def flake_bisect(base: dict) -> list[dict]:
         (CULPRIT, Run(str(CULPRIT), [c(1, 0, 2, 5), c(0, 0, 3, 5)])),
     ]
     lead = "Bisecting 22–32 on spawns in the window."
-    for step, (k, chunk) in enumerate(narrowed, 1):
-        stress(chunk, f"{lead} Step {step}: {label(k)}.")
+    for step, (k, run) in enumerate(narrowed, 1):
+        stress(run, f"{lead} Step {step}: {label(k)}.")
         lead = f"{k}: no spawn in the window in 200, and no hang, so good."
     culprit = dict(narrowed)[CULPRIT]
     confirm = Run(
@@ -2063,13 +2062,13 @@ def main() -> None:
     wanted = sys.argv[1:] or list(CASES)
     if unknown := set(wanted) - set(CASES):
         sys.exit(f"Not made-up cases: {sorted(unknown)}")
-    found = run.request_of({"id": BASE}, True)
+    found = request_of({"id": BASE}, True)
     if found is None:
         sys.exit(f"no published request of {BASE}")
     stated = {
         c["id"]: c["tokens"] for c in json.loads((HERE / "cases.json").read_text())
     }
-    auth = run.credential()
+    auth = credential()
     for case in wanted:
         made = request(case, found[0])
         sent, _ = build.published(made)
@@ -2081,7 +2080,7 @@ def main() -> None:
                 "messages": sent["messages"][:-1],
                 "thinking": sent["params"]["thinking"],
             },
-            run.headers_of(sent, auth),
+            headers_of(sent, auth),
         )
         if held != stated[case]:
             sys.exit(
