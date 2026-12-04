@@ -1316,7 +1316,9 @@ def idle_returns(S, ttl, floor):
     cache it renewed still held, after that, and never. The question renews the cache by reading
     it, so keeping the context costs a cache write only in the second share. After a session's
     last turn end in the window, the next request is its first after the window
-    (`Session.resumed`); a last turn end with none less than SETTLED before now is left out."""
+    (`Session.resumed`); a last turn end with none less than SETTLED before now is left out. Every
+    session's turn ends count at `ttl`, whatever lifetime its own cache writes had, as `measure`
+    counts each of its figures: how long a user stays away doesn't depend on the cache's lifetime."""
     within = after = never = 0
     now = time.time()
     for s in S:
