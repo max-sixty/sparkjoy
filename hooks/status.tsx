@@ -266,7 +266,7 @@ export function drawStatus(
         <Text dimColor>
           no turn-end question:{' '}
           {asksFrom === undefined
-            ? 'the cost model says to keep the context at every size'
+            ? 'keeping the context is always cheaper'
             : 'Claude Code compacts first'}
         </Text>
       ) : (
@@ -293,7 +293,7 @@ export function drawStatus(
   const floor = (name: 'FLOOR' | 'IDLE_FLOOR', set: number | undefined) => {
     const starts =
       name === 'FLOOR' && asksFrom !== undefined && asksFrom > floors.FLOOR
-        ? `; below ${thousands(asksFrom)} the cost model says to keep the context however little of it the work ahead needs, so sparkjoy asks from ${thousands(asksFrom)}`
+        ? `; below ${thousands(asksFrom)} keeping the context is cheaper even if none of it is needed again, so sparkjoy waits until ${thousands(asksFrom)}`
         : ''
     return (
       <Text>

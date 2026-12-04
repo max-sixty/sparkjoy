@@ -721,9 +721,9 @@ export function formatStatusLines(
   const turnFloor = floor('FLOOR', settings.floor)
   const turn =
     asksFrom === undefined
-      ? `at no turn end, since its cost model says to keep the context at every size past its floor of ${turnFloor},`
+      ? `at no turn end, since keeping the context is cheaper at every size past its floor of ${turnFloor},`
       : asksFrom > figures.FLOOR
-        ? `at a turn end from ${thousands(asksFrom)} rather than its floor of ${turnFloor}, since below ${thousands(asksFrom)} its cost model says to keep the context however little of it the work ahead needs,`
+        ? `at a turn end from ${thousands(asksFrom)} rather than its floor of ${turnFloor}, since below ${thousands(asksFrom)} keeping the context is cheaper even if none of it is needed again,`
         : `at a turn end from ${turnFloor}`
   const floors = `${turn} and in an idle session from ${floor('IDLE_FLOOR', settings.idleFloor)}`
   const { mode, lean, instructions } = settings

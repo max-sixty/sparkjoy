@@ -640,7 +640,7 @@ describe('pi/extension', () => {
       ])
 
       expect(await status(ctx)).toContain(
-        'at a turn end from 255k rather than its floor of 250k (the default), since below 255k its cost model says to keep the context however little of it the work ahead needs,',
+        'at a turn end from 255k rather than its floor of 250k (the default), since below 255k keeping the context is cheaper even if none of it is needed again,',
       )
     } finally {
       ctx.cleanup()
@@ -669,7 +669,7 @@ describe('pi/extension', () => {
       expect(ctx.events.map(e => e.idle_minutes)).toEqual([55])
 
       expect(await status(ctx)).toContain(
-        'at no turn end, since its cost model says to keep the context at every size past its floor of 50k (the default), and in an idle session from 35k (the default)',
+        'at no turn end, since keeping the context is cheaper at every size past its floor of 50k (the default), and in an idle session from 35k (the default)',
       )
     } finally {
       ctx.cleanup()

@@ -1938,7 +1938,7 @@ test(
     const { text } = await type($, 'sparkjoy')
 
     expect(text?.split('\n')[0]).toBe(
-      'Classifying. It asks whether to compact at a turn end from 318k rather than its floor of 250k (the default), since below 318k its cost model says to keep the context however little of it the work ahead needs, and in an idle session from 175k (the default), and shows each verdict without compacting.',
+      'Classifying. It asks whether to compact at a turn end from 318k rather than its floor of 250k (the default), since below 318k keeping the context is cheaper even if none of it is needed again, and in an idle session from 175k (the default), and shows each verdict without compacting.',
     )
   },
 )
@@ -1953,7 +1953,7 @@ test(
     const { text } = await type($, 'sparkjoy')
 
     expect(text).toBe(
-      'Off, so it asks nothing and compacts nothing. When on, it asks at a turn end from 318k rather than its floor of 250k (the default), since below 318k its cost model says to keep the context however little of it the work ahead needs, and in an idle session from 175k (the default).\n' +
+      'Off, so it asks nothing and compacts nothing. When on, it asks at a turn end from 318k rather than its floor of 250k (the default), since below 318k keeping the context is cheaper even if none of it is needed again, and in an idle session from 175k (the default).\n' +
         'This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.\n' +
         'sparkjoy has asked nothing in this session yet.\n' +
         'Its question carries your instructions: "Keep the context while a pull request awaits review, and…"\n' +
@@ -1988,7 +1988,7 @@ test(
     expect(text).toBe('Asking the model to draft a bug report.')
     expect(prompts).toEqual([
       "The user typed /sparkjoy bug it compacted mid-debug. Run the sparkjoy:bug skill for them. The session's id is s1. /sparkjoy states its settings as:\n" +
-        '> On. It asks whether to compact at a turn end from 318k rather than its floor of 250k (the default), since below 318k its cost model says to keep the context however little of it the work ahead needs, and in an idle session from 175k (the default).\n' +
+        '> On. It asks whether to compact at a turn end from 318k rather than its floor of 250k (the default), since below 318k keeping the context is cheaper even if none of it is needed again, and in an idle session from 175k (the default).\n' +
         '> This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.\n' +
         '> sparkjoy has asked nothing in this session yet.\n' +
         '> Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 175k, once the session sits idle after a turn.\n' +
@@ -2035,7 +2035,7 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
     expect(drawn).toContain('┃ turn-end question at the next turn end')
     expect(drawn).toContain('┃ idle question in 50 min, if the session sits idle')
     expect(drawn).toContain(
-      'turn-end floor 250k (the default; below 318k the cost model says to keep the context however little of it the work ahead needs, so sparkjoy asks from 318k)',
+      'turn-end floor 250k (the default; below 318k keeping the context is cheaper even if none of it is needed again, so sparkjoy waits until 318k)',
     )
     await ui.unmount()
   }
