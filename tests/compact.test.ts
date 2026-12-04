@@ -322,6 +322,7 @@ test('each verdict and compaction is logged outside the transcript, with what it
     version: null,
     claude_code: '2.1.332',
     auto_compact_threshold: 967_000,
+    auto_compact_window: 1_000_000,
     event: 'verdict',
     kind: 'Compacting',
     reason: 'the PR merged',
@@ -461,7 +462,23 @@ test('with nobody at the prompt, sparkjoy logs nothing', async ($, on) => {
   expect(records('1970-01-01')).toEqual([])
 })
 
-test('sparkjoy logs each compaction that reaches it, held off or not, with what it came to', async ($, on) => {
+test('a turn end right after a compaction logs that the context has no size', async ($, on) => {
+  const { begin, turn, records } = engine(on)
+  await begin($)
+
+  await turn($, 't1')
+  await turn($, 't2')
+
+  expect(records('1970-01-01').find(r => r.turn_id === 't2')).toEqual(
+    expect.objectContaining({
+      event: 'turn.complete',
+      tokens: null,
+      skipped: 'no size',
+    }),
+  )
+})
+
+test('sparkjoy logs each compaction that reaches it, held off or not, with what it came to, and where the session compacts', async ($, on) => {
   const { begin, clock, resize, records } = engine(on, {
     ...EXPERIMENT,
     tokens: 380_000,
@@ -503,8 +520,17 @@ test('sparkjoy logs each compaction that reaches it, held off or not, with what 
     expect.objectContaining({ trigger: 'auto', agent_id: 'a1', held: false }),
     expect.objectContaining({ trigger: 'auto', tokens: 970_000, held: false }),
   ])
+  // Claude Code's context percentage counts against the account's 400k
+  // window, while the session compacts on its own at 967k.
   expect(logged.find(r => r.event === 'turn.complete')).toEqual(
-    expect.objectContaining({ turn_id: 't1', holds: { auto: 2, precompute: 1 } }),
+    expect.objectContaining({
+      turn_id: 't1',
+      holds: { auto: 2, precompute: 1 },
+      auto_compact_threshold: 367_000,
+      auto_compact_window: 400_000,
+      compacts_at: 967_000,
+      holds_below: 967_000,
+    }),
   )
 })
 
@@ -1102,16 +1128,19 @@ test('a subagent’s compaction goes ahead', async ($, on) => {
 })
 
 test('a compaction window the user set stands', async ($, on) => {
-  const { begin, own } = engine(on, {
+  const { begin, turn, own, records } = engine(on, {
     autoWindow: 400_000,
     autoSource: 'settings',
     tokens: 380_000,
+    verdict: KEEP,
   })
   await begin($)
 
+  await turn($, 't1')
   await auto($)
 
   expect(own).toEqual(['auto'])
+  expect(TURN_ENDS(records)).toEqual([[367_000, null]])
 })
 
 for (const [name, mode, isInteractive] of [
@@ -1139,6 +1168,13 @@ const COMPACTS_AT = (records: (day: string) => Record<string, unknown>[]) =>
     .filter(r => r.event === 'verdict')
     .map(r => r.compacts_at)
 
+// Where the session compacts on its own, and below what the mod holds Claude
+// Code's compactions off, as each turn end's record keeps them.
+const TURN_ENDS = (records: (day: string) => Record<string, unknown>[]) =>
+  records('1970-01-01')
+    .filter(r => r.event === 'turn.complete')
+    .map(r => [r.compacts_at, r.holds_below])
+
 test('each verdict’s record says where Claude Code compacts on its own', async ($, on) => {
   const { begin, turn, records } = engine(on, {
     ...EXPERIMENT,
@@ -1165,6 +1201,12 @@ test('once a compaction has reached sparkjoy, the record states where it lets Cl
   await turn($, 't2')
 
   expect(COMPACTS_AT(records)).toEqual([367_000, 967_000])
+  // Before then too, the mod would have held Claude Code's compactions off
+  // below 967k.
+  expect(TURN_ENDS(records)).toEqual([
+    [367_000, 967_000],
+    [967_000, 967_000],
+  ])
 })
 
 test('a compaction sparkjoy or the person starts leaves the record at Claude Code’s threshold', async ($, on) => {
@@ -1199,6 +1241,7 @@ test(
     await turn($, 't1')
 
     expect(COMPACTS_AT(records)).toEqual([367_000])
+    expect(TURN_ENDS(records)).toEqual([[367_000, null]])
   },
 )
 

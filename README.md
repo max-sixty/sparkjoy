@@ -488,12 +488,18 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   turn, such as the one auto mode asks for when the transcript outgrows its
   safety check. If tool calls are refused for that check, or Claude Code says
   the context limit is reached, run `/compact`.
+- On those accounts, Claude Code's context percentage, in `/context` and a
+  status line, still counts against its 400K window: a status line reads 100%
+  from 400k while the session runs on to 967k. `/autocompact 1M` makes it count
+  against 1M for the model you run it on, and subagents on that model then
+  compact at 967k too. `/sparkjoy report` says so where it applies.
 - On organization accounts (Team, Enterprise) and some machines with managed
   settings, Claude Code doesn't let plugins hold off its compaction, so it still
   compacts on its own (at about 370k unless you raise the window with
-  `/autocompact`).
-- I run sparkjoy without `/autocompact`. If you enable it, keep its threshold
-  above where sparkjoy starts asking at a turn end (around 300k); below that,
+  `/autocompact`). `/sparkjoy report` says how often your sessions compacted
+  this way, and stops once you set the window.
+- If you set a window with `/autocompact`, keep its threshold above where
+  sparkjoy starts asking at a turn end (around 300k); below that,
   Claude Code compacts mid-turn whenever the context hits that limit, so the
   context is always too small when a turn ends and sparkjoy never gets to ask.
 
