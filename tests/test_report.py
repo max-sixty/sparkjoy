@@ -597,6 +597,61 @@ def test_counts_each_turn_at_the_beta_of_the_work_its_answer_named(tmp_path):
     ]
 
 
+def test_prices_a_mid_turn_sample_as_a_question_that_decides_nothing(tmp_path):
+    """A turn-end verdict and a sample inside the next turn each cost a question; only the verdict
+    is one of sparkjoy's decisions."""
+    usage = {
+        "input_tokens": 2,
+        "cache_read_input_tokens": 300_000,
+        "cache_creation_input_tokens": 0,
+        "output_tokens": 90,
+    }
+    log(
+        tmp_path,
+        [
+            logged(
+                "10:00:20",
+                event="verdict",
+                kind="Kept",
+                reason="the fix is half done",
+                tokens=300_000,
+                usage=usage,
+                missed=False,
+            ),
+            logged(
+                "10:01:15",
+                event="sample",
+                kind="Kept",
+                reason="mid-fix",
+                tokens=310_000,
+                usage={**usage, "cache_read_input_tokens": 310_000},
+                missed=False,
+                turn_id="t2",
+                step=0,
+                grew=10_000,
+                chance=0.01,
+            ),
+        ],
+    )
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "fix the parser"),
+            request("10:00:10Z", 290_000, 10_000),
+            prompt("10:01:00Z", "go on"),
+            request("10:01:10Z", 300_000, 10_000, stop="tool_use"),
+            request("10:01:20Z", 310_000, 10_000),
+        ],
+    )
+    prices = "fit.prices(S[0].model, S[0].ttl)"
+    assert loaded(
+        tmp_path,
+        f"[[v.tokens for v in S[0].verdicts], [v.tokens for v in S[0].samples],"
+        f" fit.asked(S[0], {prices}).sum() - fit.question(300_000, {prices})"
+        f" - fit.question(310_000, {prices})]",
+    ) == [[300_000], [310_000], 0]
+
+
 def test_keeps_claude_codes_own_compactions_where_they_ran(tmp_path):
     """Claude Code compacted at 370k mid-turn after sparkjoy had compacted, as its 400K default does
     where sparkjoy can't hold it off. The replay as the session ran keeps that compaction where it

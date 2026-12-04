@@ -3,10 +3,10 @@ import type {
   ModelUsage,
   On,
   SessionContextBreakdown,
-  TurnStopReason,
   TurnUsage,
 } from 'claude-code'
 import { type Engine, expect, mock, test } from 'claude-code/testing'
+import { sampleChance } from '../hooks/decision'
 import { messageKey } from '../hooks/register'
 
 const USAGE = {
@@ -195,25 +195,16 @@ function engine(
     return { turnId: e.turnId }
   })
   on('session.messages', () => ({ value: messages.map(said) }))
-  // What the next request reads from the cache and why its response stops
-  // (`step`): unless told otherwise, it asks for nothing more and reports no
-  // usage. It streams no chunks.
-  let request: { tokens?: number; stopReason: TurnStopReason } = {
-    stopReason: 'end_turn',
-  }
+  // A request whose response asks for nothing more, and streams no chunks.
   // oxlint-disable-next-line require-yield
   on('turn.step', async function* (_, e) {
-    const { tokens, stopReason } = request
     return {
       turnId: e.turnId,
       index: e.index,
       answer: '',
       toolUses: [],
-      stopReason,
-      usage:
-        tokens === undefined
-          ? null
-          : { ...USAGE, cache_read_input_tokens: tokens, model: 'claude-opus-5-5' },
+      stopReason: 'end_turn' as const,
+      usage: null,
     }
   })
   on('turn.complete', async (_, e) => {
@@ -304,20 +295,9 @@ function engine(
   }
 
   // Runs request `index` of turn `turnId`, in a subagent's loop where
-  // `agentId` names one, reading `tokens` of context, and whose response calls
-  // a tool, so the turn goes on from it, unless `stopReason` says otherwise.
-  // Lets what it starts settle.
-  async function step(
-    $: Engine,
-    turnId: string,
-    index: number,
-    tokens: number,
-    {
-      stopReason = 'tool_use' as TurnStopReason,
-      agentId = undefined as string | undefined,
-    } = {},
-  ) {
-    request = { tokens, stopReason }
+  // `agentId` names one, after the request before it read the context
+  // `resize` last set. Lets what it starts settle.
+  async function step($: Engine, turnId: string, index: number, agentId?: string) {
     const stream = $.turn.step({
       turnId,
       index,
@@ -934,23 +914,34 @@ test('a verdict to keep leaves the conversation alone and says why, with its β 
   expect(logs).toEqual(['Kept at 500k tokens, β 0.9 against 0.64: mid-debug'])
 })
 
+test('a request is sampled with a chance of its growth over the request before, over 1M', () => {
+  expect(sampleChance(500_000)).toBe(0.5)
+  expect(sampleChance(1_600)).toBe(0.0016)
+  expect(sampleChance(2_000_000)).toBe(1)
+  expect(sampleChance(-40_000)).toBe(0)
+})
+
 // On a 2M window a request can grow by 1M over the one before, which samples
 // it whatever the draw: the turn's first request reads 300k, the next 1.3M,
-// which the fork reads again.
-test('a request mid-turn is sampled with a chance of its growth over 1M, said as mid-turn, logged, and never compacts', async ($, on) => {
-  const { begin, forks, compactions, logs, records, step } = engine(on, {
+// which the fork reads again before the third goes out.
+test('a request the turn goes on from is sampled, said as mid-turn, logged, and never compacts', async ($, on) => {
+  const { begin, forks, compactions, logs, records, resize, step } = engine(on, {
     window: 2_000_000,
-    tokens: 1_300_000,
+    tokens: 300_000,
   })
   await begin($)
   await $.turn.start({ text: 'go', turnId: 't1' })
 
-  await step($, 't1', 0, 300_000)
-  await step($, 't1', 1, 1_300_000)
+  await step($, 't1', 1)
+  resize(1_300_000)
+  await step($, 't1', 2)
 
   expect(forks.length).toBe(1)
   expect(forks[0]).toContain(
     'You are in the middle of your turn, with 1300k tokens of context, and your work goes on after this reply.',
+  )
+  expect(forks[0]).toContain(
+    'It takes about a minute, which pauses the work under way.',
   )
   expect(forks[0]).toContain('the cost model says to compact when `β < 0.85`')
   expect(compactions).toEqual([])
@@ -974,23 +965,55 @@ test('a request mid-turn is sampled with a chance of its growth over 1M, said as
   ])
 })
 
-// Each of these requests has no chance of a sample, whatever the draw.
-test('a request that ends its turn, a subagent’s, one below where a turn end asks, and one with nothing to grow from are not sampled', async ($, on) => {
-  const { begin, forks, logs, records, step } = engine(on, { window: 2_000_000 })
+// Each request below grows by 1M where it grows at all, which would sample it
+// whatever the draw but for what the test names.
+test('a turn’s first request, a subagent’s, and one after the context lost its measure are not sampled', async ($, on) => {
+  const { begin, forks, logs, records, resize, step } = engine(on, {
+    window: 2_000_000,
+    tokens: 300_000,
+  })
   await begin($)
   await $.turn.start({ text: 'go', turnId: 't1' })
+  await step($, 't1', 1)
 
-  await step($, 't1', 0, 1_300_000)
-  await step($, 't1', 1, 1_400_000, { stopReason: 'end_turn' })
+  // The turn before ended at 1.3M, so the next turn's first request asks
+  // nothing, at a turn end already asked about.
+  resize(1_300_000)
   await $.turn.start({ text: 'go on', turnId: 't2' })
-  await step($, 't2', 0, 1_500_000, { agentId: 'a1' })
-  await step($, 't2', 1, 100_000)
-  await step($, 't2', 2, 250_000)
+  await step($, 't2', 0)
+  resize(300_000)
+  await step($, 't2', 1)
+  resize(1_300_000)
+  await step($, 't2', 2, 'a1')
+  // A compaction leaves the context unmeasured until the next request.
+  resize(undefined)
+  await step($, 't2', 2)
+  resize(1_300_000)
+  await step($, 't2', 3)
 
   expect(forks).toEqual([])
   expect(logs).toEqual([])
   expect(records('1970-01-01').filter(r => r.event === 'sample')).toEqual([])
 })
+
+test(
+  'a request where a turn end would ask nothing is not sampled',
+  { options: { compact_bias: -20 } },
+  async ($, on) => {
+    const { begin, forks, resize, step } = engine(on, {
+      window: 2_000_000,
+      tokens: 300_000,
+    })
+    await begin($)
+    await $.turn.start({ text: 'go', turnId: 't1' })
+
+    await step($, 't1', 1)
+    resize(1_300_000)
+    await step($, 't1', 2)
+
+    expect(forks).toEqual([])
+  },
+)
 
 // With the author's figures the question's threshold first rises above 0, to
 // 0.01, at 259,104 tokens.

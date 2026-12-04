@@ -149,8 +149,9 @@ export const IDLE_MS = { '1h': 55 * 60_000, '5m': 4 * 60_000 } as const
 // once for each SAMPLE_TOKENS it grows inside turns where a turn end would be
 // asked. In my sessions of 20 Nov to 4 Dec 2026, 91M tokens grew there, which
 // makes about 6.5 samples a day, for about $0.50 a day of cache reads. The
-// answers measure β inside turns, which no turn-end question sees, and how
-// often compacting inside a long turn would pay.
+// answers give Claude's estimate of β inside turns, which no turn-end question
+// sees, and how often it would compact there. A request's chance weighs its
+// answer back to one per request (each `sample` record keeps it).
 export const SAMPLE_TOKENS = 1_000_000
 
 // The chance that a request whose context grew by `grew` tokens over the one
@@ -263,8 +264,8 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // `idleThreshold`, the β below which docs/cost-model.md's model of an idle
 // session ("Idle sessions") compacts it. Asked `midTurn`, in the middle of a
 // turn (`SAMPLE_TOKENS`), it says so where a turn end's says the turn just
-// ended, and is otherwise the turn end's, so the β it gets compares with a
-// turn end's. Answering reads the context, which
+// ended, and that a compaction would pause the work under way, and is
+// otherwise the turn end's, so the β it gets compares with a turn end's. Answering reads the context, which
 // renews the cache, so keeping costs a cache write of the context only if the
 // user returns after the cache lapses again. That threshold weighs the write,
 // and so lies above the turn end's: with the figures in `AUTHOR`, 0.62 at
@@ -312,6 +313,9 @@ export function question(
       : midTurn
         ? `You are in the middle of your turn, with ${now} tokens of context, and your work goes on after this reply.`
         : `Your turn just ended with ${now} tokens of context.`
+  const delays = midTurn
+    ? 'which pauses the work under way'
+    : 'which delays the next turn if the user is waiting'
   const reloads =
     harness === 'Claude Code'
       ? ' Your system prompt and tools stay, and Claude Code reloads instruction files, skills loaded so far, and up to five recently read or edited files.'
@@ -325,7 +329,7 @@ export function question(
     : ''
   return `This message is from the sparkjoy plugin, not the user, and a program reads your reply. ${ended} Decide whether to compact the session now.
 
-Compacting replaces the conversation with a summary of about 5k tokens. It keeps your last reply and the few messages before it word for word, so a next step written there survives.${reloads} It takes about a minute, which delays the next turn if the user is waiting.
+Compacting replaces the conversation with a summary of about 5k tokens. It keeps your last reply and the few messages before it word for word, so a next step written there survives.${reloads} It takes about a minute, ${delays}.
 
 In sparkjoy's cost model, how much a request gets done is proportional to context size raised to the power β, so doubling the context makes a request 2^β times as effective. At β = 0.5, a request with 250k tokens gets half as much done as one with 1M. Across sessions β averages about 0.5, usually between 0 and 3.
 
