@@ -513,8 +513,6 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
     n, small = len(S), len(found) - len(S)
     these = "this session's" if n == 1 else f"these {n:,} sessions'"
     times = lambda k: "once" if k == 1 else f"{k:,} times"
-    span = lambda lo, hi: tokens(lo) if lo == hi else f"{tokens(lo)} to {tokens(hi)}"
-    sessions = lambda k: "one session" if k == 1 else f"{k:,} sessions"
     # The compactions sparkjoy made that the log shows ran.
     compacted = sum(by == "sparkjoy" for s in S for _, by, _ in s.compactions)
     over, top, mid = past
@@ -593,56 +591,6 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
         out.append(
             f"sparkjoy gave {len(verdicts):,} {'verdict' if len(verdicts) == 1 else 'verdicts'} in "
             "this window and compacted nothing."
-        )
-    if held := [s for s in S if s.held]:
-        at = [t for s in held for _, t in s.held]
-        out.append(
-            f"**sparkjoy held off Claude Code's compaction at {span(min(at), max(at))} in "
-            f"{sessions(len(held))}**."
-        )
-    # The latest turn end sparkjoy logged in a 1M session, which says where Claude Code's window
-    # and sparkjoy stand now.
-    latest = max(
-        (s.last_turn_end for s in S if s.last_turn_end),
-        key=lambda r: r["t"],
-        default=None,
-    )
-    # Claude Code's compactions that never reached sparkjoy, while the latest turn end finds
-    # sparkjoy still holding such compactions off, as it does until /autocompact 1M sets the window.
-    if (unheard := [s for s in S if s.unheard]) and latest and latest["holds_below"]:
-        at = [t for s in unheard for _, t in s.unheard]
-        below, threshold = latest["holds_below"], latest["auto_compact_threshold"]
-        out.append(
-            f"**Claude Code compacted {times(len(at))} at {span(min(at), max(at))} in "
-            f"{sessions(len(unheard))}, where sparkjoy would have held its compaction off**. "
-            + (
-                "That compaction never reached sparkjoy."
-                if len(at) == 1
-                else "None of these compactions reached sparkjoy."
-            )
-            + " Claude Code passes no compactions to plugins on Team and Enterprise plans and on "
-            "some machines with managed settings. Running /autocompact 1M in a session sets the "
-            "full 1M window for that session's model, so Claude Code compacts its main "
-            f"conversations at {tokens(below)}, and sparkjoy asks at turn ends before then. "
-            f"Subagents on that model then compact at {tokens(below)} instead of "
-            f"{tokens(threshold)}, so each of their requests can read up to {tokens(below)}."
-        )
-    # Where the latest turn end finds the session compacting on its own past Claude Code's
-    # threshold, as where sparkjoy holds off the compactions an account's smaller window makes,
-    # Claude Code's context percentage still counts against the smaller window.
-    at = latest and latest["compacts_at"]
-    threshold = latest and latest["auto_compact_threshold"]
-    if at and threshold and at > threshold:
-        window = latest["auto_compact_window"]
-        out.append(
-            f"**Claude Code's context percentage counts against its {tokens(window)} auto-compact "
-            f"window**, though sparkjoy lets a session grow to {tokens(at)}. From {tokens(window)} "
-            "on, a status line reads 100%, and /context reads past 100% and suggests /compact. "
-            "Running /autocompact 1M in a session makes both count against the full 1M for that "
-            f"session's model. Main conversations still compact at {tokens(at)}. Subagents on "
-            "that model, which sparkjoy leaves to Claude Code, then compact at "
-            f"{tokens(at)} instead of {tokens(threshold)}, so each of their requests can read up "
-            f"to {tokens(at)}."
         )
     # Claude Code compacting before SMALL shows a 200k window, or auto-compact set to start
     # earlier, which looks the same in the log.
