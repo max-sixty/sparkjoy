@@ -35,6 +35,10 @@
 //   sharp-kinds.ts          with a field before `beta` naming which of four
 //                           kinds the work ahead is, so code could give each
 //                           kind its β
+//   sharp-units-first.ts    with a field before `beta` asking how many units
+//                           of progress a request makes right after compacting,
+//                           against 100 with this context, from which code
+//                           could derive β
 //
 // Each but sharp-combined differs from the question by its one change, made by
 // replacing text in the question as it renders, so a change to that text
@@ -51,6 +55,7 @@ export type Change =
   | 'no-handover'
   | 'loss-first'
   | 'kinds'
+  | 'units-first'
 
 const COMMIT =
   'Give the β your reasons support rather than one hedged toward the middle. Where a summary carries what the work ahead needs, β is near 0; where that work leans on detail a summary drops, β is 1 or more. A β near 0.5 fits work that needs some of that detail now and then.'
@@ -66,6 +71,9 @@ const LOSS =
 
 const KINDS =
   '"kind": {"type": "string", "enum": ["finished", "recorded", "detail", "risk"], "description": "the work ahead: finished (done, or something new next); recorded (goes on from what files, git, a page or your last reply hold); detail (goes on drawing on detail only this conversation holds, such as exact output, failed attempts, objections, or a design taking shape); risk (a summary would likely lead to a substantive mistake)"},\n    '
+
+const UNITS =
+  '"units": {"type": "number", "description": "suppose the next request with this full context makes 100 units of useful progress: how many units the same request would make right after compacting, 100 if it would do the work equally well, counting re-reading and correcting mistakes"},\n    '
 
 // `text` with `old` replaced by `replacement`, where `old` occurs exactly once.
 function swap(text: string, old: string, replacement: string) {
@@ -114,6 +122,12 @@ function edit(text: string, change: Change, tokens: number) {
         swap(text, '"beta": {', `${KINDS}"beta": {`),
         '"required": ["next", "beta",',
         '"required": ["next", "kind", "beta",',
+      )
+    case 'units-first':
+      return swap(
+        swap(text, '"beta": {', `${UNITS}"beta": {`),
+        '"required": ["next", "beta",',
+        '"required": ["next", "units", "beta",',
       )
     case 'loss-first':
       return swap(
