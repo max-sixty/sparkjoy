@@ -19,9 +19,9 @@
 // `window` and `threshold` are left out, so the question is Claude Code's on
 // a 1M window and states the figures in `AUTHOR`, which come from my
 // sessions, as the cases do, with no lean, and the threshold they give.
-// `compactsAt`, where the question says Claude Code compacts on its own, is
-// 967k unless told otherwise: where it compacts a 1M model while sparkjoy is
-// on, and where it compacted every case's session.
+// `compactsAt`, where the question says the session compacts at the end of its
+// context window, is 967k unless told otherwise: the end of a 1M model's
+// window while sparkjoy is on, and where every case's session compacted.
 
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -41,47 +41,31 @@ const {
 })
 const isDecision = /^export function question\b/m.test(readFileSync(file, 'utf8'))
 const decisionPath = isDecision ? resolve(file) : resolve(dirname(file), 'decision.ts')
-const { question, BOUNDS } = existsSync(decisionPath)
-  ? await fromDecision(decisionPath)
+const loaded = existsSync(decisionPath)
+  ? await import(decisionPath)
   : await fromRegister(file)
+const { question } = loaded
 
-async function fromDecision(path: string) {
-  const { question, AUTHOR, WINDOW, firstAsked } = await import(path)
-  return {
-    question,
-    BOUNDS: {
-      turnEnd: firstAsked ? (firstAsked(() => AUTHOR) ?? WINDOW) : AUTHOR.FLOOR,
-      idle: AUTHOR.IDLE_FLOOR,
-    },
-  }
-}
-
-// A checkout from before the plugin's figures has no AUTHOR.
 async function fromRegister(path: string) {
-  const source = readFileSync(path, 'utf8')
-  const hasAuthor = /^const AUTHOR\b/m.test(source)
   const copy = resolve(dirname(path), `.question-${process.pid}.ts`)
-  writeFileSync(
-    copy,
-    `${source}
-export { question }
-export const BOUNDS = {
-  turnEnd: ${hasAuthor ? 'AUTHOR.FLOOR' : 'null'},
-  idle: ${hasAuthor ? 'AUTHOR.IDLE_FLOOR' : 'null'},
-}
-`,
-  )
+  writeFileSync(copy, `${readFileSync(path, 'utf8')}\nexport { question }\n`)
   return await import(copy).finally(() => unlinkSync(copy))
 }
 
 // With --bounds, the sizes from which the checkout asks at all, as JSON, with
 // the figures in `AUTHOR`, no lean and a 1M window: `turnEnd`, the least
 // context at which it asks at a turn end (`firstAsked`, or the window where it
-// asks at none short of it), or its floor in a checkout from before that, and
-// `idle`, its floor in an idle session. A bound the checkout doesn't have is
-// null.
+// asks at none short of it), and `idle`, where it asks an idle session from.
+// evals/run.py asks this only of the checkout it runs from, whose
+// hooks/decision.ts exports `firstAsked`.
 if (bounds) {
-  process.stdout.write(JSON.stringify(BOUNDS))
+  const { AUTHOR, WINDOW, firstAsked } = loaded
+  process.stdout.write(
+    JSON.stringify({
+      turnEnd: firstAsked(() => AUTHOR) ?? WINDOW,
+      idle: AUTHOR.IDLE_FLOOR,
+    }),
+  )
   process.exit(0)
 }
 

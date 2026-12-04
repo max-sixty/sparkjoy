@@ -5,19 +5,19 @@
 // The row draws the session's context window as a bar. The filled part is the
 // session's context, in the color of what sparkjoy does at that size, and a
 // tick marks each size from which it does more: a question in an idle session,
-// then one at each turn end, then Claude Code's own compaction. A legend under
-// the bar says when each comes. Then come the latest verdict, where each
-// question starts and why, the settings, and the commands that change them.
+// then one at each turn end, then the compaction at the end of the window. A
+// legend under the bar says when each comes. Then come the latest verdict and
+// what its compaction cost, what the report measured in the user's sessions,
+// the settings, and the commands that change them.
 
 import type { Color, EngineInterface, RenderChildren, RenderInput } from 'claude-code'
-import type { Last, Status } from '../types'
+import type { Figure, Last, Status } from '../types'
 import {
   askedAt,
   excerpt,
   formatStatusLines,
   leanShare,
   MODES,
-  starts,
   thousands,
   WINDOW,
 } from './decision'
@@ -27,45 +27,108 @@ export const WORDS = ['on', 'classify', 'off', 'report', 'bug'] as const
 
 // How to change the settings, the last line of the text.
 export const HOW =
-  '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.'
+  '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the lean and instructions.'
 
 // The status's lines of text, quoting the user's instructions whole where
-// `isWhole`, as formatStatusLines says.
+// `isWhole`, as formatStatusLines says, then what the report fitted.
 export function statusText(status: Status, isWhole = false) {
-  return formatStatusLines(status.settings, status, sessionLines(status), isWhole)
+  return [
+    ...formatStatusLines(status.settings, status, sessionLines(status), isWhole),
+    fittedLine(status),
+  ]
 }
 
 // What the text says of the session: its context and where it compacts, at the
-// end of its context window or of a smaller auto-compact window, or that its
-// window leaves sparkjoy nothing to ask, then the latest verdict and when
-// sparkjoy asks next. A user whose sessions run on a smaller window would
-// otherwise see the mod on and never see it act.
+// end of which window, or that its window leaves sparkjoy nothing to ask,
+// then the latest verdict and when sparkjoy asks next. A user whose sessions
+// run on a smaller window would otherwise see the mod on and never see it act.
 function sessionLines(status: Status) {
-  const { tokens, window, compactsAt, autoWindow, last } = status
+  const { tokens, window, compactsAt, last } = status
   if (window < WINDOW)
     return [
       `This session's context window is ${size(window)}, and sparkjoy acts only in sessions with a 1M window, so it asks nothing here.`,
     ]
   const end =
     compactsAt === undefined
-      ? ', and with automatic compaction off, nothing compacts it at the end of its context window'
-      : autoWindow < window
-        ? `, and Claude Code compacts it at ${thousands(compactsAt)}, at the end of a ${thousands(autoWindow)} auto-compact window`
-        : ` and compacts at the end of its context window, ${thousands(compactsAt)}`
+      ? ", and Claude Code's automatic compaction is off for it."
+      : ` and compacts at ${thousands(compactsAt)}, the end of ${autoCompactWindow(status) ?? 'its context window'}.`
   const { idle, turn, isLive, isTurnFirst } = when(status)
   const next = [
     ...(idle === undefined ? [] : [`its idle question ${idle}`]),
     ...(turn === undefined ? [] : [`its turn-end question ${turn}`]),
   ]
   return [
-    `This session holds about ${thousands(tokens)} tokens${end}.`,
+    `This session holds about ${thousands(tokens)} tokens${end}`,
     last === undefined
       ? 'sparkjoy has asked nothing in this session yet.'
-      : `sparkjoy's latest verdict, ${ago(last.agoMs)}: "${last.kind}${at(last)}: ${last.reason}"`,
+      : `sparkjoy's latest verdict, ${ago(last.agoMs)}: "${last.kind}${at(last)}: ${last.reason}"${last.cost === undefined ? '' : `. The cost model puts that compaction at ${dollars(last.cost)}, counting the cache write of the context after it.`}`,
     ...(isLive && next.length > 0
       ? [`Next, sparkjoy asks ${(isTurnFirst ? next.reverse() : next).join(' and ')}.`]
       : []),
   ]
+}
+
+// Claude Code's auto-compact window, where the session compacts at its end and
+// it is smaller than the model's window, as where the user set a smaller one,
+// or sparkjoy, off or classifying, leaves the one an account or experiment
+// set. Otherwise the session compacts at the end of its context window.
+function autoCompactWindow({ window, compactsAt, autoWindow }: Status) {
+  if (compactsAt !== undefined && autoWindow < window)
+    return `Claude Code's ${thousands(autoWindow)} auto-compact window`
+}
+
+// What `/sparkjoy report` measured in the user's sessions and the cost model
+// takes, as the text and the row state it: the words around each value, in
+// groups of the figures the report measures together, each shown where the
+// report fitted all of it. The prices the report saves are the list prices of the
+// model the sessions used, which neither states.
+type Part = string | { value: string }
+
+function fittedItems({ figures: f, fitted }: Status): Part[][] {
+  const v = (value: string) => ({ value })
+  const groups: [Figure[], Part[]][] = [
+    [['SUMMARY'], ['compactions output ', v(count(f.SUMMARY))]],
+    [
+      ['K', 'P'],
+      [
+        'compactions leave ',
+        v(count(f.K)),
+        ', ',
+        v(count(f.P)),
+        ' of it system prompt and tools',
+      ],
+    ],
+    [['G'], ['requests add ', v(count(f.G)), ' to the context']],
+    [
+      ['OUT', 'IN'],
+      ['requests output ', v(count(f.OUT)), ' and read ', v(count(f.IN)), ' uncached'],
+    ],
+    [
+      ['READ'],
+      [
+        'cache lapses add ',
+        v(`${Math.round(100 * (f.READ - 1))}%`),
+        ' to the context’s cost',
+      ],
+    ],
+  ]
+  return groups
+    .filter(([names]) => names.every(name => fitted.includes(name)))
+    .map(([, parts]) => parts)
+}
+
+// The text's line of what the report measured, and when it saved it.
+function fittedLine(status: Status) {
+  const items = fittedItems(status)
+  if (items.length === 0)
+    return "Its cost model takes sparkjoy's default figures, which /sparkjoy report fits to your sessions."
+  const said = items
+    .map(parts =>
+      parts.map(part => (typeof part === 'string' ? part : part.value)).join(''),
+    )
+    .join('; ')
+  const when = status.fitAgoMs === undefined ? '' : ` ${ago(status.fitAgoMs)}`
+  return `Its cost model takes figures /sparkjoy report fitted to your sessions${when}: ${said}.`
 }
 
 // When sparkjoy asks each of its questions, as the text's last line about the
@@ -75,9 +138,8 @@ function sessionLines(status: Status) {
 // first asks and how far off that is. Where it asks nothing (`isLive` false),
 // as while off, only where each starts. A question is undefined where it never
 // comes: the turn-end question where it asks at no turn end short of the
-// window, and either where the session compacts at the end of its context
-// window first.
-// `isTurnFirst` where the turn-end question comes first.
+// window, and either where the session compacts first. `isTurnFirst` where the
+// turn-end question comes first.
 function when({
   settings,
   idleFrom,
@@ -114,7 +176,7 @@ function when({
 const ZONES = {
   idle: 'suggestion',
   turn: 'success',
-  own: 'warning',
+  end: 'warning',
 } as const
 
 type Zone = keyof typeof ZONES
@@ -158,16 +220,17 @@ export function drawStatus(
 ) {
   const { Box, Text } = $.ui.resolve(e)
   const { settings, idleFrom, asksFrom, tokens, window } = status
-  const { compactsAt, autoWindow, last } = status
+  const { compactsAt, last, fitAgoMs } = status
   const { idle, turn } = when(status)
-  const start = starts(status, settings)
+  const fits = fittedItems(status)
   const look = LOOKS[settings.mode]
   const isActing = window >= WINDOW
   // What sparkjoy does from a context of `x`, and its color: none where it
-  // does nothing there, as while off, but for Claude Code's own compaction.
+  // does nothing there, as while off, but for the compaction at the end of
+  // the context window.
   const zone = (x: number): Zone | undefined =>
     compactsAt !== undefined && x >= compactsAt
-      ? 'own'
+      ? 'end'
       : !isActing
         ? undefined
         : asksFrom !== undefined && x >= asksFrom
@@ -176,7 +239,7 @@ export function drawStatus(
             ? 'idle'
             : undefined
   const tint = (z: Zone | undefined) =>
-    z === undefined || (settings.mode === 'off' && z !== 'own') ? undefined : ZONES[z]
+    z === undefined || (settings.mode === 'off' && z !== 'end') ? undefined : ZONES[z]
 
   const scale = `${thousands(tokens)} of ${size(window)}`
   const columns = e.viewport?.columns ?? 80
@@ -185,16 +248,16 @@ export function drawStatus(
   const ticks = new Map<number, Zone>()
   if (isActing && idle !== undefined) ticks.set(cellOf(idleFrom), 'idle')
   if (isActing && turn !== undefined) ticks.set(cellOf(asksFrom!), 'turn')
-  if (compactsAt !== undefined) ticks.set(cellOf(compactsAt), 'own')
+  if (compactsAt !== undefined) ticks.set(cellOf(compactsAt), 'end')
   const filled = (Math.min(tokens, window) / window) * width
   const full = Math.floor(filled)
-  const end = EIGHTHS[Math.round((filled - full) * 8)]!
+  const tip = EIGHTHS[Math.round((filled - full) * 8)]!
   const fill = tint(zone(tokens)) ?? 'text'
   const cells = Array.from({ length: width }, (_, i) => {
     const tick = ticks.get(i)
     if (tick !== undefined) return { glyph: '┃', color: tint(tick) ?? MUTED }
-    if (i < full || (i === full && end !== ''))
-      return { glyph: i < full ? '█' : end, color: fill }
+    if (i < full || (i === full && tip !== ''))
+      return { glyph: i < full ? '█' : tip, color: fill }
     return { glyph: '░', color: MUTED }
   })
   // Runs of cells of one color, each one Text.
@@ -228,62 +291,40 @@ export function drawStatus(
       {aside && <Text dimColor>{aside}</Text>}
     </Text>
   )
+  const questions = [
+    idle === undefined ? (
+      <Text dimColor>no idle question</Text>
+    ) : (
+      swatch('idle', `idle question ${idle}`)
+    ),
+    turn === undefined ? (
+      <Text dimColor>no turn-end question</Text>
+    ) : (
+      swatch('turn', `turn-end question ${turn}`)
+    ),
+  ]
+  const compaction =
+    compactsAt === undefined ? (
+      <Text dimColor>automatic compaction off</Text>
+    ) : (
+      swatch(
+        'end',
+        `compaction at ${thousands(compactsAt)}, the end of ${autoCompactWindow(status) ?? 'the context window'}`,
+      )
+    )
+  // While off, the questions are what sparkjoy would ask when on, and the
+  // compaction is where the session compacts now, so it comes first.
   const legend = isActing ? (
-    items(
-      settings.mode === 'off' && <Text dimColor>when on:</Text>,
-      idle === undefined ? (
-        <Text dimColor>no idle question</Text>
-      ) : (
-        swatch('idle', `idle question ${idle}`)
-      ),
-      turn === undefined ? (
-        <Text dimColor>no turn-end question</Text>
-      ) : (
-        swatch('turn', `turn-end question ${turn}`)
-      ),
-      compactsAt === undefined ? (
-        <Text dimColor>Claude Code never compacts on its own</Text>
-      ) : (
-        swatch(
-          'own',
-          autoWindow < window
-            ? `Claude Code compacts at ${thousands(compactsAt)}`
-            : `compaction at the end of the context window, ${thousands(compactsAt)}`,
-        )
-      ),
+    settings.mode === 'off' ? (
+      items(compaction, <Text dimColor>when on:</Text>, ...questions)
+    ) : (
+      items(...questions, compaction)
     )
   ) : (
     <Text dimColor>
       sparkjoy acts only in sessions with a 1M window, so it asks nothing here
     </Text>
   )
-
-  // Where a question starts, `at`, and why, or why it never comes, which the
-  // legend leaves to this row: from `starts`, or because the session compacts
-  // at the end of its context window first, where `when` finds the question
-  // never `comes`. Below a 1M window
-  // sparkjoy asks nothing, as the legend says, and while off this is what it
-  // would ask when on.
-  const asksAt = (
-    where: string,
-    { at, why }: { at?: number; why: string },
-    comes: boolean,
-  ) =>
-    at !== undefined && !comes ? (
-      <Text dimColor>
-        no {where} (the session compacts at the end of its context window,{' '}
-        {thousands(compactsAt!)}, before reaching {thousands(at)})
-      </Text>
-    ) : at === undefined ? (
-      <Text dimColor>
-        no {where} ({why})
-      </Text>
-    ) : (
-      <Text>
-        {where} from <Text bold>{thousands(at)}</Text>
-        <Text dimColor> ({why})</Text>
-      </Text>
-    )
 
   return (
     <Box flexDirection="column" paddingLeft={INDENT}>
@@ -318,6 +359,9 @@ export function drawStatus(
                 </Text>
                 {at(last)}
                 <Text dimColor>, {ago(last.agoMs)}</Text>
+                {last.cost !== undefined && (
+                  <Text>, about {dollars(last.cost)} with the cache rewrite</Text>
+                )}
               </Text>,
               <Text italic>{last.reason}</Text>,
             ]
@@ -325,14 +369,27 @@ export function drawStatus(
         )}
       </Box>
       <Box marginTop={1} flexDirection="column">
-        {isActing &&
-          row(
-            settings.mode === 'off' ? 'when on' : 'asks at',
+        {row(
+          'fitted',
+          fits.length === 0 ? (
+            <Text dimColor>
+              nothing yet: /sparkjoy report fits the cost model to your sessions
+            </Text>
+          ) : (
             items(
-              asksAt('idle sessions', start.idle, idle !== undefined),
-              asksAt('turn ends', start.turn, turn !== undefined),
-            ),
-          )}
+              ...fits.map(parts => (
+                <Text>
+                  {parts.map(part =>
+                    typeof part === 'string' ? part : <Text bold>{part.value}</Text>,
+                  )}
+                </Text>
+              )),
+              <Text dimColor>
+                by /sparkjoy report{fitAgoMs === undefined ? '' : `, ${ago(fitAgoMs)}`}
+              </Text>,
+            )
+          ),
+        )}
         {row(
           'settings',
           items(
@@ -368,7 +425,7 @@ export function drawStatus(
                 </Text>
               ))}
             </Text>,
-            <Text dimColor>/config sets the floors, lean and instructions</Text>,
+            <Text dimColor>/config sets the lean and instructions</Text>,
           ),
         )}
       </Box>
@@ -388,6 +445,19 @@ function ago(ms: number) {
   if (m < 60) return `${m} min ago`
   const h = Math.round(m / 60)
   return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`
+}
+
+// A count of tokens: 142k, 6.9k, 741.
+function count(tokens: number) {
+  if (tokens >= 10_000) return thousands(tokens)
+  if (tokens >= 1_000) return `${Number((tokens / 1000).toFixed(1))}k`
+  return `${Math.round(tokens)}`
+}
+
+// Dollars, to the cent where they have any: $1, $0.20, $1.02.
+function dollars(usd: number) {
+  const cents = Math.round(usd * 100)
+  return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`
 }
 
 function minutes(ms: number) {

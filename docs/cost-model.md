@@ -102,8 +102,7 @@ than the 400K default.
 Against replays with idle compaction, as in a terminal, sparkjoy gets 22% more
 work per dollar than the 400K default and 11% more than the full window, and
 sparkjoy as it ran costs 18% less than the full window and 11% more than the
-400K default. Idle compaction makes Claude Code's two windows compact more
-often. sparkjoy holds it off in the sessions it asks about, so its compactions
+400K default. Idle compaction makes both windows compact more often. sparkjoy holds it off in the sessions it asks about, so its compactions
 and contexts match agent view's:
 
 |                                      | sparkjoy | 400K default | Full 1M window |
@@ -118,7 +117,7 @@ and contexts match agent view's:
 
 In both replays, sparkjoy compacts before work that gains little from 318k, or
 from 220k in an idle session. Before work that gains a lot, it keeps the context
-until Claude Code compacts at 965k, or until 900k in an idle session. Each range
+until the end of the context window, 965k, or until 900k in an idle session. Each range
 below spans the agent-view and terminal replays. Right 9 times in 10, sparkjoy
 still gets 18% to 21% more work per dollar than the default and 8% to 16% more
 than the full window. If every request gains alike (with 250k half as effective
@@ -147,8 +146,8 @@ at 367k as readily as the rest. So sparkjoy's lead over the default grows from
 3% where every request gains alike to 24% at the base case, and at the right of
 the chart sparkjoy gets twice the default's work per dollar.
 
-The replays at Claude Code's windows price the same requests without sparkjoy's
-checks or compactions. They compact after any request near 965k (full window) or
+The replays at the full window and the 400K default price the same requests
+without sparkjoy's checks or compactions. They compact after any request near 965k (full window) or
 from 367k (400K default, Claude Code 2.1.334), and compact idle sessions from
 200k where idle compaction is active[^idle]. If smaller contexts reduce request
 effectiveness, the gain in work per dollar is smaller than the dollar saving. At
@@ -249,7 +248,7 @@ sessions and how each is estimated.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cycles-dark/14706f69bf31.svg">
-  <img alt="Eight panels, two rows by four columns, in symbols without figures. Columns: compact early, compact at X*(0), compact late, and the full window, where Claude Code compacts near its end. Top row, the context: a sawtooth rising from K to the column's X and dropping back to K, with many short teeth when compacting early and one long tooth under the full window. Bottom row, cost per request: the request's own cost, rising with the context, with its share of the compaction ending its cycle on top, thick when compacting early and thin when late. A line marks each column's mean cost per request, lowest at X*(0)." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cycles-light/7ef2b08629de.svg">
+  <img alt="Eight panels, two rows by four columns, in symbols without figures. Columns: compact early, compact at X*(0), compact late, and the full window, where the session compacts at the window's end. Top row, the context: a sawtooth rising from K to the column's X and dropping back to K, with many short teeth when compacting early and one long tooth under the full window. Bottom row, cost per request: the request's own cost, rising with the context, with its share of the compaction ending its cycle on top, thick when compacting early and thin when late. A line marks each column's mean cost per request, lowest at X*(0)." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cycles-light/7ef2b08629de.svg">
 </picture>
 
 ### What a request and a compaction cost
@@ -370,7 +369,7 @@ price.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cost-dark/ae5c48b07ea8.svg">
-  <img alt="Two panels against the compaction threshold from 139k to 965k, each relative to the full window, where Claude Code compacts at 965k. Top, a request's cost and its effectiveness, each averaged over a cycle. The cost, its share of the compaction included, is the same at any β: it falls steeply from 139k to its lowest, 56% at 259k, and rises to 100% at 965k. The effectiveness, for β of 0, 0.25, 0.5 and 1 on one blue ramp, the base case, β = 0.5, drawn thicker, is flat at 100% for β = 0, and for the others rises from 72%, 52% and 25% at 139k to 100% at 965k. The cost line drops below the lines for β of 0, 0.25 and 0.5 at 157k, 171k and 213k and stays below them to 965k, and it is above the line for β = 1 everywhere. Bottom, their ratio, cost per unit of effectiveness, for the same β. The first three fall steeply from 139k to a minimum and rise to 100% at 965k; dots mark the minima: 55.6% at 259k for β = 0, 69.9% at 295k for 0.25 and 86.2% at 380k for 0.5. β = 1 stays above 100% and falls to it at 965k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cost-light/ce1a043f57c3.svg">
+  <img alt="Two panels against the compaction threshold from 139k to 965k, each relative to the full window, where the session compacts at its end, 965k. Top, a request's cost and its effectiveness, each averaged over a cycle. The cost, its share of the compaction included, is the same at any β: it falls steeply from 139k to its lowest, 56% at 259k, and rises to 100% at 965k. The effectiveness, for β of 0, 0.25, 0.5 and 1 on one blue ramp, the base case, β = 0.5, drawn thicker, is flat at 100% for β = 0, and for the others rises from 72%, 52% and 25% at 139k to 100% at 965k. The cost line drops below the lines for β of 0, 0.25 and 0.5 at 157k, 171k and 213k and stays below them to 965k, and it is above the line for β = 1 everywhere. Bottom, their ratio, cost per unit of effectiveness, for the same β. The first three fall steeply from 139k to a minimum and rise to 100% at 965k; dots mark the minima: 55.6% at 259k for β = 0, 69.9% at 295k for 0.25 and 86.2% at 380k for 0.5. β = 1 stays above 100% and falls to it at 965k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cost-light/ce1a043f57c3.svg">
 </picture>
 
 At β = 0.5, the most efficient threshold X\*(0.5) is 380k tokens (90% interval:
@@ -382,7 +381,7 @@ percentage point of that minimum.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-sensitivity-dark/87498fe2066f.svg">
-  <img alt="Horizontal bars at β = 0.5, one for each parameter measured in the sessions and one for β, from the most efficient threshold with the parameter halved (open dot) to the threshold with it doubled (filled dot), with a thick segment where the threshold lies across a measured parameter's 90% interval, and a vertical line at the most efficient threshold with every parameter as measured, 380k. β: 295k to 965k, where Claude Code compacts. K: 274k to 582k. g: 300k to 512k. P: 394k to 347k. h, with what it adds to one read halved and doubled: 390k to 362k. N: 373k to 393k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-sensitivity-light/67a4ed519b69.svg">
+  <img alt="Horizontal bars at β = 0.5, one for each parameter measured in the sessions and one for β, from the most efficient threshold with the parameter halved (open dot) to the threshold with it doubled (filled dot), with a thick segment where the threshold lies across a measured parameter's 90% interval, and a vertical line at the most efficient threshold with every parameter as measured, 380k. β: 295k to 965k, the end of the context window. K: 274k to 582k. g: 300k to 512k. P: 394k to 347k. h, with what it adds to one read halved and doubled: 390k to 362k. N: 373k to 393k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-sensitivity-light/67a4ed519b69.svg">
 </picture>
 
 Across their 90% intervals, the measured parameters shift the most efficient
@@ -427,8 +426,8 @@ cache write at nearly any size a session reaches. The table compares this with
 three simpler idle policies, each with its own most efficient turn-end
 threshold, which for all three is 318k, where sparkjoy starts asking, before
 work that gains little. Values are extra work done per dollar compared with
-Claude Code's full window and 400K default, without idle compaction (agent view)
-and with it (terminal):
+the full window and Claude Code's 400K default, without idle compaction (agent
+view) and with it (terminal):
 
 | Idle policy                                | Idle thresholds (β = 0.25, β = 1.25) | Full window | Full window + idle | 400K default | 400K default + idle |
 | ------------------------------------------ | ------------------------------------ | ----------- | ------------------ | ------------ | ------------------- |
@@ -444,10 +443,10 @@ compacting one, since it cuts the context that work gaining a lot needs.
 
 ## Mid-turn or at a turn end
 
-Claude Code compacts on whichever request reaches its window (about 367k on the
-400K default, 965k at the full window), so most of its compactions happen
-mid-turn. sparkjoy only checks at turn ends, assuming mid-turn work almost
-always needs the full context. Long turns can therefore grow far past the most
+Without sparkjoy, a session compacts on whichever request reaches the end of
+its window: about 367k on Claude Code's 400K default, and 965k at the full 1M
+window. So most of these compactions happen mid-turn. sparkjoy only checks at
+turn ends, assuming mid-turn work almost always needs the full context. Long turns can therefore grow far past the most
 efficient threshold before ending; setting `/autocompact` above where sparkjoy
 starts asking caps them, though still compacting mid-turn.
 
@@ -493,7 +492,8 @@ most efficient threshold. sparkjoy works this way. At turn ends from about
 compact it. Each check is a request reading the context, and every saving below
 is net of check costs. Because an uninformative classifier can do no better than
 a single threshold for all work, the sections below compare it with single
-thresholds: the most efficient one, or Claude Code's own.
+thresholds: the most efficient one, the full window, or Claude Code's 400K
+default.
 
 This model takes two inputs: how widely β varies, and how often the classifier
 is right. Neither is measured in my sessions yet, so the sections below show
@@ -549,7 +549,7 @@ compacts only at turn ends instead, as sparkjoy does ([Mid-turn or at a turn
 end](#mid-turn-or-at-a-turn-end)). Each classifier row also fits a pair of
 thresholds for idle sessions, one for each kind of work that follows ([Idle
 sessions](#idle-sessions)). Values are extra work done per dollar compared with
-Claude Code's full window and 400K default, without idle compaction (agent
+the full window and Claude Code's 400K default, without idle compaction (agent
 view) and with it (terminal):
 
 | Policy                                                | Thresholds (β = 0.25, β = 1.25) | Idle thresholds    | Full window | Full window + idle | 400K default | 400K default + idle |
@@ -650,8 +650,12 @@ material. Counting reloads twice makes T(x) slightly low: K includes E, the 11k
 tokens of files re-read right after a compaction, which s can count again.
 
 T(x) takes the parameters of my sessions, or those `/sparkjoy report` fits to
-yours. The `lean` setting counts each compaction at 2^(−lean/2) of its cost,
-which raises T(x) for a positive lean and lowers it for a negative one.
+yours. The `lean` setting counts each compaction at 2^(−lean/2) of its cost, so
+every two steps of lean halve it: a lean of 2 counts it at half its cost, 4 at a
+quarter and −2 at twice. That raises T(x) for a positive lean and lowers it for
+a negative one. With my parameters, two steps to a halving keep each step to 4
+to 9 points of the share between 350k and 600k, about as fine as Claude's
+estimates of the share, which mostly come in steps of 5.
 
 ## A replay of my sessions
 
@@ -660,7 +664,7 @@ every logged request and moving only the compactions.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-dark/75995a89be9f.svg">
-  <img alt="Most efficient threshold against β from 0 to 1, with 90% bands. The steady-state model's, compacting after any request (grey), rises from 259k at β = 0 to 380k at 0.5, crosses 400k at 0.54 and reaches 965k, where Claude Code compacts, from 0.81. The replay's most efficient turn-end threshold (black) stays lower: 210k at β = 0, 220k from 0.1 to 0.3, 270k to 280k from 0.35 to 0.5, 330k at 0.6 and 860k at 0.85 and 0.9, then 890k. A vertical line marks the base case, β = 0.5, and a horizontal one 318k, where sparkjoy starts asking at turn ends." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-light/fc44aeadbc52.svg">
+  <img alt="Most efficient threshold against β from 0 to 1, with 90% bands. The steady-state model's, compacting after any request (grey), rises from 259k at β = 0 to 380k at 0.5, crosses 400k at 0.54 and reaches 965k, the end of the context window, from 0.81. The replay's most efficient turn-end threshold (black) stays lower: 210k at β = 0, 220k from 0.1 to 0.3, 270k to 280k from 0.35 to 0.5, 330k at 0.6 and 860k at 0.85 and 0.9, then 890k. A vertical line marks the base case, β = 0.5, and a horizontal one 318k, where sparkjoy starts asking at turn ends." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-light/fc44aeadbc52.svg">
 </picture>
 
 The table below uses the base case (β = 0.5) with no idle compaction, measured
@@ -697,9 +701,9 @@ to them (150k):
 
 Compacting idle sessions captures much of the savings of a lower turn-end
 threshold: asking idle sessions from 150k, sparkjoy could start asking at turn
-ends anywhere from 318k to 550k, as a `floor` setting would have it, and land
-within 1 percentage point of the most efficient pair. All savings above include
-the cost of checking at every turn end and idle session where sparkjoy asks.
+ends anywhere from 318k to 550k and land within 1 percentage point of the most
+efficient pair. All savings above include the cost of checking at every turn end
+and idle session where sparkjoy asks.
 
 On the 5-minute cache, where the cache lapses after half of all turn ends,
 compacting at turn ends from 277k, where sparkjoy starts asking on that cache,
@@ -750,12 +754,10 @@ Prices are for the 1-hour cache. Figures in all other sections use Opus 5.5.
 its Thresholds section reports where sparkjoy would start asking with your
 figures: at turn ends where T(x) rises above 0, and in idle sessions where
 asking costs your sessions least. From then on, sparkjoy asks from there and
-plugs your measured parameters into its prompt calculations instead of mine. An
-`idle_floor` you set wins over the fitted idle start, and a `floor` only holds
-turn-end questions later. Neither question comes below K, where a compaction
-would leave the context larger than it found it, so an idle start below K
-rises to K. Fitting requires some compactions in those sessions to measure K
-and N.
+plugs your measured parameters into its prompt calculations instead of mine.
+Neither question comes below K, where a compaction would leave the context
+larger than it found it, so an idle start below K rises to K. Fitting requires
+some compactions in those sessions to measure K and N.
 
 ## Questions about the model
 

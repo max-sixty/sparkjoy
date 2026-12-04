@@ -228,9 +228,10 @@ def test_counts_verdicts_and_returns(tmp_path):
         "1 no verdict, 0 dropped, 1 failed; 2 missed the prompt cache, 0 while another session lost "
         "its cache too",
         "Replayed at the list prices of each session's model, these sessions cost $11 as they ran, "
-        "with sparkjoy's compactions, $3.70 of it for its checks. Without them, with Claude Code "
-        "compacting on its own near the full window and, in a session you had open, an idle context "
-        "from 200k, they would have cost $5.95, and $7.51 at its 400K default.",
+        "with sparkjoy's compactions, $3.70 of it for its checks. Without them, they would have "
+        "cost $5.95 with each session compacting at about 965k, the end of the full window, and "
+        "$7.51 at Claude Code's 400K default. In both, Claude Code also compacts an idle context "
+        "from 200k in a session you had open.",
         "Asking from 250k in idle sessions costs least in this session's replay, of the sizes "
         "it tried where compacting can shrink the context, with turn ends asked from 651k, where "
         "this session's figures raise its question's threshold above 0.",
@@ -421,7 +422,8 @@ def test_compares_with_claude_codes_400k_default_beside_the_full_window(tmp_path
         ],
     )
     full, default = re.search(
-        r"they would have cost (\$[\d,.]+), and (\$[\d,.]+) at its 400K default",
+        r"they would have cost (\$[\d,.]+) with each session compacting at about 965k, the end "
+        r"of the full window, and (\$[\d,.]+) at Claude Code's 400K default",
         " ".join(summary),
     ).groups()
     assert full != default
@@ -507,8 +509,9 @@ def compacted_then(*entries):
 
 def test_adds_no_compaction_the_log_lacks_to_the_session_as_it_ran(tmp_path):
     """After its compaction, sparkjoy held Claude Code's off until 967k, so the session ran on past
-    965k, from which Claude Code compacts without sparkjoy, and ended at 976k. The replay as it ran
-    keeps the 966k context to the end, and prices each request at the context the log gives it."""
+    965k, the end of the context window, where it compacts without sparkjoy, and ended at 976k. The
+    replay as it ran keeps the 966k context to the end, and prices each request at the context the
+    log gives it."""
     summary, _ = report(
         tmp_path,
         compacted_then(
@@ -576,8 +579,8 @@ def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path
 
 
 def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
-    """An account on a 200k window: one session Claude Code compacted at 165k, and another the
-    user compacted before it got that far, which shows no window of its own."""
+    """An account on a 200k window: one session compacted at 165k, the end of that window, and
+    another the user compacted before it got that far, which shows no window of its own."""
     transcript(
         tmp_path,
         [
@@ -603,9 +606,9 @@ def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
         ],
     )
     assert summary == [
-        "sparkjoy can't act in these 2 sessions. Claude Code compacted 1 of them on its own before "
-        "200k, as it does in a 200k context window or where auto-compact is set to start earlier, "
-        "and none of them passed 200k. sparkjoy acts only in sessions with a 1M window, from 175k."
+        "sparkjoy can't act in these 2 sessions. 1 of them compacted before 200k, at the end of a "
+        "200k context window or of a smaller auto-compact window, and none of them passed 200k. "
+        "sparkjoy acts only in sessions with a 1M window, from 175k."
     ]
     assert "Thresholds" not in page
 
@@ -642,7 +645,7 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     # 0; with K at 225k, 250k is the grid's one start from K.
     # G is the 150k the context grew from 300k to 450k, the one request the fit counts growth at.
     # Every request outputs 500 tokens and reads 2 uncached, and an uncached input token costs 20
-    # reads on Opus 5.5.
+    # reads on Opus 5.5, where a read costs $0.20 a million.
     assert json.loads(figures.read_text()) == {
         "IDLE_FLOOR": 250_000,
         "K": 225_002,
@@ -655,13 +658,13 @@ def test_saves_the_figures_the_question_uses(tmp_path):
         "INPUT": 20,
         "WRITE": 40,
         "OUTPUT": 100,
+        "PRICE": 0.2e-6,
     }
     assert (
         "Asking from 250k in idle sessions costs least in this session's replay, of the sizes "
         "it tried where compacting can shrink the context, with turn ends asked from 651k, where "
-        "this session's figures raise its question's threshold above 0. sparkjoy asks from both from the next turn end. An idle "
-        "floor you set takes the place of where it asks idle sessions from, and a turn-end floor "
-        "you set can only make it start later at turn ends."
+        "this session's figures raise its question's threshold above 0. sparkjoy asks from both "
+        "from the next turn end."
     ) in summary
     assert summary[-1].startswith(
         "Fitted figures: idle sessions asked from 250k; context after a compaction 225k;"

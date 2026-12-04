@@ -15,8 +15,8 @@ before sparkjoy has compacted, on what compacting where it would ask with figure
 these sessions would have saved, or on why it had nothing to do. It shows every verdict sparkjoy logged in
 the window, the thresholds the cost model of docs/cost-model.md fits to the same sessions,
 and the returns to a large
-context after an hour or more idle. It leaves out the sessions Claude Code compacted
-before 200k, as in a 200k context window, where sparkjoy doesn't act. It reads, replays
+context after an hour or more idle. It leaves out the sessions that compacted before 200k, as
+a session with a 200k context window does, where sparkjoy doesn't act. It reads, replays
 and fits with fit.py, so it opens only the transcripts modified since --since, at low
 priority.
 With --figures it also saves, as JSON, the figures sparkjoy's question uses, fitted to
@@ -45,8 +45,9 @@ RETURN = (
 DOC = "https://github.com/max-sixty/sparkjoy/blob/main/docs/cost-model.md"
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 ROWS = 20  # the rows a long table shows until the reader opens the rest
-# Claude Code compacts a 200k window on its own before the context reaches this, at about 165k
-# in my sessions of January to March 2026, and its idle compaction starts here.
+# A session with a 200k context window compacts at its end before the context reaches this, at
+# about 165k in my sessions of January to March 2026, and Claude Code's idle compaction starts
+# here.
 SMALL = 200_000
 KINDS = list(fit.KINDS.values())
 # What each verdict means, from `judge` in hooks/register.ts.
@@ -135,8 +136,8 @@ def misses(found, verdicts):
 
 
 def cramped(s):
-    """Claude Code compacted the session on its own before its context reached SMALL, as it does in
-    a 200k context window, and sparkjoy gave no verdict in it. sparkjoy acts only in a 1M window
+    """The session compacted before its context reached SMALL, as a session with a 200k context
+    window does, and sparkjoy gave no verdict in it. sparkjoy acts only in a 1M window
     (WINDOW in hooks/decision.ts), and the replay, which lets the context grow to the full window
     with sparkjoy's compactions, doesn't hold for a smaller one."""
     return (
@@ -287,13 +288,6 @@ def model_name(model):
     return f"{family.title()} {'.'.join(version)}"
 
 
-# What the user's floors do to where sparkjoy asks with fitted figures (`resolveFigures` and
-# `turnEnd` in hooks/decision.ts).
-FLOORS = (
-    "An idle floor you set takes the place of where it asks idle sessions from, and a turn-end "
-    "floor you set can only make it start later at turn ends."
-)
-
 # The figures sparkjoy's question uses, by the names of their constants in hooks/decision.ts,
 # each with how the page and the summary name and show it.
 FIGURES = (
@@ -308,6 +302,7 @@ FIGURES = (
     ("INPUT", "cached reads an uncached input token costs", "{:g}".format),
     ("WRITE", "cached reads a cache write costs", "{:g}".format),
     ("OUTPUT", "cached reads an output token costs", "{:g}".format),
+    ("PRICE", "dollars a million cached reads cost", lambda v: f"${v * 1e6:.2f}"),
 )
 
 
@@ -329,6 +324,7 @@ def figures(p, c, idle_floor=None):
         "INPUT": c.input,
         "WRITE": c.write,
         "OUTPUT": c.output,
+        "PRICE": c.read,
     }
     return {k: v for k, v in fitted.items() if np.isfinite(v)}
 
@@ -558,9 +554,10 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
         out.append(
             f"Replayed at the list prices of each session's model, these sessions cost {usd(ran)} as "
             f"they ran, with sparkjoy's compactions, {usd(checks)} of it for its checks. Without them, "
-            f"with Claude Code compacting on its own near the full window and, in a session you had "
-            f"open, an idle context from {tokens(fit.CC_IDLE)}, they would have cost {usd(full)}, and "
-            f"{usd(default)} at its 400K default.{left}"
+            f"they would have cost {usd(full)} with each session compacting at about "
+            f"{tokens(fit.AUTO)}, the end of the full window, and {usd(default)} at Claude Code's "
+            f"400K default. In both, Claude Code also compacts an idle context from "
+            f"{tokens(fit.CC_IDLE)} in a session you had open.{left}"
         )
     elif unpriced:
         out.append(
@@ -592,11 +589,11 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
             f"sparkjoy gave {len(verdicts):,} {'verdict' if len(verdicts) == 1 else 'verdicts'} in "
             "this window and compacted nothing."
         )
-    # Claude Code compacting before SMALL shows a 200k window, or auto-compact set to start
+    # A session compacting before SMALL shows a 200k window, or auto-compact set to start
     # earlier, which looks the same in the log.
     cause = (
-        f"on its own before {tokens(SMALL)}, as it does in a 200k context window or where "
-        "auto-compact is set to start earlier"
+        f"before {tokens(SMALL)}, at the end of a 200k context window or of a smaller "
+        "auto-compact window"
     )
     needs = f"sparkjoy acts only in sessions with a 1M window, from {tokens(fit.IDLE_FLOOR)}."
     if small and not S:
@@ -604,16 +601,16 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
         out.append(
             f"**sparkjoy can't act in {'this session' if small == 1 else f'these {small:,} sessions'}.** "
             + (
-                f"Claude Code compacted {'it' if small == 1 else 'them'} {cause}."
+                f"{'It' if small == 1 else 'They'} compacted {cause}."
                 if k == small
-                else f"Claude Code compacted {k:,} of them {cause}, and none of them passed "
+                else f"{k:,} of them compacted {cause}, and none of them passed "
                 f"{tokens(SMALL)}."
             )
             + f" {needs}"
         )
     elif small:
         out.append(
-            f"Claude Code compacted {small:,} of these {len(found):,} sessions {cause}, so this page "
+            f"{small:,} of these {len(found):,} sessions compacted {cause}, so this page "
             f"leaves {'it' if small == 1 else 'them'} out. {needs}"
         )
     if not verdicts and S:
@@ -638,18 +635,14 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
             f"**Asking from {tokens(idle)} in idle sessions** costs least in {these} replay, of the "
             f"sizes it tried where compacting can shrink the context, with turn ends asked from {tokens(turn)}, where {these} figures "
             "raise its question's threshold above 0"
-            + (
-                f". sparkjoy asks from both from the next turn end. {FLOORS}"
-                if saved
-                else "."
-            )
+            + (". sparkjoy asks from both from the next turn end." if saved else ".")
         )
     elif fitted and saved:
         turn, idle = fitted["starts"]
         out.append(
             f"From the next turn end, sparkjoy asks from {tokens(turn)} at turn ends, where {these} "
             f"figures raise its question's threshold above 0, and from {tokens(idle)} in idle "
-            f"sessions. {FLOORS}"
+            "sessions."
         )
     if compacted:
         after = follows(S)
@@ -947,8 +940,9 @@ def page(
             + "</div>"
         )
         parts.append(
-            "<p class=note>A lean counts each compaction at 71% of its cost at 1, half at 2 and "
-            "twice at -2, which moves the share below which the question tells Claude to compact. "
+            "<p class=note>A lean of 2 counts each compaction at half its cost, 4 at a quarter and "
+            "-2 at twice, so every two steps halve or double it. That moves the share below which "
+            "the question tells Claude to compact. "
             "The replay compacts where Claude's estimate is below that share and Claude judged no "
             "mistake likely, as the question tells it to. At the shares the questions stated, this "
             f"rule matches what Claude decided at {leans['matched']:,} of the {n:,} turn ends. The "
@@ -963,7 +957,7 @@ def page(
         parts.append(
             "<p>From the next turn end or idle session, sparkjoy asks in idle sessions from where these "
             "figures put it, and its question uses these figures, fitted to these sessions, in place of "
-            f"its defaults, which also set where it starts asking at a turn end. {FLOORS}</p>"
+            "its defaults, which also set where it starts asking at a turn end.</p>"
         )
         parts.append(
             '<div class="narrow">'
@@ -1044,7 +1038,7 @@ def main():
     a = ap.parse_args()
     found, since, until = fit.read(a)
     # The page leaves out the sessions sparkjoy can't act in, for which the replay doesn't hold:
-    # those Claude Code compacted as in a 200k window, and all of them where the others show no
+    # those that compacted as in a 200k window, and all of them where the others show no
     # sign of a larger one, as a verdict or a context past SMALL would.
     S = [s for s in found if not cramped(s)]
     if len(S) < len(found) and not any(s.verdicts or s.size.max() >= SMALL for s in S):
