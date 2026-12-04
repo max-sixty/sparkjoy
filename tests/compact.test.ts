@@ -1968,7 +1968,7 @@ test('/sparkjoy says where each question starts and why', async ($, on) => {
       'sparkjoy has asked nothing in this session yet.\n' +
       'Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 145k, once the session sits idle after a turn.\n' +
       'Its question carries no instructions of yours.\n' +
-      `${DEFAULT_FIGURES}\n` +
+      'Its cost model takes figures /sparkjoy report fitted to your sessions just now: you return to 100% of idle sessions after their cache lapses.\n' +
       '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the lean and instructions.',
   )
   expect(authors.text).toContain(`${STARTS}.`)
