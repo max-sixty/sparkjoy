@@ -1805,10 +1805,10 @@ def cost_section(rows, since, until):
         + DOC
         + "\">cost model</a> estimates the requests got done, as a share of the full window's: "
         "a request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what one at 1M does, "
-        "where β says how much the work gains from context. A turn after Claude said keep counts "
-        f"at β&nbsp;=&nbsp;{hi:g} and one after it said compact at {lo:g}, the two kinds of work "
-        f"in the cost model's base case, as if Claude's answers were always right, and every "
-        f"other turn at {fit.BASE:g}.</p>"
+        "where β says how much the work gains from context. A turn after a verdict counts at the β "
+        "Claude gave for the work ahead, as if its answers were always right, or, where the "
+        f"verdict gave none, at β&nbsp;=&nbsp;{hi:g} after keep and {lo:g} after compact, the two "
+        f"kinds of work in the cost model's base case. Every other turn counts at {fit.BASE:g}.</p>"
         + "<h3>Work done against cost</h3>"
         + work_against_cost(a, e)
         + against_default(rows, a, e)

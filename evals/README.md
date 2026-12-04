@@ -249,6 +249,56 @@ A case matches when most of its runs give the label:
 It missed sparkjoy-evals-fail-keeps, sparkjoy-cost-model-comments and
 leaf-menu-build-wait.
 
+### How far β spreads
+
+The question asks for β, and the answers stay in a narrow band: in 2,641 runs
+of 28 wordings on 3 and 4 December 2026, none gave less than 0.1 and one gave
+more than 1.5. On 4 December, ten variants of the question
+(`evals/arms/sharp.ts`) tried to spread them. Each was asked twice at the 25
+turn-end cases sparkjoy asks at, for $167 in all:
+
+| variant             | change from the question                                                                 | matched labels | median β, compact cases | median β, keep cases | runs with β ≤ 0.1 | runs with β ≥ 1.5 |
+| ------------------- | ---------------------------------------------------------------------------------------- | -------------- | ----------------------- | -------------------- | ----------------- | ----------------- |
+| sharp-base          | none                                                                                     | 38/50          | 0.40                    | 0.55                 | 0                 | 0                 |
+| sharp-no-average    | without "Across sessions β averages about 0.5, usually between 0 and 3."                 | 37/50          | 0.35                    | 0.53                 | 0                 | 0                 |
+| sharp-work-not-size | says β belongs to the work, whatever the context's size                                  | 38/50          | 0.40                    | 0.55                 | 0                 | 0                 |
+| sharp-commit        | asks for the β the reasons support, not one hedged toward the middle                     | 35/50          | 0.30                    | 0.47                 | 0                 | 0                 |
+| sharp-ends          | states the cases' β as numbers: 0 to 0.1, 1 or more, and 2 or more                       | 39/50          | 0.35                    | 0.55                 | 0                 | 5                 |
+| sharp-combined      | no-average, commit and work-not-size together                                            | 36/50          | 0.30                    | 0.45                 | 0                 | 0                 |
+| sharp-no-handover   | without the sentence that users often question a handed-over result                      | 36/50          | 0.30                    | 0.50                 | 4                 | 0                 |
+| sharp-lost-first    | a field before β naming what compacting would drop                                       | 37/50          | 0.40                    | 0.60                 | 0                 | 0                 |
+| sharp-loss-first    | a field before β for how much less a request gets done after compacting, in %            | 34/50          | 0.38                    | 0.55                 | 0                 | 0                 |
+| sharp-kinds         | a field before β naming which of four kinds of work comes next                           | 37/50          | 0.30                    | 0.50                 | 0                 | 0                 |
+| sharp-units-first   | a field before β for the units of progress a request makes after compacting, against 100 | 35/50          | 0.38                    | 0.40                 | 0                 | 0                 |
+
+At the finished pieces of work most variants gave 0.3 to 0.4, `sharp-ends`
+included, though it says 0 to 0.1 there, and so did runs whose reasons said a
+summary carries what comes next. At 735k, a β of 0.3 says each request after
+compacting gets 39% less done. Wording moves the answers together rather than
+apart. `sharp-no-handover` lowered the median at 21 of the 25 cases, from 0.45
+to 0.3 across them, and gave 0.1 at two cases, one of them labelled keep, while
+adding that sentence to an earlier draft (beta-risk against beta-steps) raised
+it at 21 of 25. Only `sharp-ends` raised the top, to 1.5 and 2 at the two
+made-up cases and at sparkjoy-replay-gap-analysis, which every variant keeps,
+from the numbers it states.
+
+The losses `sharp-loss-first` asked for ran from 10% to 35% at compact cases
+and from 10% to 45% at keep cases. The β they imply at each case's size, a
+median 0.15 and 0.23, lies below the β the same runs gave, and below the
+threshold at 19 of the 24 runs at keep cases. `sharp-units-first` got 80 to 85
+units of 100 at 36 of the 50 runs, at finished work and in the middle of a task
+alike, and 55 to 60 only at the two made-up cases and
+sparkjoy-replay-gap-analysis. `sharp-kinds` put 15 of the 24 runs at keep cases
+in the kind that goes on from what files, git or a page hold, and its β rose
+with the kind: a median 0.35 for that kind, 0.8 for work that draws on the
+conversation's detail, and 1.2 where a summary risks a mistake. So on each
+scale it is asked on, the model's answers cluster around one value for most
+work, 0.3 to 0.4 for β, 15% to 25% for the loss and 80 to 85 units, and move
+far from it only at the work that leans hardest on the context. What the
+question says about risk moves every answer by about as much, and no variant
+tried widened the gap between finished work and work that needs the context,
+except by stating the number to give.
+
 ### Cache-expiry cases
 
 The idle question's line "Compact unless the next turn continues work that
