@@ -80,7 +80,7 @@ export type SparkjoyVerdictRecord = {
 export type SparkjoyDocState = {
   verdicts: SparkjoyVerdictRecord[]
   mode?: 'on' | 'classify' | 'off'
-  lean?: number
+  compact_bias?: number
   instructions?: string
 }
 
@@ -100,7 +100,7 @@ const MAX_STORED_VERDICTS = 100
 
 export interface SparkjoyDurableOptions {
   mode?: 'on' | 'classify' | 'off'
-  lean?: number
+  compact_bias?: number
   instructions?: string
   /** Optional observer invoked whenever a verdict is recorded. */
   onVerdict?: (record: SparkjoyVerdictRecord) => void
@@ -217,7 +217,7 @@ function effectiveSettings(
   if (!doc) return defaults
   return settingsOf({
     mode: doc.mode ?? defaults.mode,
-    lean: doc.lean ?? defaults.lean,
+    compact_bias: doc.compact_bias ?? defaults.compact_bias,
     instructions: doc.instructions ?? defaults.instructions,
   })
 }
@@ -291,14 +291,14 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
   const betaThresholdAt =
     threshold === undefined
       ? undefined
-      : betaThreshold(tokens, figures, settings.lean, window)
+      : betaThreshold(tokens, figures, settings.compact_bias, window)
 
   const prompt = question(
     tokens,
     idleMinutes,
     figures,
     settings.instructions,
-    settings.lean,
+    settings.compact_bias,
     'Pi',
     window,
     threshold,
@@ -653,7 +653,7 @@ export function createSparkjoyDurableExtension(
         const { threshold, skipped } = turnEnd(
           tokens,
           figures,
-          settings.lean,
+          settings.compact_bias,
           resolved.window,
         )
 

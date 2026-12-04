@@ -25,7 +25,7 @@
 export type Status = {
   settings: {
     mode: 'on' | 'classify' | 'off'
-    lean: number
+    compact_bias: number
     instructions: string
   }
   asksFrom?: number

@@ -144,10 +144,10 @@ FIRST, USER, POLICY, NORMAL = range(4)
 @dataclass
 class TurnEnd:
     """What sparkjoy logged of a question at a turn end that asked for the share of the context the
-    work ahead needs: the figures and lean its threshold took, that threshold, and Claude's answer."""
+    work ahead needs: the figures and bias its threshold took, that threshold, and Claude's answer."""
 
     figures: dict  # by the names of their constants in hooks/decision.ts
-    lean: float
+    bias: float
     window: int  # the context window the threshold took
     threshold: int  # the share threshold the question stated, in percent
     share: float  # relevant_share, in percent
@@ -715,7 +715,7 @@ def logged_verdict(r):
         else None,
         TurnEnd(
             r["figures"],
-            r["lean"],
+            r["compact_bias"],
             r["window"],
             r["share_threshold"],
             a["relevant_share"],
@@ -726,6 +726,7 @@ def logged_verdict(r):
         # carry a share without the rest, or an idle question's answer one it wasn't asked for.
         if isinstance(r.get("share_threshold"), int)
         and isinstance(r.get("window"), int)
+        and type(r.get("compact_bias")) in (int, float)
         and type(a.get("relevant_share")) in (int, float)
         and 0 <= a["relevant_share"] <= 100
         and isinstance(a.get("mistake_likely"), bool)
@@ -1140,11 +1141,11 @@ MEAN_SHARE = 0.2558
 FADE = 200_000
 
 
-def is_cheapest(p, c, x, share, lean=0, window=WINDOW):
+def is_cheapest(p, c, x, share, bias=0, window=WINDOW):
     """Whether compacting at a turn end with `x` tokens of context, where the work ahead needs `share`
     of it, costs no more per unit of work than the cheapest later compaction up to `window`, every
     100 tokens: `cycle` at β = BASE with K + r for K, which makes the cache write of r, what the
-    compaction reads back, and each compaction's g F(X) counted at `leaned(lean)`. The share
+    compaction reads back, and each compaction's g F(X) counted at `biased(bias)`. The share
     threshold `breakEven` in hooks/decision.ts restates this rule, which tests/test_decision.py
     checks."""
     X = np.arange(x + 100, window + 1, 100.0)
@@ -1153,7 +1154,7 @@ def is_cheapest(p, c, x, share, lean=0, window=WINDOW):
     def J(X, r):
         q = replace(p, K=p.K + r)
         cost, effectiveness = cycle(q, c, X, BASE)
-        cost = cost - (1 - leaned(lean)) * q.g * (X + terms(q, c)[2])
+        cost = cost - (1 - biased(bias)) * q.g * (X + terms(q, c)[2])
         with np.errstate(divide="ignore", invalid="ignore"):
             return np.where(X > q.K, cost / effectiveness, np.inf)
 
@@ -1161,19 +1162,19 @@ def is_cheapest(p, c, x, share, lean=0, window=WINDOW):
     return bool(X.size == 0 or J(x, share * (x - p.K)) <= J(X, later * (X - p.K)).min())
 
 
-def leaned(lean):
-    """The share of its cost a compaction counts at under a lean, as `leaned` in hooks/decision.ts
-    says: 2^(-lean/2)."""
-    return 2.0 ** (-lean / 2)
+def biased(bias):
+    """The share of its cost a compaction counts at under a bias, as `biased` in hooks/decision.ts
+    says: 2^(-bias/2)."""
+    return 2.0 ** (-bias / 2)
 
 
-def asks_from(p, c, lean=0, window=WINDOW):
+def asks_from(p, c, bias=0, window=WINDOW):
     """The least context at a turn end at which the share threshold sparkjoy's question states,
     rounded to a whole percent, is above 0: where compacting is cheapest when the work needs half a
     percent of the context (`is_cheapest`), found every 1,000 tokens and then by bisection within the step, as
     `firstAsked` in hooks/decision.ts finds it; inf where the threshold is 0 short of `window`.
     sparkjoy asks at a turn end from there."""
-    asks = lambda x: is_cheapest(p, c, x, 0.005, lean, window)
+    asks = lambda x: is_cheapest(p, c, x, 0.005, bias, window)
     for x in range(1_000, window, 1_000):
         if asks(x):
             lo, hi = x - 1_000, x

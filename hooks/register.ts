@@ -39,7 +39,7 @@
 // script's cost or changes its conversation.
 //
 // The user's settings (`userConfig` in .claude-plugin/plugin.json) set the
-// mod's mode, how far it leans toward compacting, and instructions of their own
+// mod's mode, its bias toward compacting, and instructions of their own
 // for the question. In the mode `classify` the mod asks as it does when on and
 // shows each verdict, but compacts nothing, so a user can watch what it would
 // do before letting it act. `/sparkjoy` shows the settings with the session's
@@ -549,7 +549,7 @@ async function afterTurn(
     const { threshold, skipped } = turnEnd(
       tokens,
       figures,
-      settings.lean,
+      settings.compact_bias,
       context.window,
     )
     if (skipped !== undefined) return skip(skipped)
@@ -559,7 +559,7 @@ async function afterTurn(
       tokens,
       compactsAt: facts.compacts_at ?? undefined,
       figures,
-      betaThreshold: betaThreshold(tokens, figures, settings.lean, context.window),
+      betaThreshold: betaThreshold(tokens, figures, settings.compact_bias, context.window),
       shareThreshold: threshold,
       window: context.window,
     }
@@ -568,7 +568,7 @@ async function afterTurn(
       undefined,
       figures,
       settings.instructions,
-      settings.lean,
+      settings.compact_bias,
       'Claude Code',
       context.window,
       ask.shareThreshold,
@@ -628,7 +628,7 @@ async function idle(
       minutes,
       figures,
       settings.instructions,
-      settings.lean,
+      settings.compact_bias,
     )
     await judge($, settings, say, stands, ask, prompt, 'idle')
   } catch (error) {
@@ -642,7 +642,7 @@ async function idle(
 // of the prompt cache.
 async function judge(
   $: EngineInterface,
-  { mode, lean }: Settings,
+  { mode, compact_bias: bias }: Settings,
   say: (text: string) => void,
   stands: () => Promise<boolean>,
   ask: Ask,
@@ -662,7 +662,7 @@ async function judge(
   // Says what came of the question in one line (`verdictLine`). When the line
   // reports a bug, or the question's miss is one, the line saying how to
   // report it follows. Each
-  // line is also recorded in the log (LOG), with the user's lean and what the
+  // line is also recorded in the log (LOG), with the user's bias and what the
   // question's fork answered and read.
   const line = (kind: string, reason: string, isBug = false) => {
     const text = verdictLine(kind, ask, missed, reason, outcome.verdict)
@@ -679,7 +679,7 @@ async function judge(
       beta_threshold: ask.betaThreshold,
       share_threshold: ask.shareThreshold,
       window: ask.window,
-      lean,
+      compact_bias: bias,
       usage,
       missed: missed !== '',
       // The whole answer: at a turn end its mistake_likely and relevant_share,
@@ -1006,7 +1006,11 @@ async function status($: EngineInterface, settings: Settings, watch: Watch) {
     pending !== undefined && pending.due > now && (await isUntouched($, watch, pending))
   return {
     settings,
-    asksFrom: firstAsked(() => figures, settings.lean, Math.max(window, WINDOW)),
+    asksFrom: firstAsked(
+      () => figures,
+      settings.compact_bias,
+      Math.max(window, WINDOW),
+    ),
     idleFrom: figures.IDLE_FLOOR,
     idleSource,
     figures,
