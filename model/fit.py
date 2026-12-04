@@ -699,11 +699,17 @@ def transcript(path, since=None, until=None):
             if not any(r.kind == v.kind and abs(r.t - v.t) <= 1 for r in recorded)
         ] + recorded
         verdicts.sort(key=lambda v: v.t)
-    # A sample whose fork made no request, which logs no usage, cost nothing.
+    # A sample whose fork made no request, or one the API refused, logs no input and cost nothing.
+    # The rest are priced as questions are (`check`).
     samples = [
         logged_verdict(r)
         for r in records
-        if r["event"] == "sample" and r.get("tokens") and r.get("usage")
+        if r["event"] == "sample"
+        and r.get("tokens")
+        and (u := r.get("usage"))
+        and u["input_tokens"]
+        + u["cache_read_input_tokens"]
+        + u["cache_creation_input_tokens"]
     ]
     comps = [
         (t, took, origin(t - took, t, trigger, marks, spans(records)), before)
