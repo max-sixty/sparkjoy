@@ -55,7 +55,8 @@ shows, each section only where it has something to show:
   request kept, counting a turn after Claude said keep as work that gains more
   from context than one after it said compact, work per dollar, compactions in
   the middle of a turn, and all compactions with how many requests each came
-  after. Below it, a chart of work done against cost, where the cost and work
+  after. Below it, a square chart of work done against cost, with the diagonal of
+  equal work per dollar and an arrow toward more efficient; where the cost and work
   done differ from the 400K default's by the turns the difference came in, with
   what each of the default's mid-turn compactions would have to cost in work for
   sparkjoy to match its work per dollar, and the cost per day.
@@ -77,8 +78,11 @@ shows, each section only where it has something to show:
   thresholds its questions state at a few sizes, and the measured figures, and
   whether they were saved. A window without compactions has nothing to fit them
   to, and the plugin keeps the ones it had.
-- **Compact bias**: at each bias from -2 to 2 and at the one last used, where sparkjoy
-  starts asking at a turn end and how many of the turn-end verdicts that
+- **Compact bias**: a chart of the β below which Claude compacts at a turn end
+  against the context, a line for biases -2, 0 and 2 and the one last used,
+  with a dot for each turn-end answer that gave β; then, at each bias from -2
+  to 2 and the one last used, where sparkjoy starts asking at a turn end and
+  how many of the turn-end verdicts that
   recorded Claude's share of the context would have compacted, recounted by
   the rule the question states.
 - **Mix of work**: where Claude's answers at turn ends gave β, how much more a

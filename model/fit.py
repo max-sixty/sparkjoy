@@ -1286,10 +1286,9 @@ def least(holds, start, stop):
 BETA_TOP = 3  # the most a question lets β be (BETA_TOP in hooks/decision.ts)
 
 
-def beta_threshold(p, c, x, bias=0, window=WINDOW):
-    """The β below which sparkjoy's question says to compact at a turn end with `x` tokens of
-    context: the largest β, up to BETA_TOP, for which compacting there is cheapest
-    (`beta_is_cheapest`), to two decimals, as `betaThreshold` in hooks/decision.ts works it out."""
+def beta_below(p, c, x, bias=0, window=WINDOW):
+    """The largest β, up to BETA_TOP, for which compacting at a turn end with `x` tokens of context
+    is cheapest (`beta_is_cheapest`), by bisection; 0 where it is cheapest at no β."""
     holds = lambda beta: beta_is_cheapest(p, c, x, beta, bias, window)
     if not holds(0):
         return 0.0
@@ -1297,7 +1296,13 @@ def beta_threshold(p, c, x, bias=0, window=WINDOW):
     for _ in range(30):
         mid = (lo + hi) / 2
         lo, hi = (mid, hi) if holds(mid) else (lo, mid)
-    return round(lo, 2)
+    return lo
+
+
+def beta_threshold(p, c, x, bias=0, window=WINDOW):
+    """The β below which sparkjoy's question says to compact at a turn end with `x` tokens of
+    context: `beta_below` to two decimals, as `betaThreshold` in hooks/decision.ts works it out."""
+    return round(beta_below(p, c, x, bias, window), 2)
 
 
 def asks_from(p, c, bias=0, window=WINDOW):

@@ -1045,6 +1045,16 @@ def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
     ]
     assert "<td><b>1 (last used)</b></td>" in section
     assert "this rule matches what Claude decided at 3 of the 3 turn ends" in section
+    # The chart draws the β threshold from where the table says each bias starts asking, at -2, 0
+    # and 2, and at the bias last used, which it draws heavier.
+    assert re.findall(
+        r'<polyline class="iso( mine)?" points="[^"]*"><title>([^<]*)</title>', section
+    ) == [
+        ("", "bias −2: asks from 309k"),
+        ("", "bias 0: asks from 259k"),
+        (" mine", "bias 1, last used: asks from 240k"),
+        ("", "bias 2: asks from 224k"),
+    ]
 
 
 def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):

@@ -475,6 +475,13 @@ def recount(verdicts):
         ],
         "verdicts": len(asked),
         "matched": sum(rule(e, e.threshold) == e.compact for _, e, _ in each),
+        "priced": (p, c, latest.window),
+        # The turn-end answers that gave β, which the β threshold, not the share, decides.
+        "answers": [
+            (v.t, v.tokens, v.beta, v.kind)
+            for _, v in verdicts
+            if v.beta is not None and v.tokens and not v.idle and v.kind != "dropped"
+        ],
     }
 
 
@@ -990,60 +997,95 @@ def lines(days):
 
 
 def work_against_cost(a, e):
-    """Each of ARMS' work done against its cost, both in percent of the full window's, as an SVG
-    scatter, with the diagonal through the full window along which work per dollar is the same, and
-    a hollow point at the 400K default's cost with the full window's work."""
+    """Each of ARMS' work done against its cost, both in percent of the full window's, as a square
+    SVG scatter, so that the two shares read alike, as the README's chart draws them: the diagonal
+    through the full window along which work per dollar is the same, an arrow toward more work for
+    less cost, and a hollow point at the 400K default's cost with the full window's work."""
     full = as_shown(a["full"].usd)
     point = {
         name: (100 * as_shown(x.usd) / full, e[name][0], e[name][1])
         for name, x in a.items()
     }
-    W, H, left, bottom, top, right = 900, 260, 56, 40, 14, 10
+    side, left, bottom, top, right = 400, 52, 40, 12, 12
+    W, H = left + side + right, top + side + bottom
     lo = 10 * np.floor(min(min(c, w) for c, w, _ in point.values()) / 10 - 0.5)
     hi = 105
-    x = lambda v: left + (v - lo) / (hi - lo) * (W - left - right)
-    y = lambda v: H - bottom - (v - lo) / (hi - lo) * (H - bottom - top)
-    parts = []
+    x = lambda v: left + (v - lo) / (hi - lo) * side
+    y = lambda v: top + (hi - v) / (hi - lo) * side
+    parts = [
+        '<defs><marker id="head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" '
+        'markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8" fill="none" '
+        'class="head"/></marker></defs>'
+    ]
     for v in np.arange(lo, hi, 10):
         parts.append(
-            f'<line class="grid" x1="{left}" x2="{W - right}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
+            f'<line class="grid" x1="{left}" x2="{left + side}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
+            f'<line class="grid" x1="{x(v):.1f}" x2="{x(v):.1f}" y1="{top}" y2="{top + side}"/>'
             f'<text class="tick" x="{left - 6}" y="{y(v) + 4:.1f}" text-anchor="end">{v:.0f}%</text>'
-            f'<text class="tick" x="{x(v):.1f}" y="{H - bottom + 16}" text-anchor="middle">{v:.0f}%</text>'
+            f'<text class="tick" x="{x(v):.1f}" y="{top + side + 16}" text-anchor="middle">'
+            f"{v:.0f}%</text>"
         )
-    # The diagonal's label sits along it, a little above, near its lower end, clear of the points.
-    at = lo + 0.08 * (hi - lo)
-    slope = np.degrees(np.arctan2(y(lo) - y(hi), x(hi) - x(lo)))
+    # The diagonal, labelled along it below its middle, clear of the points above it.
+    at = lo + 0.3 * (hi - lo)
     parts.append(
         f'<line class="ref" x1="{x(lo):.1f}" y1="{y(lo):.1f}" x2="{x(hi):.1f}" y2="{y(hi):.1f}" '
         'stroke-dasharray="4 4"/>'
-        f'<text class="tick" x="{x(at):.1f}" y="{y(at) - 6:.1f}" '
-        f'transform="rotate({-slope:.1f} {x(at):.1f} {y(at) - 6:.1f})">'
-        "the full window's work per dollar</text>"
-        f'<text class="axis" x="{(left + W - right) / 2:.0f}" y="{H - 4}" text-anchor="middle">'
+        f'<text class="tick" x="{x(at) + 5:.1f}" y="{y(at) + 5:.1f}" text-anchor="middle" '
+        f'dominant-baseline="hanging" transform="rotate(-45 {x(at) + 5:.1f} {y(at) + 5:.1f})">'
+        "equal work per dollar</text>"
+        f'<text class="axis" x="{left + side / 2:.0f}" y="{H - 4}" text-anchor="middle">'
         "cost, % of the full window's</text>"
-        f'<text class="axis" x="12" y="{(top + H - bottom) / 2:.0f}" text-anchor="middle" '
-        f'transform="rotate(-90 12 {(top + H - bottom) / 2:.0f})">work done, %</text>'
+        f'<text class="axis" x="12" y="{top + side / 2:.0f}" text-anchor="middle" '
+        f'transform="rotate(-90 12 {top + side / 2:.0f})">work done, % of the full window\'s</text>'
+    )
+
+    def label(cx, cy, anchor, first, second, cls="tick"):
+        """Two lines of text, their baselines from `cy` down, anchored at `cx`."""
+        return "".join(
+            f'<text class="{cls}" x="{cx:.1f}" y="{cy + 13 * i:.1f}" text-anchor="{anchor}">'
+            f"{line}</text>"
+            for i, line in enumerate((first, second))
+        )
+
+    # The direction cue in the open space at the upper left, between the hollow point and the
+    # arms, pointing up and left, toward more work for less cost.
+    tail = (x(lo + 0.15 * (hi - lo)), y(lo + 0.68 * (hi - lo)))
+    head = (tail[0] - 30, tail[1] - 30)
+    parts.append(
+        f'<line class="cue" x1="{tail[0]:.1f}" y1="{tail[1]:.1f}" x2="{head[0]:.1f}" '
+        f'y2="{head[1]:.1f}" marker-end="url(#head)"/>'
+        f'<text class="tick" x="{tail[0] + 6:.1f}" y="{tail[1] - 6:.1f}">more efficient</text>'
     )
     cost, _, _ = point["default"]
     parts.append(
-        f'<circle class="goal" cx="{x(cost):.1f}" cy="{y(100):.1f}" r="5"/>'
-        f'<text class="tick" x="{x(cost) + 10:.1f}" y="{y(100) + 4:.1f}">'
-        "the 400K default's cost with the full window's work, "
-        f"{100 * 100 / cost:.1f}% per dollar</text>"
+        f'<circle class="goal" cx="{x(cost):.1f}" cy="{y(100):.1f}" r="5">'
+        "<title>The 400K default's cost with the full window's work</title></circle>"
+        + label(
+            x(cost) + 10,
+            y(100) + 4,
+            "start",
+            "the 400K default's cost with the full",
+            f"window's work, {100 * 100 / cost:.1f}% per dollar",
+        )
     )
+    # Each arm's label left of its point, clear of the diagonal right of and below them: the
+    # default's below its point, sparkjoy's and the full window's above theirs.
     for name, (c, w, per) in point.items():
-        # Left of each point, clear of the diagonal below and right of them: sparkjoy's and the
-        # full window's above their points, the default's below its own.
-        side, dx, dy = "end", -10, (14 if name == "default" else -8)
         parts.append(
             f'<circle class="pt {name}" cx="{x(c):.1f}" cy="{y(w):.1f}" r="5">'
             f"<title>{ARMS[name]}: cost {c:.1f}%, work done {w:.1f}%, work per dollar "
             f"{per:.1f}%</title></circle>"
-            f'<text class="ref-label" x="{x(c) + dx:.1f}" y="{y(w) + dy:.1f}" text-anchor="{side}">'
-            f"{ARMS[name]}, {per:.1f}% per dollar</text>"
+            + label(
+                x(c) - (10 if name != "full" else -4),
+                y(w) + (16 if name == "default" else -22),
+                "end",
+                ARMS[name],
+                f"{per:.1f}% per dollar",
+                "ref-label",
+            )
         )
     return (
-        f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="Work done against '
+        f'<svg class="chart square" viewBox="0 0 {W} {H}" role="img" aria-label="Work done against '
         f'cost with sparkjoy, at the 400K default and at the full window">{"".join(parts)}</svg>'
     )
 
@@ -1493,6 +1535,9 @@ svg .d { stroke: var(--page); stroke-width: 1.5; } svg .d.c { fill: var(--ran); 
 svg .d.k { fill: var(--page); stroke: var(--ran); } svg .d.o, svg .d.x { fill: var(--other); } svg .d.f { fill: var(--bad); }
 .detail > .legend { margin: 6px 0 0; }
 svg .g { stroke: var(--rule); }
+.chart.square { max-width: 464px; }
+.chart .cue { stroke: var(--muted); stroke-width: 1.2; } .chart .head { stroke: var(--muted); stroke-width: 1.2; }
+.chart .iso { fill: none; stroke: var(--muted); stroke-width: 1.2; } .chart .iso.mine { stroke: var(--ink); stroke-width: 2; } .chart text.mine { fill: var(--ink); }
 .chart circle.goal { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 2; }
 .chart .l { stroke-width: 2; } .chart .pt { stroke: var(--page); stroke-width: 1.5; }
 .chart .pt.ran { fill: var(--ran); } .chart .pt.default { fill: var(--default); } .chart .pt.full { fill: var(--full); }
@@ -2530,6 +2575,87 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
     )
 
 
+# The biases the compact bias chart draws a line for, beside the one last used.
+DRAWN = (-2, 0, 2)
+
+
+def bias_chart(biases):
+    """The β below which sparkjoy's question tells Claude to compact at a turn end, against the
+    context the session holds there, as an SVG line for each bias in DRAWN and the one last used,
+    with the figures and window of the latest question; and a dot for each turn-end answer in the
+    window that gave β, filled where Claude compacted."""
+    p, c, window = biases["priced"]
+    mine = biases["bias"]
+    answers = biases["answers"]
+    W, H, left, right, top, bottom = 900, 250, 44, 96, 10, 36
+    x0, x1 = 100_000, window
+    top_beta = max([1.0, *(np.ceil(b * 10) / 10 for _, _, b, _ in answers)])
+    top_beta = min(top_beta, fit.BETA_TOP)
+    x = lambda v: left + (v - x0) / (x1 - x0) * (W - left - right)
+    y = lambda b: top + (1 - b / top_beta) * (H - top - bottom)
+    parts = []
+    for b in np.arange(0, top_beta + 1e-9, 0.25):
+        parts.append(
+            f'<line class="grid" x1="{left}" x2="{W - right}" y1="{y(b):.1f}" y2="{y(b):.1f}"/>'
+            f'<text class="tick" x="{left - 6}" y="{y(b) + 4:.1f}" text-anchor="end">{b:g}</text>'
+        )
+    for v in range(x0, x1 + 1, 100_000):
+        parts.append(
+            f'<text class="tick" x="{x(v):.1f}" y="{H - bottom + 16}" text-anchor="middle">'
+            f"{tokens(v) if v < 1_000_000 else '1M'}</text>"
+        )
+    parts.append(
+        f'<text class="axis" x="{(left + W - right) / 2:.0f}" y="{H - 4}" text-anchor="middle">'
+        "context at a turn end</text>"
+        f'<text class="axis" x="12" y="{(top + H - bottom) / 2:.0f}" text-anchor="middle" '
+        f'transform="rotate(-90 12 {(top + H - bottom) / 2:.0f})">β</text>'
+        # Which side of a line is which: work whose β lies below it compacts.
+        f'<text class="axis" x="{x(0.8 * x1):.0f}" y="{y(0.1):.0f}" text-anchor="middle">'
+        "β below the line: Claude compacts</text>"
+        f'<text class="axis" x="{x(0.6 * x1):.0f}" y="{y(0.92 * top_beta):.0f}" '
+        'text-anchor="middle">β above the line: Claude keeps the context</text>'
+    )
+    ends = []
+    # Each line from where sparkjoy starts asking at that bias, where its β threshold leaves 0, to
+    # the end of the context window, where the session compacts whatever the work.
+    for bias in sorted({*DRAWN, mine}):
+        start = fit.asks_from(p, c, bias, window)
+        if not np.isfinite(start):
+            continue
+        xs = [start, *range(int(start // 5_000 + 1) * 5_000, fit.AUTO, 5_000)]
+        bs = [fit.beta_below(p, c, v, bias, window) for v in xs]
+        points = " ".join(f"{x(v):.1f},{y(b):.1f}" for v, b in zip(xs, bs, strict=True))
+        cls = "iso mine" if bias == mine else "iso"
+        name = f"bias {bias:g}".replace("-", "−") + (
+            ", last used" if bias == mine else ""
+        )
+        parts.append(
+            f'<polyline class="{cls}" points="{x(start):.1f},{y(0):.1f} {points}">'
+            f"<title>{name}: asks from {tokens(start)}</title></polyline>"
+        )
+        ends.append((y(bs[-1]), name, bias == mine))
+    # The lines end close together, so their labels stack in the lines' order, 13px apart, around
+    # where the lines end.
+    ends.sort()
+    middle = np.mean([at for at, _, _ in ends])
+    for i, (_, name, is_mine) in enumerate(ends):
+        parts.append(
+            f'<text class="tick{" mine" if is_mine else ""}" x="{x(fit.AUTO) + 6:.1f}" '
+            f'y="{middle + 13 * (i - (len(ends) - 1) / 2) + 4:.1f}">{name}</text>'
+        )
+    for t, at, b, kind in answers:
+        code = "k" if kind == "kept" else "c"
+        parts.append(
+            f'<circle class="d {code}" cx="{x(min(at, x1)):.1f}" cy="{y(min(b, top_beta)):.1f}" '
+            f'r="4"><title>{when(t)} · {tokens(at)} · β {b:g} · {ANSWER[kind]}</title></circle>'
+        )
+    return (
+        f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="The β below which '
+        f'Claude compacts at a turn end, against the context, at each compact bias">'
+        f"{''.join(parts)}</svg>"
+    )
+
+
 def bias_section(biases):
     """At each compact bias in BIASES and the one last used, where sparkjoy starts asking at a turn
     end and how many of the window's turn-end verdicts would have compacted (`recount`)."""
@@ -2545,16 +2671,29 @@ def bias_section(biases):
         ]
         for bias, start, compacted in biases["rows"]
     ]
+    answers = biases["answers"]
     note = (
-        "The compact bias sets how readily Claude compacts at a turn end: a higher bias compacts at "
-        "more turn ends and starts asking at a smaller context, a lower one does the opposite, and "
-        "0 is the default. Set it under sparkjoy in <code>/config</code>."
+        "The compact bias sets how readily Claude compacts at a turn end. sparkjoy's question asks "
+        "Claude for β, how much the work ahead gains from context, and tells it to compact where "
+        "β is below the line for the context the session holds. A higher bias raises the line, so "
+        "Claude compacts at more turn ends and sparkjoy starts asking at a smaller context; a "
+        "lower one does the opposite, and 0 is the default. Set it under sparkjoy in "
+        "<code>/config</code>."
+    )
+    dots = (
+        f'<p class="small">Each dot is one of the {plural(len(answers), "turn-end answer")} in '
+        "this window that gave β, filled where Claude compacted. The lines take the figures of "
+        "the latest question.</p>"
+        if answers
+        else ""
     )
     return section(
         "compact-bias",
         "Compact bias",
         note,
-        table(
+        bias_chart(biases)
+        + dots
+        + table(
             ["Compact bias", "Starts asking at", "Would have compacted"],
             rows,
             numeric=(1, 2),
