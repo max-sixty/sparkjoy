@@ -33,10 +33,13 @@ export const AUTHOR = {
   // What a token costs, in cached reads: on Opus and Sonnet 5.5 a read is
   // 0.05x the input price (i), a one-hour cache write 2x (w) and an output
   // token 5x (o). The report prices the model most of the user's requests
-  // used, at the cache lifetime most of their sessions did.
+  // used, at the cache lifetime most of their sessions did. A cached read
+  // costs PRICE dollars, $0.20 per million tokens on Opus 5.5, which only
+  // `/sparkjoy` reads, to state costs in dollars.
   INPUT: 20,
   WRITE: 40,
   OUTPUT: 100,
+  PRICE: 0.2e-6,
   // The output tokens of the compaction request (N): an analysis, which
   // Claude Code drops, then the summary. Transcripts log the summary but not
   // the request that wrote it, which outputs about 0.54 tokens for each of
@@ -528,13 +531,20 @@ export function terms({
   }
 }
 
+// What compacting at `tokens` costs in dollars, F(X) of docs/cost-model.md
+// with the prompt cache warm: reading the context, writing the summary, and
+// the requests after it writing K but P to the cache.
+export function compactionCost(tokens: number, figures: Figures) {
+  return (tokens + terms(figures).F0) * figures.PRICE
+}
+
 // The share of its cost a compaction counts at under a lean: 2^-lean, so a
 // lean of 1 counts it at half its cost and -1 at twice it.
 export function leaned(lean: number) {
   return 2 ** -lean
 }
 
-// The floors and figures sparkjoy uses, and where each floor comes from. A
+// The floors and figures sparkjoy uses, and where each comes from. A
 // floor the user set wins over `defaults`, and so does each figure
 // `/sparkjoy report` last saved, the idle floor among them, which the user's
 // still wins over. The report saves no floor at a turn end, where the
@@ -544,8 +554,9 @@ export function leaned(lean: number) {
 // window, a cache write no dearer than a read, a context after a compaction no
 // larger than the cached system prompt and tools or at least the FLOOR the
 // question is asked from at a turn end, a token held for less than one read or
-// more than a cache write, a free uncached input token, a context that doesn't
-// grow, or a negative count of a request's output or uncached input tokens.
+// more than a cache write, a free uncached input token or cached read, a
+// context that doesn't grow, or a negative count of a request's output or
+// uncached input tokens.
 // The user's floor at a turn end must also lie above the context after a
 // compaction, since only above it does a compaction shrink the context.
 export function resolveFigures(
@@ -570,10 +581,9 @@ export function resolveFigures(
     return typeof v === 'number' && Number.isFinite(v) && isValid(v) ? v : undefined
   }
   const figures = { ...defaults }
-  const from: Record<'FLOOR' | 'IDLE_FLOOR', Source> = {
-    FLOOR: 'author',
-    IDLE_FLOOR: 'author',
-  }
+  const from = Object.fromEntries(
+    Object.keys(defaults).map(name => [name, 'author']),
+  ) as Record<keyof Figures, Source>
   const take = (
     name: keyof Figures,
     isValid: (value: number) => boolean,
@@ -582,7 +592,7 @@ export function resolveFigures(
     const v = value(name, isValid, source)
     if (v === undefined) return
     figures[name] = v
-    if (name === 'FLOOR' || name === 'IDLE_FLOOR') from[name] = source
+    from[name] = source
   }
   const inWindow = (v: number) => v > 0 && v < window
   const below = (floor: number) => (v: number) => v > 0 && v < floor
@@ -603,6 +613,7 @@ export function resolveFigures(
   take('G', v => v > 0)
   take('OUT', v => v >= 0)
   take('IN', v => v >= 0)
+  take('PRICE', v => v > 0)
   return { figures, from }
 }
 

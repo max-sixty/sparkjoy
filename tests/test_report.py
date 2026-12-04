@@ -644,7 +644,7 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     # the report saves no floor at turn ends.
     # G is the 150k the context grew from 300k to 450k, the one request the fit counts growth at.
     # Every request outputs 500 tokens and reads 2 uncached, and an uncached input token costs 20
-    # reads on Opus 5.5.
+    # reads on Opus 5.5, where a read costs $0.20 a million.
     assert json.loads(figures.read_text()) == {
         "IDLE_FLOOR": 125_000,
         "K": 225_002,
@@ -657,6 +657,7 @@ def test_saves_the_figures_the_question_uses(tmp_path):
         "INPUT": 20,
         "WRITE": 40,
         "OUTPUT": 100,
+        "PRICE": 0.2e-6,
     }
     assert (
         "Asking from 125k in idle sessions costs least in this session's replay, of the idle floors "

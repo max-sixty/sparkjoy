@@ -258,6 +258,7 @@ FIGURES = (
     ("INPUT", "cached reads an uncached input token costs", "{:g}".format),
     ("WRITE", "cached reads a cache write costs", "{:g}".format),
     ("OUTPUT", "cached reads an output token costs", "{:g}".format),
+    ("PRICE", "dollars a million cached reads cost", lambda v: f"${v * 1e6:.2f}"),
 )
 
 
@@ -279,6 +280,7 @@ def figures(p, c, idle_floor=None):
         "INPUT": c.input,
         "WRITE": c.write,
         "OUTPUT": c.output,
+        "PRICE": c.read,
     }
     return {k: v for k, v in fitted.items() if np.isfinite(v)}
 

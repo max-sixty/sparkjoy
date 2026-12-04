@@ -70,6 +70,7 @@ import {
   askedAt,
   AUTHOR,
   classifyVerdict,
+  compactionCost,
   firstAsked,
   IDLE_MS,
   LATE_MS,
@@ -900,15 +901,19 @@ async function ownCompaction($: EngineInterface, settings: Settings) {
 
 // Read for each question, so a report run mid-session counts from the next one;
 // a data folder (`dataDir`) or file that can't be made or read leaves every
-// figure but the user's floors at `AUTHOR`'s.
+// figure but the user's floors at `AUTHOR`'s. `savedAt` is when the report
+// saved the file, absent where there is none to read.
 async function fitted($: EngineInterface, settings: Settings) {
   let saved: Record<string, unknown> | undefined
+  let savedAt: number | undefined
   try {
-    saved = JSON.parse(await $.fs.read(`${await dataDir($)}/${FIGURES}`))
+    const path = `${await dataDir($)}/${FIGURES}`
+    saved = JSON.parse(await $.fs.read(path))
+    savedAt = (await $.fs.stat(path)).mtimeMs
   } catch {
-    saved = undefined
+    savedAt = undefined
   }
-  return resolveFigures(saved, settings, AUTHOR, WINDOW)
+  return { ...resolveFigures(saved, settings, AUTHOR, WINDOW), savedAt }
 }
 
 // Answers `/sparkjoy`. Bare, it says how the mod stands, in text the model
@@ -971,11 +976,13 @@ async function command(
 }
 
 // How the mod stands for `/sparkjoy` (`Status`): its settings, the floors it
-// asks from and where each comes from, where it first asks at a turn end on a
-// 1M window or this session's larger one, the session's context and where it
-// compacts on its own, the latest verdict, and when the idle question comes.
+// asks from and the figures its question takes, where each comes from and
+// when the report fitted them, where it first asks at a turn end on a 1M
+// window or this session's larger one, the session's context and where it
+// compacts on its own, the latest verdict and what its compaction cost, and
+// when the idle question comes.
 async function status($: EngineInterface, settings: Settings, watch: Watch) {
-  const { figures, from } = await fitted($, settings)
+  const { figures, from, savedAt } = await fitted($, settings)
   const { tokens, window, at, threshold, autoWindow, holdsBelow } = await ownCompaction(
     $,
     settings,
@@ -984,10 +991,14 @@ async function status($: EngineInterface, settings: Settings, watch: Watch) {
   const pending = watch.idle
   const isDue =
     pending !== undefined && pending.due > now && (await isUntouched($, watch, pending))
+  // A log that can't be read, as where the data folder can't be made, leaves
+  // the verdict out.
+  const last = await lastVerdict($, now).catch(() => undefined)
   return {
     settings,
-    floors: { FLOOR: figures.FLOOR, IDLE_FLOOR: figures.IDLE_FLOOR },
+    figures,
     from,
+    fitAgoMs: savedAt === undefined ? undefined : now - savedAt,
     asksFrom: firstAsked(() => figures, settings.lean, Math.max(window, WINDOW)),
     tokens,
     window,
@@ -995,9 +1006,10 @@ async function status($: EngineInterface, settings: Settings, watch: Watch) {
     threshold,
     autoWindow,
     holdsBelow,
-    // A log that can't be read, as where the data folder can't be made, leaves
-    // the verdict out.
-    last: await lastVerdict($, now).catch(() => undefined),
+    last:
+      last?.kind === 'Compacted' && last.tokens !== undefined
+        ? { ...last, cost: compactionCost(last.tokens, figures) }
+        : last,
     idleInMs: isDue ? pending.due - now : undefined,
   } satisfies Status
 }

@@ -1,8 +1,10 @@
-// What `/sparkjoy` reports: the settings and the floors sparkjoy asks from,
-// with where each floor comes from, and the session as the command found it.
-// The settings and sources are hooks/decision.ts's `Settings` and `Source`,
-// spelled out since a contract imports nothing; the command's `satisfies`
-// holds the two together.
+// What `/sparkjoy` reports: the settings, the floors sparkjoy asks from and
+// the figures its question takes, with where each comes from, and the session
+// as the command found it. The settings, figures and sources are
+// hooks/decision.ts's `Settings`, `Figures` and `Source`, spelled out since a
+// contract imports nothing; the command's `satisfies` holds them together.
+// `fitAgoMs` is how long before the command `/sparkjoy report` saved the
+// figures it fitted, absent where none are saved.
 //
 // `asksFrom` is where it first asks at a turn end (`firstAsked`), absent where
 // it asks at none. `tokens` is the session's context as Claude Code estimates
@@ -23,8 +25,9 @@ export type Status = {
     lean: number
     instructions: string
   }
-  floors: { FLOOR: number; IDLE_FLOOR: number }
-  from: Record<'FLOOR' | 'IDLE_FLOOR', 'setting' | 'report' | 'author'>
+  figures: Record<Figure, number>
+  from: Record<Figure, 'setting' | 'report' | 'author'>
+  fitAgoMs?: number
   asksFrom?: number
   tokens: number
   window: number
@@ -36,16 +39,33 @@ export type Status = {
   idleInMs?: number
 }
 
+export type Figure =
+  | 'FLOOR'
+  | 'IDLE_FLOOR'
+  | 'INPUT'
+  | 'WRITE'
+  | 'OUTPUT'
+  | 'PRICE'
+  | 'SUMMARY'
+  | 'K'
+  | 'P'
+  | 'READ'
+  | 'G'
+  | 'OUT'
+  | 'IN'
+
 // A verdict as `/sparkjoy` reports it: its kind, past tense once its
-// compaction has settled, the context it was asked at, and how long before
-// the command it came. A verdict reached with no question, such as `Failed`,
-// has no `tokens`.
+// compaction has settled, the context it was asked at, how long before the
+// command it came, and, once it has compacted, what the compaction cost in
+// dollars by the cost model (`compactionCost`). A verdict reached with no
+// question, such as `Failed`, has no `tokens`.
 export type Last = {
   kind: string
   reason: string
   tokens?: number
   idleMinutes?: number
   agoMs: number
+  cost?: number
 }
 
 declare module 'claude-code' {

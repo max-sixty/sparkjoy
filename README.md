@@ -437,7 +437,7 @@ about 20 output tokens per check.
 /sparkjoy on         let Claude decide when to compact (default)
 /sparkjoy classify   ask and show Claude's verdicts without compacting
 /sparkjoy off        disable sparkjoy checks
-/sparkjoy            show the settings, the session's context against them, and the latest verdict
+/sparkjoy            show the settings, the session's context against them, the latest verdict and what its compaction cost, and the figures fitted to your sessions
 ```
 
 | Setting        | Default                     | What it controls                                                                                                                                             |

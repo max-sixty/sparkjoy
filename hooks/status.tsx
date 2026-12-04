@@ -6,11 +6,12 @@
 // session's context, in the color of what sparkjoy does at that size, and a
 // tick marks each size from which it does more: a question in an idle session,
 // then one at each turn end, then Claude Code's own compaction. A legend under
-// the bar says when each comes. Then come the latest verdict, the settings,
-// and the commands that change them.
+// the bar says when each comes. Then come the latest verdict and what its
+// compaction cost, the figures the question takes, the settings, and the
+// commands that change them.
 
 import type { Color, EngineInterface, RenderChildren, RenderInput } from 'claude-code'
-import type { Last, Status } from '../types'
+import type { Figure, Last, Status } from '../types'
 import {
   askedAt,
   excerpt,
@@ -30,17 +31,13 @@ export const HOW =
   '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.'
 
 // The status's lines of text, quoting the user's instructions whole where
-// `isWhole`, as formatStatusLines says.
+// `isWhole`, as formatStatusLines says, then the figures the question takes.
 export function statusText(status: Status, isWhole = false) {
-  const { settings, floors, from, asksFrom } = status
-  return formatStatusLines(
-    settings,
-    floors,
-    from,
-    asksFrom,
-    sessionLines(status),
-    isWhole,
-  )
+  const { settings, figures, from, asksFrom } = status
+  return [
+    ...formatStatusLines(settings, figures, from, asksFrom, sessionLines(status), isWhole),
+    figuresLine(status),
+  ]
 }
 
 // What the text says of the session: its context and where Claude Code
@@ -72,11 +69,84 @@ function sessionLines(status: Status) {
     ...(note === undefined ? [] : [note]),
     last === undefined
       ? 'sparkjoy has asked nothing in this session yet.'
-      : `sparkjoy's latest verdict, ${ago(last.agoMs)}: "${last.kind}${at(last)}: ${last.reason}"`,
+      : `sparkjoy's latest verdict, ${ago(last.agoMs)}: "${last.kind}${at(last)}: ${last.reason}"${last.cost === undefined ? '' : ` The cost model puts that compaction at ${dollars(last.cost)}.`}`,
     ...(isLive && next.length > 0
       ? [`Next, sparkjoy asks ${(isTurnFirst ? next.reverse() : next).join(' and ')}.`]
       : []),
   ]
+}
+
+// The figures the question takes beside the floors, in the items the text and
+// the row state them in: the words around each value, and whether
+// `/sparkjoy report` fitted every figure the value shows (`isFitted`), or it
+// shows one of sparkjoy's defaults (`AUTHOR` in hooks/decision.ts).
+type Part = string | { value: string; isFitted: boolean }
+
+function figureItems({ figures: f, from }: Status): Part[][] {
+  const v = (value: string, ...names: Figure[]) => ({
+    value,
+    isFitted: names.every(name => from[name] === 'report'),
+  })
+  const usd = (cost: number, ...names: Figure[]) =>
+    v(dollars(cost * f.PRICE * 1e6), 'PRICE', ...names)
+  return [
+    [
+      'after a compaction ',
+      v(count(f.K), 'K'),
+      ', ',
+      v(count(f.P), 'P'),
+      ' of it system prompt and tools',
+    ],
+    ['summary ', v(count(f.SUMMARY), 'SUMMARY')],
+    [
+      'per request ',
+      v(`+${count(f.G)}`, 'G'),
+      ' context, ',
+      v(count(f.OUT), 'OUT'),
+      ' output, ',
+      v(count(f.IN), 'IN'),
+      ' uncached input',
+    ],
+    ['context reads ', v(`+${Math.round(100 * (f.READ - 1))}%`, 'READ'), ' for cache lapses'],
+    [
+      'per 1M ',
+      usd(f.INPUT, 'INPUT'),
+      ' input, ',
+      usd(f.OUTPUT, 'OUTPUT'),
+      ' output, ',
+      usd(f.WRITE, 'WRITE'),
+      ' cache write, ',
+      usd(1),
+      ' cache read',
+    ],
+  ]
+}
+
+// Whether the report fitted any of the figures the items show.
+function isAnyFitted(items: Part[][]) {
+  return items.flat().some(part => typeof part !== 'string' && part.isFitted)
+}
+
+// The text's line of the figures: those the report fitted and when, marking
+// sparkjoy's defaults among them, or that every one is a default.
+function figuresLine(status: Status) {
+  const items = figureItems(status)
+  const isMixed = isAnyFitted(items)
+  const said = items
+    .map(parts =>
+      parts
+        .map(part =>
+          typeof part === 'string'
+            ? part
+            : `${part.value}${isMixed && !part.isFitted ? ' (default)' : ''}`,
+        )
+        .join(''),
+    )
+    .join('; ')
+  if (!isMixed)
+    return `Its question takes sparkjoy's default figures, which /sparkjoy report fits to your sessions: ${said}.`
+  const when = status.fitAgoMs === undefined ? '' : ` ${ago(status.fitAgoMs)}`
+  return `Its question takes figures /sparkjoy report fitted to your sessions${when}: ${said}.`
 }
 
 // What the text and the row add where sparkjoy holds Claude Code's
@@ -106,7 +176,7 @@ function windowNote({ window, compactsAt, threshold, autoWindow, holdsBelow }: S
 // where the turn-end question comes first.
 function when({
   settings,
-  floors,
+  figures,
   asksFrom,
   tokens,
   window,
@@ -118,13 +188,13 @@ function when({
     x !== undefined && (compactsAt === undefined || x < compactsAt)
   const from = (x: number) =>
     `from ${thousands(x)}${isLive && tokens < x ? ` (${thousands(x - tokens)} away)` : ''}`
-  const idle = !comes(floors.IDLE_FLOOR)
+  const idle = !comes(figures.IDLE_FLOOR)
     ? undefined
     : isLive && idleInMs !== undefined
       ? `in ${minutes(idleInMs)}, if the session sits idle`
-      : isLive && tokens >= floors.IDLE_FLOOR
-        ? `${from(floors.IDLE_FLOOR)}, once the session sits idle after a turn`
-        : from(floors.IDLE_FLOOR)
+      : isLive && tokens >= figures.IDLE_FLOOR
+        ? `${from(figures.IDLE_FLOOR)}, once the session sits idle after a turn`
+        : from(figures.IDLE_FLOOR)
   const isTurnFirst = isLive && comes(asksFrom) && tokens >= asksFrom
   const turn = !comes(asksFrom)
     ? undefined
@@ -183,10 +253,12 @@ export function drawStatus(
   status: Status,
 ) {
   const { Box, Text } = $.ui.resolve(e)
-  const { settings, floors, from, asksFrom, tokens, window } = status
-  const { compactsAt, threshold, last } = status
+  const { settings, figures, from, asksFrom, tokens, window } = status
+  const { compactsAt, threshold, last, fitAgoMs } = status
   const note = windowNote(status)
   const { idle, turn } = when(status)
+  const figureRow = figureItems(status)
+  const isFitted = isAnyFitted(figureRow)
   const look = LOOKS[settings.mode]
   const isActing = window >= WINDOW
   // What sparkjoy does from a context of `x`, and its color: none where it
@@ -198,7 +270,7 @@ export function drawStatus(
         ? undefined
         : asksFrom !== undefined && x >= asksFrom
           ? 'turn'
-          : x >= floors.IDLE_FLOOR
+          : x >= figures.IDLE_FLOOR
             ? 'idle'
             : undefined
   const tint = (z: Zone | undefined) =>
@@ -209,7 +281,7 @@ export function drawStatus(
   const width = Math.max(10, Math.min(80, columns - INDENT - LABEL - scale.length - 2))
   const cellOf = (x: number) => Math.min(width - 1, Math.floor((x / window) * width))
   const ticks = new Map<number, Zone>()
-  if (isActing && idle !== undefined) ticks.set(cellOf(floors.IDLE_FLOOR), 'idle')
+  if (isActing && idle !== undefined) ticks.set(cellOf(figures.IDLE_FLOOR), 'idle')
   if (isActing && turn !== undefined) ticks.set(cellOf(asksFrom!), 'turn')
   if (compactsAt !== undefined) ticks.set(cellOf(compactsAt), 'own')
   const filled = (Math.min(tokens, window) / window) * width
@@ -292,12 +364,12 @@ export function drawStatus(
   // past its floor.
   const floor = (name: 'FLOOR' | 'IDLE_FLOOR', set: number | undefined) => {
     const starts =
-      name === 'FLOOR' && asksFrom !== undefined && asksFrom > floors.FLOOR
+      name === 'FLOOR' && asksFrom !== undefined && asksFrom > figures.FLOOR
         ? `; below ${thousands(asksFrom)} the cost model says to keep the context however little of it the work ahead needs, so sparkjoy asks from ${thousands(asksFrom)}`
         : ''
     return (
       <Text>
-        <Text bold>{thousands(floors[name])}</Text>
+        <Text bold>{thousands(figures[name])}</Text>
         <Text dimColor={from[name] === 'author'}>
           {' '}
           ({floorSource(from[name], set)}
@@ -341,6 +413,7 @@ export function drawStatus(
                 </Text>
                 {at(last)}
                 <Text dimColor>, {ago(last.agoMs)}</Text>
+                {last.cost !== undefined && <Text>, about {dollars(last.cost)}</Text>}
               </Text>,
               <Text italic>{last.reason}</Text>,
             ]
@@ -348,6 +421,29 @@ export function drawStatus(
         )}
       </Box>
       <Box marginTop={1} flexDirection="column">
+        {row(
+          isFitted ? 'fitted' : 'figures',
+          items(
+            ...figureRow.map(parts => (
+              <Text dimColor={!isFitted}>
+                {parts.map(part =>
+                  typeof part === 'string' ? (
+                    part
+                  ) : (
+                    <Text bold={part.isFitted} dimColor={!part.isFitted}>
+                      {part.value}
+                    </Text>
+                  ),
+                )}
+              </Text>
+            )),
+            <Text dimColor>
+              {isFitted
+                ? `by /sparkjoy report${fitAgoMs === undefined ? '' : `, ${ago(fitAgoMs)}`}`
+                : 'the defaults: /sparkjoy report fits them to your sessions'}
+            </Text>,
+          ),
+        )}
         {row(
           'settings',
           items(
@@ -405,6 +501,19 @@ function ago(ms: number) {
   if (m < 60) return `${m} min ago`
   const h = Math.round(m / 60)
   return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`
+}
+
+// A count of tokens: 142k, 6.9k, 741.
+function count(tokens: number) {
+  if (tokens >= 10_000) return thousands(tokens)
+  if (tokens >= 1_000) return `${Number((tokens / 1000).toFixed(1))}k`
+  return `${Math.round(tokens)}`
+}
+
+// Dollars, to the cent where they have any: $4, $0.20, $1.02.
+function dollars(usd: number) {
+  const cents = Math.round(usd * 100)
+  return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`
 }
 
 function minutes(ms: number) {
