@@ -194,6 +194,7 @@ def follows(S):
     out = {"turn end": Counter(), "idle": Counter()}
     for s in S:
         lapsed = fit.lapsed(s, s.ttl)
+        asked = asking(s)
         for t, by, _, _, idle in made_at(s):
             if by != "sparkjoy":
                 continue
@@ -205,7 +206,7 @@ def follows(S):
             elif idle:
                 # The idle question read the context, so without the compaction the cache would
                 # have lived `ttl` from it.
-                n["lapsed" if nxt - t > s.ttl else "warm"] += 1
+                n["lapsed" if nxt - asked[t].t > s.ttl else "warm"] += 1
             elif j < len(s.t):
                 n["lapsed" if lapsed[j] else "warm"] += 1
             else:
@@ -902,7 +903,7 @@ def ticks(top, n=4):
 def lines(days):
     """Each of ARMS' cost per day, as an SVG line chart."""
     W, H, left, bottom, top = 900, 210, 56, 26, 12
-    peak = max(1, *(max(v.values()) for _, v, _ in days))
+    peak = max(max(v.values()) for _, v, _ in days) or 1
     steps = ticks(peak)
     y = lambda v: H - bottom - v / steps[-1] * (H - bottom - top)
     x = lambda i: left + (i + 0.5) * (W - left - 8) / len(days)
@@ -1550,9 +1551,15 @@ def cost_section(S, rows, misses_, verdicts, saving, since, until):
     ]
     subs = [r.subagents for r in rows if r.subagents is not None]
     sub = sum(subs)
+    covers = (
+        ""
+        if len(subs) == len(rows)
+        else f" (in the {len(subs):,} sessions whose subagents all ran on a model with a price)"
+    )
     note = (
         f"The same {ran.requests:,} requests, as they ran with sparkjoy, and replayed without its "
-        "compactions: at Claude Code's 400K default, which compacts after any request from 367k, "
+        "compactions: at Claude Code's 400K default, which compacts after any request from "
+        f"{tokens(fit.DEFAULT)}, "
         f"and compacting at about {tokens(fit.AUTO)}, the end of the full 1M window."
     )
     days = daily(rows, since, until)
@@ -1569,7 +1576,7 @@ def cost_section(S, rows, misses_, verdicts, saving, since, until):
     if sub:
         saved = full.usd - ran.usd
         out += (
-            f'<p class="small">These sessions\' subagents cost {usd(sub)} more, the same in every '
+            f'<p class="small">These sessions\' subagents cost {usd(sub)} more{covers}, the same in every '
             "column, since sparkjoy leaves subagents to Claude Code. With them, these sessions "
             f"cost {usd(ran.usd + sub)} with sparkjoy, {abs(saved) / (full.usd + sub):.0%} "
             f"{'less' if saved >= 0 else 'more'} than {usd(full.usd + sub)} at the full window.</p>"
@@ -1727,7 +1734,7 @@ def compactions_section(S, verdicts, fitted):
             '<p class="small">Questions below where sparkjoy now starts asking came under the '
             "settings and figures it had then.</p>"
             if any(
-                x < starts[1] or (x < starts[0] and not v_idle)
+                x < (starts[1] if v_idle else starts[0])
                 for x, v_idle in ((v.tokens, v.idle) for _, v in verdicts if v.tokens)
             )
             else ""
@@ -2386,7 +2393,8 @@ def main():
             "Costs replay each session's logged requests at the list prices of its model: as they "
             "ran, with every compaction where it ran and sparkjoy's questions included "
             f"({usd(saving[3])} of the total); and without sparkjoy's compactions, with each "
-            "session compacting after any request from 367k, Claude Code's 400K default since "
+            f"session compacting after any request from {tokens(fit.DEFAULT)}, Claude Code's 400K "
+            "default since "
             f"2.1.334, or at about {tokens(fit.AUTO)}, the end of the full window. In both, Claude "
             f"Code also compacts an idle context from {tokens(fit.CC_IDLE)} in a session someone "
             "had open. On a subscription the same tokens count against usage limits "
