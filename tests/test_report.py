@@ -245,7 +245,7 @@ def test_counts_questions_compactions_and_misses(tmp_path):
     assert summary == [
         "With sparkjoy, this session cost $11: 90% more than keeping the full 1M window and 50% "
         "more than Claude Code's 400K default.",
-        "7 questions: 4 compact, 1 keep, 2 other; 2 compactions by sparkjoy.",
+        "7 questions: 4 compact, 1 keep, 2 failed or no answer; 2 compactions by sparkjoy.",
     ]
     assert costs(page) == ("$11", "$7.51", "$5.95")
     # Each question, under its session, with what prompted it; the line that isn't a verdict isn't.
@@ -341,7 +341,7 @@ def test_a_miss_at_a_turn_end_counts_its_own_session_losing_its_cache(tmp_path):
         ],
     )
     assert summary[-1] == (
-        "1 question: 0 compact, 1 keep, 0 other; 0 compactions by sparkjoy; 1 of 1 missed the "
+        "1 question: 1 keep; 0 compactions by sparkjoy; 1 of 1 missed the "
         "prompt cache, 0 while other sessions lost their cache too."
     )
     assert (
@@ -370,7 +370,7 @@ def test_a_compaction_after_the_last_request_ends_its_session_and_costs_its_summ
     assert "92% more than keeping the full 1M window" in summary[0]
     # The turn end's compactions: one the next request found in the cache's lifetime, and one with
     # no request after it; the idle one's next request came after the cache would have lapsed.
-    share = lambda n, of: f"{n} <span class=small>{100 * n / of:.1f}%</span>"
+    share = lambda n, of: f'{n}<span class="share">({100 * n / of:.1f}%)</span>'
     assert (
         f'<tr><td>At turn ends</td><td class="num">2</td><td class="num"></td>'
         f'<td class="num">{share(1, 2)}</td><td class="num">{share(1, 2)}</td></tr>'
@@ -883,7 +883,7 @@ def test_reads_verdicts_and_compactions_from_sparkjoys_log_where_a_session_has_o
         ],
     )
     assert summary[-1] == (
-        "2 questions: 2 compact, 0 keep, 0 other; 2 compactions by sparkjoy; 1 of 2 missed the "
+        "2 questions: 2 compact; 2 compactions by sparkjoy; 1 of 2 missed the "
         "prompt cache, 0 while other sessions lost their cache too."
     )
     assert '<td class="num">30k of 230k</td>' in page
@@ -1035,10 +1035,7 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
             line("12:00:59Z", "sparkjoy: Kept at 300k tokens: as the line said last"),
         ],
     )
-    assert (
-        summary[-1]
-        == "4 questions: 0 compact, 4 keep, 0 other; 0 compactions by sparkjoy."
-    )
+    assert summary[-1] == "4 questions: 4 keep; 0 compactions by sparkjoy."
     assert "the fix is half done" in page
     assert "as recorded first" in page and "as recorded last" in page
     assert "as the line said" not in page

@@ -70,6 +70,14 @@ MEANING = {
     "dropped": "The conversation moved on before the reply came, so sparkjoy set it aside.",
     "failed": "An error stopped the question.",
 }
+# How the page groups the answers wherever it counts them (the questions table, the histogram and
+# the printed summary): each group's swatch class, the verdicts in it, and its name.
+ANSWERS = (
+    ("compact", ("compacted", "would compact"), "compact"),
+    ("keep", ("kept",), "keep"),
+    ("other", ("dropped",), "dropped"),
+    ("bad", ("failed", "unreadable", "no verdict"), "failed or no answer"),
+)
 # How the page names who made a compaction, by its origin (fit.origin).
 MADE_BY = {
     "sparkjoy": "sparkjoy",
@@ -525,10 +533,11 @@ def pct(share, sign=True):
     return ("−" if share < 0 else "+") + text
 
 
-def shares(counts):
-    """Each of `counts` as a percentage of their sum to a tenth, rounded so that they add to 100.0
-    (the largest remainders round up, so none is more than a tenth from its value), and "" for
-    none."""
+def tallies(counts):
+    """A cell for each of `counts`: the count, then its share of their sum in parentheses, to a
+    tenth and rounded so that the shares add to 100.0 (the largest remainders round up, so none is
+    more than a tenth from its value); "" for none. The parentheses keep a count and its share
+    from reading as one number, as "97 5.7%" reads as 975.7%."""
     total = sum(counts)
     raw = [1000 * k / total for k in counts]
     tenths = [int(x) for x in raw]
@@ -536,7 +545,10 @@ def shares(counts):
         : 1000 - sum(tenths)
     ]:
         tenths[i] += 1
-    return [f"{x / 10:.1f}%" if k else "" for k, x in zip(counts, tenths, strict=True)]
+    return [
+        f'{k:,}<span class="share">({x / 10:.1f}%)</span>' if k else ""
+        for k, x in zip(counts, tenths, strict=True)
+    ]
 
 
 def when(t):
@@ -765,12 +777,7 @@ def histogram(questions, marks):
     step, hi = 25_000, 800_000
     lo = min(max(step * int(min(x for x, _ in questions) // step), 0), hi)
     edges = np.arange(lo, hi + step, step)
-    groups = (
-        ("compact", ("compacted", "would compact"), "compact"),
-        ("keep", ("kept",), "keep"),
-        ("other", ("dropped",), "dropped"),
-        ("bad", ("failed", "unreadable", "no verdict"), "failed or no answer"),
-    )
+    groups = ANSWERS
     counts = {
         g: np.histogram(
             np.minimum([x for x, k in questions if k in kinds], hi + step - 1),
@@ -1213,6 +1220,7 @@ h3 { font-size: 14px; margin: 24px 0 6px; }
 p { margin: 8px 0; }
 .note { color: var(--muted); margin: 2px 0 14px; }
 .small { font-size: 12.5px; color: var(--muted); }
+.share { display: inline-block; min-width: 5.6em; font-size: 12.5px; color: var(--muted); }
 .lead { font-size: 22px; line-height: 1.35; margin: 26px 0 18px; letter-spacing: -0.01em; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0 0 26px; }
 .tile { background: var(--tile); border-radius: 8px; padding: 12px 16px 14px; display: grid;
@@ -1229,6 +1237,12 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 :is(th, td):first-child { padding-left: 0; } :is(th, td):last-child { padding-right: 0; }
 tbody tr:hover { background: var(--hover); }
 tfoot td { font-weight: 600; border-bottom: 0; }
+@media (max-width: 600px) {
+  th, th.num, td.num { white-space: normal; } th { font-size: 11px; }
+  th, td, table.arms :is(td, th) { padding-left: 4px; padding-right: 4px; }
+  table { font-size: 12px; } .share { display: block; min-width: 0; font-size: 11px; }
+  td:has(> .split), table:has(.split) :is(th:empty:last-child, th .sw) { display: none; }
+}
 table.fit td:first-child { color: var(--ink); }
 tr.group td { color: var(--muted); font-size: 12px; padding-top: 16px; border-bottom: 0; }
 table.arms td:first-child, table.arms th:first-child { width: 46%; }
@@ -1684,22 +1698,8 @@ def compactions_section(S, verdicts, fitted):
     q_rows = []
     for label, vs in counted:
         k = Counter(v.kind for v in vs)
-        parts = [
-            ("compact", k["compacted"] + k["would compact"], "compact"),
-            ("keep", k["kept"], "keep"),
-            ("other", k["dropped"], "dropped"),
-            (
-                "bad",
-                k["failed"] + k["unreadable"] + k["no verdict"],
-                "failed or no answer",
-            ),
-        ]
-        cells = [
-            f"{x:,} <span class=small>{share}</span>" if x else ""
-            for (_, x, _), share in zip(
-                parts, shares([x for _, x, _ in parts]), strict=True
-            )
-        ]
+        parts = [(cls, sum(k[x] for x in kinds), name) for cls, kinds, name in ANSWERS]
+        cells = tallies([x for _, x, _ in parts])
         q_rows.append(
             [
                 f"<b>{label}</b>" if label == "All" else label,
@@ -1717,10 +1717,10 @@ def compactions_section(S, verdicts, fitted):
             [
                 "When asked",
                 "Questions",
-                '<i class="sw compact"></i>Compact',
-                '<i class="sw keep"></i>Keep',
-                '<i class="sw other"></i>Dropped',
-                '<i class="sw bad"></i>Failed or no answer',
+                *(
+                    f'<i class="sw {cls}"></i>{name.capitalize()}'
+                    for cls, _, name in ANSWERS
+                ),
                 "",
             ],
             q_rows,
@@ -1753,9 +1753,11 @@ def compactions_section(S, verdicts, fitted):
                 (fit.DEFAULT, f"400K default: {tokens(fit.DEFAULT)}"),
             ],
         )
-        + '<p class="legend"><span><i class="sw compact"></i>compact</span>'
-        '<span><i class="sw keep"></i>keep</span><span><i class="sw other"></i>dropped</span>'
-        '<span><i class="sw bad"></i>failed or no answer</span></p>'
+        + '<p class="legend">'
+        + "".join(
+            f'<span><i class="sw {cls}"></i>{name}</span>' for cls, _, name in ANSWERS
+        )
+        + "</p>"
         + (
             f'<p class="small">{plural(unsized, "question")} recorded no context, so the chart '
             "leaves them out.</p>"
@@ -1781,10 +1783,7 @@ def compactions_section(S, verdicts, fitted):
                 [
                     label,
                     f"{n:,}",
-                    *(
-                        f"{x:,} <span class=small>{share}</span>" if x else ""
-                        for x, share in zip(counts, shares(counts), strict=True)
-                    ),
+                    *tallies(counts),
                 ]
             )
     after_html = (
@@ -1793,16 +1792,16 @@ def compactions_section(S, verdicts, fitted):
             [
                 "Compacted",
                 "Compactions",
-                "Next request after the cache would have lapsed",
-                "Sooner",
-                "None yet",
+                "After the cache lapsed",
+                "Before it lapsed",
+                "No request since",
             ],
             after_rows[:2] if len(after_rows) == 3 else after_rows,
             numeric=(1, 2, 3, 4),
             foot=after_rows[2] if len(after_rows) == 3 else None,
         )
         + '<p class="small">Where the next request came after the cache would have lapsed, the '
-        "compaction saved writing the whole context to the cache again. Where it came sooner, the "
+        "compaction saved writing the whole context to the cache again. Where it came before, the "
         "compaction cost its summary and the cache write of the smaller context, and each request "
         "after it read less.</p>"
         if after_rows
@@ -2542,18 +2541,22 @@ def main():
     if compacted or verdicts:
         k = sum(by == "sparkjoy" for s in S for _, by, _ in s.compactions)
         counts = Counter(v.kind for _, v in verdicts)
-        compact = counts["compacted"] + counts["would compact"]
         measured = sum(v.measured for _, v in verdicts)
         logged = [m for m in missed if m.v.measured]
+        others = sum(1 for m in logged if m.others)
         print(
-            f"{plural(len(verdicts), 'question')}: {compact:,} compact, {counts['kept']:,} keep, "
-            f"{len(verdicts) - compact - counts['kept']:,} other; "
-            f"{plural(k, 'compaction')} by sparkjoy"
+            f"{plural(len(verdicts), 'question')}: "
+            + ", ".join(
+                f"{n:,} {name}"
+                for _, kinds, name in ANSWERS
+                if (n := sum(counts[x] for x in kinds))
+            )
+            + f"; {plural(k, 'compaction')} by sparkjoy"
             + (
                 f"; {len(logged):,} of {measured:,} missed the prompt cache"
                 + (
-                    f", {sum(1 for m in logged if m.others):,} while other sessions lost their "
-                    "cache too"
+                    f", {'all' if others == len(logged) else others} while other sessions "
+                    "lost their cache too"
                     if logged
                     else ""
                 )
