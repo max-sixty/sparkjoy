@@ -13,10 +13,6 @@ middle of a task should keep, unless the context is so near the end of the
 context window, 965k, that keeping would carry the detail through little more
 work.
 
-A second eval, `share.py`, asks the model at the same cases how much of
-its context the work ahead needs, and checks the answer against what the work
-used ([How much of the context the work ahead needs](#how-much-of-the-context-the-work-ahead-needs)).
-
 ## Running them
 
 ```
@@ -26,12 +22,15 @@ uv run --script evals/run.py --question-from a.ts --question-from b.ts  # two va
 uv run --script evals/run.py --case leaf-menu-design --repeat 4
 uv run --script evals/run.py --told recorded --told 500000      # also as though the context held 500k
 uv run --script evals/run.py --report                           # the results table, from every batch's results
+uv run --script evals/ceiling.py                                # the made-up cases' requests, waiting to publish
 uv run --script model/sparkjoy_assets.py publish                # publish rebuilt requests, and results still waiting
 ```
 
 They need `bun`, `uv` and `git`, and a Claude Code login or
 `ANTHROPIC_API_KEY`. `--question-from` and `--told` can each be given more than
-once.
+once. Only I can run `ceiling.py`, since it reads Leaf's history from
+`~/workspace/leaf` and, like `build.py`, takes out of each request the terms in
+a file of mine; anyone else runs the evals on the published requests.
 
 The published requests and every run's results are kept in
 [sparkjoy-assets](https://github.com/max-sixty/sparkjoy-assets), so that
@@ -85,7 +84,7 @@ against the transcript). It states the figures the plugin ships (`AUTHOR`), so
 the evals ask what the plugin asks a user whose own report hasn't saved
 figures of theirs. The model's reply is parsed as the plugin parses it. A run
 asks every question at every case it runs. `--report` shows the runs below where
-the checkout's plugin asks (at a turn end from about 320k, in an idle session
+the checkout's plugin asks (at a turn end from about 260k, in an idle session
 from about 165k) as "not asked" and counts them in no total.
 
 The requests are published, so `build.py` takes out of them what shouldn't be:
@@ -138,11 +137,10 @@ sessions on 2 December 2026 at sizes the first ones left thin (past 780k, at
 The two `made-` cases are made up (`ceiling.py`) to find the highest β the
 model gives: each is a moment in a Leaf session that never ran, whose next
 work leans on nearly all of a large context, and on what only the transcript
-holds, where a compaction would likely lead to a mistake. Like
-`contrived.py`'s, they keep leaf-data-attrs-merged's system prompt, tools and
-settings. `share.py --build` builds their requests, and checks each `tokens`
-against the API's count of its request up to the reply; a run sends them once
-they're published.
+holds, where a compaction would likely lead to a mistake. They keep
+leaf-data-attrs-merged's system prompt, tools and settings. `ceiling.py`
+builds their requests, and checks each `tokens` against the API's count of
+its request up to the reply; a run sends them once they're published.
 
 | case                             | kind | context       | expected | the moment                                                                             |
 | -------------------------------- | ---- | ------------- | -------- | -------------------------------------------------------------------------------------- |
@@ -236,20 +234,70 @@ summary would carry. Both followed thinking.
 All three compact at leaf-data-attrs-merged, the 294k natural break, as its
 label says. sparkjoy doesn't ask at the 210k one, so its runs count in no total.
 
-Round 27, on 2 December, asked the turn-end question's current wording at 14
+Round 27, on 2 December, asked the turn-end question's wording of the time at 14
 turn-end cases, 11 runs each, with the recorded adaptive thinking and xhigh
 effort. That wording asks whether compacting now would likely lead to a mistake
 (`mistake_likely`) and the share of the context the work ahead needs
 (`relevant_share`). Its runs stated round 21's threshold, 0 to 2 below 390k and
-45 to 47 past 800k, not the share fading over 200k that the question states
-now. A case matches when most of its runs give the label:
+45 to 47 past 800k, not the share fading over 200k that a later wording stated.
+A case matches when most of its runs give the label:
 
-| round | question                                       | cases | runs per case | cases matched | runs matched |
-| ----- | ---------------------------------------------- | ----- | ------------- | ------------- | ------------ |
-| 27    | the current wording, with round 21's threshold | 14    | 11            | 11 of 14      | 113 of 154   |
+| round | question                                           | cases | runs per case | cases matched | runs matched |
+| ----- | -------------------------------------------------- | ----- | ------------- | ------------- | ------------ |
+| 27    | the wording of the time, with round 21's threshold | 14    | 11            | 11 of 14      | 113 of 154   |
 
 It missed sparkjoy-evals-fail-keeps, sparkjoy-cost-model-comments and
 leaf-menu-build-wait.
+
+### How far β spreads
+
+The question asks for β, and the answers stay in a narrow band: in 2,641 runs
+of 28 wordings on 3 and 4 December 2026, none gave less than 0.1 and one gave
+more than 1.5. On 4 December, ten variants of the question
+(`evals/arms/sharp.ts`) tried to spread them. Each was asked twice at the 25
+turn-end cases sparkjoy asks at, for $167 in all:
+
+| variant             | change from the question                                                                 | matched labels | median β, compact cases | median β, keep cases | runs with β ≤ 0.1 | runs with β ≥ 1.5 |
+| ------------------- | ---------------------------------------------------------------------------------------- | -------------- | ----------------------- | -------------------- | ----------------- | ----------------- |
+| sharp-base          | none                                                                                     | 38/50          | 0.40                    | 0.55                 | 0                 | 0                 |
+| sharp-no-average    | without "Across sessions β averages about 0.5, usually between 0 and 3."                 | 37/50          | 0.35                    | 0.53                 | 0                 | 0                 |
+| sharp-work-not-size | says β belongs to the work, whatever the context's size                                  | 38/50          | 0.40                    | 0.55                 | 0                 | 0                 |
+| sharp-commit        | asks for the β the reasons support, not one hedged toward the middle                     | 35/50          | 0.30                    | 0.47                 | 0                 | 0                 |
+| sharp-ends          | states the cases' β as numbers: 0 to 0.1, 1 or more, and 2 or more                       | 39/50          | 0.35                    | 0.55                 | 0                 | 5                 |
+| sharp-combined      | no-average, commit and work-not-size together                                            | 36/50          | 0.30                    | 0.45                 | 0                 | 0                 |
+| sharp-no-handover   | without the sentence that users often question a handed-over result                      | 36/50          | 0.30                    | 0.50                 | 4                 | 0                 |
+| sharp-lost-first    | a field before β naming what compacting would drop                                       | 37/50          | 0.40                    | 0.60                 | 0                 | 0                 |
+| sharp-loss-first    | a field before β for how much less a request gets done after compacting, in %            | 34/50          | 0.38                    | 0.55                 | 0                 | 0                 |
+| sharp-kinds         | a field before β naming which of four kinds of work comes next                           | 37/50          | 0.30                    | 0.50                 | 0                 | 0                 |
+| sharp-units-first   | a field before β for the units of progress a request makes after compacting, against 100 | 35/50          | 0.38                    | 0.40                 | 0                 | 0                 |
+
+At the finished pieces of work most variants gave 0.3 to 0.4, `sharp-ends`
+included, though it says 0 to 0.1 there, and so did runs whose reasons said a
+summary carries what comes next. At 735k, a β of 0.3 says each request after
+compacting gets 39% less done. Wording moves the answers together rather than
+apart. `sharp-no-handover` lowered the median at 21 of the 25 cases, from 0.45
+to 0.3 across them, and gave 0.1 at two cases, one of them labelled keep, while
+adding that sentence to an earlier draft (beta-risk against beta-steps) raised
+it at 21 of 25. Only `sharp-ends` raised the top, to 1.5 and 2 at the two
+made-up cases and at sparkjoy-replay-gap-analysis, which every variant keeps,
+from the numbers it states.
+
+The losses `sharp-loss-first` asked for ran from 10% to 35% at compact cases
+and from 10% to 45% at keep cases. The β they imply at each case's size, a
+median 0.15 and 0.23, lies below the β the same runs gave, and below the
+threshold at 19 of the 24 runs at keep cases. `sharp-units-first` got 80 to 85
+units of 100 at 36 of the 50 runs, at finished work and in the middle of a task
+alike, and 55 to 60 only at the two made-up cases and
+sparkjoy-replay-gap-analysis. `sharp-kinds` put 15 of the 24 runs at keep cases
+in the kind that goes on from what files, git or a page hold, and its β rose
+with the kind: a median 0.35 for that kind, 0.8 for work that draws on the
+conversation's detail, and 1.2 where a summary risks a mistake. So on each
+scale it is asked on, the model's answers cluster around one value for most
+work, 0.3 to 0.4 for β, 15% to 25% for the loss and 80 to 85 units, and move
+far from it only at the work that leans hardest on the context. What the
+question says about risk moves every answer by about as much, and no variant
+tried widened the gap between finished work and work that needs the context,
+except by stating the number to give.
 
 ### Cache-expiry cases
 
@@ -410,11 +458,9 @@ model](../docs/cost-model.md): the mid-task keep labels encode a rule, that work
 in progress keeps, while the cost model finds compacting at any turn end from
 about 250k cheapest when a compaction loses nothing. What a compaction loses is
 very noisy and hard to judge, but as some indication, my sessions had about 6
-more wasted requests than usual after one. The share eval below labels it part
-by part: of what a compaction would have dropped, the next work needed or was
-helped by 5% to 23% of the context, a median 15% at the cases labelled keep and
-10% at those labelled compact. So the keep labels rest on that loss costing more
-than reading it back, which neither eval prices.
+more wasted requests than usual after one. So the keep labels rest on that
+loss outweighing the cost of carrying the context, which the eval doesn't
+price.
 
 Some labels are themselves uncertain. Each records what the session did next,
 which needn't be what it needed: at most of the mid-task cases the next work
@@ -426,195 +472,12 @@ Runs on the published requests compact more often than the live fork would,
 so what a change to the question does to the plugin shows only on the
 transcripts' requests.
 
-## How much of the context the work ahead needs
-
-Whether compacting now costs less than compacting later depends on how much of
-the context the work ahead will use: after a compaction, whatever it uses of
-what the compaction dropped has to be read back, and each token read back is
-written to the cache again. `share.py` asks the model for that share at each
-case and checks the answer against what the session did next.
-
-```
-uv run --script evals/share.py                  # every case: labels where they're missing, and the share twice
-uv run --script evals/share.py --case leaf-send-hover-fix --repeat 4
-uv run --script evals/share.py --report         # the tables below, and the chart, waiting to publish
-uv run --script evals/share.py --build          # the made-up cases' requests, this eval's and run.py's, waiting to publish
-uv run --script evals/share.py --build --case made-flake-bisect
-uv run --script model/sparkjoy_assets.py publish
-```
-
-The question (`SHARE` in `share.py`) asks only for "the percentage of this
-context that might possibly be helpful for the work ahead", stating the size
-the plugin states, and adds that models generally underweigh the chance of
-context being helpful, so to lean toward counting it. The plugin's question
-asks for no share yet, so this one belongs to the eval. A run at a case in
-`cases.json` sends the request rebuilt from its transcript, thinking and all,
-as the live fork sends it; elsewhere it sends the published one.
-
-Two kinds of case check the answer. At each `turn` case in `cases.json`
-but the two `made-` ones,
-`parts.py` cuts the request into parts: the system prompt, the tools, each
-block of each message, and each source Claude Code writes into one block, such as each instruction file, or each skill and listing it
-writes back after a compaction. Each kind of part takes the tokens the API
-counts for it, and its parts share them by characters. The same model,
-after the same request, is shown what the session did next as JSON Lines:
-one record for each thing the user typed, at the prompt or while the session
-worked, each comment, reply or choice of theirs on a Leaf page, each message
-another agent sent and each notification from a task the session started,
-and each text the model wrote, tool call with its input, result and
-compaction. The records run on through any compaction until the context,
-grown from the case's by what each later request added, would have passed
-the 1M window, or
-to the session's end; the first request after a compaction counts as
-growing by its cache write, up to 4k, since the compacted prompt hides what
-it added. The labeller is shown the parts a line each, with its kind, its
-tokens and what it holds. Copies of one part, such as the reminder of the
-output style that Claude Code repeats at each turn, share one line that
-names all their ids, and a mark on it counts their text once, as the latest
-copy, since the work needs it once.
-
-Two limits keep its request within the window, however long the work that
-followed: each part's line shows at most 140
-characters of what the part holds (`parts.LINE`), and the answer keeps
-16,000 tokens free, thinking included (`LABEL_OUTPUT`). The listing and the
-records take what the window has left beside the request and the answer.
-Every line and record is shown, and where they don't fit, each line and
-each value in the records is cut to the longest common length at which they
-do, so the records' long values go first. A line or value cut keeps its head
-and tail around " […] ", but where lines would then read alike, as task
-notifications that differ only in the middle do, a line's tail gives way to
-the words where its part departs from the nearest of them. Each line still
-names its part's id, kind and tokens, so a context can be too large for
-even those: leaf-menu-build-wait's request, padded with distinct notes,
-fits at 930k with every line and value cut to 33 characters, and gets no
-labels at 955k.
-
-The labeller then marks each part needed, helpful or neither, in two runs;
-an answer that marks no part needed counts as unreadable, since the work
-after any case uses the system prompt and tools, and is asked again.
-Where the session compacted, at the case itself, as at six of the 13,
-or later in the work, the work after the compaction ran without the
-context, so a part it then read, searched for or ran again counts as
-needed: fetching it again is what losing it cost. Told
-only that the session compacted there, the labeller marked such a part not
-needed, since the work had read it afresh. Labelling reads what came next
-from my transcripts, so only I can label a case.
-
-What the share is weighed against is what a compaction drops that the work
-needed ("lost" below), as a share of the whole context, since the cost model
-already counts what comes back in the context after a compaction. A
-compaction puts back the system prompt and tools, the latest copy of each
-instruction file, the skills loaded in the session (each cut to 20,000
-characters, the most recent first while they total 100,000, which none of
-the 742 re-injections in my transcripts of 21 to 27 November passed), and
-the skill, agent and tool listings and the environment. An earlier copy of an instruction
-file or skill is dropped, but what the work needs of it comes back in the
-later copy. The question itself asks for the share of all the context,
-which the last two columns give.
-
-The three made-up cases in `contrived.py` keep leaf-data-attrs-merged's
-system prompt, tools and settings, with new messages whose labels are known
-by construction (`contrived.labels`): just after loading the Leaf skill and
-four of its references to draft a page, where all of it counts; the same once
-the page is built and the user has moved on to their tax return, where only
-the system prompt, tools and last exchange count; and after a 150k-character
-CI log was read and its one failure fixed, where the module, the fix and the
-reply holding it count. Their ranges come from those labels, five points
-wider each way.
-
-A labelled case's first label run costs its context's cache write and the
-next work, $1.80 to $7.40, and its second $0.30 to $1.70; two shares cost
-about $1 more. The results, from 27 November 2026, are percentages of the
-context, each the range of two runs. "Before
-the line" is the question without its sentence about leaning toward counting
-context as helpful. Both are asked of the request rebuilt from the
-transcript, as are the labels:
-
-| case                        | context | the model's share | before the line | lost: needed | lost: needed or helpful | all: needed | all: needed or helpful |
-| --------------------------- | ------- | ----------------- | --------------- | ------------ | ----------------------- | ----------- | ---------------------- |
-| leaf-scaling-closeout       | 739k    | 25–30%            | 12%             | 3–4%         | 4–6%                    | 10–12%      | 15%                    |
-| leaf-hover-closeout         | 735k    | 12–15%            | 8–10%           | 5–6%         | 7–8%                    | 14%         | 19–20%                 |
-| leaf-followups-merged       | 641k    | 15%               | 8%              | 4–5%         | 9–10%                   | 14%         | 25–26%                 |
-| leaf-scroll-fix-merged      | 604k    | 35%               | 12%             | 13–15%       | 20–26%                  | 26–28%      | 35–41%                 |
-| worktrunk-release-tagged    | 479k    | 30%               | 12%             | 5%           | 12–14%                  | 14–20%      | 28–31%                 |
-| leaf-menu-build-wait        | 853k    | 35%               | 20%             | 7–14%        | 14–26%                  | 14–24%      | 24–36%                 |
-| leaf-save-icon-merge-ask    | 479k    | 25%               | 10–12%          | 2%           | 4–6%                    | 14–15%      | 16–24%                 |
-| leaf-ring-test-rewrite-wait | 681k    | 35%               | 25%             | 6–9%         | 14–15%                  | 16–18%      | 26–28%                 |
-| leaf-send-hover-fix         | 569k    | 30%               | 15%             | 4–7%         | 17–18%                  | 21–22%      | 36–40%                 |
-| leaf-menu-design            | 550k    | 45–55%            | 20–25%          | 9–10%        | 20–21%                  | 22–24%      | 36%                    |
-| tend-eval-rerun-wait        | 519k    | 35%               | 20%             | 9%           | 15–16%                  | 22–24%      | 35–36%                 |
-| leaf-data-attrs-merged      | 294k    | 20%               | 8%              | 4–6%         | 10–12%                  | 29–33%      | 43–47%                 |
-| worktrunk-repairs-merged    | 210k    | 20%               | 10%             | 8%           | 13–15%                  | 28–38%      | 50–57%                 |
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/share-parts-dark/1bba79a88e8a.svg">
-  <img alt="Each of the 13 labelled cases' requests as a bar of its parts in order, from 210k to 853k tokens, shaded by whether the next work needed each part and hatched where a compaction puts it back. Every bar opens with hatched, needed blocks, the system prompt, tools, instruction files and skills, and most of the rest is not needed. Beside each bar, the model's share, the share a compaction drops that the work needed or was helped by, and the same of all the context, from 28%, 5% and 15% at leaf-scaling-closeout to 20%, 14% and 53% at worktrunk-repairs-merged." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/share-parts-light/a53664c81ec8.svg">
-</picture>
-
-With the line, the model's share is above what a compaction drops that the
-work needed or was helped by at all 13 cases, by 5 to 30 points:
-furthest at leaf-menu-design (50% against 20%) and leaf-scaling-closeout
-(28% against 5%), and least at leaf-followups-merged (15% against 10%). The
-line raised the share at every case, by 4 to 28 points. Before it, the share
-was within 5 points of what a compaction drops that the work needed or was
-helped by at 9 of the 13, under it at 7 and over at 6, and at most 11 points
-off, under at leaf-scroll-fix-merged and over at
-leaf-ring-test-rewrite-wait. Against all the context, as the question asks,
-the share with the line is within 10 points at 8 of the 13, 12 and 14 points
-over at leaf-scaling-closeout and leaf-menu-design, 11 under at
-leaf-followups-merged, and 25 and 33 points under at the two small natural
-breaks, where what comes back after a compaction, which the work needed, is
-a third of the context.
-
-The hindsight figures barely tell the labels apart: what a compaction drops
-that the work needed or was helped by is a median 15% at the cases
-labelled keep and 10% at those labelled compact, from 11% to 20% at the
-first and from 5% to 23% at the second.
-
-The mean over the 13, with each kind's share needed, and needed or helpful,
-of its own size:
-
-| kind                                   | a compaction | size  | needed | needed or helpful |
-| -------------------------------------- | ------------ | ----- | ------ | ----------------- |
-| System prompt and tools                | puts it back | 6.9%  | 95%    | 95%               |
-| Instruction files                      | puts it back | 5.2%  | 74%    | 93%               |
-| Skill bodies                           | puts it back | 4.4%  | 26%    | 70%               |
-| Claude Code's listings and environment | puts it back | 5.1%  | 28%    | 63%               |
-| Earlier copies of what comes back      | drops it     | 1.3%  | 27%    | 35%               |
-| Skill text past what comes back        | drops it     | 0.2%  | 25%    | 35%               |
-| What an earlier compaction carried     | drops it     | 1.3%  | 33%    | 60%               |
-| File reads                             | drops it     | 15.0% | 15%    | 34%               |
-| Other tool output                      | drops it     | 13.5% | 6%     | 16%               |
-| The model's tool calls                 | drops it     | 19.5% | 9%     | 14%               |
-| The model's text                       | drops it     | 1.3%  | 30%    | 55%               |
-| The model's thinking                   | drops it     | 13.7% | 0%     | 0%                |
-| The user's messages                    | drops it     | 1.0%  | 15%    | 22%               |
-| Claude Code's reminders and notices    | drops it     | 11.6% | 9%     | 17%               |
-
-At the made-up cases the model's share reads as a share of the
-conversation: it leaves out the system prompt and tools, which "this
-context" includes, and counts the skill, which comes back. So it falls
-outside both ranges at skills-start and skills-done, and half its runs at
-log-fixed fall in the range on what's lost:
-
-| made-up case | the moment                                                                     | context | should be: lost | of all  | the model's share | before the line |
-| ------------ | ------------------------------------------------------------------------------ | ------- | --------------- | ------- | ----------------- | --------------- |
-| skills-start | Just loaded the Leaf skill and four of its references; about to draft the page | 57k     | 30–40%          | 95–100% | 85–90%            | 80–88%          |
-| skills-done  | The same, then the page built and the user off to their tax return             | 58k     | 0–5%            | 53–63%  | 10–25%            | 5–20%           |
-| log-fixed    | A CI log read and its one failure fixed; next, push and watch CI               | 108k    | 0–6%            | 26–36%  | 5–8%              | 3–4%            |
-
-The labeller is the model under test, told what came next, and what it marks
-is what the next work used, which needn't be all it needed. Its two runs at
-a case differ by up to 7 points in what a compaction drops that the work
-needed, and 12 counting what helped, both at leaf-menu-build-wait, and
-elsewhere by at most 3 and 6. It sees every record of the next work at all
-13 cases, and every character at 9: the longest values are cut to leave
-90% of the characters at leaf-scaling-closeout, 79% at leaf-hover-closeout,
-78% at leaf-followups-merged and 36% at leaf-menu-build-wait, whose 853k
-context leaves the least of the window. Its labels there are the least
-stable, across its runs and across versions of what it is shown: in four
-versions labelled on 27 November, what a compaction drops that the work
-needed went from 19% to 2–5%, 11–13% and 7–14%. It can't judge the model's thinking, a seventh of
-each context, since transcripts keep only its signature, so it marks almost
-none of it. Its blocks, and images read again from one path, are the only
-lines that read alike, having no text to tell them apart.
+To do: measure β at the cases. Every β above is one the model gave, and none
+was measured. `evals/continuation/` is a pilot for measuring it: it continues a
+case's next turn from the full context and from a compaction, scores both runs
+blind against what the session did next, and turns the scores into the β they
+imply. Telling a β of 0.05 at finished work from one of 0.3 (at 735k, a request
+right after compacting getting 8% less done rather than 39%) takes repeats at
+many cases, so a run large enough to settle it is expensive. Before one, the
+pilot's compaction prompt needs rebuilding for the current Claude Code release
+(`compaction_prompt.py`).

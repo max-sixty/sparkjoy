@@ -459,7 +459,6 @@ describe('pi/extension', () => {
       expect(logged.answer).toMatchObject({ beta: 0.1 })
       const stated = /β < ([\d.]+)`/.exec(String(lastJudgeMsg.content))![1]
       expect(logged.beta_threshold).toBe(Number(stated))
-      expect(logged.share_threshold).toBeUndefined()
       expect(logged.compacts_at).toBeUndefined()
     } finally {
       ctx.cleanup()
@@ -745,7 +744,7 @@ describe('pi/extension', () => {
 
       expect(ctx.events[0]?.missed).toBe(true)
       expect(ctx.events[0]?.line).toContain(
-        'after missing the prompt cache the turn had just written to',
+        'after missing the prompt cache (read 30k of 300k)',
       )
     } finally {
       ctx.cleanup()
