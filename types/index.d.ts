@@ -1,13 +1,19 @@
-// What `/sparkjoy` reports: the settings, the floors sparkjoy asks from and
-// the figures its question takes, with where each comes from, and the session
-// as the command found it. The settings, figures and sources are
-// hooks/decision.ts's `Settings`, `Figures` and `Source`, spelled out since a
-// contract imports nothing; the command's `satisfies` holds them together.
-// `fitAgoMs` is how long before the command `/sparkjoy report` saved the
-// figures it fitted, absent where none are saved.
+// What `/sparkjoy` reports: the settings, where sparkjoy asks from, the
+// figures its cost model takes, and the session as the command found it. The
+// settings, sources, where it asks from and the figures are
+// hooks/decision.ts's `Settings`, `Source`, `Starts` and `Figures` but the
+// idle floor, spelled out since a contract imports nothing; the command's
+// `satisfies` holds them together.
 //
+// `fitted` names the figures `/sparkjoy report` fitted to the user's sessions,
+// and `fitAgoMs` is how long before the command it saved them, absent where
+// there is no file of them to read.
 // `asksFrom` is where it first asks at a turn end (`firstAsked`), absent where
-// it asks at none. `tokens` is the session's context as Claude Code estimates
+// it asks at none, and `worthwhileFrom` where compacting at one can first be
+// worthwhile, absent where it never can; the user's floor can hold `asksFrom`
+// past `worthwhileFrom`.
+// `idleFrom` is where it asks an idle session from, and `idleSource` where
+// that comes from. `tokens` is the session's context as Claude Code estimates
 // it, as /context does, in a model window of `window`. `compactsAt` is where
 // the session compacts on its own, and `threshold` where Claude Code's
 // automatic compaction stands, both absent where that is off; they differ
@@ -25,10 +31,13 @@ export type Status = {
     lean: number
     instructions: string
   }
-  figures: Record<Figure, number>
-  from: Record<Figure, 'setting' | 'report' | 'author'>
-  fitAgoMs?: number
   asksFrom?: number
+  worthwhileFrom?: number
+  idleFrom: number
+  idleSource: 'setting' | 'report' | 'author' | 'context'
+  figures: Record<Figure, number>
+  fitted: Figure[]
+  fitAgoMs?: number
   tokens: number
   window: number
   compactsAt?: number
@@ -40,8 +49,6 @@ export type Status = {
 }
 
 export type Figure =
-  | 'FLOOR'
-  | 'IDLE_FLOOR'
   | 'INPUT'
   | 'WRITE'
   | 'OUTPUT'

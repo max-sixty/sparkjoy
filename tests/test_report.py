@@ -233,9 +233,9 @@ def test_counts_verdicts_and_returns(tmp_path):
         "with sparkjoy's compactions, $3.70 of it for its checks. Without them, with Claude Code "
         "compacting on its own near the full window and, in a session you had open, an idle context "
         "from 200k, they would have cost $5.95, and $7.51 at its 400K default.",
-        "Asking from 125k in idle sessions costs least in this session's replay, of the idle floors "
-        "it tried, with turn ends asked from 651k, where this session's figures raise its "
-        "question's threshold above 0.",
+        "Asking from 250k in idle sessions costs least in this session's replay, of the sizes "
+        "it tried where compacting can shrink the context, with turn ends asked from 651k, where "
+        "this session's figures raise its question's threshold above 0.",
         "None of sparkjoy's 2 compactions ended a session. Of the 2, the next request came once "
         "before the prompt cache lapsed, and once after it lapsed.",
         "3 returns after an hour or more idle to sessions left with 175k or more in context; 2 had "
@@ -555,7 +555,7 @@ def test_models_no_idle_compaction_in_the_session_as_it_ran(tmp_path):
     assert open_without != bg_without
 
 
-def test_a_first_run_leads_with_what_the_fitted_floors_would_have_saved(tmp_path):
+def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path):
     """Before sparkjoy has run: the same session, with the user's compactions and none of
     sparkjoy's lines."""
     lines = ("sparkjoy: ", "compact-when-done: ")
@@ -612,7 +612,7 @@ def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
     assert "Thresholds" not in page
 
 
-def test_a_session_below_the_floor_had_nothing_to_ask(tmp_path):
+def test_a_session_below_where_sparkjoy_asks_had_nothing_to_ask(tmp_path):
     summary, _ = report(
         tmp_path,
         [
@@ -639,14 +639,14 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     # past the cache's lifetime, so READ is a read blended with a write to the hour-long cache, 40
     # reads on Opus 5.5, at one request in five. The request at 15:00 also came after an hour, but as
     # the first after a compaction, whose cache write the compaction's cost already counts.
-    # The idle floor is the replay's cheapest on fit.py's grid, counting the questions each asks,
-    # with turn ends asked from 651k, where these figures raise the question's threshold above 0;
-    # the report saves no floor at turn ends.
+    # IDLE_FLOOR is the replay's cheapest on fit.py's grid from K up, counting the questions each
+    # asks, with turn ends asked from 651k, where these figures raise the question's threshold above
+    # 0; with K at 225k, 250k is the grid's one start from K.
     # G is the 150k the context grew from 300k to 450k, the one request the fit counts growth at.
     # Every request outputs 500 tokens and reads 2 uncached, and an uncached input token costs 20
     # reads on Opus 5.5, where a read costs $0.20 a million.
     assert json.loads(figures.read_text()) == {
-        "IDLE_FLOOR": 125_000,
+        "IDLE_FLOOR": 250_000,
         "K": 225_002,
         "P": 30_000,
         "SUMMARY": 2_160,
@@ -660,17 +660,18 @@ def test_saves_the_figures_the_question_uses(tmp_path):
         "PRICE": 0.2e-6,
     }
     assert (
-        "Asking from 125k in idle sessions costs least in this session's replay, of the idle floors "
-        "it tried, with turn ends asked from 651k, where this session's figures raise its "
-        "question's threshold above 0. sparkjoy asks from both from the next turn end, except "
-        "where you set a floor of your own."
+        "Asking from 250k in idle sessions costs least in this session's replay, of the sizes "
+        "it tried where compacting can shrink the context, with turn ends asked from 651k, where "
+        "this session's figures raise its question's threshold above 0. sparkjoy asks from both from the next turn end. An idle "
+        "floor you set takes the place of where it asks idle sessions from, and a turn-end floor "
+        "you set can only make it start later at turn ends."
     ) in summary
     assert summary[-1].startswith(
-        "Fitted figures: floor in idle sessions 125k; context after a compaction 225k;"
+        "Fitted figures: idle sessions asked from 250k; context after a compaction 225k;"
     )
     assert (
-        "sparkjoy asks in idle sessions from this floor, except where you set one of your own, and "
-        "its question" in page
+        "sparkjoy asks in idle sessions from where these figures put it, and its question"
+        in page
     )
 
 
@@ -704,7 +705,7 @@ def test_saves_no_figures_without_compactions(tmp_path):
     )
     assert (
         summary[-1]
-        == "sparkjoy keeps the floors and figures it has: the window holds no compactions to fit them to"
+        == "sparkjoy keeps the figures it has: the window holds no compactions to fit them to"
     )
     assert "its question uses these figures" not in page
 
@@ -718,7 +719,7 @@ def test_a_figures_file_it_cannot_save_leaves_the_page(tmp_path):
         tmp_path / "data" / "figures.json",
     )
     assert summary[-1].startswith(
-        "sparkjoy keeps the floors and figures it has: saving them failed: "
+        "sparkjoy keeps the figures it has: saving them failed: "
     )
     assert "its question uses these figures" not in page and "Fix the parser" in page
 

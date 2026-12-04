@@ -22,22 +22,22 @@ import {
   WINDOW,
 } from '../hooks/decision'
 
-// Default context-size ratios: 25% for turn-end and 17.5% for idle match
-// AUTHOR's 250k / 175k on a 1M window while scaling cleanly to smaller Pi
-// models (e.g. 272k or 500k windows).
-const FLOOR_SHARE = AUTHOR.FLOOR / WINDOW
+// Where sparkjoy asks an idle session from, as a share of the window: AUTHOR's
+// 175k on a 1M window, scaled to smaller Pi models (e.g. 272k or 500k
+// windows).
 const IDLE_FLOOR_SHARE = AUTHOR.IDLE_FLOOR / WINDOW
 
 // Effective context window for a Pi model, falling back to `WINDOW` when the
-// catalog omits or zeroes `contextWindow` so user floors are not rejected.
+// catalog omits or zeroes `contextWindow` so a user's idle floor is not
+// rejected.
 export function effectiveWindow(model: Model<Api> | undefined): number {
   return model && model.contextWindow > 0 ? model.contextWindow : WINDOW
 }
 
 // Derives default cost-model figures for a Pi `Model` from its context window,
 // its prices at the turn end the question is asked at (`prices`), and
-// configured `keepRecentTokens`. User-configured floors override these through
-// `resolveFigures()`.
+// configured `keepRecentTokens`. A user-configured idle floor overrides these
+// through `resolveFigures()`.
 export function modelFigures(
   model: Model<Api>,
   keepRecentTokens = 20_000,
@@ -45,25 +45,25 @@ export function modelFigures(
   systemTokens = 4_000,
 ): Figures {
   const window = effectiveWindow(model)
-  const floor =
-    window >= WINDOW ? AUTHOR.FLOOR : Math.max(1, Math.round(window * FLOOR_SHARE))
   const idleFloor =
     window >= WINDOW
       ? AUTHOR.IDLE_FLOOR
       : Math.max(1, Math.round(window * IDLE_FLOOR_SHARE))
 
   // Pi keeps a compact system prompt + `keepRecentTokens` verbatim after
-  // compaction; clamp K and P strictly below floor, so every context the
-  // question is asked at lies above K.
-  const rawK = Math.min(AUTHOR.K, keepRecentTokens + systemTokens + AUTHOR.SUMMARY)
-  const k = Math.max(1, Math.min(rawK, Math.floor(floor * 0.75)))
+  // compaction, with the summary. The question's threshold is 0 at any turn
+  // end too close to that for a compaction to be worthwhile, so sparkjoy asks
+  // nothing there (`turnEnd`).
+  const k = Math.max(
+    1,
+    Math.min(AUTHOR.K, keepRecentTokens + systemTokens + AUTHOR.SUMMARY),
+  )
   const p = Math.max(0, Math.min(systemTokens, Math.floor(k * 0.5)))
 
   const priced = at && prices(model, at)
   return {
     ...AUTHOR,
     ...priced,
-    FLOOR: floor,
     IDLE_FLOOR: idleFloor,
     K: k,
     P: p,
