@@ -56,9 +56,9 @@ NEW_MESSAGE = 4_000
 # threshold chart draws the most efficient threshold at each of CHART_BETAS.
 BASE = 0.5
 CHART_BETAS = tuple(i / 20 for i in range(21))
-# The base case where work differs, as (share of the turns, β): most work's context loses its worth
-# quickly, and a quarter of it needs much more of its context. Its mean β is BASE. No session
-# measures it either.
+# The base case where work differs, as (share of the turns, β): three quarters of the turns gain
+# little from a larger context (β = 0.25), and a quarter gain much more (β = 1.25). Its mean β is
+# BASE. No session measures it either.
 MIX = ((0.75, 0.25), (0.25, 1.25))
 RIGHT = 1.0  # how often sparkjoy names the kind of work that comes next: always
 STRETCH = 5  # turns in a row of one kind of work, on average
@@ -846,7 +846,7 @@ def measure(S, ttl, c):
     E = excess(turns)
     # h: a token in the context costs a request one read, or a cache write where the request found the
     # cache lapsed (`lapsed`) and wrote its context again, blended over every request but each session's
-    # first. A lapse at the first request after a compaction adds nothing, since F0 already pays for
+    # first. A lapse at the first request after a compaction adds nothing, since F0 already counts
     # that request's cache write. Each request counts once, since a lapsed request writes each token
     # of its context again whatever the context's size; h pools them, though in my sessions lapses are
     # likelier below 250k (0.35% of requests) than from it (0.21%).
@@ -1071,7 +1071,7 @@ MEAN_SHARE = 0.2558
 FADE = 200_000
 
 
-def pays(p, c, x, share, lean=0, window=WINDOW):
+def is_cheapest(p, c, x, share, lean=0, window=WINDOW):
     """Whether compacting at a turn end with `x` tokens of context, where the work ahead needs `share`
     of it, costs no more per unit of work than the cheapest later compaction up to `window`, every
     100 tokens: `cycle` at β = BASE with K + r for K, which makes the cache write of r, what the
@@ -1093,11 +1093,11 @@ def pays(p, c, x, share, lean=0, window=WINDOW):
 
 def asks_from(p, c, window=WINDOW):
     """The least context at a turn end at which the share threshold sparkjoy's question states,
-    rounded to a whole percent, is above 0: where compacting pays when the work needs half a percent
-    of the context (`pays`), found every 1,000 tokens and then by bisection within the step, as
+    rounded to a whole percent, is above 0: where compacting is cheapest when the work needs half a
+    percent of the context (`is_cheapest`), found every 1,000 tokens and then by bisection within the step, as
     `firstAsked` in hooks/decision.ts finds it; None where the threshold is 0 short of `window`.
     sparkjoy asks at a turn end from there."""
-    asks = lambda x: pays(p, c, x, 0.005, window=window)
+    asks = lambda x: is_cheapest(p, c, x, 0.005, window=window)
     for x in range(1_000, window, 1_000):
         if asks(x):
             lo, hi = x - 1_000, x
@@ -1126,7 +1126,7 @@ def idle_returns(S, ttl, floor=IDLE_FLOOR):
     """Of the turn ends from `floor` after which a session sat idle long enough for sparkjoy's idle
     question (IDLE[ttl]), the shares where the next request came within `ttl` of the question,
     while the cache it renewed still held, after that, and never. The question renews the cache by
-    reading it, so only the second share pays the cache write that keeping the context costs. After
+    reading it, so keeping the context costs a cache write only in the second share. After
     a session's last turn end in the window, the next request is its first after the window
     (`Session.resumed`)."""
     within = after = never = 0

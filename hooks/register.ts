@@ -34,8 +34,8 @@
 // the share at the context it holds. Its figures
 // are the user's own once `/sparkjoy report` has fitted them. The mod runs
 // only where a person is at the prompt: a `-p` run or an SDK host keeps the
-// engine's own compaction, so no script pays for a judge or finds its
-// conversation changed.
+// engine's own compaction, so sparkjoy never adds a judge's request to a
+// script's cost or changes its conversation.
 //
 // The user's settings (`userConfig` in .claude-plugin/plugin.json) set the mod's
 // mode, a floor below which it asks nothing at turn ends, the context it asks

@@ -634,7 +634,7 @@ test('the question states the threshold the report’s figures give', async ($, 
 // of the context, and an unset one (Claude Code's "") counts it at its whole
 // cost. Where the threshold is 0, its rule could only keep, so sparkjoy asks
 // nothing. A lean past 20 either way counts as 20: at -2000 a compaction would
-// cost more than a number holds, and compacting would seem to pay at any share.
+// cost more than a number holds, and compacting would seem cheapest at any share.
 for (const [lean, threshold] of [
   [1, 31],
   [0.5, 23],

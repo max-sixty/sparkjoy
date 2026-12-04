@@ -612,8 +612,8 @@ describe('pi/extension', () => {
   test('asks at a turn end only where the question’s threshold is above 0, and says where that starts', async () => {
     // With the test model's figures on a 1M window, the threshold first rises
     // above 0 at 254,646 tokens, straight to 25: with a context after a
-    // compaction as small as Pi's, compacting there costs less than any later
-    // compaction at shares up to a quarter.
+    // compaction as small as Pi's, compacting there is cheapest at shares up
+    // to a quarter.
     const ctx = await setupPi({
       replies: [
         turnAt(254_000),

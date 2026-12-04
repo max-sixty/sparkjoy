@@ -23,8 +23,9 @@ models, adding detail the earlier ones leave out:
 - **[Idle sessions](#idle-sessions).** Adds sessions that go idle. sparkjoy's
   idle question renews the prompt cache, so keeping an idle session's context
   costs a cache write only if the user returns after the renewed cache lapses
-  too. Compacting then pays from about 190k before work that gains little from a
-  large context, and almost never before work that gains a lot.
+  too. An idle session should then compact from about 190k before work that
+  gains little from a large context, and almost never before work that gains a
+  lot.
 - **[Mid-turn or at a turn end](#mid-turn-or-at-a-turn-end).** Compares
   compacting after any request with compacting only at turn ends, as sparkjoy
   does. Waiting for turn ends lets long turns grow past the most efficient
@@ -359,7 +360,7 @@ Because η depends only on context size, a request right after compaction (at K)
 is modeled as having the same effectiveness as a request at K before any
 compaction. When β > 0, a summary that preserves everything the task needs leaves
 post-compaction requests more effective than the model assumes, so compacting
-pays off more than modeled. A summary that drops details needed in the next
+saves more than modeled. A summary that drops details needed in the next
 turns costs more. The work reads back what it can find again, which [The share
 at a turn end](#the-share-at-a-turn-end) prices. Where the detail is gone, it
 makes mistakes, draws user corrections, or repeats work, which the model doesn't
@@ -411,9 +412,9 @@ whenever the user returns.
 On the 1-hour cache, a session sat idle long enough to be asked after 163 of my
 turn ends from 175k. The next request came before the renewed cache lapsed
 after 37% of them and after it at 57%, and the other 6% ended their session. On
-the 5-minute cache, the shares are 21%, 77% and 2%. So keeping pays the cache
-write after more than half of these turn ends, while compacting pays for a
-compaction after every one.
+the 5-minute cache, the shares are 21%, 77% and 2%. So keeping the context
+costs a cache write after more than half of these turn ends, while compacting
+costs a compaction after every one.
 
 A compaction also makes every later request read a smaller context, and costs
 the work ahead whatever a summary drops, so the
@@ -592,9 +593,9 @@ At each turn end, sparkjoy asks the model what share s of the context beyond K
 the work ahead needs. A compaction there drops the rest, and the work reads that
 share back once, writing it to the cache again, so the cycle after the
 compaction restarts at K + s (x − K) rather than at K. Compacting at a turn end
-with context x pays when s is below T(x), the share at which compacting now
-costs as little per unit of effectiveness (J at β = 0.5) as the cheapest later
-compaction. For my sessions:
+with context x costs less per unit of effectiveness (J at β = 0.5) than the
+cheapest later compaction when s is below T(x), the share at which the two cost
+the same. For my sessions:
 
 | Context | Compact below |
 | ------- | ------------- |
@@ -626,7 +627,8 @@ Claude estimated across the evals' turn ends, and τ is 200k tokens, a guess tha
 nothing measures yet. A longer τ keeps the current share for longer, which
 raises T(x) past about 400k and lowers it below. With J(X; k) the cost per unit
 of effectiveness of a cycle that restarts at k and compacts at X, the read-back
-k − K written to the cache once, compacting at x pays when
+k − K written to the cache once, compacting at x costs no more than the cheapest
+later compaction when
 
 ```math
 J\big(x;\ K + s\,(x - K)\big) \le \min_{x < X \le 1\text{M}} J\big(X;\ K + R(X)\big)
