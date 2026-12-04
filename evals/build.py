@@ -283,7 +283,7 @@ def uncached(value):
 
 def made_up(case: dict) -> bool:
     """Whether the case in cases.json is made up (`ceiling.py`), with no
-    session behind it, so `share.py --build` builds its request."""
+    session behind it, so `ceiling.py` builds its request."""
     return "source" not in case
 
 
@@ -414,7 +414,7 @@ def main() -> None:
         if wanted and case["id"] not in wanted:
             continue
         if made_up(case):
-            print(f"{case['id']}: made up, so `share.py --build` builds it")
+            print(f"{case['id']}: made up, so `ceiling.py` builds it")
             continue
         build(case)
 
