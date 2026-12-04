@@ -13,19 +13,19 @@
 // whole context to the cache again. Each decision shows in the transcript as a
 // dim line the model never reads, so a session that stays large says why.
 //
-// While on, the mod holds off Claude Code's own compactions of the main
+// While on, the mod holds off Claude Code's automatic compactions of the main
 // conversation where it decides instead, through a `session.compact` hook. It
 // holds off Claude Code's idle compaction in an idle session it asks about
 // itself. Where an account or experiment shrank the window, as 2.1.334's 400k
-// window for 1M models does, so that Claude Code compacts at 367k, it holds
-// off the compactions within a turn up to where Claude Code would compact on
-// the model's whole window, 967k (`autoCompaction`). From there Claude Code
-// still compacts a context the judge keeps, or one that fills within a turn. A
-// window the user set stands, as do subagents' compactions, which the mod
-// can't judge. `/sparkjoy` states where the session will compact on its own
-// (`ownCompaction`), and the log records it at each turn end and with each
-// verdict. Where Claude Code compacts without passing the compaction to the
-// mod, as on Team and Enterprise plans, the mod says so once (`tellUnheard`).
+// window for 1M models does, so that Claude Code compacts at 367k, it holds off
+// the compactions within a turn up to the end of the model's whole context
+// window, 967k (`autoCompaction`). There the session still compacts a context
+// the judge keeps, or one that fills within a turn. A window the user set
+// stands, as do subagents' compactions, which the mod can't judge. `/sparkjoy`
+// states where the session will compact, and at the end of which window
+// (`windowEnd`), and the log records it at each turn end and with each verdict.
+// Where Claude Code compacts without passing the compaction to the mod, as on
+// Team and Enterprise plans, the mod says so once (`tellUnheard`).
 //
 // The judge is the session's model over the whole transcript rather than a
 // small model over the last reply: which parts the work ahead still needs
@@ -38,15 +38,14 @@
 // engine's own compaction, so sparkjoy never adds a judge's request to a
 // script's cost or changes its conversation.
 //
-// The user's settings (`userConfig` in .claude-plugin/plugin.json) set the mod's
-// mode, a floor below which it asks nothing at turn ends, the context it asks
-// idle sessions from, how far it leans toward compacting, and
-// instructions of their own for the question. In the mode `classify` the mod
-// asks as it does when on and shows each verdict, but compacts nothing, so a
-// user can watch what it would do before letting it act. `/sparkjoy` shows the
-// settings with the session's context and latest verdict (hooks/status.tsx),
-// sets the mode, runs the report, and drafts a bug report, which the line
-// after any bug the mod logs suggests.
+// The user's settings (`userConfig` in .claude-plugin/plugin.json) set the
+// mod's mode, how far it leans toward compacting, and instructions of their own
+// for the question. In the mode `classify` the mod asks as it does when on and
+// shows each verdict, but compacts nothing, so a user can watch what it would
+// do before letting it act. `/sparkjoy` shows the settings with the session's
+// context and latest verdict (hooks/status.tsx), sets the mode, runs the
+// report, and drafts a bug report, which the line after any bug the mod logs
+// suggests.
 //
 // A compaction the mod announces still happens if the process ends before it
 // finishes. Claude Code's background daemon restarts a session's process when
@@ -70,8 +69,9 @@ import type { Last, Status } from '../types'
 import {
   type Ask,
   askedAt,
-  AUTHOR,
   classifyVerdict,
+  compactionCost,
+  firstAsked,
   IDLE_MS,
   LATE_MS,
   type Miss,
@@ -83,7 +83,6 @@ import {
   settingsOf,
   thousands,
   turnEnd,
-  turnStarts,
   WINDOW,
 } from './decision'
 import { drawStatus, HOW, statusText, WORDS } from './status'
@@ -106,18 +105,18 @@ const STATUSES = { plugin: 'sparkjoy', key: 'statuses' } as const
 // stands.
 const IMPOSED: ReadonlySet<ContextWindowSource> = new Set(['clientdata', 'experiment'])
 
-// Set in `$.store`, which outlives the session, once one of Claude Code's own
-// compactions reaches the mod's `session.compact` hook. Where cc-plugin-sec-default@builtin is seated,
-// for organization accounts such as Team and Enterprise plans and on machines
-// whose managed settings seat it, Claude Code passes that event by every user
-// plugin. There the mod can't hold Claude Code's compaction off, and
-// `/sparkjoy` and the log state Claude Code's own threshold. Only such a
-// compaction reaching the hook tells the mod which case it is in, so until one
-// does, such as Claude Code's first at its threshold, they state that
-// threshold too. The flag stands for every account on the machine, since
-// Claude Code tells a user's plugin nothing of the account
-// (`$.session.identity`), so a switch to an account where sec-default is
-// seated leaves them stating 967k where Claude Code compacts at 367k.
+// Set in `$.store`, which outlives the session, once one of Claude Code's
+// automatic compactions reaches the mod's `session.compact` hook. Where
+// cc-plugin-sec-default@builtin is seated, for organization accounts such as
+// Team and Enterprise plans and on machines whose managed settings seat it,
+// Claude Code passes that event by every user plugin. There the mod can't hold
+// Claude Code's compaction off, and `/sparkjoy` and the log state Claude Code's
+// threshold. Only such a compaction reaching the hook tells the mod which case
+// it is in, so until one does, such as Claude Code's first at its threshold,
+// they state that threshold too. The flag stands for every account on the
+// machine, since Claude Code tells a user's plugin nothing of the account
+// (`$.session.identity`), so a switch to an account where sec-default is seated
+// leaves them stating 967k where the session compacts at 367k.
 const HEARS = 'hears-compactions'
 
 // Set in `$.store` once the mod has told the person that Claude Code compacted
@@ -130,10 +129,9 @@ const TOLD = 'told-unheard'
 // threshold takes live in `AUTHOR` (hooks/decision.ts), which says where each
 // comes from. `/sparkjoy report` fits the same figures to the user's own
 // sessions and saves them (`FIGURES`), and sparkjoy uses those instead
-// (`fitted`), falling back figure by figure. The idle floor the user set in
-// their settings wins over both. Each key is the name model/report.py saves its
-// figure under: a figure whose meaning changes takes a new name, so a file an
-// older report saved falls back for it.
+// (`fitted`), falling back figure by figure. Each key is the name
+// model/report.py saves its figure under: a figure whose meaning changes takes
+// a new name, so a file an older report saved falls back for it.
 const FIGURES = 'figures.json'
 
 // sparkjoy's log, beside FIGURES: a JSON line for each event the mod sees and
@@ -146,23 +144,23 @@ const FIGURES = 'figures.json'
 //   Claude Code applies once the session is under way.
 // - `turn.complete`: each main-loop turn's end, with its usage, the context's
 //   size (null before Claude Code has measured it, as right after a
-//   compaction), where the main conversation compacts on its own as `/sparkjoy`
-//   states it (`compacts_at`, null where Claude Code's automatic compaction is
-//   off or can't be read, as right after a compaction), the context below
-//   which the mod holds Claude Code's compactions off within a turn, where
-//   Claude Code passes them to it (`holds_below`, null where it holds none off
-//   or can't read where the session compacts), whether Claude Code compacted
-//   the conversation during it without passing the compaction to the mod
-//   (`unheard_compaction`, `turn.step`), where the mod asks an idle session
-//   from (`idle_floor`), how many of
-//   Claude Code's compactions the mod held off during it, by trigger
-//   (`holds`), the wait the mod set before its idle question
-//   (`idle_wait_minutes`, null for none), and why it asked nothing (`skipped`,
-//   null where it asked).
+//   compaction), where the main conversation compacts as `/sparkjoy` states it
+//   (`compacts_at`, null where Claude Code's
+//   automatic compaction is off or can't be read, as right after a compaction),
+//   the context below which the mod holds Claude Code's compactions off within
+//   a turn, where Claude Code passes them to it (`holds_below`, null where it
+//   holds none off or can't read where the session compacts), whether Claude
+//   Code compacted the conversation during it without passing the compaction to
+//   the mod (`unheard_compaction`, `turn.step`), where the mod asks an idle
+//   session from (`idle_floor`), how many of Claude Code's compactions the mod
+//   held off during it, by trigger (`holds`), the wait the mod set before its
+//   idle question (`idle_wait_minutes`, null for none), and why it asked
+//   nothing (`skipped`, null where it asked).
 // - `idle`: each idle question's wait ending, and why it asked nothing.
 // - `verdict`: each question's answer, with what the transcript's line drops:
 //   the figures the question took, at a turn end the share threshold it
-//   stated (`share_threshold`), the model's whole answer, with its
+//   stated (`share_threshold`) and the context window that threshold took
+//   (`window`), the model's whole answer, with its
 //   mistake_likely and relevant_share there, and what its fork read. Its `kind`
 //   is the line's word for the verdict, and one without `usage` was reached
 //   with no request.
@@ -170,12 +168,12 @@ const FIGURES = 'figures.json'
 //   model/fit.py tells from another by the time between them. Its end carries
 //   `error` where the engine refused it, or `skip` where a hook held it off.
 // - `session.compact`: each compaction that reaches the mod's hook, Claude
-//   Code's own, a subagent's, a typed `/compact` or a plugin's, whether it came
-//   between turns (`between_turns`), as Claude Code's idle compaction does,
-//   whether the mod held it off (`held`), and what it came to, or the error it
-//   failed with. Claude Code asks again before each request, so of the holds
-//   of each trigger within a turn only the first has a record of its own, and
-//   the turn's record counts them all.
+//   Code's automatic one, a subagent's, a typed `/compact` or a plugin's,
+//   whether it came between turns (`between_turns`), as Claude Code's idle
+//   compaction does, whether the mod held it off (`held`), and what it came to,
+//   or the error it failed with. Claude Code asks again before each request, so
+//   of the holds of each trigger within a turn only the first has a record of
+//   its own, and the turn's record counts them all.
 // - `session.end`: each end, with its reason.
 //
 // `$.fs` writes only whole files, so each record reads its file and writes it
@@ -190,7 +188,7 @@ async function dataDir($: EngineInterface) {
 }
 
 // What a record says beside when, which session, which release, where
-// Claude Code's own threshold stands (`auto_compact_threshold`, null where
+// Claude Code's threshold stands (`auto_compact_threshold`, null where
 // its automatic compaction is off), which a compaction the mod holds off no
 // longer shows, and the auto-compact window it lies in
 // (`auto_compact_window`).
@@ -357,22 +355,22 @@ export const register: Register = (on, options) => {
     return yield* next(e)
   })
 
-  // Claude Code's own compactions of the main conversation, before a request
-  // (`auto`) or ahead of one (`precompute`). While on and asking in a 1M
-  // session, the mod holds off, below the limit (`autoCompaction`), those it
-  // decides in place of. Between turns, Claude Code compacts on its own only
-  // when the session sits idle, and the mod holds that compaction off while its
-  // own idle question covers the session (`watch.idle`). Within a turn, or
-  // ahead of one, it holds off every compaction where the limit lies past
-  // Claude Code's threshold, leaving it to the question at the turn's end.
-  // Claude Code asks again before each request and shows the latest skip's
-  // reason under the turn. The event doesn't say why Claude Code compacts, so
-  // there the mod also holds off the rare compaction Claude Code needs: the one
-  // auto mode asks for when its classifier's transcript outgrows the
-  // classifier's window, or one where Claude Code counts a context past what
-  // the window holds while its estimate (`tokens`) stays below the limit. Any of
-  // these that reaches this hook shows that Claude Code lets the mod hold it off
-  // (HEARS). Each compaction that reaches it is logged (LOG), with its outcome.
+  // Claude Code's automatic compactions of the main conversation, before a
+  // request (`auto`) or ahead of one (`precompute`). While on and asking in a
+  // 1M session, the mod holds off, below the limit (`autoCompaction`), those it
+  // decides in place of. Between turns, Claude Code compacts only when the
+  // session sits idle, and the mod holds that compaction off while its own idle
+  // question covers the session (`watch.idle`). Within a turn, or ahead of one,
+  // it holds off every compaction where the limit lies past Claude Code's
+  // threshold, leaving it to the question at the turn's end. Claude Code asks
+  // again before each request and shows the latest skip's reason under the
+  // turn. The event doesn't say why Claude Code compacts, so there the mod also
+  // holds off the rare compaction Claude Code needs: the one auto mode asks for
+  // when its classifier's transcript outgrows the classifier's window, or one
+  // where Claude Code counts a context past what the window holds while its
+  // estimate (`tokens`) stays below the limit. Any of these that reaches this
+  // hook shows that Claude Code lets the mod hold it off (HEARS). Each
+  // compaction that reaches it is logged (LOG), with its outcome.
   on('session.compact', async ($, e, next) => {
     if (e.agentId === undefined) watch.step = undefined
     if ((e.trigger === 'auto' || e.trigger === 'precompute') && !watch.hears) {
@@ -491,8 +489,8 @@ async function afterTurn(
   try {
     const { context } = await $.session.usage()
     const tokens = context.tokens
-    const { figures } = await fitted($, settings)
-    const own = await ownCompaction($, settings).catch(() => undefined)
+    const { figures } = await fitted($)
+    const end = await windowEnd($, settings).catch(() => undefined)
     const facts = {
       event: 'turn.complete',
       turn_id: turn.turnId,
@@ -501,14 +499,14 @@ async function afterTurn(
       usage: turn.usage,
       tokens: tokens ?? null,
       window: context.window,
-      compacts_at: own?.at ?? null,
-      holds_below: own?.holdsBelow ?? null,
+      compacts_at: end?.at ?? null,
+      holds_below: end?.holdsBelow ?? null,
       unheard_compaction: isUnheard,
       idle_floor: figures.IDLE_FLOOR,
       holds,
       idle_wait_minutes: null as number | null,
     }
-    if (isUnheard && own !== undefined && isCurrent()) await tellUnheard($, own)
+    if (isUnheard && end !== undefined && isCurrent()) await tellUnheard($, end)
     const skip = (why: string) => void record($, { ...facts, skipped: why })
     if (!watch.isActive) return skip('off')
     if (turn.reason !== 'answer') return skip(turn.reason)
@@ -544,7 +542,12 @@ async function afterTurn(
         () => void idle($, settings, watch, pending, say, wait / 60_000),
       )
     }
-    const { threshold, skipped } = turnEnd(tokens, figures, settings, context.window)
+    const { threshold, skipped } = turnEnd(
+      tokens,
+      figures,
+      settings.lean,
+      context.window,
+    )
     if (skipped !== undefined) return skip(skipped)
     void record($, { ...facts, skipped: null })
     const ask: Ask = {
@@ -553,6 +556,7 @@ async function afterTurn(
       compactsAt: facts.compacts_at ?? undefined,
       figures,
       shareThreshold: threshold,
+      window: context.window,
     }
     const prompt = question(
       tokens,
@@ -610,8 +614,8 @@ async function idle(
           : null
     void record($, { event: 'idle', tokens, idle_minutes: minutes, skipped })
     if (skipped !== null) return
-    const { figures } = await fitted($, settings)
-    const { at: compactsAt } = await ownCompaction($, settings)
+    const { figures } = await fitted($)
+    const { at: compactsAt } = await windowEnd($, settings)
     const at = askedAt(tokens, minutes)
     const ask: Ask = { at, tokens, compactsAt, idleMinutes: minutes, figures }
     const prompt = question(
@@ -669,6 +673,7 @@ async function judge(
       idle_minutes: ask.idleMinutes,
       figures: ask.figures,
       share_threshold: ask.shareThreshold,
+      window: ask.window,
       lean,
       usage,
       missed: missed !== '',
@@ -761,14 +766,14 @@ async function compact(
 // `windowNote`).
 async function tellUnheard(
   $: EngineInterface,
-  { threshold, holdsBelow }: Awaited<ReturnType<typeof ownCompaction>>,
+  { threshold, holdsBelow, autoWindow }: Awaited<ReturnType<typeof windowEnd>>,
 ) {
   if (holdsBelow === undefined || threshold === undefined) return
   if ((await $.store.get(HEARS)) === true || (await $.store.get(TOLD)) === true) return
   await $.store.set(TOLD, true)
   const [at, below] = [thousands(threshold), thousands(holdsBelow)]
   $.ui.log(
-    `Claude Code compacted this conversation on its own at ${at}, where sparkjoy would have held the compaction off. On Team and Enterprise plans, and on some machines with managed settings, Claude Code doesn't let sparkjoy hold its compactions off. /autocompact 1M moves Claude Code's compaction to ${below} for this model, so sparkjoy decides at turn ends before then, and subagents on it then compact at ${below} instead of ${at}. This line shows once; /sparkjoy repeats the advice.`,
+    `This conversation compacted at ${at}, the end of Claude Code's ${thousands(autoWindow)} auto-compact window, where sparkjoy would have held the compaction off. On Team and Enterprise plans, and on some machines with managed settings, Claude Code doesn't let sparkjoy hold its compactions off. /autocompact 1M moves the end of that window to ${below} for this model, so sparkjoy decides at turn ends before then, and subagents on it then compact at ${below} instead of ${at}. This line shows once; /sparkjoy repeats the advice.`,
   )
 }
 
@@ -844,20 +849,20 @@ function hash(text: string) {
   return (h >>> 0).toString(36)
 }
 
-// Where Claude Code compacts the main conversation on its own, by the
-// breakdown `$.session.usage` estimates without a request. `threshold` is
-// where its automatic compaction stands, absent where that is off: Claude Code
-// then never compacts on its own, and a context that fills the window stops
-// the session. `limit` is where the mod lets it compact while on: where it
-// would compact on the model's whole window, its threshold's margin below it,
-// where an account or experiment set a smaller window (IMPOSED), and the
-// threshold otherwise. 2.1.334's 400k window puts the threshold of a 1M model
-// at 367k and its limit at 967k. `autoWindow` is the auto-compact window
-// Claude Code applies, whoever set it: the account, an experiment, the user or
-// the model. Claude Code's context percentage, in /context and a status line,
-// counts against it. `tokens` is Claude Code's estimate of the context with
-// what the next request adds, which `context.tokens`, what the last request
-// read, leaves out.
+// Where Claude Code's automatic compaction stands for the main conversation, by
+// the breakdown `$.session.usage` estimates without a request. `threshold` is
+// where it compacts, at the end of the auto-compact window, absent where
+// automatic compaction is off, in which case a context that fills the window
+// stops the session. `limit` is where the mod lets it compact while on. Where
+// an account or experiment set a smaller window (IMPOSED), that is the end of
+// the model's context window, the threshold's margin below the window's size;
+// otherwise it is the threshold. 2.1.334's 400k window puts the threshold of a
+// 1M model at 367k and its limit at 967k. `autoWindow` is the auto-compact
+// window Claude Code applies, whoever set it: the account, an experiment, the
+// user or the model. Claude Code's context percentage, in /context and a status
+// line, counts against it. `tokens` is Claude Code's estimate of the context
+// with what the next request adds, which `context.tokens`, what the last
+// request read, leaves out.
 async function autoCompaction($: EngineInterface) {
   const { context } = await $.session.usage({ breakdown: 'summary' })
   const {
@@ -879,11 +884,12 @@ async function autoCompaction($: EngineInterface) {
   }
 }
 
-// Where the main conversation compacts on its own (`at`): at the limit where
-// the mod holds Claude Code's compactions off below it (`holdsBelow`) and
-// Claude Code passes them to it (`isHeld`, HEARS); otherwise at the threshold,
-// and nowhere where Claude Code's automatic compaction is off.
-async function ownCompaction($: EngineInterface, settings: Settings) {
+// Where the main conversation compacts (`at`): at the limit, the end of its
+// context window, where the mod holds Claude Code's compactions off below it
+// (`holdsBelow`) and Claude Code passes them to it (`isHeld`, HEARS); otherwise
+// at Claude Code's threshold, the end of its auto-compact window; and nowhere
+// where Claude Code's automatic compaction is off.
+async function windowEnd($: EngineInterface, settings: Settings) {
   const auto = await autoCompaction($)
   const below = holdsBelow(settings, auto)
   const isHeld = below !== undefined && (await $.store.get(HEARS)) === true
@@ -896,16 +902,26 @@ async function ownCompaction($: EngineInterface, settings: Settings) {
 }
 
 // Read for each question, so a report run mid-session counts from the next one;
-// a data folder (`dataDir`) or file that can't be made or read leaves every
-// figure but the user's idle floor at `AUTHOR`'s.
-async function fitted($: EngineInterface, settings: Settings) {
+// a data folder (`dataDir`) or file that can't be made or read leaves the
+// figures at `AUTHOR`'s.
+async function fitted($: EngineInterface) {
   let saved: Record<string, unknown> | undefined
   try {
     saved = JSON.parse(await $.fs.read(`${await dataDir($)}/${FIGURES}`))
   } catch {
     saved = undefined
   }
-  return resolveFigures(saved, settings, AUTHOR, WINDOW)
+  return resolveFigures(saved)
+}
+
+// When `/sparkjoy report` last saved its figures, undefined where there is no
+// file of them to read.
+async function fittedAt($: EngineInterface) {
+  try {
+    return (await $.fs.stat(`${await dataDir($)}/${FIGURES}`)).mtimeMs
+  } catch {
+    return undefined
+  }
 }
 
 // Answers `/sparkjoy`. Bare, it says how the mod stands, in text the model
@@ -969,11 +985,13 @@ async function command(
 
 // How the mod stands for `/sparkjoy` (`Status`): its settings, where it asks
 // from at a turn end on a 1M window or this session's larger one, and in an
-// idle session, with where that comes from, the session's context and where it
-// compacts on its own, the latest verdict, and when the idle question comes.
+// idle session, with where that comes from, the figures its cost model takes,
+// which of them the report fitted and when, the session's context and where it
+// compacts, the latest verdict, and when the idle question comes.
 async function status($: EngineInterface, settings: Settings, watch: Watch) {
-  const { figures, idleSource } = await fitted($, settings)
-  const { tokens, window, at, threshold, autoWindow, holdsBelow } = await ownCompaction(
+  const { figures, idleSource, fitted: fit } = await fitted($)
+  const savedAt = await fittedAt($)
+  const { tokens, window, at, threshold, autoWindow, holdsBelow } = await windowEnd(
     $,
     settings,
   )
@@ -983,9 +1001,12 @@ async function status($: EngineInterface, settings: Settings, watch: Watch) {
     pending !== undefined && pending.due > now && (await isUntouched($, watch, pending))
   return {
     settings,
-    ...turnStarts(() => figures, settings, Math.max(window, WINDOW)),
+    asksFrom: firstAsked(() => figures, settings.lean, Math.max(window, WINDOW)),
     idleFrom: figures.IDLE_FLOOR,
     idleSource,
+    figures,
+    fitted: fit,
+    fitAgoMs: savedAt === undefined ? undefined : now - savedAt,
     tokens,
     window,
     compactsAt: at,
@@ -1001,7 +1022,8 @@ async function status($: EngineInterface, settings: Settings, watch: Watch) {
 
 // The latest verdict in the session's log (LOG), named for what came of it:
 // `Compacting` becomes `Compacted`, or `Didn't compact` with the engine's or a
-// hook's reason, once its compaction has ended. The session's days are read
+// hook's reason, once its compaction has ended. A compaction is priced with the
+// figures its question took, which its record keeps. The session's days are read
 // from the latest back until one holds a verdict, so a compaction that ended
 // the day after its verdict counts. The records written so far are waited for
 // first, so a verdict just given counts.
@@ -1027,12 +1049,16 @@ async function lastVerdict($: EngineInterface, now: number): Promise<Last | unde
             .find(record => record.event === 'compaction' && record.phase === 'end')
         : undefined
     const failure = end?.error ?? end?.skip
+    const isCompacted = end !== undefined && !failure
+    const cost = isCompacted ? compactionCost(verdict.tokens, verdict.figures) : NaN
     return {
       kind: end === undefined ? verdict.kind : failure ? "Didn't compact" : 'Compacted',
       reason: failure ?? verdict.reason,
       tokens: verdict.tokens,
       idleMinutes: verdict.idle_minutes,
       agoMs: now - Date.parse(verdict.t),
+      // A record without a price leaves the cost out.
+      cost: Number.isFinite(cost) ? cost : undefined,
     }
   }
 }

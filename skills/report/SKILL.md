@@ -17,13 +17,12 @@ SPARKJOY_DATA="${CLAUDE_PLUGIN_DATA}" uv run --script --locked "${CLAUDE_PLUGIN_
 With `--figures` it also saves where sparkjoy asks idle sessions from, its
 estimate of where compacting one can first be worthwhile, and the figures its
 question's threshold takes, such as the context after a compaction and the
-tokens a request adds, fitted to the same sessions, to `figures.json` in
-sparkjoy's data folder, where it also reads sparkjoy's log. Those figures also
+tokens a request adds, fitted to the same sessions, with the price of a cached
+read, which `/sparkjoy` states costs in, to `figures.json` in sparkjoy's data
+folder, where it also reads sparkjoy's log. Those figures also
 set where sparkjoy starts asking at a turn end: where the threshold rises above
 0, where compacting can first be worthwhile. From the next turn end, the plugin
-uses them in place of its defaults. An `idle_floor` the user set in sparkjoy's
-settings wins over the fitted idle start, and a `floor` only holds turn-end
-questions later.
+uses them in place of its defaults.
 
 It covers the last 14 days. When the user names another window, pass it as
 `--since` and `--until`, each an ISO date or time, read as local time unless it
@@ -72,14 +71,19 @@ shows, each section only where it has something to show:
   threshold its question states at a few sizes, and the measured figures, and
   whether they were saved. A window without compactions has nothing to fit them
   to, and the plugin keeps the ones it had.
+- **Lean**: at each lean from -2 to 2 and at the one last used, where sparkjoy
+  starts asking at a turn end and how many of the turn-end verdicts that
+  recorded Claude's share of the context would have compacted, recounted by
+  the rule the question states.
 
 The savings come from replaying each session's logged requests with sparkjoy's
 compactions where it made them and without them, at list prices for the
-session's model, so they are estimates. As the sessions ran, Claude Code's own
-compactions stay where they ran. Without sparkjoy's, Claude Code compacts on its
-own near the full 1M window and after any request from about 367k at its 400K
-default. Work is the cost model's estimate of what the requests got done, at
-its base case. On a subscription the same
-tokens count against usage limits rather than a bill. The page leaves out
-sessions that Claude Code compacted before 200k, as it does in a 200k context
-window, since sparkjoy acts only in sessions with a 1M window, and says so.
+session's model, so they are estimates. In the replay as the sessions ran,
+every compaction that wasn't sparkjoy's stays where it ran. Without sparkjoy's,
+the replay compacts each session two ways: at about 965k, the end of the full 1M
+window, and after any request from about 367k, Claude Code's 400K default. Work
+is the cost model's estimate of what the requests got done, at its base case.
+On a subscription the same tokens count against usage limits rather than a
+bill. The page leaves out sessions that compacted before 200k, as a session
+with a 200k context window does, and says so, since sparkjoy acts only in
+sessions with a 1M window.

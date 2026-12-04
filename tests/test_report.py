@@ -552,8 +552,9 @@ def compacted_then(*entries):
 
 def test_adds_no_compaction_the_log_lacks_to_the_session_as_it_ran(tmp_path):
     """After its compaction, sparkjoy held Claude Code's off until 967k, so the session ran on past
-    965k, from which Claude Code compacts without sparkjoy, and ended at 976k. The replay as it ran
-    keeps the 966k context to the end, and prices each request at the context the log gives it."""
+    965k, the end of the context window, where it compacts without sparkjoy, and ended at 976k. The
+    replay as it ran keeps the 966k context to the end, and prices each request at the context the
+    log gives it."""
     summary, _ = report(
         tmp_path,
         compacted_then(
@@ -647,8 +648,8 @@ def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path
 
 
 def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
-    """An account on a 200k window: one session Claude Code compacted at 165k, and another the
-    user compacted before it got that far, which shows no window of its own."""
+    """An account on a 200k window: one session compacted at 165k, the end of that window, and
+    another the user compacted before it got that far, which shows no window of its own."""
     transcript(
         tmp_path,
         [
@@ -674,9 +675,9 @@ def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
         ],
     )
     assert summary == [
-        "sparkjoy can't act in these 2 sessions. Claude Code compacted 1 of them on its own before "
-        "200k, as it does in a 200k context window or where auto-compact is set to start earlier, "
-        "and none of them passed 200k. sparkjoy acts only in sessions with a 1M window, from 175k."
+        "sparkjoy can't act in these 2 sessions. 1 of them compacted before 200k, at the end of a "
+        "200k context window or of a smaller auto-compact window, and none of them passed 200k. "
+        "sparkjoy acts only in sessions with a 1M window, from 175k."
     ]
     assert 'id="figures"' not in page
 
@@ -713,7 +714,7 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     # 0; with K at 225k, 250k is the grid's one start from K.
     # G is the 150k the context grew from 300k to 450k, the one request the fit counts growth at.
     # Every request outputs 500 tokens and reads 2 uncached, and an uncached input token costs 20
-    # reads on Opus 5.5.
+    # reads on Opus 5.5, where a read costs $0.20 a million.
     assert json.loads(figures.read_text()) == {
         "IDLE_FLOOR": 250_000,
         "K": 225_002,
@@ -726,6 +727,7 @@ def test_saves_the_figures_the_question_uses(tmp_path):
         "INPUT": 20,
         "WRITE": 40,
         "OUTPUT": 100,
+        "PRICE": 0.2e-6,
     }
     assert summary[-1] == (
         "Saved figures fitted to these sessions: sparkjoy now asks from 651k at turn ends "
@@ -859,6 +861,93 @@ def test_reads_verdicts_and_compactions_from_sparkjoys_log_where_a_session_has_o
     )
     assert '<td class="num">30k of 230k</td>' in page
     assert '<tr><td>sparkjoy, at a turn end</td><td class="num">2</td>' in page
+    # Neither question asked for the share, so there is nothing to recount at another lean.
+    assert 'id="lean"' not in page
+
+
+# The figures sparkjoy's question uses by default, `AUTHOR` in hooks/decision.ts, with which the
+# threshold at 400k is 13 at a lean of -2, 19 at -1, 25 at 0, 32 at 1 and 39 at 2.
+AUTHOR = {
+    "IDLE_FLOOR": 175_000,
+    "INPUT": 20,
+    "WRITE": 40,
+    "OUTPUT": 100,
+    "SUMMARY": 6428,
+    "K": 138_730,
+    "P": 33_453,
+    "READ": 1.1073,
+    "G": 1627,
+    "OUT": 713,
+    "IN": 2,
+}
+
+
+def test_recounts_the_turn_end_verdicts_at_each_lean(tmp_path):
+    """Three questions at 400k under a lean of 1, which stated a threshold of 32: Claude compacted
+    at shares of 20 and 30 and kept at 10, where it judged a mistake likely. Below a lean of 0 the
+    threshold falls under 20, so neither compacts; at 0 it falls between them; from 1 both do. The
+    mistake keeps the third at every lean. The recount leaves out a verdict the conversation moved
+    on from, and an answer that gave a share but no judgment of a mistake, which the hook still
+    acts on."""
+
+    def verdict(time, share, mistake, compact, kind=None):
+        return logged(
+            time,
+            event="verdict",
+            kind=kind or ("Compacting" if compact else "Kept"),
+            reason="why",
+            tokens=400_000,
+            figures=AUTHOR,
+            share_threshold=32,
+            window=1_000_000,
+            lean=1,
+            answer={
+                "mistake_likely": mistake,
+                "relevant_share": share,
+                "compact": compact,
+                "reason": "why",
+            },
+        )
+
+    log(
+        tmp_path,
+        [
+            verdict("10:00:59", 20, False, True),
+            verdict("11:00:59", 30, False, True),
+            verdict("12:00:59", 10, True, False),
+            verdict("12:30:59", 5, False, True, kind="Dropped the verdict"),
+            {
+                **verdict("12:40:59", 5, False, True),
+                "answer": {"relevant_share": 5, "compact": True, "reason": "why"},
+            },
+        ],
+    )
+    _, page = report(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "go on"),
+            request("10:00:10Z", 30_000, 370_000),
+            prompt("11:00:00Z", "go on"),
+            request("11:00:10Z", 30_000, 370_000),
+            prompt("12:00:00Z", "go on"),
+            request("12:00:10Z", 30_000, 370_000),
+        ],
+    )
+    section = page.split('id="lean"')[1]
+    rows = re.findall(
+        r'<tr><td>(?:<b>)?([^<]*)(?:</b>)?</td><td class="num">(?:<b>)?([^<]*)(?:</b>)?</td>'
+        r'<td class="num">(?:<b>)?(\d+) of 3',
+        section,
+    )
+    assert rows == [
+        ("-2", "353k", "0"),
+        ("-1", "335k", "0"),
+        ("0", "318k", "1"),
+        ("1 (last used)", "300k", "2"),
+        ("2", "283k", "2"),
+    ]
+    assert "<td><b>1 (last used)</b></td>" in section
+    assert "this rule matches what Claude decided at 3 of the 3 turn ends" in section
 
 
 def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
@@ -911,9 +1000,9 @@ def turn_end(
     time, window, threshold, at, context=1_000_000, tokens=400_000, below=None
 ):
     """sparkjoy's record of a turn's end, with Claude Code's auto-compact window, the threshold it
-    compacts at, where the session compacts on its own, the model's context window, the
-    context's size, None where Claude Code hadn't measured it, and the context below which
-    sparkjoy holds Claude Code's compactions off, None where it holds none off."""
+    compacts at, where the session compacts at the end of its context window, the model's context
+    window, the context's size, None where Claude Code hadn't measured it, and the context below
+    which sparkjoy holds Claude Code's compactions off, None where it holds none off."""
     return logged(
         time,
         event="turn.complete",
@@ -930,8 +1019,8 @@ def held_off(tmp_path, *later, other=()):
     """The report on a session whose log records sparkjoy holding off Claude Code's compaction at
     367k within a turn, twice, under the 400k window an account set, and its idle compaction
     between turns at 400k, which it leaves out, then the turn's end, where the session compacts
-    on its own at 967k, and the records `later`. sparkjoy hasn't compacted it yet. `other` is
-    the log of another session that ran beside it."""
+    at the end of its context window, 967k, and the records `later`. sparkjoy hasn't compacted it
+    yet. `other` is the log of another session that ran beside it."""
     held = {"event": "session.compact", "trigger": "auto", "held": True}
     log(
         tmp_path,
@@ -1053,11 +1142,11 @@ def test_says_where_claude_code_compacted_without_passing_the_compaction_to_spar
 ):
     summary, page = compacted_by_claude_code(tmp_path, *records)
     assert (
-        "Claude Code compacted once at 367k in 1 session without telling sparkjoy, which would "
-        "have held it off." in summary
+        "1 session compacted once at 367k, the end of Claude Code's 400k auto-compact window, "
+        "where sparkjoy would have held the compaction off." in summary
     )
-    assert "<b>Claude Code compacted once at 367k in 1 session" in page
-    assert "Running /autocompact 1M in a session sets the full 1M window" in page
+    assert "<b>1 session compacted once at 367k" in page
+    assert "sets the auto-compact window to the full 1M for that session" in page
 
 
 @pytest.mark.parametrize(

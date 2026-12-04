@@ -46,8 +46,9 @@ RETURN = (
 DOC = "https://github.com/max-sixty/sparkjoy/blob/main/docs/cost-model.md"
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 ROWS = 20  # the sessions the list shows until the reader asks for the rest
-# Claude Code compacts a 200k window on its own before the context reaches this, at about 165k
-# in my sessions of January to March 2026, and its idle compaction starts here.
+# A session with a 200k context window compacts at its end before the context reaches this, at
+# about 165k in my sessions of January to March 2026, and Claude Code's idle compaction starts
+# here.
 SMALL = 200_000
 KINDS = list(fit.KINDS.values())
 # How the page names each verdict, from `judge` in hooks/register.ts: what the model answered.
@@ -292,8 +293,8 @@ def misses(found, verdicts):
 
 
 def cramped(s):
-    """Claude Code compacted the session on its own before its context reached SMALL, as it does in
-    a 200k context window, and sparkjoy gave no verdict in it. sparkjoy acts only in a 1M window
+    """The session compacted before its context reached SMALL, as a session with a 200k context
+    window does, and sparkjoy gave no verdict in it. sparkjoy acts only in a 1M window
     (WINDOW in hooks/decision.ts), and the replay, which lets the context grow to the full window
     with sparkjoy's compactions, doesn't hold for a smaller one."""
     return (
@@ -366,6 +367,50 @@ def thresholds(S, p, model, ttl):
     }
 
 
+# The leans the report recounts the turn-end verdicts at, beside the one the latest question took.
+LEANS = (-2, -1, 0, 1, 2)
+
+
+def recount(verdicts):
+    """How the turn-end verdicts that recorded Claude's share, and that the conversation didn't
+    move on from, would have gone at each lean in LEANS and at the latest question's own, by the
+    rule each question states: compact where the share is below the threshold, unless a mistake is
+    likely. For each lean, where sparkjoy starts asking at a turn end with the latest question's
+    figures, and how many of the verdicts would have compacted, with each question's figures and
+    window. Also how many verdicts the rule gives as Claude gave them, at the thresholds their
+    questions stated. None where no verdict recorded a share.
+
+    A share is below the threshold rounded to a whole percent, as the question states it, exactly
+    when the threshold is at least the share's whole part plus a half, so one `is_cheapest` call at
+    that share replays a verdict at another lean."""
+    asked = [v for _, v in verdicts if v.turn_end and v.kind != "dropped"]
+    if not asked:
+        return None
+    rule = lambda e, threshold: not e.mistake and e.share < threshold
+    latest = max(asked, key=lambda v: v.t).turn_end
+    p, c = fit.priced(latest.figures)
+    each = [(v.tokens, v.turn_end, fit.priced(v.turn_end.figures)) for v in asked]
+    return {
+        "lean": latest.lean,
+        "rows": [
+            (
+                lean,
+                fit.asks_from(p, c, lean, latest.window),
+                sum(
+                    not e.mistake
+                    and fit.is_cheapest(
+                        q, cq, x, (e.share // 1 + 0.5) / 100, lean, e.window
+                    )
+                    for x, e, (q, cq) in each
+                ),
+            )
+            for lean in sorted({*LEANS, latest.lean})
+        ],
+        "verdicts": len(asked),
+        "matched": sum(rule(e, e.threshold) == e.compact for _, e, _ in each),
+    }
+
+
 # The figures sparkjoy's question uses, by the names of their constants in hooks/decision.ts, each
 # with the Params field it comes from (None for one the report fits or prices), how the page names
 # it and how it shows it.
@@ -381,6 +426,7 @@ FIGURES = (
     ("INPUT", None, "An uncached input token, in cache reads", "price"),
     ("WRITE", None, "A cache write, in cache reads", "price"),
     ("OUTPUT", None, "An output token, in cache reads", "price"),
+    ("PRICE", None, "Dollars a million cached reads cost", "price"),
 )
 
 
@@ -402,6 +448,7 @@ def figures(p, c, idle_floor=None):
         "INPUT": c.input,
         "WRITE": c.write,
         "OUTPUT": c.output,
+        "PRICE": c.read,
     }
     return {k: v for k, v in fitted.items() if np.isfinite(v)}
 
@@ -487,14 +534,6 @@ def bold(text):
     )
 
 
-# What the user's floors do to where sparkjoy asks with fitted figures (`resolveFigures` and
-# `turnEnd` in hooks/decision.ts).
-FLOORS = (
-    "An idle_floor you set takes the place of where it asks idle sessions from, and a floor you "
-    "set can only make it start later at turn ends."
-)
-
-
 def lead(found, S, verdicts, saving, unpriced, fitted, projects):
     """The page's headline and the summary's first line, with what reads in bold between **: what
     these sessions cost with sparkjoy against the 400K default and the full window; or, where it
@@ -512,16 +551,15 @@ def lead(found, S, verdicts, saving, unpriced, fitted, projects):
     if not S:
         k = sum(map(cramped, found))
         cause = (
-            f"on its own before {tokens(SMALL)}, as it does in a 200k context window or where "
-            "auto-compact is set to start earlier"
+            f"before {tokens(SMALL)}, at the end of a 200k context window or of a smaller "
+            "auto-compact window"
         )
         return (
             f"**sparkjoy can't act in {'this session' if small == 1 else f'these {small:,} sessions'}.** "
             + (
-                f"Claude Code compacted {'it' if small == 1 else 'them'} {cause}."
+                f"{'It' if small == 1 else 'They'} compacted {cause}."
                 if k == small
-                else f"Claude Code compacted {k:,} of them {cause}, and none of them passed "
-                f"{tokens(SMALL)}."
+                else f"{k:,} of them compacted {cause}, and none of them passed {tokens(SMALL)}."
             )
             + f" sparkjoy acts only in sessions with a 1M window, from {tokens(fit.IDLE_FLOOR)}."
         )
@@ -594,18 +632,27 @@ def notices(S):
     if (unheard := [s for s in S if s.unheard]) and latest and latest["holds_below"]:
         at = [t for s in unheard for _, t in s.unheard]
         below, threshold = latest["holds_below"], latest["auto_compact_threshold"]
+        window = latest["auto_compact_window"]
+        who = plural(len(unheard), "session")
         out.append(
-            f"**Claude Code compacted {times(len(at))} at {span(min(at), max(at))} in "
-            f"{plural(len(unheard), 'session')} without telling sparkjoy, which would have held "
-            f"{'it' if len(at) == 1 else 'them'} off.** Claude Code passes no compactions to "
-            "plugins on Team and Enterprise plans and on some machines with managed settings. "
-            "Running /autocompact 1M in a session sets the full 1M window for its model, so "
-            f"Claude Code compacts main conversations at {tokens(below)} and sparkjoy asks before "
-            f"then. Subagents on that model then compact at {tokens(below)} instead of "
-            f"{tokens(threshold)}."
+            f"**{who[0].upper()}{who[1:]} compacted {times(len(at))} at {span(min(at), max(at))}, "
+            f"the end of Claude Code's {tokens(window)} auto-compact window, where sparkjoy would "
+            f"have held the compaction off.** "
+            + (
+                "That compaction never reached sparkjoy."
+                if len(at) == 1
+                else "None of these compactions reached sparkjoy."
+            )
+            + " Claude Code passes no compactions to plugins on Team and Enterprise plans and on "
+            "some machines with managed settings. Running /autocompact 1M in a session sets the "
+            "auto-compact window to the full 1M for that session's model, so main conversations "
+            f"on that model compact at {tokens(below)}, the end of the context window, and "
+            f"sparkjoy asks at turn ends before then. Subagents on that model then compact at "
+            f"{tokens(below)} instead of {tokens(threshold)}."
         )
-    # Where the latest turn end finds the session compacting on its own past Claude Code's
-    # threshold, Claude Code's context percentage still counts against the smaller window.
+    # Where the latest turn end finds the session compacting at the end of the model's context
+    # window, past Claude Code's threshold, Claude Code's context percentage still counts against
+    # the smaller window.
     at = latest and latest["compacts_at"]
     threshold = latest and latest["auto_compact_threshold"]
     if at and threshold and at > threshold:
@@ -1304,7 +1351,7 @@ def cost_section(S, rows, misses_, verdicts):
     note = (
         f"The same {ran.requests:,} requests, as they ran with sparkjoy, and replayed without its "
         "compactions: at Claude Code's 400K default, which compacts after any request from 367k, "
-        "and keeping the full 1M window."
+        f"and compacting at about {tokens(fit.AUTO)}, the end of the full 1M window."
     )
     days = daily(rows)
     out = (
@@ -1786,8 +1833,8 @@ def figures_section(S, p, c, fitted, saved, kept_reason):
         f"than never compacting, and the defaults' {fitted['saved_author']:.1%} less."
     )
     status = (
-        f"Saved: from the next turn end, sparkjoy asks from these starts and its question uses "
-        f"these figures in place of its defaults. {FLOORS}"
+        "Saved: from the next turn end, sparkjoy asks from these starts and its question uses "
+        "these figures in place of its defaults."
         if saved
         else f"Not saved, so sparkjoy keeps the figures it has: {kept_reason}."
     )
@@ -1805,6 +1852,48 @@ def figures_section(S, p, c, fitted, saved, kept_reason):
     )
 
 
+def lean_section(leans):
+    """At each lean in LEANS and the one last used, where sparkjoy starts asking at a turn end and
+    how many of the window's turn-end verdicts would have compacted (`recount`)."""
+    n = leans["verdicts"]
+    mine = lambda lean, cell: f"<b>{cell}</b>" if lean == leans["lean"] else cell
+    rows = [
+        [
+            mine(lean, f"{lean:g}" + (" (last used)" if lean == leans["lean"] else "")),
+            mine(lean, tokens(start)),
+            mine(lean, f"{compacted:,} of {n:,}"),
+        ]
+        for lean, start, compacted in leans["rows"]
+    ]
+    note = (
+        "The lean setting sets how readily Claude compacts at a turn end: a higher lean compacts at "
+        "more turn ends and starts asking at a smaller context, a lower one does the opposite, and "
+        "0 is the default. Set it under sparkjoy in <code>/config</code>."
+    )
+    return section(
+        "lean",
+        "Lean",
+        note,
+        table(
+            ["Lean", "Starts asking at", "Would have compacted"],
+            rows,
+            numeric=(1, 2),
+            cls="narrow",
+        ),
+        f'<p class="small">The table replays at each lean the {plural(n, "turn end")} in this '
+        "window where Claude estimated the share of the context the work ahead needs, and the "
+        "conversation waited for its verdict. A lean of 2 counts each compaction at half its cost, "
+        "4 at a quarter and -2 at twice, so every two steps halve or double it, which moves the "
+        "share below which the question tells Claude to compact. The replay compacts where "
+        "Claude's estimate is below that share and Claude judged no mistake likely, as the "
+        "question tells it to; at the shares the questions stated, this rule matches what Claude "
+        f"decided at {leans['matched']:,} of the {n:,} turn ends. It holds each estimate and "
+        "judgment of a mistake as Claude gave them, at any lean, and a lean that starts asking "
+        "earlier would also ask at turn ends where Claude gave no estimate to replay. Where "
+        "sparkjoy starts asking takes the figures of the latest question.</p>",
+    )
+
+
 def page(S, since, until, headline, alerts, sections, data, notes):
     zone = datetime.now().astimezone().strftime("%Z")
     window = (
@@ -1819,6 +1908,7 @@ def page(S, since, until, headline, alerts, sections, data, notes):
             ("problems", "Shortfalls"),
             ("sessions", "Sessions"),
             ("figures", "Figures"),
+            ("lean", "Lean"),
         )
         if f'id="{key}"' in sections
     )
@@ -1866,7 +1956,7 @@ def main():
     a = ap.parse_args()
     found, since, until = fit.read(a)
     # The page leaves out the sessions sparkjoy can't act in, for which the replay doesn't hold:
-    # those Claude Code compacted as in a 200k window, and all of them where the others show no
+    # those that compacted as in a 200k window, and all of them where the others show no
     # sign of a larger one, as a verdict or a context past SMALL would.
     S = [s for s in found if not cramped(s)]
     if len(S) < len(found) and not any(s.verdicts or s.size.max() >= SMALL for s in S):
@@ -1960,16 +2050,19 @@ def main():
         sections.append(figures_section(S, p, c, fitted, saved, kept))
     elif S:
         sections.append(section("figures", "Fitted figures", "", f"<p>{unfit}</p>"))
+    if leans := recount(verdicts):
+        sections.append(lean_section(leans))
 
     notes = []
     if saving:
         notes.append(
             "Costs replay each session's logged requests at the list prices of its model: as they "
             "ran, with every compaction where it ran and sparkjoy's questions included "
-            f"({usd(saving[3])} of the total); and without sparkjoy's compactions, with Claude "
-            "Code compacting on its own after any request from 367k (its 400K default since 2.1.334) "
-            "or near the full window, and, in a session someone had open, an idle context from "
-            f"{tokens(fit.CC_IDLE)}. On a subscription the same tokens count against usage limits "
+            f"({usd(saving[3])} of the total); and without sparkjoy's compactions, with each "
+            "session compacting after any request from 367k, Claude Code's 400K default since "
+            f"2.1.334, or at about {tokens(fit.AUTO)}, the end of the full window. In both, Claude "
+            f"Code also compacts an idle context from {tokens(fit.CC_IDLE)} in a session someone "
+            "had open. On a subscription the same tokens count against usage limits "
             "rather than a bill."
         )
         notes.append(
@@ -1979,10 +2072,10 @@ def main():
         )
     if (small := len(found) - len(S)) and S:
         notes.append(
-            f"Claude Code compacted {small:,} of these {len(found):,} sessions on its own before "
-            f"{tokens(SMALL)}, as it does in a 200k context window or where auto-compact is set to "
-            f"start earlier, so this page leaves {'it' if small == 1 else 'them'} out: sparkjoy "
-            "acts only in sessions with a 1M window."
+            f"{small:,} of these {len(found):,} sessions compacted before {tokens(SMALL)}, at the "
+            "end of a 200k context window or of a smaller auto-compact window, so this page leaves "
+            f"{'it' if small == 1 else 'them'} out: sparkjoy acts only in sessions with a 1M "
+            "window."
         )
     if any(v.plugin == "compact-when-done" for _, v in verdicts):
         old = sum(v.plugin == "compact-when-done" for _, v in verdicts)
