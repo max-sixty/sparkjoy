@@ -842,35 +842,23 @@ export type Starts = {
   idleFrom?: number
 }
 
-// Where each of sparkjoy's questions starts, `at`, undefined where it never
-// comes, and why, as `/sparkjoy` says them in its text and draws them in its
-// row (hooks/status.tsx).
-export function starts({ asksFrom, idleFrom }: Starts) {
-  const at = (from: number | undefined, where: string) =>
-    from === undefined
-      ? { why: `its cost model finds compacting ${where} never worthwhile` }
-      : { at: from, why: 'where compacting can first be worthwhile' }
-  return { turn: at(asksFrom, 'at one'), idle: at(idleFrom, 'one') }
-}
-
 // Formats `/sparkjoy` status lines shared by Claude Code and Pi: where each
-// question starts and why (`starts`), then the lean, `sessionLines`, and the
-// user's instructions, whole where `isWhole`.
+// question starts and why, then the lean, `sessionLines`, and the user's
+// instructions, whole where `isWhole`.
 export function formatStatusLines(
   settings: Settings,
-  where: Starts,
+  { asksFrom, idleFrom }: Starts,
   sessionLines: string[] = [],
   isWhole = false,
 ): string[] {
-  const { turn, idle } = starts(where)
   const turnClause =
-    turn.at === undefined
-      ? `at no turn end, as ${turn.why}`
-      : `at a turn end from ${thousands(turn.at)}, ${turn.why}`
+    asksFrom === undefined
+      ? 'at no turn end, as its cost model finds compacting at one never worthwhile'
+      : `at a turn end from ${thousands(asksFrom)}, where compacting can first be worthwhile`
   const idleClause =
-    idle.at === undefined
-      ? `in no idle session, as ${idle.why}`
-      : `in an idle session from ${thousands(idle.at)}, ${idle.why}`
+    idleFrom === undefined
+      ? 'in no idle session, as its cost model finds compacting one never worthwhile'
+      : `in an idle session from ${thousands(idleFrom)}, where compacting can first be worthwhile`
   const asks = `${turnClause}, and ${idleClause}`
   const { mode, lean, instructions } = settings
   const leanLine =

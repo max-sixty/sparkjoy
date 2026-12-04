@@ -7,9 +7,8 @@
 // tick marks each size from which it does more: a question in an idle session,
 // then one at each turn end, then the compaction at the end of the window. A
 // legend under the bar says when each comes. Then come the latest verdict and
-// what its compaction cost, where each question starts and why, what the report
-// measured in the user's sessions, the settings, and the commands that change
-// them.
+// what its compaction cost, what the report measured in the user's sessions,
+// the settings, and the commands that change them.
 
 import type { Color, EngineInterface, RenderChildren, RenderInput } from 'claude-code'
 import type { Figure, Last, Status } from '../types'
@@ -20,7 +19,6 @@ import {
   formatStatusLines,
   leanShare,
   MODES,
-  starts,
   thousands,
   WINDOW,
 } from './decision'
@@ -257,7 +255,6 @@ export function drawStatus(
   const { compactsAt, threshold, last, fitAgoMs } = status
   const note = windowNote(status)
   const { idle, turn } = when(status)
-  const start = starts(status)
   const fits = fittedItems(status)
   const look = LOOKS[settings.mode]
   const isActing = window >= WINDOW
@@ -363,32 +360,6 @@ export function drawStatus(
     </Text>
   )
 
-  // Where a question starts, `at`, and why, or why it never comes, which the
-  // legend leaves to this row: from `starts`, or because the session compacts
-  // first, where `when` finds the question never `comes`. Below a 1M window
-  // sparkjoy asks nothing, as the legend says, and while off this is what it
-  // would ask when on.
-  const asksAt = (
-    where: string,
-    { at, why }: { at?: number; why: string },
-    comes: boolean,
-  ) =>
-    at !== undefined && !comes ? (
-      <Text dimColor>
-        no {where} (the session compacts at {thousands(compactsAt!)}, before reaching{' '}
-        {thousands(at)})
-      </Text>
-    ) : at === undefined ? (
-      <Text dimColor>
-        no {where} ({why})
-      </Text>
-    ) : (
-      <Text>
-        {where} from <Text bold>{thousands(at)}</Text>
-        <Text dimColor> ({why})</Text>
-      </Text>
-    )
-
   return (
     <Box flexDirection="column" paddingLeft={INDENT}>
       <Text>
@@ -433,14 +404,6 @@ export function drawStatus(
         )}
       </Box>
       <Box marginTop={1} flexDirection="column">
-        {isActing &&
-          row(
-            settings.mode === 'off' ? 'when on' : 'asks at',
-            items(
-              asksAt('idle sessions', start.idle, idle !== undefined),
-              asksAt('turn ends', start.turn, turn !== undefined),
-            ),
-          )}
         {row(
           'fitted',
           fits.length === 0 ? (
