@@ -32,9 +32,8 @@
 // The judge is the session's model over the whole transcript rather than a
 // small model over the last reply: which parts the work ahead still needs
 // depends on the work, and the fork reads it from cache. The question asks the
-// judge whether compacting now would likely lead to a mistake and what share
-// of the context the work ahead needs, states the cost model's threshold for
-// the share at the context it holds. Its figures
+// judge for β, how much the work ahead gains from a larger context, and states
+// the β below which the cost model compacts at the context it holds. Its figures
 // are the user's own once `/sparkjoy report` has fitted them. The mod runs
 // only where a person is at the prompt: a `-p` run or an SDK host keeps the
 // engine's own compaction, so sparkjoy never adds a judge's request to a

@@ -222,15 +222,16 @@ def recount(verdicts):
     compacted, with each question's figures and window. Also how many verdicts the rule gives as
     Claude gave them, at the thresholds their questions stated. None where no verdict recorded β.
 
-    The question states the threshold to two decimals, and β is below it exactly when the threshold
-    is at least β's hundredths, rounded down, plus 0.005, so one `beta_is_cheapest` call at that β
-    replays a verdict at another bias."""
+    The question states the threshold to two decimals, so one `beta_is_cheapest` call at
+    `fit.stated_above(β)` replays a verdict at another bias."""
     asked = [v for _, v in verdicts if v.turn_end and v.kind != "dropped"]
     if not asked:
         return None
     latest = max(asked, key=lambda v: v.t).turn_end
     p, c = fit.priced(latest.figures)
-    each = [(v.tokens, v.turn_end, fit.priced(v.turn_end.figures)) for v in asked]
+    each = [
+        (v.tokens, v.beta, v.turn_end, fit.priced(v.turn_end.figures)) for v in asked
+    ]
     return {
         "bias": latest.bias,
         "rows": [
@@ -239,20 +240,15 @@ def recount(verdicts):
                 fit.asks_from(p, c, bias, latest.window),
                 sum(
                     fit.beta_is_cheapest(
-                        q,
-                        cq,
-                        x,
-                        (np.floor(round(e.beta * 100, 6)) + 0.5) / 100,
-                        bias,
-                        e.window,
+                        q, cq, x, fit.stated_above(beta), bias, e.window
                     )
-                    for x, e, (q, cq) in each
+                    for x, beta, e, (q, cq) in each
                 ),
             )
             for bias in sorted({*BIASES, latest.bias})
         ],
         "verdicts": len(asked),
-        "matched": sum((e.beta < e.threshold) == e.compact for _, e, _ in each),
+        "matched": sum((beta < e.threshold) == e.compact for _, beta, e, _ in each),
     }
 
 

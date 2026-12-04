@@ -236,7 +236,7 @@ summary would carry. Both followed thinking.
 All three compact at leaf-data-attrs-merged, the 294k natural break, as its
 label says. sparkjoy doesn't ask at the 210k one, so its runs count in no total.
 
-Round 27, on 2 December, asked the turn-end question's current wording at 14
+Round 27, on 2 December, asked the turn-end question's wording of the time at 14
 turn-end cases, 11 runs each, with the recorded adaptive thinking and xhigh
 effort. That wording asks whether compacting now would likely lead to a mistake
 (`mistake_likely`) and the share of the context the work ahead needs
@@ -447,7 +447,7 @@ The question (`SHARE` in `share.py`) asks only for "the percentage of this
 context that might possibly be helpful for the work ahead", stating the size
 the plugin states, and adds that models generally underweigh the chance of
 context being helpful, so to lean toward counting it. The plugin's question
-asks for no share yet, so this one belongs to the eval. A run at a case in
+asks for no share, so this one belongs to the eval. A run at a case in
 `cases.json` sends the request rebuilt from its transcript, thinking and all,
 as the live fork sends it; elsewhere it sends the published one.
 

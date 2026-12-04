@@ -1341,8 +1341,13 @@ def voi(out, p, c):
         keep = (
             np.array([1 - A, A]).T * w
         )  # the classifier names a share a of the β work right, and 1 - a of the rest wrong
-        # The work named β compacts at X*(β), the rest at X*(0).
-        to_keep, to_compact = (np.abs(Xq - X[J.argmin()]).argmin() for J in Js[::-1])
+        # The work named β compacts where the question's rule compacts it, the rest at X*(0).
+        to_keep, to_compact = (
+            np.abs(
+                Xq - min(fit.compacts_from(p, c, fit.stated_above(b)), fit.AUTO)
+            ).argmin()
+            for b in (beta, 0)
+        )
         both = np.array(
             [
                 (k[:, None] * Jq).sum(0)[to_keep]
@@ -1353,7 +1358,7 @@ def voi(out, p, c):
         saved = 1 - both / default
         info = (H(share * A + (1 - share) * (1 - A)) - H(A)) / H(share)
         lines.append((share, beta, step, saved, info))
-        at = [int(np.abs(A - a).argmin()) for a in (0.8, 0.9, 0.99, 1.0)]
+        at = [int(np.abs(A - a).argmin()) for a in (0.5, 0.8, 0.9, 0.99, 1.0)]
         # Saved against the full window.
         figures[f"{share:g}_at_beta_{beta:g}"] = {
             "single_threshold": X[single.argmin()],

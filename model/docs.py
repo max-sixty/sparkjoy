@@ -185,12 +185,11 @@ def steady_state(p, c, boot, BX):
 
 # The contexts at which docs/cost-model.md tabulates the threshold on β at a turn end.
 BETA_SIZES = (300_000, 350_000, 400_000, 500_000, 600_000, 700_000, 850_000, 965_000)
-BIASES = (-2, -1, 0, 1, 2)
 
 
 def beta_thresholds(p, c):
     """The β below which the question at a turn end says to compact, at each of BETA_SIZES and at
-    each compact_bias of BIASES, as `betaThreshold` in hooks/decision.ts works it out from the
+    each compact_bias the report recounts at, as `betaThreshold` in hooks/decision.ts works it out from the
     figures fitted here, which report.figures names as the hook does. The hook is the one place
     that works out the threshold, and tests/test_decision.py checks it against fit.cycle."""
     figures = fit.jsonable(report.figures(p, c))
@@ -198,7 +197,7 @@ def beta_thresholds(p, c):
         "import { AUTHOR, betaThreshold } from './hooks/decision'\n"
         f"const figures = {{ ...AUTHOR, ...{json.dumps(figures)} }}\n"
         f"console.log(JSON.stringify({json.dumps(BETA_SIZES)}.map(x => Object.fromEntries("
-        f"{json.dumps(BIASES)}.map(bias => [bias, betaThreshold(x, figures, bias)])))))"
+        f"{json.dumps(report.BIASES)}.map(bias => [bias, betaThreshold(x, figures, bias)])))))"
     )
     run = subprocess.run(
         ["bun", "-e", code],
@@ -566,16 +565,19 @@ def mixed_work(S, p, c, ttl):
     X = fit.curve(p, c, 0)[0]
     Js = np.array([fit.curve(p, c, b)[1] for _, b in MIX])
     Xq = fit.curve(p, c, 0, asks=asks[0])[0]
+    # Where the question's rule compacts each kind's work at a turn end, on that grid.
+    named = [
+        np.abs(Xq - min(fit.compacts_from(p, c, fit.stated_above(b)), AUTO)).argmin()
+        for _, b in MIX
+    ]
     Jq = np.array(
         [fit.curve(p, c, b, asks=asks[0])[1] for _, b in MIX]
     )  # with its questions
     w = np.array([share for share, _ in MIX])
     single = (w[:, None] * Js).sum(0)
 
-    # J with the judgment right a of the time in each kind, each kind's work compacting at X*(β) of
-    # the kind it is named, as the question's rule has it.
-    named = [np.abs(Xq - X[J.argmin()]).argmin() for J in Js]
-
+    # J with the judgment right a of the time in each kind, each kind's work compacting where the
+    # rule compacts the kind it is named.
     def judged(a):
         keep = np.array([1 - a, a]) * w
         return (keep[:, None] * Jq).sum(0)[named[1]] + ((w - keep)[:, None] * Jq).sum(
@@ -592,13 +594,9 @@ def mixed_work(S, p, c, ttl):
         rng = np.random.default_rng(0)
         draws = [fit.kinds(S, rng, mix, stretch, right) for _ in range(MIX_DRAWS)]
         n = len(mix)
-        turn = tuple(fit.compacts_from(p, c, b + 0.005) for _, b in mix)
+        turn = tuple(fit.compacts_from(p, c, fit.stated_above(b)) for _, b in mix)
         idle = tuple(
-            fit.least(
-                lambda x, b=b: fit.idle_compacts(p, c, x, b + 0.005, window=AUTO),
-                int(np.ceil(p.K)),
-                AUTO,
-            )
+            fit.idle_compacts_from(p, c, fit.stated_above(b), window=AUTO)
             for _, b in mix
         )
         at = (*turn, *idle)
@@ -648,7 +646,7 @@ def mixed_work(S, p, c, ttl):
             # The thresholds, at turn ends and in idle sessions, with the least cost per unit of
             # work in this replay, which needn't be the rule's, since the steady state the rule
             # comes from runs whole cycles from K.
-            best, _ = fit.judging(
+            best, J_best = fit.judging(
                 S,
                 p,
                 c,
@@ -663,7 +661,7 @@ def mixed_work(S, p, c, ttl):
             # Other idle policies: compacting every idle session from where sparkjoy asks them, as
             # sparkjoy's idle question did until it weighed the work ahead; only before work that
             # gains little, as it did until it asked for β; and never.
-            policies = {"best": judgment(best, anywhere)} | {
+            policies = {"best": J_best} | {
                 name: judgment((*turn, *i), anywhere)
                 for name, i in (
                     ("every", (asks[1], asks[1])),

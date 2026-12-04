@@ -790,7 +790,7 @@ def test_reads_verdicts_and_compactions_from_sparkjoys_log_where_a_session_has_o
 
 
 # The figures sparkjoy's question uses by default, `AUTHOR` in hooks/decision.ts, with which the
-# threshold on β at 400k is 0.37 at a bias of -2, 0.47 at -1, 0.53 at 0, 0.58 at 1 and 0.62 at 2.
+# threshold on β at 400k is 0.37 at a bias of -2, 0.46 at -1, 0.53 at 0, 0.58 at 1 and 0.62 at 2.
 AUTHOR = {
     "INPUT": 20,
     "WRITE": 40,
@@ -810,7 +810,8 @@ def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
     at β 0.5 and 0.55 and kept at 0.9. Below a bias of 0 the threshold falls under 0.5, so neither
     compacts; at 0 it falls between them; from 1 both do. The third keeps at every bias. The recount
     leaves out a verdict the conversation moved on from, an answer that gave no β, which the hook
-    still acts on, and a verdict whose record gives no bias."""
+    still acts on, a verdict whose record gives no bias, and an idle question's verdict, whose
+    threshold is the idle model's."""
 
     def verdict(time, beta, compact, kind=None):
         return logged(
@@ -846,6 +847,7 @@ def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
                 for k, v in verdict("12:50:59", 0.1, True).items()
                 if k != "compact_bias"
             },
+            {**verdict("12:55:59", 0.5, True), "idle_minutes": 55},
         ],
     )
     _, page = report(

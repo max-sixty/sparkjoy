@@ -141,13 +141,12 @@ FIRST, USER, POLICY, NORMAL = range(4)
 @dataclass
 class TurnEnd:
     """What sparkjoy logged of a question at a turn end that asked for β: the figures and bias its
-    threshold took, that threshold, and Claude's answer."""
+    threshold took, that threshold, and Claude's verdict. The β Claude gave is the verdict's."""
 
     figures: dict  # by the names of their constants in hooks/decision.ts
     bias: float
     window: int  # the context window the threshold took
     threshold: float  # the β below which the question said to compact, to two decimals
-    beta: float  # the β Claude gave
     compact: bool
 
 
@@ -692,12 +691,12 @@ def logged_verdict(r):
             r["compact_bias"],
             r["window"],
             r["beta_threshold"],
-            beta,
             a["compact"],
         )
         # The hook acts on an answer with no more than `compact` and `reason`, so an answer can
-        # carry a β without the rest, or an idle question's answer one it wasn't asked for.
-        if type(r.get("beta_threshold")) in (int, float)
+        # carry a β without the rest. An idle question states a threshold of its own model's.
+        if r.get("idle_minutes") is None
+        and type(r.get("beta_threshold")) in (int, float)
         and isinstance(r.get("window"), int)
         and type(r.get("compact_bias")) in (int, float)
         and type(beta) in (int, float)
@@ -1146,9 +1145,9 @@ def biased(bias):
 
 def beta_is_cheapest(p, c, x, beta, bias=0, window=WINDOW):
     """Whether compacting at a turn end with `x` tokens of context costs no more per unit of work than
-    the cheapest later compaction, every 100 tokens and at `window`, for work of `beta` with nothing read
-    back beyond K: `cycle` at `beta`, each compaction's g F(X) counted at `biased(bias)`. The β threshold
-    `betaBreakEven` in hooks/decision.ts restates this rule, which tests/test_decision.py checks."""
+    the cheapest later compaction, every 100 tokens and at `window`, for work of `beta`: `cycle` at
+    `beta`, each compaction's g F(X) counted at `biased(bias)`. The β threshold `betaBreakEven` in
+    hooks/decision.ts restates this rule, which tests/test_decision.py checks."""
     F0 = terms(p, c)[2]
 
     def J(X):
@@ -1182,11 +1181,20 @@ def least(holds, start, stop):
     return np.inf
 
 
+def stated_above(beta):
+    """The least threshold the question can work out at which it says to compact an answer of
+    `beta`: it states the threshold to two decimals and compacts where β is below that, which holds
+    exactly where the threshold is at least β's hundredths, rounded down, plus 0.005."""
+    return (np.floor(round(beta * 100, 6)) + 0.5) / 100
+
+
 def compacts_from(p, c, beta, bias=0, window=WINDOW):
-    """The least context at a turn end from which the question's rule compacts work of `beta`: where
-    compacting is cheapest for it (`beta_is_cheapest`), X*(β) of the steady state, searched as
-    `firstAsked` in hooks/decision.ts finds where sparkjoy starts asking (`least`); inf where the
-    rule keeps it short of `window`."""
+    """The least context at a turn end at which compacting is cheapest for work of `beta`
+    (`beta_is_cheapest`): X*(β) of the steady state, searched as `firstAsked` in hooks/decision.ts
+    finds where sparkjoy starts asking (`least`); inf where it is cheapest nowhere short of
+    `window`. At `stated_above(β)`, where the question's rule first compacts an answer of β, and
+    from there on wherever the threshold rises with the context, as it does with my figures; with a
+    large K and costly requests it can fall again further on."""
     return least(lambda x: beta_is_cheapest(p, c, x, beta, bias, window), 1_000, window)
 
 
@@ -1242,15 +1250,21 @@ def idle_compacts(p, c, x, beta, bias=0, window=WINDOW):
     )
 
 
+def idle_compacts_from(p, c, beta, bias=0, window=WINDOW):
+    """The least context from K at which compacting an idle session costs less than keeping it, for
+    work of `beta` (`idle_compacts`); inf where it costs less at none short of `window`."""
+    return least(
+        lambda x: idle_compacts(p, c, x, beta, bias, window), int(np.ceil(p.K)), window
+    )
+
+
 def idle_start(p, c, bias=0, window=WINDOW):
     """Where sparkjoy starts asking in an idle session: the least context from K at which the β
     threshold its question states there (`idle_beta`), rounded to two decimals, is above 0, where
-    compacting is cheapest for work of β 0.005 (`idle_compacts`), since a larger β only moves it
-    later; inf where it is cheapest at none short of `window`. `idleStart` in hooks/decision.ts
-    finds the same, which tests/test_decision.py checks."""
-    return least(
-        lambda x: idle_compacts(p, c, x, 0.005, bias, window), int(np.ceil(p.K)), window
-    )
+    compacting is cheapest for work of β 0.005 (`idle_compacts_from`), since a larger β only moves
+    it later. `idleStart` in hooks/decision.ts finds the same, which tests/test_decision.py
+    checks."""
+    return idle_compacts_from(p, c, 0.005, bias, window)
 
 
 def idle_beta(p, c, x, window=WINDOW):
