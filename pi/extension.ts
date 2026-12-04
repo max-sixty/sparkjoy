@@ -37,6 +37,7 @@ import {
   firstAsked,
   formatStatusLines,
   idleStart,
+  idleThreshold,
   LATE_MS,
   type Miss,
   missing,
@@ -73,9 +74,8 @@ export interface SparkjoyPiVerdict {
   phase?: 'start' | 'end'
   error?: string
   line?: string
-  // Where the session compacts at the end of its context window, and at a turn
-  // end the β below which the question said to compact; and the model's whole
-  // answer.
+  // Where the session compacts at the end of its context window, and the β
+  // below which the question said to compact; and the model's whole answer.
   compacts_at?: number
   beta_threshold?: number
   answer?: Verdict
@@ -486,13 +486,17 @@ export function createSparkjoyExtension(
         ctx.isIdle() &&
         ctx.getContextUsage()?.tokens === tokens
       if (now() > due + LATE_MS || !isUntouched()) return
-      const { compactsAt } = resolveFor(model)
+      const { compactsAt, window } = resolveFor(model)
+      // No later compaction comes past where the session compacts on its own,
+      // as where the idle question starts (`idleStart`) takes it.
+      const until = compactsAt ?? window
       const ask: Ask = {
         at: askedAt(tokens, minutes),
         tokens,
         compactsAt,
         idleMinutes: minutes,
         figures,
+        betaThreshold: idleThreshold(tokens, figures, settings.compact_bias, until),
       }
       const prompt = question(
         tokens,
@@ -501,6 +505,8 @@ export function createSparkjoyExtension(
         settings.instructions,
         settings.compact_bias,
         'Pi',
+        until,
+        ask.betaThreshold,
       )
       await askJudge(ctx, model, isUntouched, ask, prompt, 'idle')
     }

@@ -61,8 +61,8 @@ export type Last = {
   reason: string
   tokens?: number
   idleMinutes?: number
-  // At a turn end, the β the answer gave, where it gave one, and the β below
-  // which the cost model compacts there, as the log records them.
+  // The β the answer gave, where it gave one, and the β below which the cost
+  // model compacts there, as the log records them.
   beta?: unknown
   betaThreshold?: number
   agoMs: number

@@ -33,6 +33,7 @@ import {
 import {
   classifyVerdict,
   idleStart,
+  idleThreshold,
   LATE_MS,
   type Miss,
   missing,
@@ -67,9 +68,9 @@ export type SparkjoyVerdictRecord = {
   cacheWrite?: number
   input?: number
   output?: number
-  // Where the conversation compacts at the end of its context window, and at a
-  // turn end the β below which the question said to compact; and the model's
-  // whole answer, with its β there.
+  // Where the conversation compacts at the end of its context window, and the
+  // β below which the question said to compact; and the model's whole answer,
+  // with its β there.
   compactsAt?: number
   betaThreshold?: number
   answer?: Verdict
@@ -269,8 +270,8 @@ async function resolveFor<I, S extends { phase: string }, R, H extends object>(
 
 // Performs the read-only snapshot and cache-warm judge call without committing,
 // so the caller can persist verdict, usage, compaction/idle scheduling, and
-// task termination in one atomic commit. At a turn end the question states
-// `threshold`, the β the caller asked by (`turnEnd`), and the record keeps it.
+// task termination in one atomic commit. The question states `threshold`,
+// the β the caller asked by, and the record keeps it.
 async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends object>(
   runtime: TaskRuntime<I, S, R, H>,
   context: Context,
@@ -280,7 +281,7 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
   tokens: number,
   idleMinutes: number | undefined,
   miss: Miss,
-  threshold?: number,
+  threshold: number,
 ): Promise<EvaluatedJudge> {
   const { conversationId } = runtime
   const agent = await runtime.agent(context)
@@ -489,15 +490,24 @@ export function createSparkjoyDurableExtension(
           return
         }
 
+        const resolved = await resolveFor(runtime, context, model)
         const evaluated = await evaluateJudgeCall(
           runtime,
           context,
           settings,
           model,
-          await resolveFor(runtime, context, model),
+          resolved,
           tokens,
           idleMinutes,
           'idle',
+          // No later compaction comes past where the conversation compacts on
+          // its own, as where the idle question starts (`idleStart`) takes it.
+          idleThreshold(
+            tokens,
+            resolved.figures,
+            settings.compact_bias,
+            resolved.compactsAt ?? resolved.window,
+          ),
         )
 
         let record: SparkjoyVerdictRecord | undefined

@@ -75,6 +75,7 @@ import {
   firstAsked,
   IDLE_MS,
   idleStart,
+  idleThreshold,
   LATE_MS,
   type Miss,
   missing as missingCache,
@@ -126,11 +127,11 @@ const FIGURES = 'figures.json'
 //   (`skipped`, null where it asked).
 // - `idle`: each idle question's wait ending, and why it asked nothing.
 // - `verdict`: each question's answer, with what the transcript's line drops:
-//   the figures the question took, at a turn end the β threshold it stated
-//   (`beta_threshold`), which the line sets beside the answer's β, and the
-//   context window that threshold took (`window`), the model's whole answer,
-//   and what its fork read. Its `kind` is the line's word for the verdict, and
-//   one without `usage` was reached with no request.
+//   the figures the question took, the β threshold it stated
+//   (`beta_threshold`), which the line sets beside the answer's β, the
+//   context window (`window`), the model's whole answer, and what its fork
+//   read. Its `kind` is the line's word for the verdict, and one without
+//   `usage` was reached with no request.
 // - `compaction`: the start and end of each compaction the mod makes, which
 //   model/fit.py tells from another by the time between them. Its end carries
 //   `error` where the engine refused it, or `skip` where a hook held it off.
@@ -652,15 +653,28 @@ async function idle(
     void record($, { event: 'idle', tokens, idle_minutes: minutes, skipped })
     if (skipped !== null) return
     const { figures } = await fitted($)
-    const { threshold: compactsAt } = await autoCompaction($)
-    const at = askedAt(tokens, minutes)
-    const ask: Ask = { at, tokens, compactsAt, idleMinutes: minutes, figures }
+    const { threshold: compactsAt, window } = await autoCompaction($)
+    // No later compaction comes past where the conversation compacts on its
+    // own, as where the idle question starts (`idleStart`) takes it.
+    const until = compactsAt ?? window
+    const ask: Ask = {
+      at: askedAt(tokens, minutes),
+      tokens,
+      compactsAt,
+      idleMinutes: minutes,
+      figures,
+      betaThreshold: idleThreshold(tokens, figures, settings.compact_bias, until),
+      window,
+    }
     const prompt = question(
       tokens,
       minutes,
       figures,
       settings.instructions,
       settings.compact_bias,
+      'Claude Code',
+      until,
+      ask.betaThreshold,
     )
     await judge($, settings, say, stands, ask, prompt, 'idle')
   } catch (error) {
@@ -713,8 +727,7 @@ async function judge(
       compact_bias: bias,
       usage,
       missed: missed !== '',
-      // The whole answer: at a turn end its β, in an idle session
-      // `needs_detail`, with `next` and what the mod reads.
+      // The whole answer: its β, with `next` and what the mod reads.
       answer: outcome.verdict,
     })
   }

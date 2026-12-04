@@ -479,7 +479,7 @@ test('sparkjoy logs each session start and turn end, with why it asked nothing',
       usage: HOUR,
       tokens: 200_000,
       window: 1_000_000,
-      idle_from: 164_201,
+      idle_from: 164_297,
       idle_wait_minutes: 55,
       skipped: 'threshold 0',
     }),
@@ -833,7 +833,7 @@ test('the report’s measure of the context after a compaction counts anywhere b
   // An idle session is asked from past K, where compacting one can first be
   // worthwhile with this K.
   expect(records('1970-01-01').find(r => r.event === 'turn.complete')).toEqual(
-    expect.objectContaining({ idle_from: 338_094 }),
+    expect.objectContaining({ idle_from: 338_220 }),
   )
   const { text } = await type($, 'sparkjoy')
   expect(text).toContain(
@@ -863,7 +863,7 @@ test(
 
     expect(forks.length).toBe(2)
     expect(forks[0]).toContain(`${ADDED}Reply with`)
-    expect(forks[1]).toContain(`${ADDED}Answer with`)
+    expect(forks[1]).toContain(`${ADDED}Reply with`)
   },
 )
 
@@ -1512,7 +1512,7 @@ test('an idle question that missed the prompt cache says so in its verdict’s l
   await clock.settle()
 
   expect(logs).toEqual([
-    'Compacting at 200k tokens, idle 55 minutes, after missing the prompt cache (read 30k of 202k; /sparkjoy report lists the misses): the PR merged',
+    'Compacting at 200k tokens, idle 55 minutes, β 0.1 against 0.62, after missing the prompt cache (read 30k of 202k; /sparkjoy report lists the misses): the PR merged',
   ])
 })
 
@@ -1703,9 +1703,11 @@ test('a session left idle is asked again before its prompt cache lapses', async 
   expect(forks[0]).toContain(
     'the next request writes all but 33k of the context to the cache again, against about 105k after a compaction',
   )
-  expect(forks[0]).not.toContain('β')
+  expect(forks[0]).toContain('compact when `β < 0.62`')
   expect(compactions).toEqual([''])
-  expect(logs).toEqual(['Compacting at 200k tokens, idle 55 minutes: the PR merged'])
+  expect(logs).toEqual([
+    'Compacting at 200k tokens, idle 55 minutes, β 0.1 against 0.62: the PR merged',
+  ])
 })
 
 test('an idle session the model keeps is left as it is', async ($, on) => {
@@ -1734,7 +1736,7 @@ test('a session kept at its turn’s end is asked again once it sits idle', asyn
   expect(compactions).toEqual([''])
   expect(logs).toEqual([
     'Kept at 500k tokens: mid-debug',
-    'Compacting at 500k tokens, idle 55 minutes: the PR merged',
+    'Compacting at 500k tokens, idle 55 minutes, β 0.1 against 0.91: the PR merged',
   ])
 })
 
@@ -1753,7 +1755,7 @@ test('a compaction while the idle question runs drops its verdict', async ($, on
 
   expect(compactions).toEqual([])
   expect(logs).toEqual([
-    'Dropped the verdict at 200k tokens, idle 55 minutes: the conversation moved on',
+    'Dropped the verdict at 200k tokens, idle 55 minutes, β 0.1 against 0.62: the conversation moved on',
   ])
 })
 
@@ -1874,7 +1876,7 @@ test('an idle session on a five-minute cache is asked after 4 minutes', async ($
   expect(forks.length).toBe(1)
   expect(forks[0]).toContain('Your turn ended 4 minutes ago')
   expect(forks[0]).toContain(
-    'Answering this reads them from the prompt cache, which renews it.',
+    'Answering this reads the context from the cache, which renews it,',
   )
 
   // Kept, the context stays as it was, and nothing asks again at 55 minutes.
@@ -1964,7 +1966,7 @@ test(
     expect(compactions).toEqual([])
     expect(logs).toEqual([
       'Would compact at 500k tokens, β 0.1 against 0.64: the PR merged',
-      'Would compact at 500k tokens, idle 55 minutes: the PR merged',
+      'Would compact at 500k tokens, idle 55 minutes, β 0.1 against 0.91: the PR merged',
     ])
   },
 )

@@ -51,8 +51,20 @@ IDLE_POINTS = [
     (0, 200_000, {"LAPSED": 0.001, "ENDED": 0}),
 ]
 
+# Contexts and windows at which the β threshold the idle question states is checked against
+# fit.idle_beta: 0 below where sparkjoy starts asking, rising steeply above it, and highest near the
+# end of the window, where keeping is worth little and the cache write it risks is largest.
+IDLE_BETAS = [
+    (150_000, 1_000_000),
+    (166_000, 1_000_000),
+    (200_000, 1_000_000),
+    (400_000, 965_000),
+    (600_000, 1_000_000),
+    (900_000, 965_000),
+]
+
 TS = f"""
-import {{ AUTHOR, BETA, betaBreakEven, breakEven, FADE, firstAsked, idleStart, MEAN_SHARE, shareThreshold, terms }} from './hooks/decision'
+import {{ AUTHOR, BETA, betaBreakEven, breakEven, FADE, firstAsked, idleStart, idleThreshold, MEAN_SHARE, shareThreshold, terms }} from './hooks/decision'
 const picked = {json.dumps(list(PICKED))}
 console.log(JSON.stringify({{
   figures: AUTHOR,
@@ -65,6 +77,7 @@ console.log(JSON.stringify({{
   first_asked: firstAsked(() => AUTHOR),
   first_asked_never: [firstAsked(() => AUTHOR, 0, 200_000) ?? null, firstAsked(() => AUTHOR, -14) ?? null],
   idle_starts: {json.dumps(IDLE_POINTS)}.map(([bias, window, put]) => idleStart({{ ...AUTHOR, ...put }}, bias, window) ?? null),
+  idle_betas: {json.dumps(IDLE_BETAS)}.map(([x, window]) => idleThreshold(x, AUTHOR, 0, window)),
 }}))
 """
 
@@ -135,6 +148,7 @@ print(json.dumps({
         for bias, window, put in d["idle_points"]
     ],
     "idle_start": fit.default_idle_start(),
+    "idle_betas": [fit.idle_beta(p, c, x, window=window) for x, window in d["idle_betas"]],
     "renewals": renewals,
 }))
 """
@@ -153,7 +167,14 @@ def model(ts):
         subprocess.run(
             ["uv", "run", "-q", "--with", "numpy", "python", "-c", PY],
             cwd=ROOT,
-            input=json.dumps({**ts, "points": POINTS, "idle_points": IDLE_POINTS}),
+            input=json.dumps(
+                {
+                    **ts,
+                    "points": POINTS,
+                    "idle_points": IDLE_POINTS,
+                    "idle_betas": IDLE_BETAS,
+                }
+            ),
             capture_output=True,
             text=True,
             check=True,
@@ -219,6 +240,20 @@ def test_sparkjoy_starts_asking_in_an_idle_session_where_the_cost_model_says():
             assert abs(plugin - fitted) < 100, point
     assert ts["idle_starts"][-1] > 199_000
     assert abs(py["idle_start"] - ts["idle_starts"][0]) < 100
+
+
+def test_the_idle_question_states_the_cost_model_s_threshold():
+    """The β below which the plugin's idle question says to compact is where model/fit.py's model of
+    an idle session stops compacting, to within the plugin's rounding to two decimals and fit.py's
+    bisection to a thousandth."""
+    ts = decision()
+    py = model(ts)
+    for point, plugin, fitted in zip(
+        IDLE_BETAS, ts["idle_betas"], py["idle_betas"], strict=True
+    ):
+        assert abs(plugin - fitted) < 0.007, point
+    assert ts["idle_betas"][0] == 0
+    assert 0 < ts["idle_betas"][1] < ts["idle_betas"][2] < ts["idle_betas"][3]
 
 
 def test_the_idle_rule_is_where_a_session_with_rare_idle_questions_costs_least():

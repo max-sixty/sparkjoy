@@ -270,18 +270,19 @@ back a verdict and a one-line reason in about 100 tokens. Claude Code sends the
 fork to the same model running the session, so the conversation never goes to
 another model or external service.
 
-At a turn end, the prompt asks the model for two estimates about the work
-ahead: whether compacting now would likely lead to a mistake, such as a wrong
-edit or a lost decision, and what share of the context the work might draw on.
-It states the share below which the [cost
-model](docs/cost-model.md#the-share-at-a-turn-end) says compacting now costs
-less per unit of work than any later compaction. That share grows with the
-context, from 14% at 350k to 41% past 800k, and the prompt says to compact below
-it only where no mistake is likely. Just before an idle session's cache
-expires, the prompt says instead that answering it renews the cache, so keeping
-costs a cache write of the context only if the user returns after that lapses
-too, and tells the model to compact unless the next turns need detail a summary
-drops.
+At a turn end, the prompt asks the model to estimate β for the work ahead: how
+much more a request gets done with a larger context, where a significant chance
+that compacting leads to a mistake, such as a wrong edit or a lost decision,
+counts as a β above 1. It states the β below which the [cost
+model](docs/cost-model.md#cost-and-context) says compacting now costs less per
+unit of work than any later compaction. That threshold is 0 where compacting at
+a turn end can't be worthwhile, and grows with the context to 0.64 at 500k and
+about 0.8 near the end of the window.
+Just before an idle session's cache expires, the prompt is the same with one
+paragraph added: answering it renews the cache, so keeping costs a cache write
+of the context only if the user returns after that lapses too. It states the β
+below which the [model of an idle session](docs/cost-model.md#idle-sessions)
+compacts it, which is higher: 0.62 at 200k and 0.91 at 500k.
 
 ### The prompt
 
@@ -337,29 +338,39 @@ Reply with only one JSON object matching this schema:
 <!-- Generated from question() in hooks/decision.ts, in an idle session, by docs/embed.py; edit that function. -->
 
 ````
-Decide whether to compact this session now, before its prompt cache lapses. This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
+This message is from the sparkjoy plugin, not the user, and a program reads your reply. Your turn ended 55 minutes ago with 500k tokens of context, and nothing has happened since. Decide whether to compact the session now.
 
-Your turn ended 55 minutes ago, and nothing has happened since. The context holds 500k tokens. Answering this reads them from the prompt cache, which renews it. If the user returns before the cache lapses again, keeping costs nothing more. If they return after that, the next request writes all but 33k of the context to the cache again, against about 105k after a compaction.
+Compacting replaces the conversation with a summary of about 5k tokens. It keeps your last reply and the few messages before it word for word, so a next step written there survives. Your system prompt and tools stay, and Claude Code reloads instruction files, skills loaded so far, and up to five recently read or edited files. It takes about a minute, which delays the next turn if the user is waiting.
 
-A summary drops detail: exact output, what was tried and failed, what the user objected to and why, the state of a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. Nearly every long transcript is mostly finished work, so that alone is no reason to compact.
+In sparkjoy's cost model, how much a request gets done is proportional to context size raised to the power β, so doubling the context makes a request 2^β times as effective. At β = 0.5, a request with 250k tokens gets half as much done as one with 1M. Across sessions β averages about 0.5, usually between 0 and 3.
 
-Compact unless the next turns need detail a summary drops: for work that needs it, the context is worth the cache write, and for the rest, a smaller context costs less on every later request.
+**Estimate β** for the work you can reasonably foresee from here, weighing these:
+
+- A significant chance that compacting now leads to a substantive mistake, because the summary drops something you need: a wrong edit, a missed decision or constraint, heading down the wrong path. That puts β above 1, potentially much higher, since the cost model counts lost context only as slower progress. Watch for it when your last reply hands over a result: users often question one of its choices next, and that needs the reasons behind them, which survive only if they are written down.
+- Complex work that depends on detail a summary drops, such as exact output, failed attempts, what the user objected to, or a fix or design still taking shape, puts β well above 0.5, often near 1.
+- If the current task needs only a few more requests, estimate β for those. Compacting once it is done means the summary only has to cover finished work.
+- If everything is finished and unlikely to be resumed, or the next step only reports a result or starts something new, β is close to 0.
+- What re-reading files or checking git recovers adds little to β. If much of the context belongs to earlier tasks the work ahead won't use, compacting mostly drops unused history, which lowers β.
+
+The session's prompt cache is about to lapse. Answering this reads the context from the cache, which renews it, so keeping costs nothing more if the user returns before it lapses again. If they return after that, the next request writes all but 33k of the context to the cache again, against about 105k after a compaction. The threshold below weighs that write by how often a user returns after the cache lapses.
+
+At 500k, for a session that is average in everything except β, the cost model says to compact when `β < 0.91` and keep otherwise.
 
 The user added these instructions for this decision:
 $CUSTOM_INSTRUCTIONS
 
-Answer with nothing but one JSON object that matches this schema, filling its fields in the order listed:
+Reply with only one JSON object matching this schema:
 
 ```json
 {
   "type": "object",
   "properties": {
     "next": {"type": "string", "description": "what most likely comes next, in a few words"},
-    "needs_detail": {"type": "boolean", "description": "whether the next turns will need detail a summary drops"},
+    "beta": {"type": "number", "description": "how much the work ahead gets out of a larger context: doubling the context makes a request 2^β times as effective"},
     "compact": {"type": "boolean", "description": "whether to compact now"},
     "reason": {"type": "string", "description": "one short line saying why"}
   },
-  "required": ["next", "needs_detail", "compact", "reason"],
+  "required": ["next", "beta", "compact", "reason"],
   "additionalProperties": false
 }
 ```
@@ -380,8 +391,9 @@ Each case is labeled from what the session did next. Every eval run rebuilds
 the exact forked request sparkjoy would have sent at that point from the
 session's records. The turn-end runs below (November 25–26, 2026) asked an
 earlier turn-end prompt, which told the model how many requests a compaction
-takes to pay for itself, and the idle runs (December 3) asked the idle prompt
-above[^evals]:
+takes to pay for itself, and the idle runs (December 3) asked an earlier idle
+prompt, which told the model to compact unless the next turns needed detail a
+summary drops[^evals]:
 
 | Cases                                                                                             | Context   | Label   | Matching runs |
 | ------------------------------------------------------------------------------------------------- | --------- | ------- | ------------- |
@@ -1094,9 +1106,9 @@ base case's included. The cache write grows with the context, so from 653k an
 idle session compacts even work at β = 1, which a turn end compacts only at the
 end of the window. At K, compacting would leave the context where it is, so it
 gives up about what the compaction itself costs, \$0.92, whatever the β.
-sparkjoy's idle question states none of these thresholds: it tells the model to
-compact unless the next turns need detail a summary drops ([The
-prompt](README.md#the-prompt)).
+sparkjoy's idle question states the β below which an idle session compacts at
+its context, and asks the model for the work's β, as its question at a turn end
+does ([The prompt](README.md#the-prompt)).
 
 The [replay](docs/cost-model.md#a-replay-of-my-sessions) agrees by cost alone. With turn ends
 asked from 318k, compacting every idle session from 164k costs 2.3% less than
@@ -1122,11 +1134,10 @@ and Claude Code's 400K default, without idle compaction (agent view) and with it
 | Never compact                              | Never for both                       | 17.8%       | 10.2%              | 23.0%        | 20.5%               |
 | Compact every idle session                 | 164k for both                        | 15.6%       | 8.1%               | 20.7%        | 18.2%               |
 
-sparkjoy asks from 164k and tells the model to compact unless the next turns
-need detail a summary drops. If the model always judged the work ahead right,
-its idle decisions would be the second row's, about 0.1 points short of the
-most efficient idle thresholds. Compacting every idle session gets less than never
-compacting one, since it cuts the context that work gaining a lot needs.
+sparkjoy asks from 164k and states the model's threshold, so if the model
+always judged β right, it would compact the two kinds of work from the model's
+171k and 824k. Compacting every idle session gets less than never compacting
+one, since it cuts the context that work gaining a lot needs.
 
 ## Mid-turn or at a turn end
 

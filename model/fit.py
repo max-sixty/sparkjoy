@@ -1267,19 +1267,21 @@ def idle_compacts(p, c, x, beta, bias=0, window=WINDOW):
 
 
 def idle_start(p, c, bias=0, window=WINDOW):
-    """Where sparkjoy starts asking in an idle session: the least context from K at which compacting
-    one is cheapest for work that gains nothing from a larger context (`idle_compacts` at β = 0),
-    since a larger β only raises it; inf where it is cheapest at none short of `window`.
-    `idleStart` in hooks/decision.ts finds the same, which tests/test_decision.py checks."""
+    """Where sparkjoy starts asking in an idle session: the least context from K at which the β
+    threshold its question states there (`idle_beta`), rounded to two decimals, is above 0, where
+    compacting is cheapest for work of β 0.005 (`idle_compacts`), since a larger β only moves it
+    later; inf where it is cheapest at none short of `window`. `idleStart` in hooks/decision.ts
+    finds the same, which tests/test_decision.py checks."""
     return least(
-        lambda x: idle_compacts(p, c, x, 0, bias, window), int(np.ceil(p.K)), window
+        lambda x: idle_compacts(p, c, x, 0.005, bias, window), int(np.ceil(p.K)), window
     )
 
 
 def idle_beta(p, c, x, top=3, window=WINDOW):
     """The β below which compacting an idle session with `x` tokens of context costs less than
     keeping it to a later compaction up to `window` (`idle_compacts`), to within a thousandth, up
-    to `top`; 0 where it costs more at every β."""
+    to `top`; 0 where it costs more at every β. sparkjoy's idle question states it, to two decimals
+    (`idleThreshold` in hooks/decision.ts)."""
     compacts = lambda beta: idle_compacts(p, c, x, beta, window=window)
     if not compacts(0):
         return 0.0

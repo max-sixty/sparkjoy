@@ -471,9 +471,9 @@ base case's included. The cache write grows with the context, so from 653k an
 idle session compacts even work at β = 1, which a turn end compacts only at the
 end of the window. At K, compacting would leave the context where it is, so it
 gives up about what the compaction itself costs, \$0.92, whatever the β.
-sparkjoy's idle question states none of these thresholds: it tells the model to
-compact unless the next turns need detail a summary drops ([The
-prompt](../README.md#the-prompt)).
+sparkjoy's idle question states the β below which an idle session compacts at
+its context, and asks the model for the work's β, as its question at a turn end
+does ([The prompt](../README.md#the-prompt)).
 
 The [replay](#a-replay-of-my-sessions) agrees by cost alone. With turn ends
 asked from 318k, compacting every idle session from 164k costs 2.3% less than
@@ -499,11 +499,10 @@ and Claude Code's 400K default, without idle compaction (agent view) and with it
 | Never compact                              | Never for both                       | 17.8%       | 10.2%              | 23.0%        | 20.5%               |
 | Compact every idle session                 | 164k for both                        | 15.6%       | 8.1%               | 20.7%        | 18.2%               |
 
-sparkjoy asks from 164k and tells the model to compact unless the next turns
-need detail a summary drops. If the model always judged the work ahead right,
-its idle decisions would be the second row's, about 0.1 points short of the
-most efficient idle thresholds. Compacting every idle session gets less than never
-compacting one, since it cuts the context that work gaining a lot needs.
+sparkjoy asks from 164k and states the model's threshold, so if the model
+always judged β right, it would compact the two kinds of work from the model's
+171k and 824k. Compacting every idle session gets less than never compacting
+one, since it cuts the context that work gaining a lot needs.
 
 ## Mid-turn or at a turn end
 
