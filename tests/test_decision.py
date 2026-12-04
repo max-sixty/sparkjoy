@@ -86,15 +86,8 @@ cheapest = [
     for x, bias, window in d["points"]
 ]
 
-def beta_cheapest(x, beta, bias, window):
-    def J(X):
-        cost, effectiveness = fit.cycle(p, c, X, beta)
-        return (cost - (1 - fit.biased(bias)) * p.g * (X + F0)) / effectiveness
-
-    return bool(J(x) <= J(np.arange(x + 100, window + 1, 100.0)).min())
-
 betas = [
-    [beta_cheapest(x, b, bias, window) for b in np.arange(0, 3, 0.01)]
+    [fit.beta_is_cheapest(p, c, x, b, bias, window) for b in np.arange(0, 3, 0.01)]
     for x, bias, window in d["points"]
 ]
 

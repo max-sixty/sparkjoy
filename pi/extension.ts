@@ -32,7 +32,6 @@ import { Text } from '@earendil-works/pi-tui'
 import {
   type Ask,
   askedAt,
-  betaThreshold,
   classifyVerdict,
   type Figures,
   firstAsked,
@@ -75,11 +74,10 @@ export interface SparkjoyPiVerdict {
   error?: string
   line?: string
   // Where the session compacts at the end of its context window, and at a turn
-  // end the β below which the cost model compacts there and the share threshold
-  // the question stated; and the model's whole answer.
+  // end the β below which the question said to compact; and the model's whole
+  // answer.
   compacts_at?: number
   beta_threshold?: number
-  share_threshold?: number
   answer?: Verdict
 }
 
@@ -385,7 +383,6 @@ export function createSparkjoyExtension(
           idle_minutes: ask.idleMinutes,
           compacts_at: ask.compactsAt,
           beta_threshold: ask.betaThreshold,
-          share_threshold: ask.shareThreshold,
         })
         return false
       }
@@ -413,7 +410,6 @@ export function createSparkjoyExtension(
           compacts_at: ask.compactsAt,
           figures: ask.figures,
           beta_threshold: ask.betaThreshold,
-          share_threshold: ask.shareThreshold,
           compact_bias: settings.compact_bias,
           usage,
           missed: missed !== '',
@@ -539,8 +535,7 @@ export function createSparkjoyExtension(
           tokens,
           compactsAt,
           figures,
-          betaThreshold: betaThreshold(tokens, figures, settings.compact_bias, window),
-          shareThreshold: threshold,
+          betaThreshold: threshold,
         }
         const prompt = question(
           tokens,

@@ -233,7 +233,7 @@ def test_counts_verdicts_and_returns(tmp_path):
         "$7.51 at Claude Code's 400K default. In both, Claude Code also compacts an idle context "
         "from 200k in a session you had open.",
         "With this session's figures, compacting can first be worthwhile from 231k in an idle "
-        "session, and from 651k at a turn end, where they raise its question's threshold above 0.",
+        "session, and from 752k at a turn end, where they raise its question's threshold above 0.",
         "None of sparkjoy's 2 compactions ended a session. Of the 2, the next request came once "
         "before the prompt cache lapsed, and once after it lapsed.",
         "3 returns after an hour or more idle to sessions left with 164k or more in context; 2 had "
@@ -568,10 +568,10 @@ def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path
         ],
     )
     assert summary[:2] == [
-        "Compacting at every turn end from 651k and in every idle session from 231k would have left "
+        "Compacting at every turn end from 752k and in every idle session from 231k would have left "
         "this session's cost at $7.60, the cost of keeping the full window, replayed at Opus 5.5 list "
         "prices.",
-        "sparkjoy logged no verdict in this session, which reached where it asks by default: 318k "
+        "sparkjoy logged no verdict in this session, which reached where it asks by default: 259k "
         "at a turn end, or 164k before the session sat idle.",
     ]
     assert "<b>$7.60</b>" in page and "Verdicts" not in page
@@ -623,7 +623,7 @@ def test_a_session_below_where_sparkjoy_asks_had_nothing_to_ask(tmp_path):
         ],
     )
     assert summary == [
-        "No session reached where sparkjoy asks by default: 318k at a turn end, or 164k before the "
+        "No session reached where sparkjoy asks by default: 259k at a turn end, or 164k before the "
         "session sat idle."
     ]
 
@@ -662,7 +662,7 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     }
     assert (
         "With this session's figures, compacting can first be worthwhile from 231k in an idle "
-        "session, and from 651k at a turn end, where they raise its question's threshold above 0. "
+        "session, and from 752k at a turn end, where they raise its question's threshold above 0. "
         "sparkjoy asks from both from the next turn end."
     ) in summary
     assert summary[-1].startswith("Fitted figures: context after a compaction 225k;")
@@ -868,11 +868,11 @@ def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
         section,
     )
     assert rows == [
-        ("-2", "353k", "0"),
-        ("-1", "335k", "0"),
-        ("0", "318k", "1"),
-        ("1 (last used)", "300k", "2"),
-        ("2", "283k", "2"),
+        ("-2", "309k", "0"),
+        ("-1", "282k", "0"),
+        ("0", "259k", "1"),
+        ("1 (last used)", "240k", "2"),
+        ("2", "224k", "2"),
     ]
     assert "<td><b>1 (last used)</b></td>" in section
     assert "this rule matches what Claude decided at 3 of the 3 turn ends" in section

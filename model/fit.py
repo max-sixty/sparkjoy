@@ -1132,6 +1132,25 @@ def biased(bias):
     return 2.0 ** (-bias / 2)
 
 
+def beta_is_cheapest(p, c, x, beta, bias=0, window=WINDOW):
+    """Whether compacting at a turn end with `x` tokens of context costs no more per unit of work than
+    the cheapest later compaction up to `window`, every 100 tokens, for work of `beta` with nothing read
+    back beyond K: `cycle` at `beta`, each compaction's g F(X) counted at `biased(bias)`. The β threshold
+    `betaBreakEven` in hooks/decision.ts restates this rule, which tests/test_decision.py checks."""
+    F0 = terms(p, c)[2]
+
+    def J(X):
+        cost, effectiveness = cycle(p, c, X, beta)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return np.where(
+                X > p.K,
+                (cost - (1 - biased(bias)) * p.g * (X + F0)) / effectiveness,
+                np.inf,
+            )
+
+    return bool(J(x) <= J(np.arange(x + 100, window + 1, 100.0)).min())
+
+
 def least(holds, start, stop):
     """The least whole number from `start` short of `stop` at which `holds`, for a `holds` that is
     false below some number and true from it: the first of every 1,000 from `start`, and `stop` - 1,
@@ -1152,11 +1171,13 @@ def least(holds, start, stop):
 
 
 def asks_from(p, c, bias=0, window=WINDOW):
-    """The least context at a turn end at which the share threshold sparkjoy's question states,
-    rounded to a whole percent, is above 0: where compacting is cheapest when the work needs half a
-    percent of the context (`is_cheapest`), as `firstAsked` in hooks/decision.ts finds it; inf where
-    the threshold is 0 short of `window`. sparkjoy asks at a turn end from there."""
-    return least(lambda x: is_cheapest(p, c, x, 0.005, bias, window), 1_000, window)
+    """The least context at a turn end at which the β threshold sparkjoy's question states, rounded to
+    two decimals, is above 0: where compacting is cheapest for work of β 0.005 (`beta_is_cheapest`),
+    as `firstAsked` in hooks/decision.ts finds it (`least`); inf where the threshold is 0 short of
+    `window`. sparkjoy asks at a turn end from there."""
+    return least(
+        lambda x: beta_is_cheapest(p, c, x, 0.005, bias, window), 1_000, window
+    )
 
 
 def keep_worth(p, c, x, beta, bias=0, window=WINDOW):
