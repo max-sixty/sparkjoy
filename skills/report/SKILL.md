@@ -63,6 +63,12 @@ have saved; or why it had nothing to do. The page then shows:
   starts asking at a turn end and how many of the turn-end verdicts that
   recorded Claude's share of the context would have compacted, recounted by
   the rule the question states.
+- **Mix of work**: where Claude's answers at turn ends gave β, how much more a
+  request gets done with more context, their mean and the share above 1, and
+  the two kinds of work fitted to them with the same mean, spread and skew,
+  beside the cost model's base case. They come only from the turn ends sparkjoy
+  asks at, where compacting can be worthwhile, each β is Claude's estimate,
+  and nothing sparkjoy decides uses the fit yet.
 - **Fitted figures**: where it asks idle sessions from and the figures it
   saved. A window without
   compactions has nothing to fit them to, and the plugin keeps the ones it

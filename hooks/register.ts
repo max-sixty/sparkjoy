@@ -2,8 +2,8 @@
 // rather than only where the context fills.
 //
 // After each main-loop turn that answered with the context where the cost
-// model's threshold for the share is above 0, where compacting can first be
-// worthwhile (`turnEnd`), so from 318k with sparkjoy's own figures, the
+// model's threshold on β is above 0, where compacting can first be
+// worthwhile (`turnEnd`), so from 259k with sparkjoy's own figures, the
 // session's own model judges, over its prompt-cached
 // transcript (`$.model.fork`), whether to compact, weighing what a compaction
 // costs against the parts of the transcript the work ahead no longer needs, and
@@ -82,6 +82,7 @@ import {
   settingsOf,
   thousands,
   turnEnd,
+  verdictLine,
   WINDOW,
 } from './decision'
 import { drawStatus, HOW, statusText, WORDS } from './status'
@@ -121,12 +122,11 @@ const FIGURES = 'figures.json'
 //   none), and why it asked nothing (`skipped`, null where it asked).
 // - `idle`: each idle question's wait ending, and why it asked nothing.
 // - `verdict`: each question's answer, with what the transcript's line drops:
-//   the figures the question took, at a turn end the share threshold it
-//   stated (`share_threshold`) and the context window that threshold took
-//   (`window`), the model's whole answer, with its
-//   mistake_likely and relevant_share there, and what its fork read. Its `kind`
-//   is the line's word for the verdict, and one without `usage` was reached
-//   with no request.
+//   the figures the question took, at a turn end the β threshold it stated
+//   (`beta_threshold`), which the line sets beside the answer's β, and the
+//   context window that threshold took (`window`), the model's whole answer,
+//   and what its fork read. Its `kind` is the line's word for the verdict, and
+//   one without `usage` was reached with no request.
 // - `compaction`: the start and end of each compaction the mod makes, which
 //   model/fit.py tells from another by the time between them. Its end carries
 //   `error` where the engine refused it, or `skip` where a hook held it off.
@@ -581,7 +581,7 @@ async function afterTurn(
       tokens,
       compactsAt: (await autoCompaction($).catch(() => undefined))?.threshold,
       figures,
-      shareThreshold: threshold,
+      betaThreshold: threshold,
       window: context.window,
     }
     const prompt = question(
@@ -592,7 +592,7 @@ async function afterTurn(
       settings.compact_bias,
       'Claude Code',
       context.window,
-      ask.shareThreshold,
+      ask.betaThreshold,
     )
     // A turn that wrote to the cache left it seconds old, so a question that
     // misses it had a prompt that differed from the turn's, which is a bug. A
@@ -680,14 +680,13 @@ async function judge(
     answer.isAnswered ? answer.text : '',
     answer.isAnswered ? '' : answer.reason,
   )
-  // Says what came of the question in one line: its kind, then the clause on a
-  // missed cache, if any, and after a colon the reason, which is the model's
-  // alone, as model/fit.py's VERDICT parses it. When the line reports a bug, or
-  // the question's miss is one, the line saying how to report it follows. Each
+  // Says what came of the question in one line (`verdictLine`). When the line
+  // reports a bug, or the question's miss is one, the line saying how to
+  // report it follows. Each
   // line is also recorded in the log (LOG), with the user's bias and what the
   // question's fork answered and read.
   const line = (kind: string, reason: string, isBug = false) => {
-    const text = `${kind} at ${ask.at}${missed}: ${reason}`
+    const text = verdictLine(kind, ask, missed, reason, outcome.verdict)
     if (isBug || (missed !== '' && miss === 'bug')) sayBug(say, text)
     else say(text)
     void record($, {
@@ -698,13 +697,13 @@ async function judge(
       compacts_at: ask.compactsAt,
       idle_minutes: ask.idleMinutes,
       figures: ask.figures,
-      share_threshold: ask.shareThreshold,
+      beta_threshold: ask.betaThreshold,
       window: ask.window,
       compact_bias: bias,
       usage,
       missed: missed !== '',
-      // The whole answer: at a turn end its mistake_likely and relevant_share,
-      // in an idle session `needs_detail`, with `next` and what the mod reads.
+      // The whole answer: at a turn end its β, in an idle session
+      // `needs_detail`, with `next` and what the mod reads.
       answer: outcome.verdict,
     })
   }
@@ -1036,6 +1035,8 @@ async function lastVerdict($: EngineInterface, now: number): Promise<Last | unde
       reason: failure ?? verdict.reason,
       tokens: verdict.tokens,
       idleMinutes: verdict.idle_minutes,
+      beta: verdict.answer?.beta,
+      betaThreshold: verdict.beta_threshold,
       agoMs: now - Date.parse(verdict.t),
       // A record without a price leaves the cost out.
       cost: Number.isFinite(cost) ? cost : undefined,

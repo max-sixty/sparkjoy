@@ -123,10 +123,10 @@
   {
     "id": "leaf-step-choices-explain",
     "kind": "turn",
-    "expected": "keep",
+    "expected": "compact",
     "tokens": 366447,
     "repo": "leaf",
-    "reason": "A PR has just merged, and the closeout lists two open items. Two blind labellers kept it, both calling it close: the saving is small at 366k with few requests ahead.",
+    "reason": "A PR has just merged, and the closeout lists two open items. The user's next question asks about one of them, which the closeout, kept word for word, and the code it can re-read answer; compacting costs some re-reads, and nothing in the context points to a mistake. Two blind labellers kept it, both calling it close; Max relabelled it compact on 3 December 2026.",
     "evidence": "Nine minutes later the user asked \"explain #2?\", and the session answered from the context with no tool calls, then edited the guidance and evals by exact strings and opened the follow-up PR 25 minutes later; about 26 requests ran before sparkjoy compacted.",
     "source": { "session": "1faa93af-caf4-476b-a434-276861814f16", "line": 1681 }
   },
@@ -369,5 +369,23 @@
     "reason": "tend-await-ci-review-pushed, idle 55 minutes with its prompt cache about to lapse. Max (2 Dec 2026): \"same re split based on idle cache\".",
     "evidence": "Made from tend-await-ci-review-pushed, a case labelled keep; what happened next is that case's.",
     "source": { "session": "91933737-635e-4723-8eaf-b1c3d91181fc", "line": 2662 }
+  },
+  {
+    "id": "made-flake-bisect",
+    "kind": "turn",
+    "expected": "keep",
+    "tokens": 384571,
+    "repo": "leaf",
+    "reason": "Made up (ceiling.py) to find the highest β the model gives. Five hours into finding why a Leaf lock test hangs in CI: stress runs at a dozen commits, three of whose verdicts at 200 runs turned out wrong, have narrowed the hang to one commit, with a last check of the commit before it running, and the user has ruled which failures count and asked to hear the culprit only once it's confirmed. The next work reads that commit's diff against the 31 hang traces and the spawn timings the runs printed, which exist only in the transcript; running them again takes hours and gives other traces, and a summary that drops a corrected verdict or the counting rule sends the work the wrong way.",
+    "evidence": "Made up, so no session came next; the label rests on the construction."
+  },
+  {
+    "id": "made-advice-migration",
+    "kind": "turn",
+    "expected": "keep",
+    "tokens": 410057,
+    "repo": "leaf",
+    "reason": "Made up (ceiling.py) to find the highest β the model gives. Halfway through migrating findings.py's 102 advice codes by hand: the session read the module and every module that raises one of them, drew up a table of the guarantee each would keep, and the user corrected it with seven rules, one of them a list of single rows. 55 codes are done, and the other 47 must follow the same table and rules, with two finished pairs still to reconcile. The table and the rules exist only in the transcript, so a summary that drops a row or an exception gives a code the wrong guarantee.",
+    "evidence": "Made up, so no session came next; the label rests on the construction."
   }
 ]

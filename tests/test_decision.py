@@ -36,13 +36,14 @@ POINTS = [
 ]
 
 TS = f"""
-import {{ AUTHOR, BETA, breakEven, FADE, firstAsked, MEAN_SHARE, shareThreshold, terms }} from './hooks/decision'
+import {{ AUTHOR, BETA, betaBreakEven, breakEven, FADE, firstAsked, MEAN_SHARE, shareThreshold, terms }} from './hooks/decision'
 const picked = {json.dumps(list(PICKED))}
 console.log(JSON.stringify({{
   figures: AUTHOR,
   terms: terms(AUTHOR),
   model: {{ beta: BETA, fade: FADE, mean_share: MEAN_SHARE }},
   thresholds: {json.dumps(POINTS)}.map(([x, bias, window]) => breakEven(x, AUTHOR, bias, window)),
+  betas: {json.dumps(POINTS)}.map(([x, bias, window]) => betaBreakEven(x, AUTHOR, bias, window)),
   picked: picked.map(x => breakEven(x, AUTHOR)),
   stated: picked.map(x => shareThreshold(x, AUTHOR)),
   first_asked: firstAsked(() => AUTHOR),
@@ -51,7 +52,9 @@ console.log(JSON.stringify({{
 
 # The same costs from fit.terms, the model's constants, at each point whether compacting now costs no
 # more per unit of work than the cheapest later compaction at each whole percentage the work ahead
-# needs (fit.is_cheapest), and where sparkjoy starts asking at a turn end (fit.asks_from).
+# needs (fit.is_cheapest), and where sparkjoy starts asking at a turn end (fit.asks_from). Then whether
+# compacting now is cheapest at each hundredth of beta up to 3 with nothing read back: fit.cycle at that
+# beta, with the bias.
 PY = """
 import json, sys
 sys.path.insert(0, "model")
@@ -65,11 +68,17 @@ cheapest = [
     [fit.is_cheapest(p, c, x, s, bias, window) for s in np.arange(0, 0.99, 0.01)]
     for x, bias, window in d["points"]
 ]
+
+betas = [
+    [fit.beta_is_cheapest(p, c, x, b, bias, window) for b in np.arange(0, 3, 0.01)]
+    for x, bias, window in d["points"]
+]
 print(json.dumps({
     "c0": c0,
     "F0": F0,
     "model": {"beta": fit.BASE, "fade": fit.FADE, "mean_share": fit.MEAN_SHARE},
     "cheapest": cheapest,
+    "beta_cheapest": betas,
     "asks_from": fit.asks_from(p, c),
     "turn_start": fit.default_start(),
 }))
@@ -111,6 +120,13 @@ def test_the_threshold_restates_the_cost_model():
         for i, cheapest in enumerate(row):
             if abs(i - threshold) >= 0.5:
                 assert cheapest == (i < threshold), (x, bias, i, threshold)
+    # The same for beta, leaving out the hundredths within half of one of it.
+    for (x, bias, _), threshold, row in zip(
+        POINTS, ts["betas"], py["beta_cheapest"], strict=True
+    ):
+        for i, cheapest in enumerate(row):
+            if abs(i - 100 * threshold) >= 0.5:
+                assert cheapest == (i < 100 * threshold), (x, bias, i / 100, threshold)
 
 
 def test_sparkjoy_starts_asking_at_a_turn_end_where_the_cost_model_says():

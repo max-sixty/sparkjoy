@@ -67,10 +67,10 @@ export type SparkjoyVerdictRecord = {
   input?: number
   output?: number
   // Where the conversation compacts at the end of its context window, and at a
-  // turn end the share threshold the question stated; and the model's whole
-  // answer, with its mistake_likely and relevant_share there.
+  // turn end the β below which the question said to compact; and the model's
+  // whole answer, with its β there.
   compactsAt?: number
-  shareThreshold?: number
+  betaThreshold?: number
   answer?: Verdict
 }
 
@@ -140,7 +140,7 @@ type EvaluatedJudge = {
   usage?: Usage
   modelKey?: string
   compactsAt?: number
-  shareThreshold?: number
+  betaThreshold?: number
   answer?: Verdict
 }
 
@@ -269,7 +269,7 @@ async function resolveFor<I, S extends { phase: string }, R, H extends object>(
 // Performs the read-only snapshot and cache-warm judge call without committing,
 // so the caller can persist verdict, usage, compaction/idle scheduling, and
 // task termination in one atomic commit. At a turn end the question states
-// `threshold`, the one the caller asked by (`turnEnd`).
+// `threshold`, the β the caller asked by (`turnEnd`), and the record keeps it.
 async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends object>(
   runtime: TaskRuntime<I, S, R, H>,
   context: Context,
@@ -332,7 +332,7 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
       shouldCompact: false,
       missed: false,
       compactsAt,
-      shareThreshold: threshold,
+      betaThreshold: threshold,
     }
   }
 
@@ -358,7 +358,7 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
     usage,
     modelKey: `${answer.provider}/${answer.model}`,
     compactsAt,
-    shareThreshold: threshold,
+    betaThreshold: threshold,
     answer: outcome.verdict,
   }
 }
@@ -395,8 +395,8 @@ function buildVerdictRecord(
         }
       : {}),
     ...(evaluated.compactsAt !== undefined ? { compactsAt: evaluated.compactsAt } : {}),
-    ...(evaluated.shareThreshold !== undefined
-      ? { shareThreshold: evaluated.shareThreshold }
+    ...(evaluated.betaThreshold !== undefined
+      ? { betaThreshold: evaluated.betaThreshold }
       : {}),
     ...(evaluated.answer ? { answer: evaluated.answer } : {}),
   }

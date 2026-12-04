@@ -31,6 +31,7 @@ import {
 import { Text } from '@earendil-works/pi-tui'
 import {
   type Ask,
+  askedAt,
   classifyVerdict,
   type Figures,
   firstAsked,
@@ -44,9 +45,9 @@ import {
   resolveFigures,
   type Settings,
   settingsOf,
-  thousands,
   turnEnd,
   type Verdict,
+  verdictLine,
 } from '../hooks/decision'
 import {
   cacheUsageOf,
@@ -72,9 +73,10 @@ export interface SparkjoyPiVerdict {
   error?: string
   line?: string
   // Where the session compacts at the end of its context window, and at a turn
-  // end the share threshold the question stated; and the model's whole answer.
+  // end the β below which the question said to compact; and the model's whole
+  // answer.
   compacts_at?: number
-  share_threshold?: number
+  beta_threshold?: number
   answer?: Verdict
 }
 
@@ -379,7 +381,7 @@ export function createSparkjoyExtension(
           tokens: ask.tokens,
           idle_minutes: ask.idleMinutes,
           compacts_at: ask.compactsAt,
-          share_threshold: ask.shareThreshold,
+          beta_threshold: ask.betaThreshold,
         })
         return false
       }
@@ -397,7 +399,7 @@ export function createSparkjoyExtension(
       )
 
       const recordVerdict = (kind: string, reason: string) => {
-        const line = `${kind} at ${ask.at}${missed}: ${reason}`
+        const line = verdictLine(kind, ask, missed, reason, outcome.verdict)
         emit(ctx, line, stands(), {
           event: 'verdict',
           kind,
@@ -406,7 +408,7 @@ export function createSparkjoyExtension(
           idle_minutes: ask.idleMinutes,
           compacts_at: ask.compactsAt,
           figures: ask.figures,
-          share_threshold: ask.shareThreshold,
+          beta_threshold: ask.betaThreshold,
           compact_bias: settings.compact_bias,
           usage,
           missed: missed !== '',
@@ -484,7 +486,7 @@ export function createSparkjoyExtension(
       if (now() > due + LATE_MS || !isUntouched()) return
       const { figures, compactsAt } = resolveFor(model)
       const ask: Ask = {
-        at: `${thousands(tokens)} tokens, idle ${minutes} minutes`,
+        at: askedAt(tokens, minutes),
         tokens,
         compactsAt,
         idleMinutes: minutes,
@@ -527,11 +529,11 @@ export function createSparkjoyExtension(
       )
       if (skipped === undefined) {
         const ask: Ask = {
-          at: `${thousands(tokens)} tokens`,
+          at: askedAt(tokens),
           tokens,
           compactsAt,
           figures,
-          shareThreshold: threshold,
+          betaThreshold: threshold,
         }
         const prompt = question(
           tokens,
