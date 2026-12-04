@@ -41,9 +41,7 @@ DATA = Path(
     os.environ.get("SPARKJOY_DATA") or CONFIG / "plugins" / "data" / "sparkjoy-sparkjoy"
 )
 WINDOW = 1_000_000
-AUTO = (
-    965_000  # the end of a 1M context window, where a session compacts without sparkjoy
-)
+AUTO = 965_000  # the end of a 1M context window, where a session compacts
 # Where Claude Code's default compacts a 1M-context model since 2.1.334 (1 December 2026), after any
 # request: its sessions then compacted at 366.6k to 372.7k, on a window of about 400K.
 DEFAULT = 367_000
@@ -1542,8 +1540,9 @@ class Mixed:
     effectiveness: np.ndarray
     requests: np.ndarray
     context: np.ndarray  # the context the requests carried
-    # The policy's compactions and the others. `replay` marks each at the request after it, so
-    # one after a session's last request is priced in `cost` but not counted.
+    # The policy's compactions and those at the end of the context window. `replay` marks each at
+    # the request after it, so one after a session's last request is priced in `cost` but not
+    # counted.
     compactions: int
 
 

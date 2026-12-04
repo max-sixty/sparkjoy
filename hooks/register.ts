@@ -22,7 +22,7 @@
 // window, 967k (`autoCompaction`). There the session still compacts a context
 // the judge keeps, or one that fills within a turn. A window the user set
 // stands, as do subagents' compactions, which the mod can't judge. `/sparkjoy`
-// states where the session will compact at the end of its context window
+// states where the session will compact, and at the end of which window
 // (`windowEnd`), and the log records it at each turn end and with each verdict.
 // Where Claude Code compacts without passing the compaction to the mod, as on
 // Team and Enterprise plans, the mod says so once (`tellUnheard`).
@@ -143,8 +143,8 @@ const FIGURES = 'figures.json'
 //   Claude Code applies once the session is under way.
 // - `turn.complete`: each main-loop turn's end, with its usage, the context's
 //   size (null before Claude Code has measured it, as right after a
-//   compaction), where the main conversation compacts at the end of its context
-//   window as `/sparkjoy` states it (`compacts_at`, null where Claude Code's
+//   compaction), where the main conversation compacts as `/sparkjoy` states it
+//   (`compacts_at`, null where Claude Code's
 //   automatic compaction is off or can't be read, as right after a compaction),
 //   the context below which the mod holds Claude Code's compactions off within
 //   a turn, where Claude Code passes them to it (`holds_below`, null where it
@@ -883,11 +883,11 @@ async function autoCompaction($: EngineInterface) {
   }
 }
 
-// Where the main conversation compacts at the end of its context window
-// (`at`): at the limit where the mod holds Claude Code's compactions off below
-// it (`holdsBelow`) and Claude Code passes them to it (`isHeld`, HEARS);
-// otherwise at the threshold, and nowhere where Claude Code's automatic
-// compaction is off.
+// Where the main conversation compacts (`at`): at the limit, the end of its
+// context window, where the mod holds Claude Code's compactions off below it
+// (`holdsBelow`) and Claude Code passes them to it (`isHeld`, HEARS); otherwise
+// at Claude Code's threshold, the end of its auto-compact window; and nowhere
+// where Claude Code's automatic compaction is off.
 async function windowEnd($: EngineInterface, settings: Settings) {
   const auto = await autoCompaction($)
   const below = holdsBelow(settings, auto)
@@ -975,8 +975,7 @@ async function command(
 // How the mod stands for `/sparkjoy` (`Status`): its settings, where it asks
 // from at a turn end on a 1M window or this session's larger one, and in an
 // idle session, with where that comes from, the session's context and where it
-// compacts at the end of its context window, the latest verdict, and when the
-// idle question comes.
+// compacts, the latest verdict, and when the idle question comes.
 async function status($: EngineInterface, settings: Settings, watch: Watch) {
   const { figures, idleSource } = await fitted($)
   const { tokens, window, at, threshold, autoWindow, holdsBelow } = await windowEnd(

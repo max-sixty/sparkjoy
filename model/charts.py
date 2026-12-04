@@ -275,8 +275,8 @@ def cycles(out, p, c):
                 fontweight="bold",
             )
             if x == fit.AUTO:
-                # sparkjoy never compacts in this column, so the drop is the compaction at the end of
-                # the context window, named by a label above the drop that ends at it.
+                # This column never compacts short of the window's end, so the drop is the compaction
+                # at the end of the context window, named by a label above the drop that ends at it.
                 top.text(
                     n + 10,
                     x + 30_000,

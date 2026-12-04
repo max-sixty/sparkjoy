@@ -1134,22 +1134,20 @@ for (const [name, mode, isInteractive] of [
   )
 }
 
-// Where the session compacts at the end of its context window, as each
-// verdict's record keeps it.
+// Where the session compacts, as each verdict's record keeps it.
 const COMPACTS_AT = (records: (day: string) => Record<string, unknown>[]) =>
   records('1970-01-01')
     .filter(r => r.event === 'verdict')
     .map(r => r.compacts_at)
 
-// Where the session compacts at the end of its context window, and below what
-// the mod holds Claude Code's compactions off, as each turn end's record keeps
-// them.
+// Where the session compacts, and below what the mod holds Claude Code's
+// compactions off, as each turn end's record keeps them.
 const TURN_ENDS = (records: (day: string) => Record<string, unknown>[]) =>
   records('1970-01-01')
     .filter(r => r.event === 'turn.complete')
     .map(r => [r.compacts_at, r.holds_below])
 
-test('each verdict’s record says where the session compacts at the end of its context window', async ($, on) => {
+test('each verdict’s record says where the session compacts', async ($, on) => {
   const { begin, turn, records } = engine(on, {
     ...EXPERIMENT,
     tokens: 350_000,
@@ -2126,7 +2124,7 @@ test('/sparkjoy says a compaction sparkjoy made, and no idle question after it',
   ])
 })
 
-test('/sparkjoy promises no question that comes only past the end of the context window', async ($, on) => {
+test('/sparkjoy promises no question that comes only past where the session compacts', async ($, on) => {
   const { begin, type } = engine(on, {
     tokens: 200_000,
     autoWindow: 280_000,
@@ -2144,6 +2142,9 @@ test('/sparkjoy promises no question that comes only past the end of the context
   const ui = await row($, 'terminal', text!)
   const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)
   expect(drawn).toContain('no turn-end question')
+  expect(drawn).toContain(
+    "┃ compaction at 247k, the end of Claude Code's 280k auto-compact window",
+  )
   expect(drawn).toContain(
     'no turn ends (the session compacts at 247k, before reaching 318k)',
   )

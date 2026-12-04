@@ -187,8 +187,9 @@ export type Verdict = {
 export type Ask = {
   at: string
   tokens: number
-  // Where the session compacts at the end of its context window; absent where
-  // its automatic compaction is off.
+  // Where the session compacts, at the end of its context window or of Claude
+  // Code's smaller auto-compact window; absent where its automatic compaction
+  // is off.
   compactsAt?: number
   idleMinutes?: number
   figures: Figures

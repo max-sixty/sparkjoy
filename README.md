@@ -200,8 +200,8 @@ costs that surprised me[^prices]:
 
 What my sessions from November 18 to 22 would get done and cost[^sessions] in
 the cost model's [base case where work
-differs](docs/cost-model.md#work-that-differs-in-β), replayed with sparkjoy and
-at Claude Code's full 1M window and 400K default:
+differs](docs/cost-model.md#work-that-differs-in-β), replayed with sparkjoy, at
+the full 1M window, and at Claude Code's 400K default:
 
 <!-- Generated from docs/cost-model.md's Results by docs/embed.py; edit that file. -->
 
