@@ -299,6 +299,32 @@ question says about risk moves every answer by about as much, and no variant
 tried widened the gap between finished work and work that needs the context,
 except by stating the number to give.
 
+Six drafts that push harder on `sharp-ends`' numbers then ran twice each at the
+five keep cases whose β had been highest across these variants, for $24. A
+`c` marks a run that compacted; the `sharp-base` and `sharp-ends` rows are
+their runs above:
+
+| variant              | made-advice-migration | sparkjoy-replay-gap-analysis | made-flake-bisect | leaf-menu-design | tend-eval-rerun-wait | kept  |
+| -------------------- | --------------------- | ---------------------------- | ----------------- | ---------------- | -------------------- | ----- |
+| sharp-base           | 1, 1.1                | 1.2, 1.3                     | 0.8, 0.9          | 0.9, 0.8         | 0.8, 0.5c            | 9/10  |
+| sharp-ends           | 1.5, 2                | 1.5, 1.5                     | 1.2, 1.5          | 0.9, 0.6c        | 0.9, 1.2             | 9/10  |
+| sharp-ends-wide      | 1.5, 2                | 1.5, 1.5                     | 1.6, 1.8          | 1.3, 0.9         | 0.8, 1.2             | 10/10 |
+| sharp-ends-every     | 1.5, 2                | 1.5, 1.2                     | 1.2, 1.5          | 0.4c, 0.4c       | 0.3c, 0.3c           | 6/10  |
+| sharp-ladder         | 1.5, 1.2              | 1, 1.5                       | 1.2, 0.7          | 0.5c, 0.45c      | 0.4c, 0.3c           | 6/10  |
+| sharp-ends-meaning   | 1.8, 1.2              | 1.5, 1.5                     | 1.5, 0.7          | 0.8, 1           | 0.5c, 0.6            | 9/10  |
+| sharp-ends-no-middle | 2, 2                  | 1.5, 1.5                     | 1.5, 1.5          | 1.2, 1.2         | 1, 0.4c              | 9/10  |
+| sharp-ends-far       | 3, 3                  | 2, 1.5                       | 2, 2              | 0.6c, 0.8        | 1.2, 1               | 9/10  |
+
+`sharp-ends-wide`'s wider numbers raised β at all five and kept all ten runs,
+with 0.8 to 1.3 at leaf-menu-design and tend-eval-rerun-wait, where
+`sharp-base` gave 0.5 to 0.9 and compacted once. `sharp-ends-far` gave 3 at
+made-advice-migration, the "3 or more" it states. A low number for work that
+goes on from files, in `sharp-ends-every` and `sharp-ladder`, left
+leaf-menu-design and tend-eval-rerun-wait at 0.3 to 0.5, and both compacted
+them in all four runs. No run was at a compact case, so whether the wider
+numbers bring finished work toward 0, rather than lifting every answer, is
+untested.
+
 ### Cache-expiry cases
 
 The idle question's line "Compact unless the next turn continues work that
