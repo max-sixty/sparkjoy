@@ -833,10 +833,13 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
     assert "as the line said" not in page
 
 
-def turn_end(time, window, threshold, at, context=1_000_000, tokens=400_000):
+def turn_end(
+    time, window, threshold, at, context=1_000_000, tokens=400_000, below=None
+):
     """sparkjoy's record of a turn's end, with Claude Code's auto-compact window, the threshold it
-    compacts at, where the session compacts on its own, the model's context window, and the
-    context's size, None where Claude Code hadn't measured it."""
+    compacts at, where the session compacts on its own, the model's context window, the
+    context's size, None where Claude Code hadn't measured it, and the context below which
+    sparkjoy holds Claude Code's compactions off, None where it holds none off."""
     return logged(
         time,
         event="turn.complete",
@@ -845,6 +848,7 @@ def turn_end(time, window, threshold, at, context=1_000_000, tokens=400_000):
         auto_compact_window=window,
         auto_compact_threshold=threshold,
         compacts_at=at,
+        holds_below=below,
     )
 
 
@@ -864,7 +868,7 @@ def held_off(tmp_path, *later, other=()):
             logged(
                 "10:02:05", **held, between_turns=False, auto_compact_threshold=367_000
             ),
-            turn_end("10:02:30", 400_000, 367_000, 967_000),
+            turn_end("10:02:30", 400_000, 367_000, 967_000, below=967_000),
             logged(
                 "12:00:00", **held, between_turns=True, auto_compact_threshold=400_000
             ),
@@ -941,3 +945,90 @@ def test_says_nothing_of_the_percentage_where_the_session_compacts_at_claude_cod
         "sparkjoy held off Claude Code's compaction at 367k in one session." in summary
     )
     assert not any("auto-compact window" in p for p in summary)
+
+
+def compacted_by_claude_code(tmp_path, *records, marks=()):
+    """The report on a session in which Claude Code compacts the context of 372k within a turn,
+    with `marks` beside the compaction, under the 400k window an account set, where sparkjoy's log
+    records `records`."""
+    log(tmp_path, records)
+    return report(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "go on"),
+            request("10:00:10Z", 300_000, 10_000),
+            prompt("10:01:00Z", "next"),
+            request("10:01:10Z", 310_000, 60_000),
+            boundary("10:02:30Z", trigger="auto", before=372_000),
+            *marks,
+            compact_summary("10:02:30Z"),
+            request("10:02:40Z", 0, 30_000),
+        ],
+    )
+
+
+def held_below(time, below, tokens):
+    """sparkjoy's record of a turn's end where, never having heard one of Claude Code's
+    compactions, it states that the session compacts at 367k, and holds Claude Code's compactions
+    off below `below`, None where it holds none off."""
+    return turn_end(time, 400_000, 367_000, 367_000, tokens=tokens, below=below)
+
+
+BEFORE = held_below("10:00:20", 967_000, 310_000)
+AFTER = held_below("10:02:50", 967_000, 30_000)
+
+
+# The turn end before the compaction, or, where there is none, the one after it, finds sparkjoy
+# holding Claude Code's compactions off.
+@pytest.mark.parametrize("records", [[BEFORE], [AFTER]])
+def test_says_where_claude_code_compacted_without_passing_the_compaction_to_sparkjoy(
+    tmp_path, records
+):
+    summary, page = compacted_by_claude_code(tmp_path, *records)
+    assert (
+        "Claude Code compacted once at 367k in one session, where sparkjoy would have held its "
+        "compaction off. That compaction never reached sparkjoy. Claude Code passes no "
+        "compactions to plugins on Team and Enterprise plans and on some machines with managed "
+        "settings. Running /autocompact 1M in a session sets the full 1M window for that "
+        "session's model, so Claude Code compacts its main conversations at 967k, and sparkjoy "
+        "asks at turn ends before then. Subagents on that model then compact at 967k instead of "
+        "367k, so each of their requests can read up to 967k."
+    ) in summary
+    assert "<b>Claude Code compacted once at 367k in one session" in page
+
+
+@pytest.mark.parametrize(
+    "records, marks",
+    [
+        # Claude Code's compaction reached sparkjoy, which let it go ahead.
+        (
+            [
+                BEFORE,
+                logged(
+                    "10:02:30",
+                    event="session.compact",
+                    trigger="auto",
+                    held=False,
+                    between_turns=False,
+                    auto_compact_threshold=367_000,
+                ),
+            ],
+            (),
+        ),
+        # sparkjoy, set to classify since its first turn end, held none off before the
+        # compaction, and neither the turn end before that nor the one after stands in for it.
+        ([BEFORE, held_below("10:00:40", None, 310_000), AFTER], ()),
+        # Claude Code compacts the idle session, which sparkjoy leaves to it where it didn't ask.
+        ([BEFORE], [line("10:02:31Z", "Compacted while idle")]),
+        # The user has since run /autocompact 1M, so Claude Code compacts at 967k.
+        (
+            [BEFORE, turn_end("10:05:00", 1_000_000, 967_000, 967_000, tokens=40_000)],
+            (),
+        ),
+    ],
+)
+def test_says_nothing_of_compactions_sparkjoy_leaves_to_claude_code(
+    tmp_path, records, marks
+):
+    summary, _ = compacted_by_claude_code(tmp_path, *records, marks=marks)
+    assert not any("would have held" in p for p in summary)

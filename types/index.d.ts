@@ -9,12 +9,12 @@
 // it, as /context does, in a model window of `window`. `compactsAt` is where
 // the session compacts on its own, and `threshold` where Claude Code's
 // automatic compaction stands, both absent where that is off; they differ
-// where sparkjoy holds Claude Code's compaction off. `imposed` is present
-// where an account or experiment set an auto-compact window smaller than the
-// model's: `autoWindow` is that window, against which Claude Code's context
-// percentage counts, and `limit` where Claude Code would compact on the
-// model's whole window. `last` is the latest verdict in the session, and
-// `idleInMs` how long until its idle question, where one is due.
+// where sparkjoy holds Claude Code's compaction off. `autoWindow` is the
+// auto-compact window Claude Code's context percentage counts against, and
+// `holdsBelow` the context below which sparkjoy holds Claude Code's
+// compactions off where they reach it, absent where it holds none off
+// (`holdsBelow` in hooks/register.ts). `last` is the latest verdict in the
+// session, and `idleInMs` how long until its idle question, where one is due.
 export type Status = {
   settings: {
     mode: 'on' | 'classify' | 'off'
@@ -30,7 +30,8 @@ export type Status = {
   window: number
   compactsAt?: number
   threshold?: number
-  imposed?: { autoWindow: number; limit: number }
+  autoWindow: number
+  holdsBelow?: number
   last?: Last
   idleInMs?: number
 }

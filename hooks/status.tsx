@@ -79,19 +79,19 @@ function sessionLines(status: Status) {
   ]
 }
 
-// What the text and the row add while sparkjoy is on in a session whose
-// smaller auto-compact window an account or experiment set. Where sparkjoy
-// holds Claude Code's compaction off, Claude Code's context percentage still
-// counts against that window, as the report also says (model/report.py,
-// `summary`). Until one of Claude Code's compactions has reached sparkjoy
-// (HEARS in hooks/register.ts), sparkjoy can't tell whether it may hold them
-// off. `/autocompact 1M` settles both.
-function windowNote({ settings, window, compactsAt, threshold, imposed }: Status) {
-  if (imposed === undefined || settings.mode !== 'on') return
-  const limit = thousands(imposed.limit)
+// What the text and the row add where sparkjoy holds Claude Code's
+// compactions off below a limit past Claude Code's threshold, as in a session
+// whose smaller auto-compact window an account or experiment set. Where it
+// does, Claude Code's context percentage still counts against that window, as
+// the report also says (model/report.py, `summary`). Until one of Claude
+// Code's compactions has reached sparkjoy (HEARS in hooks/register.ts), it
+// can't tell whether it may hold them off. `/autocompact 1M` settles both.
+function windowNote({ window, compactsAt, threshold, autoWindow, holdsBelow }: Status) {
+  if (holdsBelow === undefined) return
+  const limit = thousands(holdsBelow)
   if (compactsAt === threshold)
     return `sparkjoy can hold off Claude Code's compactions only where they reach it, and none has yet. On Team and Enterprise plans none ever does; there, /autocompact 1M lets sparkjoy decide up to ${limit}.`
-  const small = thousands(imposed.autoWindow)
+  const small = thousands(autoWindow)
   return `Claude Code's context percentage counts against its ${small} auto-compact window, though sparkjoy lets this session grow to ${limit}. From ${small} on, a status line reads 100%, and /context reads past 100% and suggests /compact. /autocompact 1M makes both count against the full ${size(window)} for this model. Subagents on it, which sparkjoy leaves to Claude Code, then compact at ${limit} instead of ${thousands(threshold!)}.`
 }
 
