@@ -282,10 +282,9 @@ def bounds(source: Path) -> dict:
 
 def asks(case: dict, stated: int, bound: dict) -> bool:
     """Whether the plugin asks at the case with `stated` tokens: at a turn end
-    from where its threshold first rises above 0, or from its floor in a checkout
-    from before that, and in an idle session from its idle floor."""
-    least = bound["idle" if case["kind"] == "idle" else "turnEnd"] or 0
-    return least <= stated
+    from where its threshold first rises above 0, and in an idle session from
+    where it asks idle sessions from."""
+    return bound["idle" if case["kind"] == "idle" else "turnEnd"] <= stated
 
 
 def stated_of(row: dict, case: dict) -> int:

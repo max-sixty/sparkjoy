@@ -28,16 +28,16 @@ import {
 const IDLE_FLOOR_SHARE = AUTHOR.IDLE_FLOOR / WINDOW
 
 // Effective context window for a Pi model, falling back to `WINDOW` when the
-// catalog omits or zeroes `contextWindow` so a user's idle floor is not
-// rejected.
+// catalog omits or zeroes `contextWindow`, since the figures, the question's
+// threshold and where Pi compacts on its own all depend on the window.
 export function effectiveWindow(model: Model<Api> | undefined): number {
   return model && model.contextWindow > 0 ? model.contextWindow : WINDOW
 }
 
 // Derives default cost-model figures for a Pi `Model` from its context window,
 // its prices at the turn end the question is asked at (`prices`), and
-// configured `keepRecentTokens`. A user-configured idle floor overrides these
-// through `resolveFigures()`.
+// configured `keepRecentTokens`. Figures saved in sparkjoy's data folder
+// override these through `resolveFigures()`.
 export function modelFigures(
   model: Model<Api>,
   keepRecentTokens = 20_000,

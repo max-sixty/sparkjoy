@@ -662,9 +662,8 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     assert (
         "Asking from 250k in idle sessions costs least in this session's replay, of the sizes "
         "it tried where compacting can shrink the context, with turn ends asked from 651k, where "
-        "this session's figures raise its question's threshold above 0. sparkjoy asks from both from the next turn end. An idle "
-        "floor you set takes the place of where it asks idle sessions from, and a turn-end floor "
-        "you set can only make it start later at turn ends."
+        "this session's figures raise its question's threshold above 0. sparkjoy asks from both "
+        "from the next turn end."
     ) in summary
     assert summary[-1].startswith(
         "Fitted figures: idle sessions asked from 250k; context after a compaction 225k;"
