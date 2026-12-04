@@ -281,12 +281,27 @@ def uncached(value):
     return value
 
 
-def entries_of(case: dict) -> list[dict]:
-    """The case's session, up to its turn's reply."""
-    session, end = case["source"]["session"], case["source"]["line"]
+def made_up(case: dict) -> bool:
+    """Whether the case in cases.json is made up (`ceiling.py`), with no
+    session behind it, so `ceiling.py` builds its request."""
+    return "source" not in case
+
+
+def transcript_of(case: dict) -> Path:
+    """The case's session's transcript. A made-up case has none, as a case
+    whose session isn't on this machine has none here."""
+    if made_up(case):
+        raise LookupError(f"{case['id']} is made up, with no transcript")
+    session = case["source"]["session"]
     path = next(fit.PROJECTS.glob(f"*/{session}.jsonl"), None)
     if path is None:
         raise LookupError(f"no transcript of session {session}")
+    return path
+
+
+def entries_of(case: dict) -> list[dict]:
+    """The case's session, up to its turn's reply."""
+    path, end = transcript_of(case), case["source"]["line"]
     entries = []
     with path.open() as f:
         for n, raw in enumerate(f):
@@ -396,8 +411,12 @@ def main() -> None:
     cases = json.loads((HERE / "cases.json").read_text())
     wanted = set(sys.argv[1:])
     for case in cases:
-        if not wanted or case["id"] in wanted:
-            build(case)
+        if wanted and case["id"] not in wanted:
+            continue
+        if made_up(case):
+            print(f"{case['id']}: made up, so `ceiling.py` builds it")
+            continue
+        build(case)
 
 
 if __name__ == "__main__":

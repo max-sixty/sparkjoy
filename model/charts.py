@@ -13,6 +13,8 @@ draws each of these as model-<name>-{light,dark}.svg, from one read of the sessi
                  of inputs' compaction panel
   average        a request's mean cost over a cycle against the compaction threshold, with the marginal cost,
                  as a schematic
+  idle           against the context, the cache write that keeping an idle session's context risks, and
+                 what compacting it gives up at five β, with where each β's idle session first compacts
   effectiveness  a request's effectiveness against its context, at the base case for β (fit.BASE),
                  at half and twice it, and at β = 0
   cost           the steady state's cost per unit of effectiveness against the compaction threshold, at the
@@ -619,6 +621,162 @@ def lapse(out, p, c, parts):
     return figures
 
 
+# The β whose value of keeping an idle session's context the idle chart draws.
+IDLE_BETAS = (0, 0.25, fit.BASE, 1, 1.25)
+# Where the idle chart's left panel ends: past the crossings that set where sparkjoy starts asking.
+NEAR = 250_000
+
+
+def idle(out, p, c):
+    """The model of an idle session: against the context x, the cache write that keeping the context
+    risks, ℓ (w - 1)(x - P), and what compacting gives up, (1 - e) V(x) + e (x + oN), at each of
+    IDLE_BETAS, in dollars (fit.gives_up), valued to the session's own compaction at AUTO, the end of
+    its context window, as the hook values it to where the session compacts. An idle session
+    compacts work at a β where the line is above that β's curve, and a dot marks where each curve
+    first falls below the line, where compacting an idle session first costs less than keeping it
+    (fit.idle_compacts). Two panels: on the left the contexts up to NEAR, where the crossings that
+    set where sparkjoy starts asking sit close together, named above the line with leaders in a
+    muted ink, so the leaders can't be taken for curves; on the right the whole window, with that
+    range shaded, each curve that rises above the line named at its peak and its crossing beside its
+    dot. The line is coloured as a cost, apart from the β ramp. Returns the crossings, by β."""
+    x = np.append(np.arange(p.K, fit.AUTO, 2_000.0), fit.AUTO)
+    risk = lambda v: p.idle_lapsed * (c.write - 1) * (v - p.P) * c.read
+    worth = {
+        b: np.array([fit.gives_up(p, c, v, b, window=fit.AUTO) for v in x]) * c.read
+        for b in IDLE_BETAS
+    }
+    start = {b: fit.idle_compacts_from(p, c, b, window=fit.AUTO) for b in IDLE_BETAS}
+    near = [b for b in IDLE_BETAS if start[b] < NEAR]
+    top = 1.1 * max(w.max() for w in worth.values())
+    for theme, t in THEMES.items():
+        fig, (left, right) = plt.subplots(
+            1,
+            2,
+            figsize=(10, 4),
+            gridspec_kw={"width_ratios": (1, 1.6), "wspace": 0.18},
+        )
+        for ax in (left, right):
+            style(ax, t)
+            ax.plot(x, risk(x), color=t["cost"], lw=2.2, zorder=4)
+            for b in IDLE_BETAS:
+                ax.plot(
+                    x,
+                    worth[b],
+                    color=shade(t, b),
+                    lw=2.6 if b == fit.BASE else 1.6,
+                    zorder=3,
+                )
+            # Each crossing's dot, in the left panel those near K, which the right leaves to it.
+            for b in IDLE_BETAS:
+                if start[b] < np.inf and (ax is left) == (b in near):
+                    ax.plot(
+                        start[b],
+                        risk(start[b]),
+                        "o",
+                        ms=7,
+                        color=shade(t, b),
+                        mec=t["page"],
+                        mew=2,
+                        zorder=5,
+                    )
+            ax.xaxis.set_major_formatter(tokens)
+            ax.yaxis.set_major_formatter(dollars)
+        leader = {"arrowstyle": "-", "color": t["muted"], "lw": 0.6, "relpos": (0, 0.5)}
+        # Left: the crossings near K, named in the clear space above the line, which the curves
+        # that rise leave by 150k. Each leader starts at its name's left edge, and the lowest β is
+        # named highest, so no leader crosses a name or another leader.
+        for i, b in enumerate(near):
+            left.annotate(
+                f"β = {b:g}: from {tokens(start[b])}",
+                (start[b], risk(start[b])),
+                xytext=(178_000, 1.18 - 0.09 * i),
+                ha="left",
+                va="center",
+                fontsize=9,
+                color=t["ink"],
+                arrowprops=leader,
+            )
+        # A key to the line and to each β's curve, in the space the falling curves leave.
+        left.legend(
+            handles=[
+                plt.Line2D([], [], color=t["cost"], lw=2.2),
+                *(
+                    plt.Line2D(
+                        [], [], color=shade(t, b), lw=2.6 if b == fit.BASE else 1.6
+                    )
+                    for b in IDLE_BETAS
+                ),
+            ],
+            labels=[
+                "keeping risks",
+                *(
+                    f"β = {b:g}" + (" (base case)" if b == fit.BASE else "")
+                    for b in IDLE_BETAS
+                ),
+            ],
+            loc="lower left",
+            frameon=False,
+            fontsize=8.5,
+            labelcolor=t["ink"],
+            handlelength=1.6,
+        )
+        left.set_xlim(p.K, NEAR)
+        left.set_ylim(0, 1.3)
+        left.set_xticks([p.K, 175_000, 200_000, 225_000, NEAR])
+        axis_name(left, "What compacting gives up, by β, and keeping risks ($)", t)
+        # Right: the whole window, the left panel's range shaded.
+        right.axvspan(p.K, NEAR, color=t["grid"], alpha=0.6, lw=0, zorder=0)
+        right.text(
+            (p.K + NEAR) / 2,
+            top * 0.97,
+            "left\npanel",
+            ha="center",
+            va="top",
+            fontsize=9,
+            color=t["muted"],
+        )
+        right.text(
+            280_000,
+            risk(280_000) - 0.35,
+            "cache write that keeping risks, ℓ(w − 1)(x − P)",
+            ha="left",
+            va="top",
+            fontsize=9,
+            color=t["ink"],
+        )
+        # The crossings past NEAR, each named with a leader in the clear space beside its curve:
+        # below the line and right of the dot where the curve falls gently, above the line where
+        # it falls steeply, so no name sits on a curve or the line.
+        for b in IDLE_BETAS:
+            if b in near or start[b] == np.inf:
+                continue
+            at = (start[b], risk(start[b]))
+            steep = b > 1
+            right.annotate(
+                f"β = {b:g}: from {tokens(start[b])}",
+                at,
+                xytext=(fit.AUTO - 120_000, at[1] + 1.1)
+                if steep
+                else (at[0] + 20_000, at[1] - 1.65),
+                ha="left",
+                va="center",
+                fontsize=9,
+                color=t["ink"],
+                arrowprops=leader,
+            )
+        right.set_xlim(p.K, fit.AUTO)
+        right.set_ylim(0, top)
+        right.set_xticks([p.K, 400_000, 600_000, 800_000, fit.AUTO])
+        fig.supxlabel(
+            "Context x (tokens) when the session goes idle",
+            color=t["muted"],
+            fontsize=10,
+            y=-0.02,
+        )
+        save(fig, out / f"model-idle-{theme}.svg")
+    return {f"beta_{b:g}": start[b] if start[b] < np.inf else None for b in IDLE_BETAS}
+
+
 def average(out, p, c):
     """Why the most efficient threshold sits where it does when context size doesn't matter: against the
     compaction threshold X, a request's cost averaged over the cycle, its share of the compaction included,
@@ -1140,13 +1298,13 @@ def thresholds(out, cost, effectiveness, BT, BX, p, c):
 def voi(out, p, c):
     """What a classifier saves on three mixes of work with the same mean β, the base case's: a share of
     the work at one β > 0, the rest at β = 0, where the context doesn't help. For each mix and each
-    accuracy, the classifier splits the work into a group to keep and a group to compact, each
-    compacting at its own most efficient threshold, no lower than where sparkjoy starts asking at a
-    turn end (fit.asks_from); the saving is against the full window, compacting at fit.AUTO, after
-    the questions sparkjoy asks from there, as fit.cycle counts them, and the x axis is the mutual
-    information between the classifier's verdict and the kind of work, as a share of a perfect
-    classifier's. With no information it compacts all the work at the most efficient single
-    threshold."""
+    accuracy, the classifier names each stretch of work's β, and the work compacts at the most
+    efficient threshold of the β it is named, X*(β), as sparkjoy's question has it, which is no
+    lower than where sparkjoy starts asking at a turn end (fit.asks_from); the saving is against the
+    full window, compacting at fit.AUTO, after the questions sparkjoy asks from there, as fit.cycle
+    counts them, and the x axis is the mutual information between the classifier's verdict and the
+    kind of work, as a share of a perfect classifier's. With no information it names each kind's β
+    half the time."""
     # Denser near 1, where a classifier's saving on rare, steep work climbs fastest.
     A = np.unique(
         np.round(
@@ -1165,7 +1323,7 @@ def voi(out, p, c):
     # On fit.steady's 100-token grid, so the most efficient threshold of the work at β = 0 is the doc's X*(0).
     X, J0 = fit.curve(p, c, 0, step=100)
     start = min(fit.asks_from(p, c), fit.AUTO)
-    J0q = fit.curve(p, c, 0, step=100, asks=start)[1]  # with sparkjoy's questions
+    Xq, J0q = fit.curve(p, c, 0, step=100, asks=start)  # with sparkjoy's questions
     lines, figures = [], {}
     for share, beta, step in mixes:
         Js = np.array([J0, fit.curve(p, c, beta, step=100)[1]])
@@ -1175,17 +1333,25 @@ def voi(out, p, c):
         default = single[-1]  # fit.curve's last point is fit.AUTO
         keep = (
             np.array([1 - A, A]).T * w
-        )  # the classifier keeps the context for a share a of the β work, 1 - a of the rest
+        )  # the classifier names a share a of the β work right, and 1 - a of the rest wrong
+        # The work named β compacts where the question's rule compacts it, the rest at X*(0).
+        to_keep, to_compact = (
+            np.abs(
+                Xq - min(fit.compacts_from(p, c, fit.stated_above(b)), fit.AUTO)
+            ).argmin()
+            for b in (beta, 0)
+        )
         both = np.array(
             [
-                (k[:, None] * Jq).sum(0).min() + ((w - k)[:, None] * Jq).sum(0).min()
+                (k[:, None] * Jq).sum(0)[to_keep]
+                + ((w - k)[:, None] * Jq).sum(0)[to_compact]
                 for k in keep
             ]
         )
         saved = 1 - both / default
         info = (H(share * A + (1 - share) * (1 - A)) - H(A)) / H(share)
         lines.append((share, beta, step, saved, info))
-        at = [int(np.abs(A - a).argmin()) for a in (0.8, 0.9, 0.99, 1.0)]
+        at = [int(np.abs(A - a).argmin()) for a in (0.5, 0.8, 0.9, 0.99, 1.0)]
         # Saved against the full window.
         figures[f"{share:g}_at_beta_{beta:g}"] = {
             "single_threshold": X[single.argmin()],
@@ -1201,14 +1367,14 @@ def voi(out, p, c):
         style(ax, t)
         ends = []
         for share, beta, step, saved, info in lines:
-            ax.plot(info, saved, color=t["beta"][step], lw=2, clip_on=False)
+            ax.plot(info, saved, color=t["beta"][step], lw=2)
             ends.append((saved[-1], f"{share:.0%} at β = {beta}", t["ink"]))
         label_ends(ax, ends, gap=0.02)
         ax.axhline(0, color=t["muted"], lw=0.8, zorder=1)
         ax.set_xlim(0, 1)
         ax.set_xticks([0, 0.25, 0.5, 0.75, 1])
-        ax.set_ylim(-0.03, 0.32)
-        ax.set_yticks([0, 0.1, 0.2, 0.3])
+        ax.set_ylim(-0.2, 0.32)
+        ax.set_yticks([-0.2, -0.1, 0, 0.1, 0.2, 0.3])
         ax.xaxis.set_major_formatter(percent)
         ax.yaxis.set_major_formatter(percent)
         ax.set_xlabel(
@@ -1224,8 +1390,9 @@ def voi(out, p, c):
 def accuracy(out, mixed):
     """How much more work per dollar sparkjoy's judgment gets where work differs than each of Claude
     Code's windows, against how often the judgment names the next turn's kind right: from `mixed`,
-    docs.py's mixed_work, whose replay re-fits the pair of thresholds at each accuracy. Each line is the
-    mean of the sessions as if all were in the background and as if all were open, its band the two."""
+    docs.py's mixed_work, whose replay compacts each kind of work by the question's rule for the β it
+    is named. Each line is the mean of the sessions as if all were in the background and as if all
+    were open, its band the two."""
     by = mixed["replay"]["by_accuracy"]
     A = np.array([float(a) for a in by])
     lines = {
@@ -1282,7 +1449,7 @@ def accuracy(out, mixed):
 def spread(out, mixed):
     """Work per dollar against the full window's, in agent view, of sparkjoy's judgment, always
     right, and of Claude Code's 400K default, against how far β varies across turns: from `mixed`,
-    docs.py's mixed_work, whose replay re-fits the pair of thresholds on each mix. Each mix keeps the
+    docs.py's mixed_work, whose replay compacts each kind by the question's rule for its β. Each mix keeps the
     base case's shares and mean β, so at the left every request gains alike and the base case is the
     middle. Returns, for each mix, how much more work per dollar sparkjoy gets than each of Claude
     Code's windows and the default than the full window, without and with idle compaction."""
@@ -1358,6 +1525,7 @@ def draw(out, p, c, boot, cost, effectiveness, BT, BX, parts):
         "payback": payback(out, p, c),
         "lapse": lapse(out, p, c, parts),
         "average": average(out, p, c),
+        "idle": idle(out, p, c),
     }
     effectiveness_curve(out)
     figures["cost"] = cost_curve(out, p, c)

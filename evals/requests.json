@@ -12,9 +12,6 @@
   "leaf-data-attrs-merged": "bc0923b912c0",
   "leaf-ui-fixes-idle": "5dab60082bec",
   "leaf-menu-build-wait": "b2fa1037470d",
-  "log-fixed": "96093d06d302",
-  "skills-done": "f0905157b348",
-  "skills-start": "b6050b8f7523",
   "leaf-menu-design-idle": "6e9718b02f8d",
   "leaf-send-hover-fix-idle": "0f778fab13b7",
   "leaf-step-choices-explain": "d9c4985d4962",
@@ -38,5 +35,7 @@
   "worktrunk-hook-rework-proposed": "8db25ec81d5d",
   "worktrunk-hook-rework-proposed-idle": "8db25ec81d5d",
   "worktrunk-switch-back-explain": "9e0e3d1bf24b",
-  "worktrunk-switch-back-explain-idle": "9e0e3d1bf24b"
+  "worktrunk-switch-back-explain-idle": "9e0e3d1bf24b",
+  "made-advice-migration": "2b723c7d45e3",
+  "made-flake-bisect": "03bd333c3e1c"
 }

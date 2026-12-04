@@ -14,15 +14,15 @@ directory, prints a few lines of summary and the page's path, and opens the page
 SPARKJOY_DATA="${CLAUDE_PLUGIN_DATA}" uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" --figures
 ```
 
-With `--figures` it also saves where sparkjoy asks idle sessions from, its
-estimate of where compacting one can first be worthwhile, and the figures its
-question's threshold takes, such as the context after a compaction and the
-tokens a request adds, fitted to the same sessions, with the price of a cached
-read, which `/sparkjoy` states costs in, to `figures.json` in sparkjoy's data
-folder, where it also reads sparkjoy's log. Those figures also
-set where sparkjoy starts asking at a turn end: where the threshold rises above
-0, where compacting can first be worthwhile. From the next turn end, the plugin
-uses them in place of its defaults.
+With `--figures` it also saves the figures sparkjoy's cost model takes, such as
+the context after a compaction, the tokens a request adds and how often the user
+returns to an idle session after its prompt cache lapsed, fitted to the same
+sessions, with the price of a cached read, which `/sparkjoy` states costs in, to
+`figures.json` in sparkjoy's data folder, where it also reads sparkjoy's log.
+Those figures set the threshold sparkjoy's question states and where sparkjoy
+starts asking: where compacting can first be worthwhile, at a turn end and in an
+idle session. From the next turn end, the plugin uses them in place of its
+defaults.
 
 It covers the last 14 days. When the user names another window, pass it as
 `--since` and `--until`, each an ISO date or time, read as local time unless it
@@ -31,54 +31,80 @@ on a remote machine, and give the user the path.
 
 It needs `uv`, which fetches Python and numpy on first use. If `uv` is missing,
 point the user to https://docs.astral.sh/uv/ to install it. The script reads
-every transcript modified in the window at low priority, which takes about half
-a minute for two weeks of heavy use, and longer for a longer window.
+every transcript modified in the window, its subagents' too, at low priority
+across the machine's cores, which takes about half a minute for two weeks of
+heavy use, and longer for a longer window.
 
-Reply with the summary it printed and the page's path. Both open on the
-result: the context the sessions kept past where Claude Code's 400K default
-compacts, and what they cost against that default and against keeping the full
-window; or, where sparkjoy made no compaction, such as on a first run, what
-compacting where it would ask with figures fitted to the same sessions would
-have saved; or why it had nothing to do. The page then shows:
+Reply with the summary it printed and the page's path. The summary opens on the
+result: what the sessions cost with sparkjoy against Claude Code's 400K default
+and against keeping the full window, the work they got done for each dollar
+against both, and how many of their compactions came in the middle of a turn
+against the default; or, where sparkjoy made no compaction, such
+as on a first run, what compacting where it would ask with figures fitted to
+the same sessions would have saved; or why it had nothing to do. The page then
+shows, each section only where it has something to show:
 
-- **Sessions**: for each session where sparkjoy gave a verdict, its context per
-  request with and without sparkjoy's compactions, and the cost of each.
-- **Verdicts**: every verdict sparkjoy logged in the window, newest first,
-  with the context size, whether a turn end or an idle session prompted it,
-  whether its question missed the prompt cache, and the model's reason. The
-  checks' cost in the savings prices each miss's unread input as a cache write. Under its old name, compact-when-done, it logged
-  only the checks that compacted.
-- **Cache misses**: each question that missed the prompt cache, with how much
-  of the context it read from it, and how many of the other sessions active
-  since its session's last request lost their own cache meanwhile, as signing
-  in to another account makes them do. Idle misses that keep coming without a
-  cause the user knows of are worth `/sparkjoy bug`.
-- **Thresholds**: where sparkjoy would ask with figures fitted to these
-  sessions, at turn ends from where its threshold rises above 0 and in idle
-  sessions from where asking costs least for them, beside where it asks with
-  its default figures (about 320k and 175k) and never compacting, with what
-  each costs and what each saves per unit of work against never compacting, at
-  the cost model's base case for how much past context is worth to the work.
-- **Compact bias**: at each bias from -2 to 2 and at the one last used, where sparkjoy
-  starts asking at a turn end and how many of the turn-end verdicts that
-  recorded Claude's share of the context would have compacted, recounted by
-  the rule the question states.
-- **Fitted figures**: where it asks idle sessions from and the figures it
-  saved. A window without
-  compactions has nothing to fit them to, and the plugin keeps the ones it
-  had.
-- **Idle returns**: each time a session left with 175k or more in context took
-  a new message after an hour or more, and whether a compaction came in
-  between.
+- **At a glance**: tiles for how often the sessions compacted in the middle of
+  a turn and at all, against the 400K default, what sparkjoy's questions cost,
+  and the share of them that missed the prompt cache, with how many of those
+  came while other sessions lost their cache too.
+- **Cost and effectiveness**: sparkjoy, the 400K default and the full window
+  side by side, each row saying which way is better: cost, cost with the
+  subagents (the same in every column, since sparkjoy leaves subagents to
+  Claude Code), work done as the cost model estimates it from the context each
+  request kept, counting a turn after Claude said keep as work that gains more
+  from context than one after it said compact, work per dollar, compactions in
+  the middle of a turn, and all compactions with how many requests each came
+  after. Below it, a square chart of work done against cost, with the diagonal of
+  equal work per dollar and an arrow toward more efficient; where the cost and work
+  done differ from the 400K default's by the turns the difference came in, with
+  what each of the default's mid-turn compactions would have to cost in work for
+  sparkjoy to match its work per dollar, and the cost per day.
+- **Compactions**: every compaction by who made it, sparkjoy's split by whether
+  a turn end or an idle session prompted its question; sparkjoy's questions by
+  what prompted them and what the model answered; a chart of the questions by
+  the context they were asked at; and whether the next request after each of
+  sparkjoy's compactions came before the prompt cache would have lapsed.
+- **Where sparkjoy fell short**: rows that open into their cases: questions
+  that missed the prompt cache, each beside how many sessions lost their cache
+  at the same time, as signing in to another account makes every session do;
+  questions that failed or got no answer; answers that came after the
+  conversation moved on; returns after an hour or more idle to a context past where sparkjoy
+  asks idle sessions from, with no idle question between; and sessions sparkjoy asked in that
+  cost more with it than at the full window. Misses that keep coming with no other session losing its
+  cache are worth `/sparkjoy bug`.
+- **Fitted figures**: each figure fitted to these sessions beside sparkjoy's
+  default: where it asks at turn ends and in idle sessions, the β
+  thresholds its questions state at a few sizes, and the measured figures, and
+  whether they were saved. A window without compactions has nothing to fit them
+  to, and the plugin keeps the ones it had.
+- **Compact bias**: a chart of the β below which Claude compacts at a turn end
+  against the context, a line for biases -2, 0 and 2 and the one last used,
+  with a dot for each turn-end answer; then, at each bias from -2
+  to 2 and the one last used, where sparkjoy starts asking at a turn end and
+  how many of the turn-end verdicts that recorded Claude's β would have
+  compacted, recounted by the rule the question states.
+- **Mix of work**: where Claude's answers at turn ends gave β, how much more a
+  request gets done with more context, their mean and the share above 1, and
+  the two kinds of work fitted to them with the same mean, spread and skew,
+  beside the cost model's base case. They come only from the turn ends sparkjoy
+  asks at, where compacting can be worthwhile, each β is Claude's estimate,
+  and nothing sparkjoy decides uses the fit yet.
+- **Sessions**: every session, sortable and searchable, with its context per
+  request, its compactions, sparkjoy's questions and its cost in each column.
+  Opening one shows its context at each request, as it ran and replayed, and
+  each question with its reason and each of Claude Code's compactions.
 
 The savings come from replaying each session's logged requests with sparkjoy's
 compactions where it made them and without them, at list prices for the
 session's model, so they are estimates. In the replay as the sessions ran,
 every compaction that wasn't sparkjoy's stays where it ran. Without sparkjoy's,
 the replay compacts each session two ways: at about 965k, the end of the full 1M
-window, which the headline compares against; and after any request from about
-367k, Claude Code's 400K default, which the next line compares against. On a
-subscription the same tokens count against usage limits rather than a bill. The
-page leaves out sessions that compacted before 200k, as a session with a 200k
-context window does, and says so, since sparkjoy acts only in sessions with a
-1M window.
+window, and after any request from about 367k, Claude Code's 400K default. Work
+done is the cost model's estimate of what the requests got done at its base
+case, which depends only on how much context each request kept; compactions in
+the middle of a turn are the measured difference between the columns.
+On a subscription the same tokens count against usage limits rather than a
+bill. The page leaves out sessions that compacted before 200k, as a session
+with a 200k context window does, and says so, since sparkjoy acts only in
+sessions with a 1M window.
