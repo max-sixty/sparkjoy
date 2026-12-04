@@ -503,7 +503,7 @@ function idleCompacts(figures: Figures, bias: number, beta: number, window: numb
 
 // The relevant_share, as a percentage, below which compacting at a turn end
 // with `tokens` of context costs less per unit of work than any later
-// compaction up to `window`, in the cycle model of docs/cost-model.md ("The
+// compaction up to `window`, in the cycle model of docs/share-model.md ("The
 // share at a turn end"). A cycle that restarts at K + r and compacts at X
 // costs J(X, r): its requests' cost and g times its compaction's, which reads
 // X, outputs the summary and writes K + r but P to the cache, over the

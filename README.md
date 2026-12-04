@@ -573,11 +573,11 @@ The replays above differ from sparkjoy in two ways:
 - Recorded transcripts as actually run: pricing the 163 sessions with sparkjoy's
   actual historical verdicts (rather than a 100%-accurate classifier) saved 30%
   vs. the full 1M window (90% interval: 28%–32%) and cost 8% more than the 400K
-  default (90% interval: 6%–10%), while cutting mid-turn compactions from 386 to
-  1. In terminal replays with idle compaction, actual runs saved 18% vs. the
-     full window and cost 11% more than 400K. Among the costliest quarter of
-     sessions, eight in ten saved 16%–43% against 1M and ranged from 3% less to 32%
-     more than 400K.
+  default (90% interval: 6%–10%), while cutting mid-turn compactions to 1 (from
+  386). In terminal replays with idle compaction, actual runs saved 18% vs. the
+  full window and cost 11% more than 400K. Among the costliest quarter of
+  sessions, eight in ten saved 16%–43% against 1M and ranged from 3% less to 32%
+  more than 400K.
 
 If every request gains alike from a larger context (`β = 0.5`), a classifier has
 no differences to exploit: sparkjoy judging every turn right gets about as much
