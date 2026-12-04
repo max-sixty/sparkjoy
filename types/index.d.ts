@@ -3,13 +3,18 @@
 // The settings and sources are hooks/decision.ts's `Settings` and `Source`,
 // spelled out since a contract imports nothing; the command's `satisfies`
 // holds the two together.
+//
 // `asksFrom` is where it first asks at a turn end (`firstAsked`), absent where
-// it asks at none. `tokens` is the session's context, absent before Claude
-// Code has measured it, in a model window of `window`. `compactsAt` is where
-// Claude Code compacts the session on its own, absent where its automatic
-// compaction is off, and `heldFrom` its own threshold where sparkjoy holds
-// that off. `last` is the latest verdict in the session, and `idleInMs` how
-// long until its idle question, where one is due.
+// it asks at none. `tokens` is the session's context as Claude Code estimates
+// it, as /context does, in a model window of `window`. `compactsAt` is where
+// the session compacts on its own, and `threshold` where Claude Code's
+// automatic compaction stands, both absent where that is off; they differ
+// where sparkjoy holds Claude Code's compaction off. `imposed` is present
+// where an account or experiment set an auto-compact window smaller than the
+// model's: `autoWindow` is that window, against which Claude Code's context
+// percentage counts, and `limit` where Claude Code would compact on the
+// model's whole window. `last` is the latest verdict in the session, and
+// `idleInMs` how long until its idle question, where one is due.
 export type Status = {
   settings: {
     mode: 'on' | 'classify' | 'off'
@@ -21,10 +26,11 @@ export type Status = {
   floors: { FLOOR: number; IDLE_FLOOR: number }
   from: Record<'FLOOR' | 'IDLE_FLOOR', 'setting' | 'report' | 'author'>
   asksFrom?: number
-  tokens?: number
+  tokens: number
   window: number
   compactsAt?: number
-  heldFrom?: number
+  threshold?: number
+  imposed?: { autoWindow: number; limit: number }
   last?: Last
   idleInMs?: number
 }
@@ -47,7 +53,7 @@ declare module 'claude-code' {
       compacting: boolean
       // The latest `/sparkjoy` answers, each with the status it reports, for
       // its row to draw (hooks/status.tsx).
-      statuses: Shaped<{ text: string; status: Status }[]>
+      statuses: { text: string; status: Status }[]
     }
   }
 }

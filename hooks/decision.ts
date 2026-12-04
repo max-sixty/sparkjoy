@@ -637,6 +637,13 @@ export function thousands(tokens: number) {
   return `${Math.round(tokens / 1000)}k`
 }
 
+// Where a question was asked, as its verdict's line says it: at a turn end, or
+// in a session idle `idleMinutes`.
+export function askedAt(tokens: number, idleMinutes?: number) {
+  const idle = idleMinutes === undefined ? '' : `, idle ${idleMinutes} minutes`
+  return `${thousands(tokens)} tokens${idle}`
+}
+
 export type ClassifiedVerdict = {
   kind: string
   reason: string
@@ -707,13 +714,8 @@ export function formatStatusLines(
   sessionLines: string[] = [],
   isWhole = false,
 ): string[] {
-  const floor = (name: 'FLOOR' | 'IDLE_FLOOR', set: number | undefined) => {
-    const ignored =
-      set !== undefined && from[name] !== 'setting'
-        ? `, as your ${thousands(set)} is out of range`
-        : ''
-    return `${thousands(figures[name])} (${SOURCES[from[name]]}${ignored})`
-  }
+  const floor = (name: 'FLOOR' | 'IDLE_FLOOR', set: number | undefined) =>
+    `${thousands(figures[name])} (${floorSource(from[name], set)})`
   const turnFloor = floor('FLOOR', settings.floor)
   const turn =
     asksFrom === undefined
@@ -737,6 +739,16 @@ export function formatStatusLines(
       ? `Its question carries your instructions: "${isWhole ? instructions : excerpt(instructions)}"`
       : 'Its question carries no instructions of yours.',
   ]
+}
+
+// Where a floor comes from, `source`, and why the floor the user set, `set`,
+// doesn't count where it doesn't.
+export function floorSource(source: Source, set: number | undefined) {
+  const ignored =
+    set !== undefined && source !== 'setting'
+      ? `, as your ${thousands(set)} is out of range`
+      : ''
+  return `${SOURCES[source]}${ignored}`
 }
 
 // The share of its cost a compaction counts at under `lean`, to two
