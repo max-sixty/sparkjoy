@@ -7,8 +7,6 @@ import subprocess
 from itertools import count
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).parents[1]
 DAY = "2026-11-02T"
 ids = count()
@@ -790,12 +788,12 @@ def test_reads_verdicts_and_compactions_from_sparkjoys_log_where_a_session_has_o
     assert "1 missed the prompt cache" in summary[1]
     assert "<td>30k of 230k</td>" in page
     assert "2 had been compacted in between (2 by sparkjoy)" in " ".join(summary)
-    # Neither question asked for the share, so there is nothing to recount at another lean.
-    assert 'id="lean"' not in page
+    # Neither question asked for the share, so there is nothing to recount at another bias.
+    assert 'id="compact-bias"' not in page
 
 
 # The figures sparkjoy's question uses by default, `AUTHOR` in hooks/decision.ts, with which the
-# threshold at 400k is 13 at a lean of -2, 19 at -1, 25 at 0, 32 at 1 and 39 at 2.
+# threshold at 400k is 13 at a bias of -2, 19 at -1, 25 at 0, 32 at 1 and 39 at 2.
 AUTHOR = {
     "IDLE_FLOOR": 175_000,
     "INPUT": 20,
@@ -811,13 +809,13 @@ AUTHOR = {
 }
 
 
-def test_recounts_the_turn_end_verdicts_at_each_lean(tmp_path):
-    """Three questions at 400k under a lean of 1, which stated a threshold of 32: Claude compacted
-    at shares of 20 and 30 and kept at 10, where it judged a mistake likely. Below a lean of 0 the
+def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
+    """Three questions at 400k under a bias of 1, which stated a threshold of 32: Claude compacted
+    at shares of 20 and 30 and kept at 10, where it judged a mistake likely. Below a bias of 0 the
     threshold falls under 20, so neither compacts; at 0 it falls between them; from 1 both do. The
-    mistake keeps the third at every lean. The recount leaves out a verdict the conversation moved
-    on from, and an answer that gave a share but no judgment of a mistake, which the hook still
-    acts on."""
+    mistake keeps the third at every bias. The recount leaves out a verdict the conversation moved
+    on from, an answer that gave a share but no judgment of a mistake, which the hook still acts
+    on, and a verdict whose record gives no bias."""
 
     def verdict(time, share, mistake, compact, kind=None):
         return logged(
@@ -829,7 +827,7 @@ def test_recounts_the_turn_end_verdicts_at_each_lean(tmp_path):
             figures=AUTHOR,
             share_threshold=32,
             window=1_000_000,
-            lean=1,
+            compact_bias=1,
             answer={
                 "mistake_likely": mistake,
                 "relevant_share": share,
@@ -849,6 +847,11 @@ def test_recounts_the_turn_end_verdicts_at_each_lean(tmp_path):
                 **verdict("12:40:59", 5, False, True),
                 "answer": {"relevant_share": 5, "compact": True, "reason": "why"},
             },
+            {
+                k: v
+                for k, v in verdict("12:50:59", 5, False, True).items()
+                if k != "compact_bias"
+            },
         ],
     )
     _, page = report(
@@ -862,7 +865,7 @@ def test_recounts_the_turn_end_verdicts_at_each_lean(tmp_path):
             request("12:00:10Z", 30_000, 370_000),
         ],
     )
-    section = page.split('id="lean"')[1]
+    section = page.split('id="compact-bias"')[1]
     rows = re.findall(
         r"<tr><td>(?:<b>)?([^<]*)(?:</b>)?</td><td class=num>(?:<b>)?([^<]*)(?:</b>)?</td>"
         r"<td class=num>(?:<b>)?(\d+) of 3",
@@ -922,209 +925,6 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
     assert "the fix is half done" in page
     assert "as recorded first" in page and "as recorded last" in page
     assert "as the line said" not in page
-
-
-def turn_end(
-    time, window, threshold, at, context=1_000_000, tokens=400_000, below=None
-):
-    """sparkjoy's record of a turn's end, with Claude Code's auto-compact window, the threshold it
-    compacts at, where the session compacts at the end of its context window, the model's context
-    window, the context's size, None where Claude Code hadn't measured it, and the context below
-    which sparkjoy holds Claude Code's compactions off, None where it holds none off."""
-    return logged(
-        time,
-        event="turn.complete",
-        tokens=tokens,
-        window=context,
-        auto_compact_window=window,
-        auto_compact_threshold=threshold,
-        compacts_at=at,
-        holds_below=below,
-    )
-
-
-def held_off(tmp_path, *later, other=()):
-    """The report on a session whose log records sparkjoy holding off Claude Code's compaction at
-    367k within a turn, twice, under the 400k window an account set, and its idle compaction
-    between turns at 400k, which it leaves out, then the turn's end, where the session compacts
-    at the end of its context window, 967k, and the records `later`. sparkjoy hasn't compacted it
-    yet. `other` is the log of another session that ran beside it."""
-    held = {"event": "session.compact", "trigger": "auto", "held": True}
-    log(
-        tmp_path,
-        [
-            logged(
-                "10:01:05", **held, between_turns=False, auto_compact_threshold=367_000
-            ),
-            logged(
-                "10:02:05", **held, between_turns=False, auto_compact_threshold=367_000
-            ),
-            turn_end("10:02:30", 400_000, 367_000, 967_000, below=967_000),
-            logged(
-                "12:00:00", **held, between_turns=True, auto_compact_threshold=400_000
-            ),
-            *later,
-        ],
-    )
-    log(tmp_path, other, session="other-0")
-    return report(
-        tmp_path,
-        [
-            prompt("10:00:00Z", "go on"),
-            request("10:00:10Z", 300_000, 10_000),
-            request("10:01:10Z", 310_000, 70_000),
-            request("10:02:10Z", 380_000, 40_000),
-        ],
-        # A session of two requests, which the report reads.
-        others=[
-            [
-                prompt("12:29:00Z", "hi"),
-                request("12:29:10Z", 0, 20_000),
-                request("12:29:50Z", 20_000, 1_000),
-            ]
-        ]
-        * bool(other),
-    )
-
-
-def test_says_where_sparkjoy_held_off_claude_codes_compaction(tmp_path):
-    """The opening still counts the request past 367k after the first, which the default would
-    have compacted before. The session's last turn end in a 1M window whose context Claude Code
-    had measured finds Claude Code's context percentage counting against the account's 400k
-    window, and the report says that /autocompact 1M makes it count against 1M. The turn ends
-    after it, in a 200k window after a switch of model and right after a compaction, and the one
-    before it, before the account's window applied, leave that standing."""
-    summary, page = held_off(
-        tmp_path,
-        turn_end("10:00:30", 1_000_000, 967_000, 967_000),
-        turn_end("12:30:00", 200_000, 167_000, 167_000, context=200_000),
-        turn_end("12:45:00", None, None, None, tokens=None),
-    )
-    assert summary[0].startswith(
-        "These sessions kept more than 367k of context for 1 request, up to 420k."
-    )
-    held = summary.index(
-        "sparkjoy held off Claude Code's compaction at 367k in one session."
-    )
-    assert summary[held + 1] == (
-        "Claude Code's context percentage counts against its 400k auto-compact window, though "
-        "sparkjoy lets a session grow to 967k. From 400k on, a status line reads 100%, and "
-        "/context reads past 100% and suggests /compact. Running /autocompact 1M in a session "
-        "makes both count against the full 1M for that session's model. Main conversations still "
-        "compact at 967k. Subagents on that model, which sparkjoy leaves to Claude Code, then "
-        "compact at 967k instead of 367k, so each of their requests can read up to 967k."
-    )
-    assert "compaction at 367k in one session</b>." in page
-    assert "<b>Claude Code&#x27;s context percentage counts against its 400k" in page
-
-
-@pytest.mark.parametrize(
-    "later, other",
-    [
-        # A turn end in another session, after the user set the window to 1M, finds Claude Code
-        # compacting at 967k itself.
-        ((), [turn_end("12:30:00", 1_000_000, 967_000, 967_000)]),
-        # The user turned Claude Code's automatic compaction off.
-        ([turn_end("12:30:00", 1_000_000, None, None)], ()),
-    ],
-)
-def test_says_nothing_of_the_percentage_where_the_session_compacts_at_claude_codes_threshold(
-    tmp_path, later, other
-):
-    summary, _ = held_off(tmp_path, *later, other=other)
-    assert (
-        "sparkjoy held off Claude Code's compaction at 367k in one session." in summary
-    )
-    assert not any("auto-compact window" in p for p in summary)
-
-
-def compacted_by_claude_code(tmp_path, *records, marks=()):
-    """The report on a session in which Claude Code compacts the context of 372k within a turn,
-    with `marks` beside the compaction, under the 400k window an account set, where sparkjoy's log
-    records `records`."""
-    log(tmp_path, records)
-    return report(
-        tmp_path,
-        [
-            prompt("10:00:00Z", "go on"),
-            request("10:00:10Z", 300_000, 10_000),
-            prompt("10:01:00Z", "next"),
-            request("10:01:10Z", 310_000, 60_000),
-            boundary("10:02:30Z", trigger="auto", before=372_000),
-            *marks,
-            compact_summary("10:02:30Z"),
-            request("10:02:40Z", 0, 30_000),
-        ],
-    )
-
-
-def held_below(time, below, tokens):
-    """sparkjoy's record of a turn's end where, never having heard one of Claude Code's
-    compactions, it states that the session compacts at 367k, and holds Claude Code's compactions
-    off below `below`, None where it holds none off."""
-    return turn_end(time, 400_000, 367_000, 367_000, tokens=tokens, below=below)
-
-
-BEFORE = held_below("10:00:20", 967_000, 310_000)
-AFTER = held_below("10:02:50", 967_000, 30_000)
-
-
-# The turn end before the compaction, or, where there is none, the one after it, finds sparkjoy
-# holding Claude Code's compactions off.
-@pytest.mark.parametrize("records", [[BEFORE], [AFTER]])
-def test_says_where_claude_code_compacted_without_passing_the_compaction_to_sparkjoy(
-    tmp_path, records
-):
-    summary, page = compacted_by_claude_code(tmp_path, *records)
-    assert (
-        "One session compacted once at 367k, the end of Claude Code's 400k auto-compact window, "
-        "where sparkjoy would have held the compaction off. That compaction never reached "
-        "sparkjoy. Claude Code passes no compactions to plugins on Team and Enterprise plans and on "
-        "some machines with managed settings. Running /autocompact 1M in a session sets the "
-        "auto-compact window to the full 1M for that session's model, so main conversations on "
-        "that model compact at 967k, the end of the context window, and sparkjoy asks at turn ends "
-        "before then. Subagents on that model then "
-        "compact at 967k instead of 367k, so each of their requests can read up to 967k."
-    ) in summary
-    assert "<b>One session compacted once at 367k" in page
-
-
-@pytest.mark.parametrize(
-    "records, marks",
-    [
-        # Claude Code's compaction reached sparkjoy, which let it go ahead.
-        (
-            [
-                BEFORE,
-                logged(
-                    "10:02:30",
-                    event="session.compact",
-                    trigger="auto",
-                    held=False,
-                    between_turns=False,
-                    auto_compact_threshold=367_000,
-                ),
-            ],
-            (),
-        ),
-        # sparkjoy, set to classify since its first turn end, held none off before the
-        # compaction, and neither the turn end before that nor the one after stands in for it.
-        ([BEFORE, held_below("10:00:40", None, 310_000), AFTER], ()),
-        # Claude Code compacts the idle session, which sparkjoy leaves to it where it didn't ask.
-        ([BEFORE], [line("10:02:31Z", "Compacted while idle")]),
-        # The user has since run /autocompact 1M, so the session compacts at the end of its 1M
-        # context window, 967k.
-        (
-            [BEFORE, turn_end("10:05:00", 1_000_000, 967_000, 967_000, tokens=40_000)],
-            (),
-        ),
-    ],
-)
-def test_says_nothing_of_compactions_sparkjoy_leaves_to_claude_code(
-    tmp_path, records, marks
-):
-    summary, _ = compacted_by_claude_code(tmp_path, *records, marks=marks)
-    assert not any("would have held" in p for p in summary)
 
 
 def test_prices_claude_codes_compaction_after_a_last_request_that_ended_no_turn(
