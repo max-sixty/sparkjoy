@@ -529,6 +529,7 @@ test('sparkjoy logs each compaction that reaches it, held off or not, with what 
       auto_compact_threshold: 367_000,
       auto_compact_window: 400_000,
       compacts_at: 967_000,
+      holds_below: 967_000,
     }),
   )
 })
@@ -1127,16 +1128,19 @@ test('a subagent’s compaction goes ahead', async ($, on) => {
 })
 
 test('a compaction window the user set stands', async ($, on) => {
-  const { begin, own } = engine(on, {
+  const { begin, turn, own, records } = engine(on, {
     autoWindow: 400_000,
     autoSource: 'settings',
     tokens: 380_000,
+    verdict: KEEP,
   })
   await begin($)
 
+  await turn($, 't1')
   await auto($)
 
   expect(own).toEqual(['auto'])
+  expect(TURN_ENDS(records)).toEqual([[367_000, null]])
 })
 
 for (const [name, mode, isInteractive] of [
@@ -1164,6 +1168,13 @@ const COMPACTS_AT = (records: (day: string) => Record<string, unknown>[]) =>
     .filter(r => r.event === 'verdict')
     .map(r => r.compacts_at)
 
+// Where the session compacts on its own, and below what the mod holds Claude
+// Code's compactions off, as each turn end's record keeps them.
+const TURN_ENDS = (records: (day: string) => Record<string, unknown>[]) =>
+  records('1970-01-01')
+    .filter(r => r.event === 'turn.complete')
+    .map(r => [r.compacts_at, r.holds_below])
+
 test('each verdict’s record says where Claude Code compacts on its own', async ($, on) => {
   const { begin, turn, records } = engine(on, {
     ...EXPERIMENT,
@@ -1190,6 +1201,12 @@ test('once a compaction has reached sparkjoy, the record states where it lets Cl
   await turn($, 't2')
 
   expect(COMPACTS_AT(records)).toEqual([367_000, 967_000])
+  // Before then too, the mod would have held Claude Code's compactions off
+  // below 967k.
+  expect(TURN_ENDS(records)).toEqual([
+    [367_000, 967_000],
+    [967_000, 967_000],
+  ])
 })
 
 test('a compaction sparkjoy or the person starts leaves the record at Claude Code’s threshold', async ($, on) => {
@@ -1224,6 +1241,7 @@ test(
     await turn($, 't1')
 
     expect(COMPACTS_AT(records)).toEqual([367_000])
+    expect(TURN_ENDS(records)).toEqual([[367_000, null]])
   },
 )
 
