@@ -203,6 +203,8 @@ a compaction cost, first in symbols and then using figures from my sessions.
 | F₀     | Fixed cost of a compaction, in cached reads: the compaction request's output plus the extra cache-write cost for the K − P tokens outside the shared cache, $`F_0 = oN + (w - 1)(K - P)`$.                                                                     |
 | s̄      | Mean share of the context beyond K that the work after a turn end needs.                                                                                                                                                                                       |
 | τ      | How fast the share a later compaction reads back drifts from s to s̄: the gap between them shrinks by a factor of e every τ tokens of new context.                                                                                                              |
+| ℓ      | Share of idle questions after which the user returns once the cache the question renewed has lapsed, so that keeping the context costs a cache write. |
+| e      | Share of idle questions after which the user never returns, so that a compaction would go unused. |
 
 **Result**
 
@@ -210,6 +212,7 @@ a compaction cost, first in symbols and then using figures from my sessions.
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | X\*(β) | Most efficient threshold: the value of X that minimizes J at a given β, in tokens. X\*(0) is the most efficient threshold when only token cost counts. Written X\* when β is clear. |
 | T(x)   | Share threshold at a turn end with context x: compacting there costs less per unit of effectiveness than any later compaction when s < T(x).                                        |
+| V(x)   | What keeping the context at x is worth over compacting there, in cached reads: 0 from X\*(β) on. |
 
 </details>
 
@@ -727,6 +730,7 @@ raises that to 20.3%.
 | β, context-effectiveness exponent                   | 0.5                         | Assumed, since no session measures it: a request at 250k is half as effective as one at 1M.                                                                                                                                                                                                                                                                                                                  |
 | s̄, mean share the work after a turn end needs       | 26%                         | The mean relevant_share Claude gave across 65 eval runs at 13 turn ends from my sessions, each labelled compact or keep from what the session did next, in the evals.                                                                                                                                                                                                                                        |
 | τ, drift of the share a later compaction reads back | 200k tokens                 | Assumed, since nothing measures it yet.                                                                                                                                                                                                                                                                                                                                                                      |
+| ℓ, share of idle questions followed by a cache write | 57% | Measured (51–62%): of the 198 turn ends from K after which a session sat idle long enough to be asked, those after which the next request came once the cache the question renewed had lapsed. On the 5-minute cache, 76%. |
 | c₀, fixed cost of a request                         | 131k cached reads (\$0.026) | Derived.                                                                                                                                                                                                                                                                                                                                                                                                     |
 | F₀, fixed cost of a compaction                      | 4.75M cached reads (\$0.95) | Derived.                                                                                                                                                                                                                                                                                                                                                                                                     |
 
@@ -752,12 +756,11 @@ Prices are for the 1-hour cache. Figures in all other sections use Opus 5.5.
 
 `/sparkjoy report` fits this model to your sessions from the last 14 days, and
 its Thresholds section reports where sparkjoy would start asking with your
-figures: at turn ends where T(x) rises above 0, and in idle sessions where
-asking costs your sessions least. From then on, sparkjoy asks from there and
-plugs your measured parameters into its prompt calculations instead of mine.
-Neither question comes below K, where a compaction would leave the context
-larger than it found it, so an idle start below K rises to K. Fitting requires
-some compactions in those sessions to measure K and N.
+figures: at turn ends where T(x) rises above 0, and in idle sessions where your
+ℓ first makes compacting one cheaper than keeping it. From then on, sparkjoy
+asks from there and plugs your measured parameters into its prompt calculations
+instead of mine. Fitting requires some compactions in those sessions to measure
+K and N, and some idle sessions from K to measure ℓ.
 
 ## Questions about the model
 
