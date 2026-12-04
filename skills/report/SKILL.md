@@ -55,8 +55,10 @@ shows, each section only where it has something to show:
   request kept, counting a turn after Claude said keep as work that gains more
   from context than one after it said compact, work per dollar, compactions in
   the middle of a turn, and all compactions with how many requests each came
-  after. Below it, where the cost and work done differ from the 400K default's,
-  by the turns the difference came in, and the cost per day.
+  after. Below it, a chart of work done against cost, where the cost and work
+  done differ from the 400K default's by the turns the difference came in, with
+  what each of the default's mid-turn compactions would have to cost in work for
+  sparkjoy to match its work per dollar, and the cost per day.
 - **Compactions**: every compaction by who made it, sparkjoy's split by whether
   a turn end or an idle session prompted its question; sparkjoy's questions by
   what prompted them and what the model answered; a chart of the questions by

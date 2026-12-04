@@ -713,11 +713,12 @@ def lead(found, S, verdicts, saving, unpriced, fitted, projects, priced=0, a=Non
         )
         mid = (a["ran"].mid_turn, a["default"].mid_turn)
         return (
-            f"With sparkjoy, {these} cost **{usd(ran)}**: **{than(full)}** than keeping the full 1M "
-            f"window and **{than(default)}** than Claude Code's 400K default. For each dollar "
-            f"{'it' if n == 1 and priced == n else 'they'} got **{per('full')}** work done than at the full window and **{per('default')}** "
-            "than at the 400K default, counting Claude's answers as right about which turns "
-            "needed the context."
+            f"With sparkjoy, the main {'conversation' if n == 1 else 'conversations'} of {these} "
+            f"cost **{usd(ran)}**: "
+            f"**{than(full)}** than keeping the full 1M window and **{than(default)}** than "
+            "Claude Code's 400K default. By the cost model's estimate, for each dollar "
+            f"{'it' if n == 1 and priced == n else 'they'} got **{per('full')}** work done than "
+            f"at the full window and **{per('default')}** than at the 400K default."
             + (
                 f" **{mid[0]:,}** of {'its' if n == 1 and priced == n else 'their'} compactions came in the middle of a turn, against "
                 f"**{mid[1]:,}** at the 400K default."
@@ -985,6 +986,66 @@ def lines(days):
     return (
         f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="Cost per day with '
         f'sparkjoy, at the 400K default and at the full window">{"".join(parts)}</svg>'
+    )
+
+
+def work_against_cost(a, e):
+    """Each of ARMS' work done against its cost, both in percent of the full window's, as an SVG
+    scatter, with the diagonal through the full window along which work per dollar is the same, and
+    a hollow point at the 400K default's cost with the full window's work."""
+    full = as_shown(a["full"].usd)
+    point = {
+        name: (100 * as_shown(x.usd) / full, e[name][0], e[name][1])
+        for name, x in a.items()
+    }
+    W, H, left, bottom, top, right = 900, 260, 56, 40, 14, 10
+    lo = 10 * np.floor(min(min(c, w) for c, w, _ in point.values()) / 10 - 0.5)
+    hi = 105
+    x = lambda v: left + (v - lo) / (hi - lo) * (W - left - right)
+    y = lambda v: H - bottom - (v - lo) / (hi - lo) * (H - bottom - top)
+    parts = []
+    for v in np.arange(lo, hi, 10):
+        parts.append(
+            f'<line class="grid" x1="{left}" x2="{W - right}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
+            f'<text class="tick" x="{left - 6}" y="{y(v) + 4:.1f}" text-anchor="end">{v:.0f}%</text>'
+            f'<text class="tick" x="{x(v):.1f}" y="{H - bottom + 16}" text-anchor="middle">{v:.0f}%</text>'
+        )
+    # The diagonal's label sits along it, a little above, near its lower end, clear of the points.
+    at = lo + 0.08 * (hi - lo)
+    slope = np.degrees(np.arctan2(y(lo) - y(hi), x(hi) - x(lo)))
+    parts.append(
+        f'<line class="ref" x1="{x(lo):.1f}" y1="{y(lo):.1f}" x2="{x(hi):.1f}" y2="{y(hi):.1f}" '
+        'stroke-dasharray="4 4"/>'
+        f'<text class="tick" x="{x(at):.1f}" y="{y(at) - 6:.1f}" '
+        f'transform="rotate({-slope:.1f} {x(at):.1f} {y(at) - 6:.1f})">'
+        "the full window's work per dollar</text>"
+        f'<text class="axis" x="{(left + W - right) / 2:.0f}" y="{H - 4}" text-anchor="middle">'
+        "cost, % of the full window's</text>"
+        f'<text class="axis" x="12" y="{(top + H - bottom) / 2:.0f}" text-anchor="middle" '
+        f'transform="rotate(-90 12 {(top + H - bottom) / 2:.0f})">work done, %</text>'
+    )
+    cost, _, _ = point["default"]
+    parts.append(
+        f'<circle class="goal" cx="{x(cost):.1f}" cy="{y(100):.1f}" r="5"/>'
+        f'<text class="tick" x="{x(cost) + 10:.1f}" y="{y(100) + 4:.1f}">'
+        "the 400K default's cost with the full window's work</text>"
+    )
+    for name, (c, w, per) in point.items():
+        side = "end" if name != "ran" else "start"
+        dx = -10 if side == "end" else 10
+        dy = (
+            18 if name == "full" else 4
+        )  # below the full window's point, clear of the diagonal
+        parts.append(
+            f'<circle class="pt {name}" cx="{x(c):.1f}" cy="{y(w):.1f}" r="5">'
+            f"<title>{ARMS[name]}: cost {c:.1f}%, work done {w:.1f}%, work per dollar "
+            f"{per:.1f}%</title></circle>"
+            f'<text class="ref-label" x="{x(c) + dx:.1f}" y="{y(w) + dy:.1f}" text-anchor="{side}">'
+            f"{ARMS[name]}, {per:.1f}% per dollar</text>"
+        )
+    return (
+        f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="Work done against '
+        f'cost with sparkjoy, at the 400K default and at the full window">{"".join(parts)}</svg>'
     )
 
 
@@ -1433,6 +1494,7 @@ svg .d { stroke: var(--page); stroke-width: 1.5; } svg .d.c { fill: var(--ran); 
 svg .d.k { fill: var(--page); stroke: var(--ran); } svg .d.o, svg .d.x { fill: var(--other); } svg .d.f { fill: var(--bad); }
 .detail > .legend { margin: 6px 0 0; }
 svg .g { stroke: var(--rule); }
+.chart circle.goal { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 2; }
 .chart .l { stroke-width: 2; } .chart .pt { stroke: var(--page); stroke-width: 1.5; }
 .chart .pt.ran { fill: var(--ran); } .chart .pt.default { fill: var(--default); } .chart .pt.full { fill: var(--full); }
 .chart .pt.partial { fill: var(--page); stroke-width: 1.5; } .chart .pt.partial.ran { stroke: var(--ran); }
@@ -1605,7 +1667,7 @@ def glance(S, rows, misses_, verdicts, saving):
             tile(
                 pct(len(logged) / measured, sign=False),
                 "Missed the prompt cache",
-                f"{len(logged):,} of the {measured:,} logged questions"
+                f"{len(logged):,} of the {measured:,} questions whose cache use was logged"
                 + (
                     f", {'all' if shared == len(logged) else shared} while other sessions lost "
                     "their cache too"
@@ -1665,7 +1727,7 @@ def cost_section(rows, since, until):
         ),
         row(
             "Work per dollar",
-            "higher is better; work done over cost, the full window's as 100%",
+            "higher is better; work done ÷ cost, relative to the full window",
             [f"{per:.1f}%" for _, per in e.values()],
         ),
         row(
@@ -1705,9 +1767,11 @@ def cost_section(rows, since, until):
         "a request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what one at 1M does, "
         "where β says how much the work gains from context. A turn after Claude said keep counts "
         f"at β&nbsp;=&nbsp;{hi:g} and one after it said compact at {lo:g}, the two kinds of work "
-        f"in the cost model's base case, and every other turn at {fit.BASE:g}. So it counts "
-        "Claude's answers as right, and nothing for what a compaction in the middle of a turn "
-        "cuts off, which no session measures.</p>" + against_default(rows, a, e)
+        f"in the cost model's base case, so that Claude's answers count as right, and every "
+        f"other turn at {fit.BASE:g}.</p>"
+        + "<h3>Work done against cost</h3>"
+        + work_against_cost(a, e)
+        + against_default(rows, a, e)
     )
     days = daily(rows, since, until)
     if len(days) > 1:
@@ -1733,14 +1797,16 @@ def against_default(rows, a, e):
     labels = {
         "keep": "Turns after Claude said keep",
         "compact": "Turns after Claude said compact",
-        "cut": "Other turns, which the 400K default cuts in the middle",
-        "other": "Other turns",
+        "cut": "Turns with no question before them, which the 400K default cuts in the middle",
+        "other": "Other turns with no question before them",
         "compaction": "The request after each compaction",
         "questions": "sparkjoy's questions",
     }
     # Requests, the context they carried with sparkjoy and at the default, dollars and work.
     acc = {key: np.zeros(5) for key in labels}
     full_work = 0.0
+    # The work of the requests just after the default's compactions in the middle of a turn.
+    after_cut = after_cuts = 0.0
     for r in rows:
         if r.ran.usd is None:
             continue
@@ -1750,8 +1816,11 @@ def against_default(rows, a, e):
         c = fit.prices(s.model, s.ttl)
         asked = fit.asked(s, c) * c.read
         turn = fit.turn_of(s)
+        mid = fit.mid_turn(s, default.compacted > 0)
         cut = np.zeros(turn[-1] + 1, bool)
-        cut[turn[fit.mid_turn(s, default.compacted > 0)]] = True
+        cut[turn[mid]] = True
+        after_cut += fit.eta(default.trace, beta)[mid].sum()
+        after_cuts += mid.sum()
         label = np.where(cut[turn], "cut", "other").astype(object)
         for j, v in enumerate(fit.judged(s)):
             if v is not None:
@@ -1803,13 +1872,26 @@ def against_default(rows, a, e):
     ]
     total = sum(acc.values())
     foot = ["All", *cells(*total[:3], dollars_.sum(), points.sum())]
+    # The work L each compaction in the middle of a turn would have to cost for sparkjoy's work per
+    # dollar to match the default's: (W - m L) / U alike for both, in requests like the ones after
+    # the default's.
+    r, d = a["ran"], a["default"]
+    ratio = d.usd / r.usd
+    lost = (d.work - r.work * ratio) / (d.mid_turn - r.mid_turn * ratio)
+    breakeven = (
+        f" sparkjoy would match the 400K default's work per dollar if each of the default's "
+        f"{d.mid_turn:,} compactions in the middle of a turn cost the work of about "
+        f"{plural(round(lost / (after_cut / after_cuts)), 'request')} like the one after it."
+        if after_cuts and d.mid_turn > r.mid_turn * ratio and lost > 0
+        else ""
+    )
     return (
         "<h3>Against the 400K default</h3>"
         + table(
             [
                 "",
                 "Requests",
-                "Context with sparkjoy",
+                "Mean context with sparkjoy",
                 "At the 400K default",
                 "Cost",
                 "Work done, points",
@@ -1818,13 +1900,11 @@ def against_default(rows, a, e):
             numeric=(1, 2, 3, 4, 5),
             foot=foot,
         )
-        + '<p class="small">Where the sessions cost more or less with sparkjoy than at the 400K '
-        "default, and got more or less done, by the turns the difference came in. Context is the "
-        "mean the requests carried; work done is in points of the full window's. A turn after "
-        "Claude said keep is where sparkjoy keeps context the default would have compacted. The "
-        "default also compacts in the middle of a long turn, which sparkjoy leaves to end: those "
-        "turns carry more context with sparkjoy, at a cost, and work done counts only that "
-        "context, nothing for the turn going uncut.</p>"
+        + '<p class="small">Work done is in points of the full window\'s. sparkjoy keeps more '
+        "context than the default in the turns after Claude said keep, and in long turns that "
+        "start below where it asks, which the default cuts in the middle and sparkjoy leaves to "
+        "end. Work done counts only the context those turns kept, and nothing for a turn going "
+        "uncut, which no session measures." + breakeven + "</p>"
     )
 
 

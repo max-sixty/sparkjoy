@@ -243,10 +243,10 @@ def ran(summary):
 def test_counts_questions_compactions_and_misses(tmp_path):
     summary, page = report(tmp_path, session_with_compactions())
     assert summary == [
-        "With sparkjoy, this session cost $11.30: 90% more than keeping the full 1M window and 50% "
-        "more than Claude Code's 400K default. For each dollar it got 49% less work done than at "
-        "the full window and 33% less than at the 400K default, counting Claude's answers as right "
-        "about which turns needed the context.",
+        "With sparkjoy, the main conversation of this session cost $11.30: 90% more than keeping "
+        "the full 1M window and 50% more than Claude Code's 400K default. By the cost model's "
+        "estimate, for each dollar it got 49% less work done than at the full window and 33% less "
+        "than at the 400K default.",
         "7 questions: 4 compact, 1 keep, 2 failed or no answer; 2 compactions by sparkjoy.",
     ]
     assert costs(page) == ("$11.30", "$7.51", "$5.95")
