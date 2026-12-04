@@ -30,7 +30,7 @@ export type Status = {
   asksFrom?: number
   worthwhileFrom?: number
   idleFrom: number
-  idleSource: 'setting' | 'report' | 'author'
+  idleSource: 'setting' | 'report' | 'author' | 'context'
   tokens: number
   window: number
   compactsAt?: number

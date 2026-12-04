@@ -707,7 +707,7 @@ test('an idle session’s question states the fitted figures too', async ($, on)
 })
 
 test('the idle floor the report fitted decides where sparkjoy asks an idle session', async ($, on) => {
-  const saved = JSON.stringify({ IDLE_FLOOR: 120_000 })
+  const saved = JSON.stringify({ IDLE_FLOOR: 150_000 })
   const { begin, clock, forks, turn, resize, type } = engine(on, {
     verdict: KEEP,
     tokens: 350_000,
@@ -720,7 +720,7 @@ test('the idle floor the report fitted decides where sparkjoy asks an idle sessi
   expect(forks.length).toBe(1)
 
   // Below the author's idle floor, above the fitted one.
-  resize(130_000)
+  resize(160_000)
   await turn($, 't2')
   await clock.advance(IDLE)
   await clock.settle()
@@ -728,7 +728,7 @@ test('the idle floor the report fitted decides where sparkjoy asks an idle sessi
 
   const { text } = await type($, 'sparkjoy')
   expect(text).toContain(
-    'and in an idle session from 120k, where compacting can first be worthwhile in your sessions, as the report estimates it.',
+    'and in an idle session from 150k, where compacting can first be worthwhile in your sessions, as the report estimates it.',
   )
 })
 
@@ -786,7 +786,7 @@ test(
   'a floor the user set holds turn-end questions past where compacting can first be worthwhile, and their idle floor wins over the report’s',
   { options: { floor: 400_000, idle_floor: 250_000 } },
   async ($, on) => {
-    const saved = JSON.stringify({ IDLE_FLOOR: 120_000 })
+    const saved = JSON.stringify({ IDLE_FLOOR: 150_000 })
     const { begin, clock, forks, turn, resize, type } = engine(on, {
       verdict: KEEP,
       idleVerdict: KEEP,
@@ -837,7 +837,7 @@ test(
 test('the report’s measure of the context after a compaction counts anywhere below the window', async ($, on) => {
   // With this K the question's threshold is 0 until about 522k.
   const saved = JSON.stringify({ K: 300_000, P: 30_000 })
-  const { begin, turn, records } = engine(on, {
+  const { begin, turn, records, type } = engine(on, {
     verdict: KEEP,
     saved,
     tokens: 600_000,
@@ -848,6 +848,15 @@ test('the report’s measure of the context after a compaction counts anywhere b
 
   expect(records('1970-01-01').find(r => r.event === 'verdict')).toEqual(
     expect.objectContaining({ figures: expect.objectContaining({ K: 300_000 }) }),
+  )
+  // An idle session is asked from K, not from the idle floor below it, where a
+  // compaction would leave the context larger.
+  expect(records('1970-01-01').find(r => r.event === 'turn.complete')).toEqual(
+    expect.objectContaining({ idle_floor: 300_000 }),
+  )
+  const { text } = await type($, 'sparkjoy')
+  expect(text).toContain(
+    'in an idle session from 300k, where compacting can first shrink the context.',
   )
 })
 
@@ -1990,7 +1999,7 @@ test(
   { options: { floor: 400_000 } },
   async ($, on) => {
     const { begin, type, save } = engine(on, {
-      saved: JSON.stringify({ IDLE_FLOOR: 120_000 }),
+      saved: JSON.stringify({ IDLE_FLOOR: 150_000 }),
     })
     await begin($)
 
@@ -1999,10 +2008,10 @@ test(
     const authors = await type($, 'sparkjoy')
 
     expect(text).toBe(
-      'On. It asks whether to compact at a turn end from 400k, your floor, though compacting can first be worthwhile from 318k, and in an idle session from 120k, where compacting can first be worthwhile in your sessions, as the report estimates it.\n' +
+      'On. It asks whether to compact at a turn end from 400k, your floor, though compacting can first be worthwhile from 318k, and in an idle session from 150k, where compacting can first be worthwhile in your sessions, as the report estimates it.\n' +
         'This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.\n' +
         'sparkjoy has asked nothing in this session yet.\n' +
-        'Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 120k, once the session sits idle after a turn.\n' +
+        'Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 150k, once the session sits idle after a turn.\n' +
         'Its question carries no instructions of yours.\n' +
         '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.',
     )

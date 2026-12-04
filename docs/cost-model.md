@@ -752,8 +752,10 @@ figures: at turn ends where T(x) rises above 0, and in idle sessions where
 asking costs your sessions least. From then on, sparkjoy asks from there and
 plugs your measured parameters into its prompt calculations instead of mine. An
 `idle_floor` you set wins over the fitted idle start, and a `floor` only holds
-turn-end questions later. Fitting requires some compactions in those sessions
-to measure K and N.
+turn-end questions later. Neither question comes below K, where a compaction
+would leave the context larger than it found it, so an idle start below K
+rises to K. Fitting requires some compactions in those sessions to measure K
+and N.
 
 ## Questions about the model
 

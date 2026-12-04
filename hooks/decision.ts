@@ -105,12 +105,14 @@ export type Settings = {
 
 // Where the context sparkjoy asks an idle session from comes from
 // (`resolveFigures`): the user's idle floor, the report's estimate for their
-// sessions, or sparkjoy's own.
+// sessions, sparkjoy's own, or the context a compaction leaves (K), where that
+// is larger than the others.
 export const SOURCES = {
   setting: 'your idle floor',
   report:
     'where compacting can first be worthwhile in your sessions, as the report estimates it',
   author: 'where compacting can first be worthwhile, as sparkjoy estimates it',
+  context: 'where compacting can first shrink the context',
 } as const
 
 export type Source = keyof typeof SOURCES
@@ -563,7 +565,8 @@ export function leaned(lean: number) {
 // grow, or a negative count of a request's output or uncached input tokens.
 // At turn ends the context after a compaction needs no tighter bound: at one
 // too close to it for a compaction to be worthwhile, the threshold is 0, and
-// `turnEnd` asks nothing. Nothing holds the idle floor above it.
+// `turnEnd` asks nothing. An idle session is asked from K at the least, since
+// below K a compaction would leave the context larger than it found it.
 export function resolveFigures(
   saved: Record<string, unknown> | undefined,
   settings: Settings,
@@ -600,6 +603,10 @@ export function resolveFigures(
   take('G', v => v > 0)
   take('OUT', v => v >= 0)
   take('IN', v => v >= 0)
+  if (figures.IDLE_FLOOR < figures.K) {
+    figures.IDLE_FLOOR = figures.K
+    idleSource = 'context'
+  }
   return { figures, idleSource }
 }
 
