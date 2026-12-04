@@ -58,8 +58,7 @@ BASE = 0.5
 CHART_BETAS = tuple(i / 20 for i in range(21))
 # The base case where work differs, as (share of the turns, β): three quarters of the turns gain
 # little from a larger context (β = 0.25), and a quarter gain much more (β = 1.25). Its mean β is
-# BASE. No session
-# measures it either.
+# BASE. No session measures it either.
 MIX = ((0.75, 0.25), (0.25, 1.25))
 RIGHT = 1.0  # how often sparkjoy names the kind of work that comes next: always
 STRETCH = 5  # turns in a row of one kind of work, on average

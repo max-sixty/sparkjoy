@@ -417,9 +417,9 @@ transcripts' requests.
 
 Whether compacting now costs less than compacting later depends on how much of
 the context the work ahead will use: after a compaction, whatever it uses of
-what the compaction dropped has to be read back, and each token read back is written to the cache again.
-`share.py` asks the model for that share at each case and checks the
-answer against what the session did next.
+what the compaction dropped has to be read back, and each token read back is
+written to the cache again. `share.py` asks the model for that share at each
+case and checks the answer against what the session did next.
 
 ```
 uv run --script evals/share.py                  # every case: labels where they're missing, and the share twice
