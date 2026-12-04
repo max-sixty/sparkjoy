@@ -35,7 +35,6 @@ import {
   idleDue,
   idleStart,
   LATE_MS,
-  type Miss,
   missing,
   question,
   resolveFigures,
@@ -283,7 +282,6 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
   { figures, window, compactsAt }: Awaited<ReturnType<typeof resolveFor>>,
   tokens: number,
   idleMinutes: number | undefined,
-  miss: Miss,
   threshold: number,
 ): Promise<EvaluatedJudge> {
   const { conversationId } = runtime
@@ -345,7 +343,7 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
   context.abortSignal?.throwIfAborted()
 
   const usage = answer.usage
-  const missedClause = missing(cacheUsageOf(usage), tokens, miss, '')
+  const missedClause = missing(cacheUsageOf(usage), tokens, '')
   const isAnswered = answer.stopReason !== 'error' && answer.stopReason !== 'aborted'
   const text = isAnswered ? extractText(answer) : ''
   const outcome = classifyVerdict(
@@ -523,7 +521,6 @@ export function createSparkjoyDurableExtension(
           resolved,
           tokens,
           idleMinutes,
-          'idle',
           threshold,
         )
 
@@ -673,7 +670,6 @@ export function createSparkjoyDurableExtension(
 
         let evaluated: EvaluatedJudge | undefined
         if (skipped === undefined) {
-          const miss: Miss = (usage?.cacheWrite ?? 0) > 0 ? 'bug' : 'plain'
           evaluated = await evaluateJudgeCall(
             runtime,
             context,
@@ -682,7 +678,6 @@ export function createSparkjoyDurableExtension(
             resolved,
             tokens,
             undefined,
-            miss,
             threshold,
           )
         }

@@ -39,7 +39,6 @@ import {
   idleDue,
   idleStart,
   LATE_MS,
-  type Miss,
   missing,
   type Mode,
   MODES,
@@ -348,7 +347,6 @@ export function createSparkjoyExtension(
       stands: () => boolean,
       ask: Ask,
       prompt: string,
-      miss: Miss,
     ): Promise<boolean> => {
       const projection = ctx.sessionManager.buildSessionProjection()
       const blockImages = pi.getSettings().images?.blockImages ?? false
@@ -388,7 +386,7 @@ export function createSparkjoyExtension(
       }
 
       const usage = answer.usage
-      const missed = missing(cacheUsageOf(usage), ask.tokens, miss, '')
+      const missed = missing(cacheUsageOf(usage), ask.tokens, '')
       const isAnswered =
         answer.stopReason !== 'error' && answer.stopReason !== 'aborted'
       const text = isAnswered ? extractText(answer) : ''
@@ -517,7 +515,7 @@ export function createSparkjoyExtension(
         until,
         ask.betaThreshold,
       )
-      await askJudge(ctx, model, isUntouched, ask, prompt, 'idle')
+      await askJudge(ctx, model, isUntouched, ask, prompt)
     }
 
     const afterTurn = async (
@@ -562,8 +560,7 @@ export function createSparkjoyExtension(
           window,
           threshold,
         )
-        const miss: Miss = usage.cacheWrite > 0 ? 'bug' : 'plain'
-        compacted = await askJudge(ctx, model, isCurrent, ask, prompt, miss)
+        compacted = await askJudge(ctx, model, isCurrent, ask, prompt)
       }
 
       if (

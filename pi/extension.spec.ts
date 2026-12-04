@@ -744,7 +744,7 @@ describe('pi/extension', () => {
 
       expect(ctx.events[0]?.missed).toBe(true)
       expect(ctx.events[0]?.line).toContain(
-        'after missing the prompt cache the turn had just written to',
+        'after missing the prompt cache (read 30k of 300k)',
       )
     } finally {
       ctx.cleanup()
