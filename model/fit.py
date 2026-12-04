@@ -1468,7 +1468,9 @@ def as_run(s, p, opened=None, model=None, windows=(AUTO, DEFAULT)):
     checks = sum(check(v, c) for v in s.verdicts if v.tokens)
     logged, last = as_logged(s)
     # The log holds every compaction Claude Code made, so the replay as it ran makes none of its own.
-    cost, trace, _, _ = replay(logged, p, c, last, s.ttl, auto=np.inf)
+    # `every` keeps one after the last request where that request ended no turn, as Claude Code's
+    # compactions mostly do; `last` holds no threshold below inf anywhere else.
+    cost, trace, _, _ = replay(logged, p, c, last, s.ttl, every=True, auto=np.inf)
     # Claude Code's compactions, each of the context the request before it carried.
     compacted = np.where(np.isin(s.made, ("auto", "idle")), np.append(0, trace[:-1]), 0)
     ran = Run(usd(cost + checks), trace, compacted)
