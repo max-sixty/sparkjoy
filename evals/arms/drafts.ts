@@ -40,6 +40,11 @@
 //                     choice in what the last reply handed over, which needs
 //                     the reasons behind it, and a summary drops them
 //
+// And one more differs from beta-risk.ts by one change:
+//
+//   beta-unused.ts    beta-risk, with the share of the context the coming
+//                     work won't use lowering beta
+//
 // An idle session is asked the question in hooks/decision.ts, unchanged. The
 // drafts go once the round picks one, which then replaces the turn-end
 // question there.
@@ -64,8 +69,12 @@ export type Arm =
   | 'sections'
   | 'steps'
   | 'risk'
+  | 'unused'
   | 'terse'
   | 'minimal'
+
+const UNUSED =
+  "The same goes for context the work won't use: the larger the share of this context that covers earlier tasks the coming requests won't touch, the less compacting loses of what they need, and the lower β is."
 
 const MISTAKE = 'a substantive mistake because the summary dropped something it needed'
 
@@ -208,7 +217,7 @@ const HANDOVER =
 // The drafts that reshape the lead as a whole, at `now` with `threshold`, and
 // `risk`, which is `steps` with HANDOVER after its first case.
 function shape(
-  arm: 'sections' | 'steps' | 'risk' | 'terse' | 'minimal',
+  arm: 'sections' | 'steps' | 'risk' | 'unused' | 'terse' | 'minimal',
   now: string,
   threshold: string,
 ) {
@@ -245,7 +254,7 @@ ${rule}
 ## Your answer
 
 ${answer}`
-  if (arm === 'steps' || arm === 'risk')
+  if (arm === 'steps' || arm === 'risk' || arm === 'unused')
     return `${OPENING}
 Your turn just ended, with ${now} tokens of context.
 
@@ -256,13 +265,13 @@ Work through these steps, then answer.
 
 1. **Say what comes next** (\`next\`): the work you can reasonably foresee from here.
 2. **Estimate beta (β) for that work** (\`beta\`): how much it gets out of a larger context. ${POWER} We expect it to average about 0.5 across sessions, ranging from 0 to 3. Take the first of these that fits:
-   - Compacting now carries a significant chance that the work makes ${MISTAKE}: ${KINDS}. Then β is likely above 1, and higher still, since ${UNDERSTATED}.${arm === 'risk' ? ` ${HANDOVER}` : ''}
+   - Compacting now carries a significant chance that the work makes ${MISTAKE}: ${KINDS}. Then β is likely above 1, and higher still, since ${UNDERSTATED}.${arm === 'risk' || arm === 'unused' ? ` ${HANDOVER}` : ''}
    - The current task isn't finished yet, but only a few requests remain to finish it. Give β for those requests, which still draw on this context: compacting once the task is finished means the summary only has to cover finished work.
    - The work is complicated and draws on this context. ${DETAIL} Then β is above the average.
    - The work is all finished, with nothing about it left open, or what comes next only reports a result or starts something new. Then β is close to 0, since the summary carries all it needs. Open items the user may take up next keep it nearer the average.
    - Otherwise β is near the average.
 
-   Whatever the work can find again by re-reading files, checking git or opening a page, it gets back after a compaction, so that adds little to β; count what would be hard to find again.
+   Whatever the work can find again by re-reading files, checking git or opening a page, it gets back after a compaction, so that adds little to β; count what would be hard to find again.${arm === 'unused' ? ` ${UNUSED}` : ''}
 3. **Apply the rule** (\`compact\`). ${rule}
 4. **Say why** (\`reason\`), in one short line.
 
@@ -311,6 +320,7 @@ export function draft(
     arm === 'sections' ||
     arm === 'steps' ||
     arm === 'risk' ||
+    arm === 'unused' ||
     arm === 'terse' ||
     arm === 'minimal'
   )
