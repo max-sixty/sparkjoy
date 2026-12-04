@@ -2469,9 +2469,13 @@ def main():
     if saved and fitted:
         turn, idle = fitted["starts"]
         print(
-            f"Saved figures fitted to these sessions: sparkjoy now asks from {tokens(turn)} at turn "
-            f"ends (default {tokens(fit.default_start())}) and {tokens(idle)} in idle sessions "
-            f"(default {tokens(fit.IDLE_FLOOR)})."
+            (
+                "Saved figures fitted to these sessions: sparkjoy now asks"
+                if a.figures == fit.DATA / "figures.json"
+                else f"Saved figures fitted to these sessions to {a.figures}, which would ask"
+            )
+            + f" from {tokens(turn)} at turn ends (default {tokens(fit.default_start())}) and "
+            f"{tokens(idle)} in idle sessions (default {tokens(fit.IDLE_FLOOR)})."
         )
     elif saved:
         print(
