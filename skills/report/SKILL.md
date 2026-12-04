@@ -37,8 +37,9 @@ heavy use, and longer for a longer window.
 
 Reply with the summary it printed and the page's path. The summary opens on the
 result: what the sessions cost with sparkjoy against Claude Code's 400K default
-and against keeping the full window, and how many of their compactions came in
-the middle of a turn against the default; or, where sparkjoy made no compaction, such
+and against keeping the full window, the work they got done for each dollar
+against both, and how many of their compactions came in the middle of a turn
+against the default; or, where sparkjoy made no compaction, such
 as on a first run, what compacting where it would ask with figures fitted to
 the same sessions would have saved; or why it had nothing to do. The page then
 shows, each section only where it has something to show:
@@ -51,8 +52,11 @@ shows, each section only where it has something to show:
   side by side, each row saying which way is better: cost, cost with the
   subagents (the same in every column, since sparkjoy leaves subagents to
   Claude Code), work done as the cost model estimates it from the context each
-  request kept, compactions in the middle of a turn, and all compactions with
-  how many requests each came after. Below it, the cost per day.
+  request kept, counting a turn after Claude said keep as work that gains more
+  from context than one after it said compact, work per dollar, compactions in
+  the middle of a turn, and all compactions with how many requests each came
+  after. Below it, where the cost and work done differ from the 400K default's,
+  by the turns the difference came in, and the cost per day.
 - **Compactions**: every compaction by who made it, sparkjoy's split by whether
   a turn end or an idle session prompted its question; sparkjoy's questions by
   what prompted them and what the model answered; a chart of the questions by
@@ -68,7 +72,7 @@ shows, each section only where it has something to show:
   cache are worth `/sparkjoy bug`.
 - **Fitted figures**: each figure fitted to these sessions beside sparkjoy's
   default: where it asks at turn ends and in idle sessions, the β
-  threshold its question states at a few sizes, and the measured figures, and
+  thresholds its questions state at a few sizes, and the measured figures, and
   whether they were saved. A window without compactions has nothing to fit them
   to, and the plugin keeps the ones it had.
 - **Compact bias**: at each bias from -2 to 2 and at the one last used, where sparkjoy

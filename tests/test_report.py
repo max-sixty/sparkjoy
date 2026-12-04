@@ -244,7 +244,9 @@ def test_counts_questions_compactions_and_misses(tmp_path):
     summary, page = report(tmp_path, session_with_compactions())
     assert summary == [
         "With sparkjoy, this session cost $11.30: 90% more than keeping the full 1M window and 50% "
-        "more than Claude Code's 400K default.",
+        "more than Claude Code's 400K default. For each dollar it got 49% less work done than at "
+        "the full window and 33% less than at the 400K default, counting Claude's answers as right "
+        "about which turns needed the context.",
         "7 questions: 4 compact, 1 keep, 2 failed or no answer; 2 compactions by sparkjoy.",
     ]
     assert costs(page) == ("$11.30", "$7.51", "$5.95")
@@ -523,13 +525,76 @@ def test_compares_with_claude_codes_400k_default_beside_the_full_window(tmp_path
     _, default, full = costs(page)
     assert full != default
     assert summary[0].endswith(
-        " 0 of their compactions came in the middle of a turn, against 1 at the 400K default."
+        " 0 of its compactions came in the middle of a turn, against 1 at the 400K default."
     )
     assert re.search(
         r'<tr><td>Compactions in the middle of a turn<span class="hint">[^<]*</span></td>'
         r'<td class="num">0</td><td class="num">1</td>',
         page,
     )
+
+
+def test_breaks_the_difference_from_the_400k_default_down_by_turn(tmp_path):
+    """The same session: the turn after sparkjoy's compaction is one Claude said compact before,
+    and the default compacts in the middle of it. The rows of the breakdown add up, to the cent as
+    shown, to the difference between the costs the table shows."""
+    _, page = report(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "fix the parser"),
+            request("10:00:10Z", 290_000, 10_000),
+            line("10:00:20Z", "sparkjoy: Compacting at 300k tokens: the fix landed"),
+            boundary("10:00:59Z"),
+            compact_summary("10:00:59Z"),
+            prompt("10:02:00Z", "next, the lexer"),
+            *(
+                request(f"10:{m:02d}:10Z", 30_000 + 10_000 * i, 10_000, stop="tool_use")
+                for i, m in enumerate(range(3, 13))
+            ),
+            request("10:13:10Z", 140_000, 10_000),
+        ],
+    )
+    ran, default, _ = (float(c.strip("$").replace(",", "")) for c in costs(page))
+    table = page[page.index("<h3>Against the 400K default</h3>") :]
+    table = table[: table.index("</table>")]
+    assert "<td>Turns after Claude said compact</td>" in table
+    signed = lambda c: (
+        (-1 if c[0] == "−" else 1) * float(c.lstrip("+−$").replace(",", ""))
+    )
+    rows = re.findall(
+        r"<tr><td>[^<]*</td>(?:<td[^>]*>[^<]*</td>){3}<td class=\"num\">([^<]+)</td>",
+        table,
+    )
+    *body, total = map(signed, rows)
+    assert round(sum(body), 2) == round(total, 2) == round(ran - default, 2)
+
+
+def test_counts_each_turn_at_the_beta_of_the_work_its_answer_named(tmp_path):
+    """The turn after Claude said keep counts at the base case's larger β, 1.25, and the turn after
+    it said compact at the smaller, 0.25. A turn no answer judged counts at 0.5."""
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "fix the parser"),
+            request("10:00:10Z", 290_000, 10_000),
+            line("10:00:20Z", "sparkjoy: Kept at 300k tokens: the fix is half done"),
+            prompt("10:01:00Z", "go on"),
+            request("10:01:10Z", 300_000, 10_000, stop="tool_use"),
+            request("10:01:20Z", 310_000, 10_000),
+            line("10:01:30Z", "sparkjoy: Compacting at 320k tokens: the fix landed"),
+            prompt("10:02:00Z", "next"),
+            request("10:02:10Z", 320_000, 10_000),
+            prompt("10:03:00Z", "and then"),
+            request("10:03:10Z", 330_000, 10_000),
+        ],
+    )
+    assert loaded(tmp_path, "fit.judged_betas(S[0]).tolist()") == [
+        0.5,
+        1.25,
+        1.25,
+        0.25,
+        0.5,
+    ]
 
 
 def test_keeps_claude_codes_own_compactions_where_they_ran(tmp_path):

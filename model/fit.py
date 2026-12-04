@@ -1669,6 +1669,16 @@ def check(v, c):
     return question(size, c, read)
 
 
+def asked(s, c):
+    """What sparkjoy's questions cost in cached reads at the prices `c`, each at the request it was
+    asked after."""
+    out = np.zeros(len(s.size))
+    for v in s.verdicts:
+        if v.tokens:
+            out[max(int(np.searchsorted(s.t, v.t)) - 1, 0)] += check(v, c)
+    return out
+
+
 def as_logged(s):
     """The session as it ran, with the compactions sparkjoy and Claude Code made (DECIDED) kept where
     the log has them, wherever sparkjoy held Claude Code's off or didn't, as compactions the user
@@ -1724,17 +1734,16 @@ def as_run(s, p, opened=None, model=None, windows=(AUTO, DEFAULT)):
     usd = lambda cost: cost * c.read if priced else None
     opened = not s.background if opened is None else opened
     idle = CC_IDLE if opened and s.ttl == 3600 else None
-    checks = sum(check(v, c) for v in s.verdicts if v.tokens)
+    questions = asked(s, c)
     logged, last = as_logged(s)
     # The log holds every compaction Claude Code made, so the replay as it ran makes none of its own.
     cost, trace, paid, *_ = replay(logged, p, c, last, s.ttl, auto=np.inf)
-    # Each question counts at the request it was asked after.
-    for v in s.verdicts:
-        if v.tokens:
-            paid[max(int(np.searchsorted(s.t, v.t)) - 1, 0)] += check(v, c)
+    paid += questions
     # Claude Code's compactions, each of the context the request before it carried.
     compacted = np.where(np.isin(s.made, ("auto", "idle")), np.append(0, trace[:-1]), 0)
-    ran = Run(usd(cost + checks), trace, compacted, usd(paid), len(s.compactions))
+    ran = Run(
+        usd(cost + questions.sum()), trace, compacted, usd(paid), len(s.compactions)
+    )
     kept = sum(by not in DECIDED for _, by, _ in s.compactions)
     without = []
     for window in windows:
@@ -1744,7 +1753,7 @@ def as_run(s, p, opened=None, model=None, windows=(AUTO, DEFAULT)):
         )
         made = int((compacted > 0).sum()) + (closing > 0) + kept
         without.append(Run(usd(cost), trace, compacted, usd(paid), made))
-    return usd(checks), ran, without
+    return usd(questions.sum()), ran, without
 
 
 # The policies `moments` compares, as (turn-end threshold, any-request threshold), inf for none:
@@ -1794,6 +1803,37 @@ def mix_of(betas):
     return ((1 - p, m - p * gap), (p, m + (1 - p) * gap))
 
 
+def turn_of(s):
+    """Each request's turn, counted by the turn ends before it."""
+    return np.concatenate([[0], np.cumsum(s.end)[:-1]])
+
+
+def judged(s):
+    """Each request's verdict on the work of its turn: the answer to compact or keep Claude gave at
+    the turn end before it, or None in a turn no answer judged."""
+    out = np.full(len(s.size), None, dtype=object)
+    turn = turn_of(s)
+    for v in s.verdicts:
+        j = int(np.searchsorted(s.t, v.t))
+        if v.kind in ("compacted", "would compact", "kept") and j < len(s.t):
+            out[turn == turn[j]] = v
+    return out
+
+
+def judged_betas(s, mix=MIX):
+    """Each request's β, for the work it does: in a turn a verdict judged (`judged`), the β its
+    answer gave, or where it gave none, as before sparkjoy asked for one, the β of the kind of work
+    its answer named in `mix`, the smaller for compact and the larger for keep; BASE in every other
+    turn. Like `kinds` at RIGHT, it counts each answer as right about the work ahead."""
+    named = lambda v: mix[1][1] if v.kind == "kept" else mix[0][1]
+    return np.array(
+        [
+            BASE if v is None else named(v) if v.beta is None else v.beta
+            for v in judged(s)
+        ]
+    )
+
+
 def kinds(S, rng, mix=MIX, stretch=STRETCH, right=RIGHT):
     """One draw of which kind of work, an index into `mix`, each session's turns do, and what
     sparkjoy's judgment says of them: per session, the kind of each request's turn, and at each
@@ -1804,7 +1844,7 @@ def kinds(S, rng, mix=MIX, stretch=STRETCH, right=RIGHT):
     shares = [share for share, _ in mix]
     out = []
     for s in S:
-        turn = np.concatenate([[0], np.cumsum(s.end)[:-1]])  # each request's turn
+        turn = turn_of(s)
         starts = rng.random(turn[-1] + 2) < 1 / stretch  # up to the turn after the last
         starts[0] = True
         kind = rng.choice(len(mix), len(starts), p=shares)[np.cumsum(starts) - 1]

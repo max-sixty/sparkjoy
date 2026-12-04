@@ -124,27 +124,31 @@ class Arm:
     """One way of running the sessions, summed over them."""
 
     usd: float  # over the sessions with a price
-    work: float  # the requests' effectiveness at the cost model's base case for β
+    # Over the same sessions, the requests' effectiveness at the β of their turns' work
+    # (fit.judged_betas).
+    work: float
     requests: int
     compactions: int  # every compaction (fit.Run.compactions)
     mid_turn: int  # of them, those in the middle of a turn
 
 
 def arms(rows):
-    """Each of ARMS, summed over the sessions, its cost over those with a price. In the middle of a
-    turn, as they ran, are compactions sparkjoy and Claude Code made (fit.DECIDED); replayed,
-    Claude Code's own. A /compact comes at a turn's start."""
+    """Each of ARMS, summed over the sessions, its cost and work done over those with a price. In
+    the middle of a turn, as they ran, are compactions sparkjoy and Claude Code made
+    (fit.DECIDED); replayed, Claude Code's own. A /compact comes at a turn's start."""
     out = {}
+    betas = [fit.judged_betas(r.s) if r.ran.usd is not None else None for r in rows]
     for name in ARMS:
         usd = work = 0.0
         requests = made = mid = 0
-        for r in rows:
+        for r, beta in zip(rows, betas, strict=True):
             run = getattr(r, name)
             mask = (
                 np.isin(r.s.made, fit.DECIDED) if name == "ran" else run.compacted > 0
             )
-            usd += run.usd or 0
-            work += fit.eta(run.trace, fit.BASE).sum()
+            if beta is not None:
+                usd += run.usd
+                work += fit.eta(run.trace, beta).sum()
             requests += len(run.trace)
             made += run.compactions
             mid += int(fit.mid_turn(r.s, mask).sum())
@@ -533,18 +537,22 @@ def tokens(n):
     return f"{n / 1000:,.1f}k" if n < 10_000 else f"{n / 1000:,.0f}k"
 
 
-def usd(x):
-    """Dollars, whole from $100, and to the cent below, so that a share worked out from two amounts
+def in_cents(x):
+    """Whether `usd` shows `x` to the cent: below $100, so that a share worked out from two amounts
     as shown (`as_shown`) is within half a percent of the amounts'."""
+    return round(abs(x), 2) < 100
+
+
+def usd(x):
+    """Dollars, whole from $100, and to the cent below (`in_cents`)."""
     sign = "−" if x < 0 else ""
-    x = abs(x)
-    return f"{sign}${x:,.0f}" if round(x, 2) >= 100 else f"{sign}${x:,.2f}"
+    return f"{sign}${abs(x):,.2f}" if in_cents(x) else f"{sign}${abs(x):,.0f}"
 
 
 def as_shown(x):
     """The dollars `usd` shows for `x`, as a number, so that a figure worked out from amounts on
     the page agrees with them."""
-    return round(x) if round(abs(x), 2) >= 100 else round(x, 2)
+    return round(x, 2) if in_cents(x) else round(x)
 
 
 def dollars(x):
@@ -567,18 +575,40 @@ def pct(share, sign=True):
     return ("−" if share < 0 else "+") + text
 
 
+def apportion(values, total, step=1):
+    """`values` rounded to multiples of `step` so that they add up to `total`, a multiple of `step`
+    within a few steps of their sum: each rounds down, and then those nearest the step above round
+    up, or where the rounded total is below their sum, those nearest the step below round down."""
+    units = np.asarray(values, float) / step
+    out = np.floor(units)
+    need = round(float(total / step - out.sum()))
+    order = np.argsort(out - units, kind="stable")  # the largest remainders first
+    if need >= 0:
+        out[order[:need]] += 1
+    else:
+        out[order[::-1][:-need]] -= 1
+    return out * step
+
+
+def efficiency(a):
+    """Each of `arms`' work done and work per dollar as the page shows them, in percent of the full
+    window's: work done to a tenth, and work per dollar from that and the costs as `usd` shows
+    them, so that a reader's own division agrees."""
+    full = a["full"]
+    out = {}
+    for name, x in a.items():
+        work = round(100 * x.work / full.work, 1)
+        out[name] = (work, round(work * as_shown(full.usd) / as_shown(x.usd), 1))
+    return out
+
+
 def tallies(counts):
     """A cell for each of `counts`: the count, then its share of their sum in parentheses, to a
     tenth and rounded so that the shares add to 100.0 (the largest remainders round up, so none is
     more than a tenth from its value); "" for none. The parentheses keep a count and its share
     from reading as one number, as "97 5.7%" reads as 975.7%."""
     total = sum(counts)
-    raw = [1000 * k / total for k in counts]
-    tenths = [int(x) for x in raw]
-    for i in sorted(range(len(raw)), key=lambda i: tenths[i] - raw[i])[
-        : 1000 - sum(tenths)
-    ]:
-        tenths[i] += 1
+    tenths = apportion([1000 * k / total for k in counts], 1000)
     return [
         f'{k:,}<span class="share">({x / 10:.1f}%)</span>' if k else ""
         for k, x in zip(counts, tenths, strict=True)
@@ -634,13 +664,13 @@ def bold(text):
     )
 
 
-def lead(found, S, verdicts, saving, unpriced, fitted, projects, priced=0, mid=(0, 0)):
+def lead(found, S, verdicts, saving, unpriced, fitted, projects, priced=0, a=None):
     """The page's headline and the summary's first line, with what reads in bold between **: what
-    these sessions cost with sparkjoy against the 400K default and the full window, and how many
-    of their compactions came in the middle of a turn with sparkjoy and at the default (`mid`,
-    where either made any); or, where it
-    made no compaction, what compacting where it would ask with the fitted figures would have
-    saved; or why it had nothing to do."""
+    these sessions cost with sparkjoy against the 400K default and the full window, the work they
+    got done for each dollar against both (`efficiency` of the arms `a`), and how many of their
+    compactions came in the middle of a turn with sparkjoy and at the default, where either made
+    any; or, where it made no compaction, what compacting where it would ask with the fitted
+    figures would have saved; or why it had nothing to do."""
     if not found:
         return (
             f"**No sessions to report.** No interactive Claude Code session of more than one "
@@ -675,11 +705,21 @@ def lead(found, S, verdicts, saving, unpriced, fitted, projects, priced=0, mid=(
             if priced == n
             else f"the {priced:,} of these {n:,} sessions on a model this report has a price for"
         )
+        e = efficiency(a)
+        per = lambda name: (
+            f"{abs(r - 1):.0%} {'more' if r >= 1 else 'less'}"
+            if round(r := e["ran"][1] / e[name][1], 2) != 1
+            else "as much"
+        )
+        mid = (a["ran"].mid_turn, a["default"].mid_turn)
         return (
             f"With sparkjoy, {these} cost **{usd(ran)}**: **{than(full)}** than keeping the full 1M "
-            f"window and **{than(default)}** than Claude Code's 400K default."
+            f"window and **{than(default)}** than Claude Code's 400K default. For each dollar "
+            f"{'it' if n == 1 and priced == n else 'they'} got **{per('full')}** work done than at the full window and **{per('default')}** "
+            "than at the 400K default, counting Claude's answers as right about which turns "
+            "needed the context."
             + (
-                f" **{mid[0]:,}** of their compactions came in the middle of a turn, against "
+                f" **{mid[0]:,}** of {'its' if n == 1 and priced == n else 'their'} compactions came in the middle of a turn, against "
                 f"**{mid[1]:,}** at the 400K default."
                 if any(mid)
                 else ""
@@ -1581,7 +1621,7 @@ def cost_section(rows, since, until):
     """What the sessions cost and got done in each of ARMS, side by side, with which way each row
     is better, and their cost per day."""
     a = arms(rows)
-    full = a["full"]
+    e = efficiency(a)
     subs = [r.subagents for r in rows if r.subagents is not None]
     sub = sum(subs)
     covers = (
@@ -1619,9 +1659,14 @@ def cost_section(rows, since, until):
         )
     body += [
         row(
-            "Work done, modeled",
-            "higher is better; from the context each request kept",
-            [f"{x.work / full.work:.0%}" for x in a.values()],
+            "Work done",
+            "higher is better; more where Claude said the work needed the context",
+            [f"{work:.1f}%" for work, _ in e.values()],
+        ),
+        row(
+            "Work per dollar",
+            "higher is better; work done over cost, the full window's as 100%",
+            [f"{per:.1f}%" for _, per in e.values()],
         ),
         row(
             "Compactions in the middle of a turn",
@@ -1651,12 +1696,18 @@ def cost_section(rows, since, until):
         f"{tokens(fit.DEFAULT)}, and at the full 1M window, which compacts at about "
         f"{tokens(fit.AUTO)}."
     )
-    out = table(head, body, numeric=(1, 2, 3), cls="arms") + (
-        '<p class="small">Work done is what the cost model estimates the requests got done, as a '
-        "share of the full window's: a request at 250k does half what one at 1M does "
-        f"(β&nbsp;=&nbsp;{fit.BASE:g}). It depends only on how much context each request kept, so it can't "
-        "show whether a compaction dropped something the work needed. No session measures β; the "
-        f'<a href="{DOC}">cost model</a> shows how its conclusions move with it.</p>'
+    (lo, hi) = (beta for _, beta in fit.MIX)
+    out = (
+        table(head, body, numeric=(1, 2, 3), cls="arms")
+        + '<p class="small">Work done is what the <a href="'
+        + DOC
+        + "\">cost model</a> estimates the requests got done, as a share of the full window's: "
+        "a request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what one at 1M does, "
+        "where β says how much the work gains from context. A turn after Claude said keep counts "
+        f"at β&nbsp;=&nbsp;{hi:g} and one after it said compact at {lo:g}, the two kinds of work "
+        f"in the cost model's base case, and every other turn at {fit.BASE:g}. So it counts "
+        "Claude's answers as right, and nothing for what a compaction in the middle of a turn "
+        "cuts off, which no session measures.</p>" + against_default(rows, a, e)
     )
     days = daily(rows, since, until)
     if len(days) > 1:
@@ -1671,6 +1722,110 @@ def cost_section(rows, since, until):
             '<span><i class="line full"></i>full 1M window</span></p>'
         )
     return section("cost", "Cost and effectiveness", note, out)
+
+
+def against_default(rows, a, e):
+    """Where the sessions with sparkjoy cost more or less than at the 400K default, and got more or
+    less done, by the turns the difference came in: those a verdict judged, by its answer; those
+    the default cuts in the middle; the rest; the request after each compaction in either; and
+    sparkjoy's questions. Each column rounds so that it adds up to the difference the cost table
+    shows, and "" where the sessions have no price."""
+    labels = {
+        "keep": "Turns after Claude said keep",
+        "compact": "Turns after Claude said compact",
+        "cut": "Other turns, which the 400K default cuts in the middle",
+        "other": "Other turns",
+        "compaction": "The request after each compaction",
+        "questions": "sparkjoy's questions",
+    }
+    # Requests, the context they carried with sparkjoy and at the default, dollars and work.
+    acc = {key: np.zeros(5) for key in labels}
+    full_work = 0.0
+    for r in rows:
+        if r.ran.usd is None:
+            continue
+        s, ran, default = r.s, r.ran, r.default
+        beta = fit.judged_betas(s)
+        full_work += fit.eta(r.full.trace, beta).sum()
+        c = fit.prices(s.model, s.ttl)
+        asked = fit.asked(s, c) * c.read
+        turn = fit.turn_of(s)
+        cut = np.zeros(turn[-1] + 1, bool)
+        cut[turn[fit.mid_turn(s, default.compacted > 0)]] = True
+        label = np.where(cut[turn], "cut", "other").astype(object)
+        for j, v in enumerate(fit.judged(s)):
+            if v is not None:
+                label[j] = "keep" if v.kind == "kept" else "compact"
+        after = (
+            np.isin(s.made, fit.DECIDED)
+            | (s.kind == fit.USER)
+            | (default.compacted > 0)
+        )
+        label[after] = "compaction"
+        cost = ran.paid - asked - default.paid
+        work = fit.eta(ran.trace, beta) - fit.eta(default.trace, beta)
+        for key in labels:
+            m = label == key
+            acc[key] += (
+                m.sum(),
+                ran.trace[m].sum(),
+                default.trace[m].sum(),
+                cost[m].sum(),
+                work[m].sum(),
+            )
+        acc["questions"][3] += asked.sum()
+    if not full_work:
+        return ""
+    keys = [key for key in labels if acc[key][0] or acc[key][3]]
+    # To the cent where the cost table shows cents, as it does below $100.
+    cents = in_cents(a["ran"].usd) or in_cents(a["default"].usd)
+    dollars_ = apportion(
+        [acc[k][3] for k in keys],
+        round(as_shown(a["ran"].usd) - as_shown(a["default"].usd), 2),
+        0.01 if cents else 1,
+    )
+    points = apportion(
+        [100 * acc[k][4] / full_work for k in keys],
+        round(e["ran"][0] - e["default"][0], 1),
+        0.1,
+    )
+    signed = lambda x, text: ("+" if x > 0 else "−" if x < 0 else "") + text
+    cells = lambda n, mine, theirs, d, w: [
+        f"{int(n):,}" if n else "",
+        tokens(mine / n) if n else "",
+        tokens(theirs / n) if n else "",
+        signed(d, f"${abs(d):,.2f}" if cents else f"${abs(d):,.0f}"),
+        signed(w, f"{abs(w):.1f}") if n else "",
+    ]
+    body = [
+        [labels[k], *cells(*acc[k][:3], d, w)]
+        for k, d, w in zip(keys, dollars_, points, strict=True)
+    ]
+    total = sum(acc.values())
+    foot = ["All", *cells(*total[:3], dollars_.sum(), points.sum())]
+    return (
+        "<h3>Against the 400K default</h3>"
+        + table(
+            [
+                "",
+                "Requests",
+                "Context with sparkjoy",
+                "At the 400K default",
+                "Cost",
+                "Work done, points",
+            ],
+            body,
+            numeric=(1, 2, 3, 4, 5),
+            foot=foot,
+        )
+        + '<p class="small">Where the sessions cost more or less with sparkjoy than at the 400K '
+        "default, and got more or less done, by the turns the difference came in. Context is the "
+        "mean the requests carried; work done is in points of the full window's. A turn after "
+        "Claude said keep is where sparkjoy keeps context the default would have compacted. The "
+        "default also compacts in the middle of a long turn, which sparkjoy leaves to end: those "
+        "turns carry more context with sparkjoy, at a cost, and work done counts only that "
+        "context, nothing for the turn going uncut.</p>"
+    )
 
 
 def compactions_section(S, verdicts, fitted):
@@ -2532,7 +2687,7 @@ def main():
         fitted,
         a.projects,
         len(priced),
-        (x["ran"].mid_turn, x["default"].mid_turn) if x else (0, 0),
+        x,
     )
 
     sections, data = [], {}

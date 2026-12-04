@@ -254,8 +254,9 @@ than the 400K default.
 
 <!-- End of what sparkjoy saves. -->
 
-`/sparkjoy report` replays your own sessions the same way, against both
-windows.
+`/sparkjoy report` does the same for your own sessions as they ran, with the
+kind of work in each turn after one of sparkjoy's questions named by Claude's
+answer.
 
 ## How it decides
 
