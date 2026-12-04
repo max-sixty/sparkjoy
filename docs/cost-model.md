@@ -51,8 +51,8 @@ full 1M window and 400K default:
 <!-- What sparkjoy saves -->
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/6e2c00e24231.svg">
-  <img alt="Work done against cost in agent view, each as a share of the full window's, in the cost model's base case where work differs. The full 1M window sits at 100% of both, on a diagonal of equal work per dollar, with an arrow pointing away from it toward more efficient. The 400K default sits below the diagonal, with 4% less work per dollar than the full window. sparkjoy sits above it, with 24% more work per dollar than the 400K default and 19% more than the full window." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/17c65afe0d49.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/962927886446.svg">
+  <img alt="Work done against cost in agent view, each as a share of the full window's, in the cost model's base case where work differs. The full 1M window sits at 100% of both, on a diagonal of equal work per dollar, with an arrow pointing away from it toward more efficient. The 400K default sits below the diagonal, with 4% less work per dollar than the full window. sparkjoy sits above it, with 24% more work per dollar than the 400K default and 19% more than the full window." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/782d5ab23d3f.svg">
 </picture>
 
 In this case, the work a request gets done grows with its context: a lot for the
@@ -132,8 +132,8 @@ keeps three quarters of turns at one β and the quarter that need a large contex
 at another, with the mean at 0.5, and replays each mix in agent view as above:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-dark/aa3de284c63b.svg">
-  <img alt="Work per dollar in agent view, as a share of the full window's, against how far the two kinds of work differ in β, with the mean β held at 0.5: from β = 0.5 for both at the left, through the base case (β = 0.25 for three quarters of turns and 1.25 for the quarter that need a large context), to β = 0 and 2 at the right. The full 1M window is a flat line at 100%. sparkjoy stays above it: 117% to 119% where the two kinds differ less than in the base case, 119% at the base case and 112% at the right. The 400K default falls from 114% at the left to 96% at the base case and 56% at the right." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-light/0958663dea4b.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-dark/8837919b226f.svg">
+  <img alt="Work per dollar in agent view, as a share of the full window's, against how far the two kinds of work differ in β, with the mean β held at 0.5: from β = 0.5 for both at the left, through the base case (β = 0.25 for three quarters of turns and 1.25 for the quarter that need a large context), to β = 0 and 2 at the right. The full 1M window is a flat line at 100%. sparkjoy stays above it: 117% to 119% where the two kinds differ less than in the base case, 119% at the base case and 112% at the right. The 400K default falls from 114% at the left to 96% at the base case and 56% at the right." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-light/a774f64b68c2.svg">
 </picture>
 
 Across every mix, sparkjoy gets more work per dollar than the full window: 17%
@@ -523,8 +523,8 @@ classifier's mutual information with the true β: a classifier right 9 times in
 in 100 carries about 90%.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-voi-dark/039b7ff4c9ac.svg">
-  <img alt="What a classifier saves against the full window, after what its questions cost, by its accuracy as a share of a perfect classifier's information, for 50% of the work at β = 1, 25% at β = 2 and 10% at β = 5, the rest at β = 0. With no information the β = 1 line starts at 0.8%, what the most efficient single threshold saves less the questions, and the other two at −1.6%, the questions' cost alone, since for them that threshold is Claude Code's own. A perfect classifier saves 14%, 21% and 25%. The β = 1 line climbs fastest at first, the β = 2 line crosses 0 at 16% of the information and then rises nearly straight, and the β = 5 line stays below 0 until about 46% of the information and reaches half its saving only at about 90%." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-voi-light/3b0a428b4dea.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-voi-dark/e2ca71a4abe4.svg">
+  <img alt="What a classifier saves against the full window, after what its questions cost, by its accuracy as a share of a perfect classifier's information, for 50% of the work at β = 1, 25% at β = 2 and 10% at β = 5, the rest at β = 0. With no information the β = 1 line starts at 0.8%, what the most efficient single threshold saves less the questions, and the other two at −1.6%, the questions' cost alone, since for them that threshold is Claude Code's own. A perfect classifier saves 14%, 21% and 25%. The β = 1 line climbs fastest at first, the β = 2 line crosses 0 at 16% of the information and then rises nearly straight, and the β = 5 line stays below 0 until about 46% of the information and reaches half its saving only at about 90%." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-voi-light/42769eef6b90.svg">
 </picture>
 
 Each curve in the chart shows a mix of work with mean β = 0.5 (the base case),
@@ -566,8 +566,8 @@ window because it compacts β = 1.25 work at 367k, far below that work's most
 efficient threshold.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-dark/3bd7bc183543.svg">
-  <img alt="More work per dollar where work differs, against how often the classifier names the next turn's kind right, from 50% to 100%, each point with its own most efficient pair of thresholds; each line is the mean of the replays without and with Claude Code's idle compaction, its band the two. Against the 400K default it rises from 9.8% at 50% to 22.8% at 100%; against the full window, from 2.8% to 15.0%." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-light/2df759d64ea0.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-dark/50cbeef1c06f.svg">
+  <img alt="More work per dollar where work differs, against how often the classifier names the next turn's kind right, from 50% to 100%, each point with its own most efficient pair of thresholds; each line is the mean of the replays without and with Claude Code's idle compaction, its band the two. Against the 400K default it rises from 9.8% at 50% to 22.8% at 100%; against the full window, from 2.8% to 15.0%." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-light/c2e2563c6ddc.svg">
 </picture>
 
 The chart sweeps accuracy from 100% down to a 50% coin flip, finding the most
@@ -659,8 +659,8 @@ The replay reruns my recorded sessions under each compaction policy, keeping
 every logged request and moving only the compactions.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-dark/95f1db7dd3bd.svg">
-  <img alt="Most efficient threshold against β from 0 to 1, with 90% bands. The steady-state model's, compacting after any request (grey), rises from 259k at β = 0 to 380k at 0.5, crosses 400k at 0.54 and reaches 965k, where Claude Code compacts, from 0.81. The replay's most efficient turn-end threshold (black) stays lower: 210k at β = 0, 220k from 0.1 to 0.3, 270k to 280k from 0.35 to 0.5, 330k at 0.6 and 860k at 0.85 and 0.9, then 890k. A vertical line marks the base case, β = 0.5, and a horizontal one 318k, where sparkjoy starts asking at turn ends." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-light/ba4f42368416.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-dark/75995a89be9f.svg">
+  <img alt="Most efficient threshold against β from 0 to 1, with 90% bands. The steady-state model's, compacting after any request (grey), rises from 259k at β = 0 to 380k at 0.5, crosses 400k at 0.54 and reaches 965k, where Claude Code compacts, from 0.81. The replay's most efficient turn-end threshold (black) stays lower: 210k at β = 0, 220k from 0.1 to 0.3, 270k to 280k from 0.35 to 0.5, 330k at 0.6 and 860k at 0.85 and 0.9, then 890k. A vertical line marks the base case, β = 0.5, and a horizontal one 318k, where sparkjoy starts asking at turn ends." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-light/fc44aeadbc52.svg">
 </picture>
 
 The table below uses the base case (β = 0.5) with no idle compaction, measured

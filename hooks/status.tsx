@@ -349,8 +349,8 @@ export function drawStatus(
           row(
             settings.mode === 'off' ? 'when on' : 'asks at',
             items(
-              asksAt('turn ends', start.turn, turn !== undefined),
               asksAt('idle sessions', start.idle, idle !== undefined),
+              asksAt('turn ends', start.turn, turn !== undefined),
             ),
           )}
         {row(
