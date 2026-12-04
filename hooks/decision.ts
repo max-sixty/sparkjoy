@@ -476,30 +476,82 @@ export function firstAsked(
 // above it, so a bisection finds that threshold; tests/test_decision.py checks
 // both against model/fit.py's cycle.
 export function breakEven(tokens: number, figures: Figures, lean = 0, window = WINDOW) {
+  const J = perUnit(figures, lean, BETA)
+  const at = (s: number) => (X: number) => J(X, readBack(s, tokens, X, figures.K))
+  return 100 * highest(s => isCheapest(at(s), tokens, window), 1)
+}
+
+// The beta below which compacting at a turn end with `tokens` of context
+// costs less per unit of work than any later compaction up to `window`, where
+// beta is the work's own and a compaction reads nothing back beyond K: the
+// cycle model of docs/cost-model.md ("Cost and context"), whose most efficient
+// threshold X*(beta) this inverts. It is 0 up to X*(0), 259k on my sessions'
+// figures, and rises to about 0.8 near the full window, past which no beta up
+// to BETA_TOP compacts. tests/test_decision.py checks it against model/fit.py's
+// cycle.
+export function betaBreakEven(
+  tokens: number,
+  figures: Figures,
+  lean = 0,
+  window = WINDOW,
+) {
+  return highest(
+    beta => isCheapest(perUnit(figures, lean, beta), tokens, window),
+    BETA_TOP,
+  )
+}
+
+// The most a question lets beta be.
+export const BETA_TOP = 3
+
+// The beta, to two decimals, below which a question that asks for beta says
+// to compact at a turn end with `tokens` of context (`betaBreakEven`).
+export function betaThreshold(
+  tokens: number,
+  figures: Figures,
+  lean = 0,
+  window = WINDOW,
+) {
+  return Math.round(100 * betaBreakEven(tokens, figures, lean, window)) / 100
+}
+
+// J(X, r) at `beta`: a cycle that restarts at K + r and compacts at X costs
+// its requests' cost and g times its compaction's, which reads X, outputs the
+// summary and writes K + r but P to the cache, over the requests'
+// effectiveness. The lean counts each compaction at `leaned(lean)` of its cost.
+function perUnit(figures: Figures, lean: number, beta: number) {
   const { K, READ, WRITE, G } = figures
   const { c0, F0 } = terms(figures)
-  const x = tokens
   const weight = G * leaned(lean)
-  const J = (X: number, r: number) => {
+  return (X: number, r = 0) => {
     const k = K + r
     if (X <= k) return Infinity
     const compaction = weight * (X + F0 + (WRITE - 1) * r)
     const held = (READ * (X ** 2 - k ** 2)) / 2 + c0 * (X - k)
-    const effectiveness = (X ** (BETA + 1) - k ** (BETA + 1)) / (BETA + 1)
+    const effectiveness = (X ** (beta + 1) - k ** (beta + 1)) / (beta + 1)
     return (compaction + held) / effectiveness
   }
-  const at = (s: number) => (X: number) => J(X, readBack(s, x, X, K))
-  // Whether compacting now is cheapest, to within rounding, at the share s.
-  const isCheapest = (s: number) =>
-    at(s)(x) <= lowest(at(s), x + 1, window) * (1 + 1e-12)
-  if (!isCheapest(0)) return 0
-  let [lo, hi] = [0, 1]
+}
+
+// Whether compacting at x costs, to within rounding, no more per unit of work
+// than the cheapest later compaction up to `window`, for a cycle whose J at
+// each X is `J`.
+function isCheapest(J: (X: number) => number, x: number, window: number) {
+  return J(x) <= lowest(J, x + 1, window) * (1 + 1e-12)
+}
+
+// The largest value from 0 to `top` at which `holds` is true, for a `holds`
+// that is true below some value and false above it, by bisection; 0 where it
+// is false at 0.
+function highest(holds: (value: number) => boolean, top: number) {
+  if (!holds(0)) return 0
+  let [lo, hi] = [0, top]
   for (let i = 0; i < 30; i++) {
     const mid = (lo + hi) / 2
-    if (isCheapest(mid)) lo = mid
+    if (holds(mid)) lo = mid
     else hi = mid
   }
-  return 100 * lo
+  return lo
 }
 
 const STEP = 1_000
