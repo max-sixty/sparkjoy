@@ -82,9 +82,9 @@ shows, each section only where it has something to show:
   against the context, a line for biases -2, 0 and 2 and the one last used,
   with a dot for each turn-end answer that gave β; then, at each bias from -2
   to 2 and the one last used, where sparkjoy starts asking at a turn end and
-  how many of the turn-end verdicts that
-  recorded Claude's share of the context would have compacted, recounted by
-  the rule the question states.
+  how many of the turn-end verdicts that recorded Claude's β, or before that
+  its share of the context, would have compacted, recounted by the rule each
+  question states.
 - **Mix of work**: where Claude's answers at turn ends gave β, how much more a
   request gets done with more context, their mean and the share above 1, and
   the two kinds of work fitted to them with the same mean, spread and skew,

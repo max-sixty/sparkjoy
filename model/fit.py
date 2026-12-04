@@ -142,15 +142,18 @@ FIRST, USER, POLICY, NORMAL = range(4)
 
 @dataclass
 class TurnEnd:
-    """What sparkjoy logged of a question at a turn end that asked for the share of the context the
-    work ahead needs: the figures and bias its threshold took, that threshold, and Claude's answer."""
+    """What sparkjoy logged of a question at a turn end: the figures and bias its threshold took,
+    that threshold, and Claude's answer. The question asks for β, as Verdict.beta holds it, or did,
+    until it asked for β instead, for the share of the context the work ahead needs."""
 
     figures: dict  # by the names of their constants in hooks/decision.ts
     bias: float
     window: int  # the context window the threshold took
-    threshold: int  # the share threshold the question stated, in percent
-    share: float  # relevant_share, in percent
-    mistake: bool  # mistake_likely
+    # The threshold the question stated: the β below which it says to compact, or the share, in
+    # percent, for a question that asked for the share.
+    threshold: float
+    share: float | None  # relevant_share, in percent, where the question asked for it
+    mistake: bool | None  # mistake_likely, where the question asked for the share
     compact: bool
 
 
@@ -170,7 +173,7 @@ class Verdict:
         None  # tokens of its question's input read from the cache, and in all, when it missed
     )
     turn_end: TurnEnd | None = (
-        None  # from sparkjoy's log, where its question asked for the share
+        None  # from sparkjoy's log, for a question at a turn end (`turn_end`)
     )
     # Whether sparkjoy's log records its question's use of the prompt cache, as it does for each
     # question since 28 November 2026. A line says so only when the question missed, so a line
@@ -741,6 +744,39 @@ def epoch(iso):
     return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
 
 
+def turn_end(r, a):
+    """The TurnEnd of a verdict's record `r` and its answer `a`, or None for an idle question or a
+    record that leaves out what the threshold took or what the answer gave. The hook acts on an
+    answer with no more than `compact` and `reason`, so an answer can carry a share or a β without
+    the rest."""
+    number = lambda v: type(v) in (int, float)
+    if not (
+        r.get("idle_minutes") is None
+        and isinstance(r.get("figures"), dict)
+        and isinstance(r.get("window"), int)
+        and number(r.get("compact_bias"))
+        and isinstance(a.get("compact"), bool)
+    ):
+        return None
+    head = (r["figures"], r["compact_bias"], r["window"])
+    if number(r.get("beta_threshold")) and number(a.get("beta")):
+        return TurnEnd(*head, r["beta_threshold"], None, None, a["compact"])
+    if (
+        isinstance(r.get("share_threshold"), int)
+        and number(a.get("relevant_share"))
+        and 0 <= a["relevant_share"] <= 100
+        and isinstance(a.get("mistake_likely"), bool)
+    ):
+        return TurnEnd(
+            *head,
+            r["share_threshold"],
+            a["relevant_share"],
+            a["mistake_likely"],
+            a["compact"],
+        )
+    return None
+
+
 def logged_verdict(r):
     """A verdict from its record in sparkjoy's log."""
     u = r.get("usage")
@@ -757,24 +793,7 @@ def logged_verdict(r):
         (read, u["input_tokens"] + read + u["cache_creation_input_tokens"])
         if r.get("missed")
         else None,
-        TurnEnd(
-            r["figures"],
-            r["compact_bias"],
-            r["window"],
-            r["share_threshold"],
-            a["relevant_share"],
-            a["mistake_likely"],
-            a["compact"],
-        )
-        # The hook acts on an answer with no more than `compact` and `reason`, so an answer can
-        # carry a share without the rest, or an idle question's answer one it wasn't asked for.
-        if isinstance(r.get("share_threshold"), int)
-        and isinstance(r.get("window"), int)
-        and type(r.get("compact_bias")) in (int, float)
-        and type(a.get("relevant_share")) in (int, float)
-        and 0 <= a["relevant_share"] <= 100
-        and isinstance(a.get("mistake_likely"), bool)
-        else None,
+        turn_end(r, a),
         measured=bool(u),
         beta=beta if type(beta) in (int, float) else None,
     )

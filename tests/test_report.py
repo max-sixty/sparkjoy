@@ -1044,7 +1044,7 @@ def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
         ("2", "224k", "2"),
     ]
     assert "<td><b>1 (last used)</b></td>" in section
-    assert "this rule matches what Claude decided at 3 of the 3 turn ends" in section
+    assert "these rules match what Claude decided at 3 of the 3 turn ends" in section
     # The chart draws the β threshold from where the table says each bias starts asking, at -2, 0
     # and 2, and at the bias last used, which it draws heavier.
     assert re.findall(
@@ -1055,6 +1055,67 @@ def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
         (" mine", "bias 1, last used: asks from 240k"),
         ("", "bias 2: asks from 224k"),
     ]
+
+
+def test_recounts_the_answers_that_gave_beta_at_each_bias(tmp_path):
+    """Three questions at 400k under a bias of 0, which stated a β threshold of 0.53: Claude
+    compacted at β 0.3 and 0.5 and kept at 0.9. At 400k the threshold is 0.37 at a bias of -2, 0.46
+    at -1 and 0.58 and 0.62 at 1 and 2, so 0.3 compacts at every bias, 0.5 from 0, and 0.9 at none.
+    The section stands on these answers alone, with no answer that gave a share, and leaves out a
+    verdict the conversation moved on from and an idle question's answer."""
+
+    def verdict(time, beta, compact, kind=None, **facts):
+        return logged(
+            time,
+            event="verdict",
+            kind=kind or ("Compacting" if compact else "Kept"),
+            reason="why",
+            tokens=400_000,
+            figures=AUTHOR,
+            beta_threshold=0.53,
+            window=1_000_000,
+            compact_bias=0,
+            answer={"beta": beta, "compact": compact, "reason": "why"},
+            **facts,
+        )
+
+    log(
+        tmp_path,
+        [
+            verdict("10:00:59", 0.3, True),
+            verdict("11:00:59", 0.5, True),
+            verdict("12:00:59", 0.9, False),
+            verdict("12:30:59", 0.1, True, kind="Dropped the verdict"),
+            verdict("12:40:59", 0.1, True, idle_minutes=55),
+        ],
+    )
+    _, page = report(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "go on"),
+            request("10:00:10Z", 30_000, 370_000),
+            prompt("11:00:00Z", "go on"),
+            request("11:00:10Z", 30_000, 370_000),
+            prompt("12:00:00Z", "go on"),
+            request("12:00:10Z", 30_000, 370_000),
+        ],
+    )
+    section = page.split('id="compact-bias"')[1]
+    rows = re.findall(
+        r'<tr><td>(?:<b>)?([^<]*)(?:</b>)?</td><td class="num">(?:<b>)?([^<]*)(?:</b>)?</td>'
+        r'<td class="num">(?:<b>)?(\d+) of 3',
+        section,
+    )
+    assert rows == [
+        ("-2", "309k", "1"),
+        ("-1", "282k", "1"),
+        ("0 (last used)", "259k", "2"),
+        ("1", "240k", "2"),
+        ("2", "224k", "2"),
+    ]
+    assert "these rules match what Claude decided at 3 of the 3 turn ends" in section
+    # A dot for each answer, filled where Claude compacted.
+    assert sorted(re.findall(r'<circle class="d (\w)"', section)) == ["c", "c", "k"]
 
 
 def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):

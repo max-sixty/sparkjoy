@@ -439,13 +439,15 @@ BIASES = (-2, -1, 0, 1, 2)
 
 
 def recount(verdicts):
-    """How the turn-end verdicts that recorded Claude's share, and that the conversation didn't
+    """How the turn-end verdicts that recorded Claude's answer, and that the conversation didn't
     move on from, would have gone at each bias in BIASES and at the latest question's own, by the
-    rule each question states: compact where the share is below the threshold, unless a mistake is
-    likely. For each bias, where sparkjoy starts asking at a turn end with the latest question's
-    figures, and how many of the verdicts would have compacted, with each question's figures and
-    window. Also how many verdicts the rule gives as Claude gave them, at the thresholds their
-    questions stated. None where no verdict recorded a share.
+    rule each question states: compact where β is below the β threshold, or, for a question that
+    asked for the share of the context the work ahead needs, where the share is below the share
+    threshold, unless a mistake is likely. For each bias, where sparkjoy starts asking at a turn end
+    with the latest question's figures, and how many of the verdicts would have compacted, with
+    each question's figures and window. Also how many verdicts the rule gives as Claude gave them,
+    at the thresholds their questions stated; the latest question's figures and window, for the
+    chart; and the answers that gave β. None where no verdict recorded an answer.
 
     A share is below the threshold rounded to a whole percent, as the question states it, exactly
     when the threshold is at least the share's whole part plus a half, so one `is_cheapest` call at
@@ -453,34 +455,39 @@ def recount(verdicts):
     asked = [v for _, v in verdicts if v.turn_end and v.kind != "dropped"]
     if not asked:
         return None
-    rule = lambda e, threshold: not e.mistake and e.share < threshold
     latest = max(asked, key=lambda v: v.t).turn_end
     p, c = fit.priced(latest.figures)
-    each = [(v.tokens, v.turn_end, fit.priced(v.turn_end.figures)) for v in asked]
+
+    def compacts(v, bias):
+        e = v.turn_end
+        q, cq = fit.priced(e.figures)
+        if e.share is None:
+            return v.beta < fit.beta_threshold(q, cq, v.tokens, bias, e.window)
+        return not e.mistake and fit.is_cheapest(
+            q, cq, v.tokens, (e.share // 1 + 0.5) / 100, bias, e.window
+        )
+
+    def stated(v):  # the rule at the threshold the question stated
+        e = v.turn_end
+        if e.share is None:
+            return v.beta < e.threshold
+        return not e.mistake and e.share < e.threshold
+
     return {
         "bias": latest.bias,
         "rows": [
             (
                 bias,
                 fit.asks_from(p, c, bias, latest.window),
-                sum(
-                    not e.mistake
-                    and fit.is_cheapest(
-                        q, cq, x, (e.share // 1 + 0.5) / 100, bias, e.window
-                    )
-                    for x, e, (q, cq) in each
-                ),
+                sum(compacts(v, bias) for v in asked),
             )
             for bias in sorted({*BIASES, latest.bias})
         ],
         "verdicts": len(asked),
-        "matched": sum(rule(e, e.threshold) == e.compact for _, e, _ in each),
+        "matched": sum(stated(v) == v.turn_end.compact for v in asked),
         "priced": (p, c, latest.window),
-        # The turn-end answers that gave β, which the β threshold, not the share, decides.
         "answers": [
-            (v.t, v.tokens, v.beta, v.kind)
-            for _, v in verdicts
-            if v.beta is not None and v.tokens and not v.idle and v.kind != "dropped"
+            (v.t, v.tokens, v.beta, v.kind) for v in asked if v.turn_end.share is None
         ],
     }
 
@@ -2589,7 +2596,7 @@ def bias_chart(biases):
     answers = biases["answers"]
     W, H, left, right, top, bottom = 900, 250, 44, 96, 10, 36
     x0, x1 = 100_000, window
-    top_beta = max([1.0, *(np.ceil(b * 10) / 10 for _, _, b, _ in answers)])
+    top_beta = max([1.0, *(np.ceil(b * 4) / 4 for _, _, b, _ in answers)])
     top_beta = min(top_beta, fit.BETA_TOP)
     x = lambda v: left + (v - x0) / (x1 - x0) * (W - left - right)
     y = lambda b: top + (1 - b / top_beta) * (H - top - bottom)
@@ -2699,16 +2706,17 @@ def bias_section(biases):
             numeric=(1, 2),
         ),
         f'<p class="small">The table replays at each bias the {plural(n, "turn end")} in this '
-        "window where Claude estimated the share of the context the work ahead needs, and the "
-        "conversation waited for its verdict. A bias of 2 counts each compaction at half its cost, "
-        "4 at a quarter and -2 at twice, so every two steps halve or double it, which moves the "
-        "share below which the question tells Claude to compact. The replay compacts where "
-        "Claude's estimate is below that share and Claude judged no mistake likely, as the "
-        "question tells it to; at the shares the questions stated, this rule matches what Claude "
-        f"decided at {biases['matched']:,} of the {n:,} turn ends. It holds each estimate and "
-        "judgment of a mistake as Claude gave them, at any bias, and a bias that starts asking "
-        "earlier would also ask at turn ends where Claude gave no estimate to replay. Where "
-        "sparkjoy starts asking takes the figures of the latest question.</p>",
+        "window where the conversation waited for Claude's answer. A bias of 2 counts each "
+        "compaction at half its cost, 4 at a quarter and -2 at twice, so every two steps halve or "
+        "double it, which moves the line. An answer that gave β compacts where β is below the "
+        "line at that bias. One from before sparkjoy asked for β gave the share of the context "
+        "the work ahead needs, and compacts where that share is below the share the bias moves "
+        "the question's threshold to and Claude judged no mistake likely. At the thresholds the "
+        "questions stated, these rules match what Claude decided at "
+        f"{biases['matched']:,} of the {n:,} turn ends. The replay holds each answer as Claude "
+        "gave it, at any bias, and a bias that starts asking earlier would also ask at turn ends "
+        "where Claude gave no answer to replay. Where sparkjoy starts asking takes the figures "
+        "of the latest question.</p>",
     )
 
 
