@@ -57,6 +57,10 @@ have saved; or why it had nothing to do. The page then shows:
   by default (318k and 175k) and never compacting, with what each costs and
   what each saves per unit of work against never compacting, at the cost
   model's base case for how much past context is worth to the work.
+- **Lean**: at each lean from -2 to 2 and at the user's own, where sparkjoy
+  starts asking at a turn end and how many of the turn-end verdicts that
+  recorded Claude's share of the context would have compacted, recounted by
+  the rule the question states.
 - **Fitted figures**: the idle floor and figures it saved. A window without
   compactions has nothing to fit them to, and the plugin keeps the ones it
   had.

@@ -140,6 +140,20 @@ FIRST, USER, POLICY, NORMAL = range(4)
 
 
 @dataclass
+class TurnEnd:
+    """What sparkjoy logged of a question at a turn end that asked for the share of the context the
+    work ahead needs: the figures and lean its threshold took, that threshold, and Claude's answer."""
+
+    figures: dict  # by the names of their constants in hooks/decision.ts
+    lean: float
+    window: int  # the context window the threshold took
+    threshold: int  # the share threshold the question stated, in percent
+    share: float  # relevant_share, in percent
+    mistake: bool  # mistake_likely
+    compact: bool
+
+
+@dataclass
 class Verdict:
     """One line sparkjoy wrote in a session's transcript."""
 
@@ -153,6 +167,9 @@ class Verdict:
     reason: str
     missed: tuple | None = (
         None  # tokens of its question's input read from the cache, and in all, when it missed
+    )
+    turn_end: TurnEnd | None = (
+        None  # from sparkjoy's log, where its question asked for the share
     )
 
 
@@ -680,6 +697,7 @@ def logged_verdict(r):
     """A verdict from its record in sparkjoy's log."""
     u = r.get("usage")
     read = u and u["cache_read_input_tokens"]
+    a = r.get("answer") or {}
     return Verdict(
         epoch(r["t"]),
         "sparkjoy",
@@ -689,6 +707,23 @@ def logged_verdict(r):
         r["reason"],
         (read, u["input_tokens"] + read + u["cache_creation_input_tokens"])
         if r.get("missed")
+        else None,
+        TurnEnd(
+            r["figures"],
+            r["lean"],
+            r["window"],
+            r["share_threshold"],
+            a["relevant_share"],
+            a["mistake_likely"],
+            a["compact"],
+        )
+        # The hook acts on an answer with no more than `compact` and `reason`, so an answer can
+        # carry a share without the rest, or an idle question's answer one it wasn't asked for.
+        if isinstance(r.get("share_threshold"), int)
+        and isinstance(r.get("window"), int)
+        and type(a.get("relevant_share")) in (int, float)
+        and 0 <= a["relevant_share"] <= 100
+        and isinstance(a.get("mistake_likely"), bool)
         else None,
     )
 
@@ -829,6 +864,33 @@ class Params:
     def first_request(self):
         """The first request's context after a compaction: K but E."""
         return self.K - self.E
+
+
+def priced(figures):
+    """The parameters and prices that the figures sparkjoy's question uses stand for, by the names
+    of their constants in hooks/decision.ts, which `report.figures` gives them: what `is_cheapest`
+    reads to work out the question's threshold. The rest are left at no effect, and the prices are
+    in cached reads alone, so no dollar figure comes from them."""
+    f = figures
+    p = Params(
+        K=f["K"],
+        E=0,
+        P=f["P"],
+        N=f["SUMMARY"],
+        rereads=0,
+        g=f["G"],
+        out=f["OUT"],
+        inp=f["IN"],
+        h=f["READ"],
+        lapse_turn_end=0,
+        turn=1,
+        turn_median=1,
+        turn_growth=1,
+        idle_turns=0,
+        compactions=0,
+        duration=0,
+    )
+    return p, Prices(f["INPUT"], f["OUTPUT"], f["WRITE"], np.nan)
 
 
 def measure(S, ttl, c):
@@ -1076,7 +1138,7 @@ def is_cheapest(p, c, x, share, lean=0, window=WINDOW):
     """Whether compacting at a turn end with `x` tokens of context, where the work ahead needs `share`
     of it, costs no more per unit of work than the cheapest later compaction up to `window`, every
     100 tokens: `cycle` at β = BASE with K + r for K, which makes the cache write of r, what the
-    compaction reads back, and a lean taking 1 - 2^-lean of each compaction's g F(X) off. The share
+    compaction reads back, and each compaction's g F(X) counted at `leaned(lean)`. The share
     threshold `breakEven` in hooks/decision.ts restates this rule, which tests/test_decision.py
     checks."""
     X = np.arange(x + 100, window + 1, 100.0)
@@ -1085,20 +1147,40 @@ def is_cheapest(p, c, x, share, lean=0, window=WINDOW):
     def J(X, r):
         q = replace(p, K=p.K + r)
         cost, effectiveness = cycle(q, c, X, BASE)
-        cost = cost - (1 - 2.0**-lean) * q.g * (X + terms(q, c)[2])
+        cost = cost - (1 - leaned(lean)) * q.g * (X + terms(q, c)[2])
         with np.errstate(divide="ignore", invalid="ignore"):
             return np.where(X > q.K, cost / effectiveness, np.inf)
 
-    return bool(J(x, share * (x - p.K)) <= J(X, later * (X - p.K)).min())
+    # With no later compaction short of the window, compacting now is cheapest, as in `breakEven`.
+    return bool(X.size == 0 or J(x, share * (x - p.K)) <= J(X, later * (X - p.K)).min())
 
 
-def asks_from(p, c, window=WINDOW):
+def leaned(lean):
+    """The share of its cost a compaction counts at under a lean, as `leaned` in hooks/decision.ts
+    says: 2^(-lean/2)."""
+    return 2.0 ** (-lean / 2)
+
+
+def share_threshold(p, c, x, lean=0, window=WINDOW):
+    """The share threshold sparkjoy's question states at a turn end with `x` tokens of context, as
+    a whole percent: the share below which compacting now is cheapest (`is_cheapest`), found by
+    bisection, as `shareThreshold` in hooks/decision.ts works it out."""
+    if not is_cheapest(p, c, x, 0, lean, window):
+        return 0
+    lo, hi = 0.0, 1.0
+    for _ in range(20):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if is_cheapest(p, c, x, mid, lean, window) else (lo, mid)
+    return round(100 * lo)
+
+
+def asks_from(p, c, lean=0, window=WINDOW):
     """The least context at a turn end at which the share threshold sparkjoy's question states,
     rounded to a whole percent, is above 0: where compacting is cheapest when the work needs half a
     percent of the context (`is_cheapest`), found every 1,000 tokens and then by bisection within the step, as
     `firstAsked` in hooks/decision.ts finds it; None where the threshold is 0 short of `window`.
     sparkjoy asks at a turn end from there or from its floor, whichever is larger."""
-    asks = lambda x: is_cheapest(p, c, x, 0.005, window=window)
+    asks = lambda x: is_cheapest(p, c, x, 0.005, lean, window)
     for x in range(1_000, window, 1_000):
         if asks(x):
             lo, hi = x - 1_000, x
