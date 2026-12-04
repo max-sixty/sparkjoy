@@ -440,7 +440,7 @@ export function idleDue(tokens: number, figures: Figures, bias = 0, window = WIN
 }
 
 // The β, to two decimals, below which the question in an idle session with
-// `tokens` of context says to compact (`idleCompacts`), up to BETA_TOP.
+// `tokens` of context says to compact (`idleCompacts`, `betaBelow`).
 // tests/test_decision.py checks it against model/fit.py's `idle_beta`.
 export function idleThreshold(
   tokens: number,
@@ -449,7 +449,7 @@ export function idleThreshold(
   window = WINDOW,
 ) {
   const compacts = (beta: number) => idleCompacts(figures, bias, beta, window)(tokens)
-  return Math.round(100 * highest(compacts, BETA_TOP)) / 100
+  return Math.round(100 * betaBelow(compacts)) / 100
 }
 
 // Whether compacting an idle session with x tokens of context costs less than
@@ -463,8 +463,12 @@ export function idleThreshold(
 // each request gets done. V(x) is the most that the requests up to a later
 // compaction get done at that price, less what they cost, over g: the
 // surplus of a cycle from K that compacts at X, at its most from x on, less
-// its value at x, and 0 from `window` on. The bias counts each compaction at
-// `biased(bias)` of its cost.
+// its value at x, and 0 from `window` on. The most from each point every STEP
+// tokens comes from one pass over them, refined by a ternary search around
+// where it lies, and a gain within rounding of the cycle's cost counts as
+// none. The bias counts each compaction at `biased(bias)` of its cost.
+// Compacting at K or below leaves the context no smaller, so it never holds
+// there.
 function idleCompacts(figures: Figures, bias: number, beta: number, window: number) {
   const { K, P, G, WRITE, OUTPUT, SUMMARY, LAPSED, ENDED } = figures
   const of = cycle(figures, bias, beta)
@@ -473,11 +477,28 @@ function idleCompacts(figures: Figures, bias: number, beta: number, window: numb
     const { cost, effectiveness } = of(X)
     return rate * effectiveness - cost
   }
-  const worth = (x: number) =>
-    x >= window ? 0 : (-lowest(X => -surplus(X), x, window) - surplus(x)) / G
+  const grid: number[] = []
+  for (let X = K; X < window; X += STEP) grid.push(X)
+  grid.push(window)
+  const values = grid.map(surplus)
+  // Where the surplus is at its most from each point of the grid on.
+  const peaks = grid.map(() => 0)
+  for (let i = grid.length - 1, top = i; i >= 0; i--) {
+    if (values[i]! > values[top]!) top = i
+    peaks[i] = top
+  }
+  const worth = (x: number) => {
+    if (x >= window) return 0
+    const at = grid[peaks[Math.min(Math.ceil((x - K) / STEP), grid.length - 1)]!]!
+    const near = Math.max(x, at - STEP)
+    const most = -lowest(X => -surplus(X), near, Math.min(window, at + STEP))
+    const gain = most - surplus(x)
+    return gain > 1e-12 * of(x).cost ? gain / G : 0
+  }
   return (x: number) =>
+    x > K &&
     LAPSED * (WRITE - 1) * (x - P) >=
-    (1 - ENDED) * worth(x) + ENDED * biased(bias) * (x + OUTPUT * SUMMARY)
+      (1 - ENDED) * worth(x) + ENDED * biased(bias) * (x + OUTPUT * SUMMARY)
 }
 
 // The relevant_share, as a percentage, below which compacting at a turn end
@@ -515,17 +536,24 @@ export function betaBreakEven(
   bias = 0,
   window = WINDOW,
 ) {
-  return highest(
-    beta => isCheapest(perUnit(figures, bias, beta), tokens, window),
-    BETA_TOP,
-  )
+  return betaBelow(beta => isCheapest(perUnit(figures, bias, beta), tokens, window))
 }
 
-// The most a threshold search lets β be, and so the most a question states.
-// Near the end of the window an idle session compacts work at any β, since
-// keeping is worth little there and the cache write it risks is largest; but
-// Claude's estimates of β lie well below this, usually between 0 and 3.
-export const BETA_TOP = 10
+// The β below which `compacts` holds, for a `compacts` that holds below some β
+// and not above it: by bisection from 0 to BETA_TOP, doubled while `compacts`
+// still holds there, up to BETA_MOST. Near the end of the window an idle
+// session compacts work at a β far past 3, since keeping is worth little
+// there and the cache write it risks is largest. 0 where it doesn't hold at 0.
+function betaBelow(compacts: (beta: number) => boolean) {
+  let top = BETA_TOP
+  while (top < BETA_MOST && compacts(top)) top *= 2
+  return highest(compacts, top)
+}
+
+// Where a search for a β threshold starts, the most Claude's estimates of β
+// usually reach, and the most it goes to.
+const BETA_TOP = 3
+const BETA_MOST = 10_000
 
 // The beta, to two decimals, below which a question that asks for beta says
 // to compact at a turn end with `tokens` of context (`betaBreakEven`).

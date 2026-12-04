@@ -1069,9 +1069,9 @@ $`\displaystyle V(x) = \frac{1}{g} \max_{x \le X \le 965\text{k}} \int_x^X \big(
 more than compacting, in cached reads, in a session that goes on to compact by
 965k, where it compacts on its own. Each later request gets work worth
 J(X\*) η(y) done, costs c(y), and adds g tokens to the later compaction's
-read. From X\*(β) on, no later request gets more done than it
-costs, so V(x) is 0 there. An idle session compacts where the cache write that
-keeping risks costs at least what compacting gives up:
+read. V(x) is 0 where no stretch of later requests gets more done than it
+costs: with my figures, from X\*(β) on. An idle session compacts where the
+cache write that keeping risks costs at least what compacting gives up:
 
 $`\displaystyle \ell\,(w - 1)(x - P) \ge (1 - e)\,V(x) + e\,(x + oN)`$
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type {
@@ -515,6 +515,48 @@ describe('pi/extension', () => {
         false,
       )
       expect(ctx.events[0]?.kind).toBe('Would compact')
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
+  test('asks nothing once idle where a report saved during the wait moves the idle question past the context', async () => {
+    const ctx = await setupPi({
+      replies: [
+        {
+          text: 'Working on design.',
+          usage: {
+            input: 5_000,
+            cacheRead: 295_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 3_000,
+          },
+        },
+        // Turn-end judge: keep
+        {
+          text: '{"compact":false,"reason":"mid-design"}',
+          usage: { input: 200, cacheRead: 300_000 },
+        },
+        // Idle judge, which nothing should ask
+        {
+          text: '{"compact":true,"reason":"cache expiring"}',
+          usage: { input: 200, cacheRead: 300_000 },
+        },
+      ],
+    })
+    try {
+      await ctx.session.prompt('Design discussion. '.repeat(15))
+      await ctx.clock.flush()
+      expect(ctx.events.map(e => e.kind)).toEqual(['Kept'])
+
+      // A compaction leaves more than the context holds in these figures.
+      writeFileSync(
+        join(ctx.dataDir, 'figures.json'),
+        JSON.stringify({ K: 320_000, P: 30_000 }),
+      )
+      await ctx.clock.advance(55 * 60_000)
+      expect(ctx.events.map(e => e.kind)).toEqual(['Kept'])
+      expect(ctx.calls.length).toBe(2)
     } finally {
       ctx.cleanup()
     }

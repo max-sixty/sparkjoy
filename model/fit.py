@@ -1261,7 +1261,7 @@ def idle_compacts(p, c, x, beta, bias=0, window=WINDOW):
     after the share `p.idle_lapsed` of idle questions, comes to at least what compacting gives up
     (`gives_up`). At a turn end, where keeping risks no cache write and the session goes on, the
     same rule compacts only from the most efficient threshold."""
-    return p.idle_lapsed * (c.write - 1) * (x - p.P) >= gives_up(
+    return x > p.K and p.idle_lapsed * (c.write - 1) * (x - p.P) >= gives_up(
         p, c, x, beta, bias, window
     )
 
@@ -1277,14 +1277,17 @@ def idle_start(p, c, bias=0, window=WINDOW):
     )
 
 
-def idle_beta(p, c, x, top=10, window=WINDOW):
+def idle_beta(p, c, x, top=3, window=WINDOW):
     """The β below which compacting an idle session with `x` tokens of context costs less than
-    keeping it to a later compaction up to `window` (`idle_compacts`), to within a thousandth, up
-    to `top`, as far as `BETA_TOP` in hooks/decision.ts searches; 0 where it costs more at every β.
-    sparkjoy's idle question states it, to two decimals (`idleThreshold` in hooks/decision.ts)."""
+    keeping it to a later compaction up to `window` (`idle_compacts`), to within a thousandth: by
+    bisection from 0 to `top`, doubled while compacting still costs less there, as `betaBelow` in
+    hooks/decision.ts searches; 0 where it costs more at every β. sparkjoy's idle question states
+    it, to two decimals (`idleThreshold` in hooks/decision.ts)."""
     compacts = lambda beta: idle_compacts(p, c, x, beta, window=window)
     if not compacts(0):
         return 0.0
+    while top < 10_000 and compacts(top):
+        top *= 2
     lo, hi = 0.0, float(top)
     while hi - lo > 1e-3:
         mid = (lo + hi) / 2

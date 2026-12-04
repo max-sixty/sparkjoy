@@ -54,9 +54,11 @@ IDLE_POINTS = [
 # Contexts, windows and figures in place of the author's at which the β threshold the idle question
 # states is checked against fit.idle_beta: 0 below where sparkjoy starts asking, rising steeply above
 # it, and highest near the end of the window, where keeping is worth little and the cache write it
-# risks is largest, past 3 at 950k. With a large K and costly requests, the cheapest cycle compacts
-# soon after K, yet at β 1.46 keeping the context at 600k is worth more than its cache write, since
-# a cycle that runs from there to the window's end gets more done for its cost.
+# risks is largest, past 3 at 950k and past 12 at 960k. With a large K and costly requests, the
+# cheapest cycle compacts soon after K, yet at β 1.46 keeping the context at 600k is worth more
+# than its cache write, since a cycle that runs from there to the window's end gets more done for
+# its cost. Where keeping risks no cache write and no session ends, the rule is the turn end's,
+# whose threshold at 750,035 is 0.76: keeping is worth nothing past X*(β), within rounding.
 IDLE_BETAS = [
     (150_000, 1_000_000, {}),
     (166_000, 1_000_000, {}),
@@ -65,6 +67,8 @@ IDLE_BETAS = [
     (600_000, 1_000_000, {}),
     (900_000, 965_000, {}),
     (950_000, 965_000, {}),
+    (960_000, 965_000, {}),
+    (750_035, 965_000, {"LAPSED": 0, "ENDED": 0}),
     (
         600_000,
         1_000_000,
@@ -95,6 +99,7 @@ console.log(JSON.stringify({{
   first_asked_never: [firstAsked(() => AUTHOR, 0, 200_000) ?? null, firstAsked(() => AUTHOR, -14) ?? null],
   idle_starts: {json.dumps(IDLE_POINTS)}.map(([bias, window, put]) => idleStart({{ ...AUTHOR, ...put }}, bias, window) ?? null),
   idle_betas: {json.dumps(IDLE_BETAS)}.map(([x, window, put]) => idleThreshold(x, {{ ...AUTHOR, ...put }}, 0, window)),
+  below_k: idleThreshold(200_000, {{ ...AUTHOR, K: 210_000 }}, 4),
 }}))
 """
 
@@ -275,6 +280,11 @@ def test_the_idle_question_states_the_cost_model_s_threshold():
     assert ts["idle_betas"][0] == 0
     assert 0 < ts["idle_betas"][1] < ts["idle_betas"][2] < ts["idle_betas"][3]
     assert ts["idle_betas"][6] > 3
+    assert ts["idle_betas"][7] > 12
+    assert ts["idle_betas"][8] == 0.76
+    # Below K, where compacting would leave the context no smaller, even with a compaction counted
+    # at a quarter of its cost.
+    assert ts["below_k"] == 0
 
 
 def test_the_idle_rule_is_where_a_session_with_rare_idle_questions_costs_least():

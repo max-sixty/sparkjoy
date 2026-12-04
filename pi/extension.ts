@@ -477,7 +477,7 @@ export function createSparkjoyExtension(
       tokens: number,
       due: number,
       minutes: number,
-      figures: Figures,
+      at: TurnEnd,
     ) => {
       watch.idleTimer = undefined
       const isUntouched = () =>
@@ -486,7 +486,9 @@ export function createSparkjoyExtension(
         ctx.isIdle() &&
         ctx.getContextUsage()?.tokens === tokens
       if (now() > due + LATE_MS || !isUntouched()) return
-      const { compactsAt, window } = resolveFor(model)
+      // The figures as they stand now, priced at the turn end, as where the
+      // idle question starts took them.
+      const { figures, compactsAt, window } = resolveFor(model, at)
       // No later compaction comes past where the session compacts on its own,
       // as where the idle question starts (`idleStart`) takes it.
       const until = compactsAt ?? window
@@ -567,16 +569,16 @@ export function createSparkjoyExtension(
       if (
         !compacted &&
         isCurrent() &&
+        wait !== undefined &&
         tokens >=
-          (idleStart(figures, settings.compact_bias, compactsAt ?? window) ??
-            Infinity) &&
-        wait !== undefined
+          (idleStart(figures, settings.compact_bias, compactsAt ?? window) ?? Infinity)
       ) {
         const due = now() + wait
         const minutes = Math.max(1, Math.round(wait / 60_000))
         clearIdle()
         watch.idleTimer = setTimer(
-          () => void runIdle(ctx, model, changes, tokens, due, minutes, figures),
+          () =>
+            void runIdle(ctx, model, changes, tokens, due, minutes, { tokens, usage }),
           wait,
         )
       }

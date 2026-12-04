@@ -32,7 +32,6 @@ import {
 } from '@earendil-works/pi-durable'
 import {
   classifyVerdict,
-  type Figures,
   idleDue,
   idleStart,
   LATE_MS,
@@ -125,9 +124,9 @@ type IdleInput = {
   tokens: number
   due: number
   idleMinutes: number
-  // The figures the turn end priced, which set where the idle question
-  // starts, so that the question states the threshold they give.
-  figures: Figures
+  // The usage of the turn end's last request, which prices the figures the
+  // idle question takes, as it priced those that set where it starts.
+  usage?: Usage
 }
 
 type IdleCheckpoint = { phase: 'sleep' } | { phase: 'judge' }
@@ -438,7 +437,7 @@ export function createSparkjoyDurableExtension(
       },
       judge: async (task, runtime, context) => {
         const { conversationId } = runtime
-        const { tailEntryId, tokens, due, idleMinutes, figures } = task.input
+        const { tailEntryId, tokens, due, idleMinutes, usage } = task.input
 
         if (runtime.now() > due + LATE_MS) {
           await runtime.commit(
@@ -494,12 +493,12 @@ export function createSparkjoyDurableExtension(
           return
         }
 
-        const resolved = { ...(await resolveFor(runtime, context, model)), figures }
+        const resolved = await resolveFor(runtime, context, model, { tokens, usage })
         // No later compaction comes past where the conversation compacts on its
         // own, as where the idle question starts (`idleStart`) takes it.
         const { threshold, skipped } = idleDue(
           tokens,
-          figures,
+          resolved.figures,
           settings.compact_bias,
           resolved.compactsAt ?? resolved.window,
         )
@@ -733,19 +732,19 @@ export function createSparkjoyDurableExtension(
           if (
             stillCurrent &&
             !result.compacted &&
+            wait !== undefined &&
             tokens >=
               (idleStart(
                 figures,
                 settings.compact_bias,
                 resolved.compactsAt ?? resolved.window,
-              ) ?? Infinity) &&
-            wait !== undefined
+              ) ?? Infinity)
           ) {
             const due = runtime.now() + wait
             const idleMinutes = Math.max(1, Math.round(wait / 60_000))
             await tx.createTask(
               SparkjoyIdleTask,
-              { tailEntryId: anchorEntryId, tokens, due, idleMinutes, figures },
+              { tailEntryId: anchorEntryId, tokens, due, idleMinutes, usage },
               {
                 ownership: { kind: 'conversation' },
                 conversationId,
