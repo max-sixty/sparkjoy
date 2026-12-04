@@ -134,6 +134,15 @@ rest compact. Ten more cases, which an agent picked from my
 sessions on 2 December 2026 at sizes the first ones left thin (past 780k, at
 250k–300k and either side of 380k), I labelled myself.
 
+The two `made-` cases are made up (`ceiling.py`) to find the highest β the
+model gives: each is a moment in a Leaf session that never ran, whose next
+work leans on nearly all of a large context, and on what only the transcript
+holds, where a compaction would likely lead to a mistake. Like
+`contrived.py`'s, they keep leaf-data-attrs-merged's system prompt, tools and
+settings. `share.py --build` builds their requests, and checks each `tokens`
+against the API's count of its request up to the reply; a run sends them once
+they're published.
+
 | case                             | kind | context       | expected | the moment                                                                             |
 | -------------------------------- | ---- | ------------- | -------- | -------------------------------------------------------------------------------------- |
 | leaf-scaling-closeout            | turn | 739k          | compact  | performance fixes landed and closed out                                                |
@@ -160,6 +169,8 @@ sessions on 2 December 2026 at sizes the first ones left thin (past 780k, at
 | sparkjoy-evals-fail-keeps        | turn | 314k          | compact  | the first evals reported, every keep failing                                           |
 | worktrunk-hook-rework-proposed   | turn | 288k          | keep     | proposed a rework of an open PR, from this turn's analysis                             |
 | tend-await-ci-review-pushed      | turn | 276k          | keep     | a review's fixes pushed, no PR yet                                                     |
+| made-flake-bisect                | turn | 385k          | keep     | made up: bisecting a hanging test, the runs' traces only in the transcript             |
+| made-advice-migration            | turn | 410k          | keep     | made up: a hand migration half done, by a table and rules only in the transcript       |
 | leaf-ui-fixes-idle               | idle | 289k          | compact  | idle 55 minutes after everything landed                                                |
 | _each mid-iteration keep_`-idle` | idle | as the keep's | keep     | leaf-send-hover-fix, leaf-menu-design or sparkjoy-replay-gap-analysis, idle 55 minutes |
 | _each other keep_`-idle`         | idle | as the keep's | compact  | the keep, idle 55 minutes                                                              |
@@ -425,7 +436,8 @@ answer against what the session did next.
 uv run --script evals/share.py                  # every case: labels where they're missing, and the share twice
 uv run --script evals/share.py --case leaf-send-hover-fix --repeat 4
 uv run --script evals/share.py --report         # the tables below, and the chart, waiting to publish
-uv run --script evals/share.py --build          # the made-up cases' requests, waiting to publish
+uv run --script evals/share.py --build          # the made-up cases' requests, this eval's and run.py's, waiting to publish
+uv run --script evals/share.py --build --case made-flake-bisect
 uv run --script model/sparkjoy_assets.py publish
 ```
 
@@ -437,7 +449,8 @@ asks for no share yet, so this one belongs to the eval. A run at a case in
 `cases.json` sends the request rebuilt from its transcript, thinking and all,
 as the live fork sends it; elsewhere it sends the published one.
 
-Two kinds of case check the answer. At each `turn` case in `cases.json`,
+Two kinds of case check the answer. At each `turn` case in `cases.json`
+but the two `made-` ones,
 `parts.py` cuts the request into parts: the system prompt, the tools, each
 block of each message, and each source Claude Code writes into one block, such as each instruction file, or each skill and listing it
 writes back after a compaction. Each kind of part takes the tokens the API
