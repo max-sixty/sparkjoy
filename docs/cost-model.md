@@ -23,8 +23,8 @@ recorded sessions:
   Adds prompt-cache expiry on idle sessions and the restriction to compact only
   at turn ends.
 - **[A classifier](#a-classifier):** Lets `β` vary across turns, comparing a
-  classifier that compacts each kind of work at its own threshold against
-  single-threshold policies.
+  classifier that compacts each stretch of work at the threshold of the `β` it
+  names against single-threshold policies.
 - **[A replay of my sessions](#a-replay-of-my-sessions):** Replays logged
   requests directly to capture uneven growth, long turns, cache lapses, and
   sessions that end early, followed by measured parameter values and other
@@ -38,42 +38,43 @@ where work differs](#work-that-differs-in-β), a quarter of turns need a large
 context (`β = 1.25`) and three quarters gain little from it (`β = 0.25`):
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/76bbb4ab64df.svg">
-  <img alt="Work done against cost in agent view, each as a share of the full window's, in the cost model's base case where work differs. The full 1M window sits at 100% of both, on a diagonal of equal work per dollar, with an arrow pointing away from it toward more efficient. The 400K default sits below the diagonal, with 4% less work per dollar than the full window. sparkjoy sits above it, with 24% more work per dollar than the 400K default and 19% more than the full window." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/46305850daa4.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/d2b2248545a5.svg">
+  <img alt="Work done against cost in agent view, each as a share of the full window's, in the cost model's base case where work differs. The full 1M window sits at 100% of both, on a diagonal of equal work per dollar, with an arrow pointing away from it toward more efficient. The 400K default sits below the diagonal, with 4% less work per dollar than the full window. sparkjoy sits above it, with 23% more work per dollar than the 400K default and 18% more than the full window." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/9bc689744086.svg">
 </picture>
 
-Claude Code compacts both kinds of work at the same size. An accurate classifier
-compacts routine turns early (318k in this replay, or 220k when idle) while
-keeping context-heavy turns near the full 1M window (965k, or 900k when idle).
-Because each replay serves the same requests, session length is identical across
-policies; only compaction frequency and context size change. In background and
-agent-view sessions (where Claude Code's built-in idle compaction does not
-run[^idle]), with cost and work relative to the full 1M window:
+Claude Code compacts both kinds of work at the same size. If the model gives
+every turn's `β` right, sparkjoy compacts each kind where its questions say to:
+routine turns from 296k, or 171k when idle, and context-heavy turns only at the
+end of the window, or from 826k when idle. Because each replay serves the same
+requests, session length is identical across policies; only compaction frequency
+and context size change. In background and agent-view sessions (where Claude
+Code's built-in idle compaction does not run[^idle]), with cost and work
+relative to the full 1M window:
 
 |                                        | sparkjoy | 400K default | Full 1M window |
 | -------------------------------------- | -------- | ------------ | -------------- |
-| Requests per compaction                | 147      | 169          | 949            |
-| Mean context, all requests             | 267k     | 244k         | 472k           |
-| Mean context, routine turns (`β=0.25`) | 219k     | 245k         | 474k           |
-| Mean context, heavy turns (`β=1.25`)   | 417k     | 244k         | 466k           |
+| Requests per compaction                | 122      | 169          | 949            |
+| Mean context, all requests             | 258k     | 244k         | 472k           |
+| Mean context, routine turns (`β=0.25`) | 210k     | 245k         | 474k           |
+| Mean context, heavy turns (`β=1.25`)   | 409k     | 244k         | 466k           |
 | Cost                                   | 67%      | 65%          | 100%           |
-| Work per request                       | 80%      | 62%          | 100%           |
-| Work per dollar                        | 119%     | 96%          | 100%           |
+| Work per request                       | 79%      | 62%          | 100%           |
+| Work per dollar                        | 118%     | 96%          | 100%           |
 
 sparkjoy costs nearly the same as the 400K default (67% vs. 65% of 1M) while
-keeping context-heavy turns close to the full 1M window (417k vs. 466k), getting
-24% more work per dollar than the 400K default and 19% more than the full 1M
+keeping context-heavy turns close to the full 1M window (409k vs. 466k), getting
+23% more work per dollar than the 400K default and 18% more than the full 1M
 window. In terminal sessions, where Claude Code's idle compaction runs, both
 baselines compact more often (every 353 requests on the full window, 142 on
-400K), and sparkjoy's lead falls to 22% over the 400K default and 11% over the
-full window (80% cost and 88% work per request vs. 74% cost and 67% work for
+400K), and sparkjoy's lead falls to 21% over the 400K default and 10% over the
+full window (79% cost and 87% work per request vs. 74% cost and 67% work for
 400K).
 
 The replays above differ from sparkjoy in two ways:
 
 - Turn-boundary timing: the idealized classifier replays allow compaction after
   any request, whereas sparkjoy compacts only between turns. Restricted to turn
-  ends, the classifier gets about 4% less work per dollar. The replays count
+  ends, the classifier gets about 3.5% less work per dollar. The replays count
   nothing for what a mid-turn compaction loses, so the real gap is smaller
   ([Mid-turn or at a turn end](#mid-turn-or-at-a-turn-end)).
 - Recorded transcripts as actually run: pricing the 163 sessions with sparkjoy's
@@ -82,13 +83,13 @@ The replays above differ from sparkjoy in two ways:
   default (90% interval: 6%–10%), while cutting mid-turn compactions to 1 (from
   386). In terminal replays with idle compaction, actual runs saved 18% vs. the
   full window and cost 11% more than 400K. Among the costliest quarter of
-  sessions, eight in ten saved 16%–43% against 1M and ranged from 3% less to 32%
+  sessions, eight in ten saved 16%–43% against 1M and ranged from 3% less to 31%
   more than 400K.
 
 If every request gains alike from a larger context (`β = 0.5`), a classifier has
-no differences to exploit: sparkjoy judging every turn right gets about as much
-to 3% more work per dollar than the 400K default, and sparkjoy as it ran gets
-1% to 4% less.
+no differences to exploit: sparkjoy judging every turn right gets 1% less to 2%
+more work per dollar than the 400K default, and sparkjoy as it ran gets 1% to 4%
+less.
 
 ## Costs
 
@@ -192,7 +193,7 @@ at 965k), which is why sparkjoy checks idle sessions before their cache expires
 </picture>
 
 Larger contexts recover a compaction's cost in fewer requests: compacting at
-700k saves 561k cached reads per request and breaks even in 9 requests, versus
+700k cuts 561k tokens from every later request and breaks even in 9 requests, versus
 18 requests at 400k and 73 requests at 200k:
 
 <picture>
@@ -297,7 +298,19 @@ the model to set `β > 1` whenever compacting risks a substantive error.
 The `compact_bias` setting scales the modeled compaction cost by
 `2^(−bias / 2)`: every two steps halve it (a bias of `2` counts compaction at
 half its cost, `4` at a quarter, and `-2` at twice), shifting `β*(x)` up for
-positive bias and down for negative bias.
+positive bias and down for negative bias. With my figures, each step from `-1`
+to `1` moves `β*(x)` by 0.02 to 0.10 between 350k and 600k.
+
+`β*(x)` comes from the steady state, where every cycle runs whole from `K` to
+`X`. In the [replay](#a-replay-of-my-sessions), long turns overshoot their
+threshold before ending and sessions can end before compacting, so at a single
+`β` the replay's most efficient turn-end threshold is lower: 280k at `β = 0.5`,
+against `X*(0.5)` of 380k. Where work differs, the rule comes close to the
+replay's best: compacting only at turn ends, the replay's most efficient
+thresholds (290k and the full window at turn ends, 200k and 880k in idle
+sessions) get at most 0.2 points more work per dollar than the rule's. So
+sparkjoy states the steady-state threshold, which needs only the fitted
+parameters, not a replay of the user's sessions.
 
 ### Cost at each threshold
 
@@ -370,11 +383,9 @@ cache write that keeping risks costs at least what compacting gives up:
 
 At ℓ = e = 0 this compacts where keeping is worth nothing; with my figures,
 from X\*(β), as a session does in [Cost and context](#cost-and-context). The
-rule weighs a single idle question against the
-cycle it interrupts, whose later work is priced at the rate of a session that
-otherwise compacts only at its most efficient threshold. Where idle questions
-come often, the cheapest start for work at β = 0 moves later: with one after 1%
-of requests it is about 165k, and after 5%, about 172k.
+rule weighs a single idle question against the cycle it interrupts, whose later
+work is priced at the rate of a session that otherwise compacts only at its most
+efficient threshold.
 
 At β = 0, and where the window doesn't end the cycle short of X\*(0), V(x) is
 $`h\,(X^*(0) - x)^2 / 2g`$ below X\*(0): what a cycle loses by compacting that
@@ -382,7 +393,7 @@ far short of its most efficient threshold, in the economic order quantity model
 of [Cost alone](#cost-alone). A larger β makes keeping worth
 more, so compacting an idle session can first be worthwhile where the work gains
 nothing from a larger context. For my sessions that is 164k (90% interval:
-159–168k), where the cache write that keeping risks and what compacting gives up
+160–168k), where the cache write that keeping risks and what compacting gives up
 both come to \$0.58. sparkjoy asks idle sessions from there. With figures
 fitted at the 5-minute cache, where ℓ is 76% and a cache write costs 25 cached
 reads, as `/sparkjoy report` fits them for a user whose sessions mostly use it,
@@ -405,33 +416,35 @@ its context, and asks the model for the work's β, as its question at a turn end
 does ([The prompt](../README.md#the-prompt)).
 
 The [replay](#a-replay-of-my-sessions) agrees by cost alone. With turn ends
-asked from 318k, compacting every idle session from 164k costs 2.3% less than
+asked from 259k, compacting every idle session from 164k costs 1.8% less than
 compacting none. Of the starts tested every 5k from 140k to 250k, the cheapest
-is 145k, and those within about 0.1 points of it run from 140k to 200k. The
+is 150k, and those within about 0.1 points of it run from 140k to 170k. The
 replay's sessions vary too much to place the start more finely than that.
 
-In the [base case where work differs](#work-that-differs-in-β), with the
-classifier's turn-end thresholds fitted alongside, the replay compacts an idle
-session from 220k before work that gains little from a large context, and keeps
-its context until 900k before work that gains a lot. The table compares this
-with three simpler idle policies, each with its own most efficient turn-end
-threshold. The replay's thresholds for the two kinds of work lie above the
-model's, 171k and 824k; the replay also counts what the model leaves out ([A
-replay of my sessions](#a-replay-of-my-sessions)). Values are extra work done per dollar compared with the full window
+In the [base case where work differs](#work-that-differs-in-β), with every β
+right, the idle question's rule compacts an idle session from 171k before work
+that gains little from a large context, and keeps its context until 826k before
+work that gains a lot: the first sizes where the threshold the question states,
+to two decimals, lies above the work's β. The table compares it with the
+replay's most efficient thresholds, fitted for working sessions as well as idle
+ones, and with three simpler idle policies that keep the turn-end rule's
+thresholds. Values are extra work done per dollar compared with the full window
 and Claude Code's 400K default, without idle compaction (agent view) and with it
 (terminal):
 
 | Idle policy                                | Idle thresholds (β = 0.25, β = 1.25) | Full window | Full window + idle | 400K default | 400K default + idle |
 | ------------------------------------------ | ------------------------------------ | ----------- | ------------------ | ------------ | ------------------- |
-| Most efficient                             | 220k and 900k                        | 18.9%       | 11.1%              | 24.1%        | 21.6%               |
-| Compact only before work that gains little | 164k and never                       | 18.8%       | 11.0%              | 24.0%        | 21.5%               |
-| Never compact                              | Never for both                       | 17.8%       | 10.2%              | 23.0%        | 20.5%               |
-| Compact every idle session                 | 164k for both                        | 15.6%       | 8.1%               | 20.7%        | 18.2%               |
+| The idle question's rule                   | 171k and 826k                        | 18.0%       | 10.2%              | 23.1%        | 20.6%               |
+| The replay's most efficient thresholds     | 190k and 900k                        | 18.4%       | 10.7%              | 23.7%        | 21.1%               |
+| Compact only before work that gains little | 164k and never                       | 17.9%       | 10.2%              | 23.1%        | 20.6%               |
+| Never compact                              | Never for both                       | 17.3%       | 9.6%               | 22.4%        | 19.9%               |
+| Compact every idle session                 | 164k for both                        | 14.9%       | 7.4%               | 20.0%        | 17.5%               |
 
-sparkjoy asks from 164k and states the model's threshold to two decimals, so if
-the model always judged β right, it would compact the two kinds of work from
-171k and 826k. Compacting every idle session gets less than never compacting
-one, since it cuts the context that work gaining a lot needs.
+The rule gets within about 0.5 points of the replay's most efficient thresholds, which
+the replay fits to its own sessions, and which also move the threshold for work
+that gains little, applied after any request in this replay, to 340k. Compacting
+every idle session gets less than never compacting one, since it cuts the
+context that work gaining a lot needs.
 
 ## Mid-turn or at a turn end
 
@@ -445,12 +458,12 @@ compaction):
 | Policy                                          | Thresholds          | Savings | Mid-turn compactions |
 | ----------------------------------------------- | ------------------- | ------- | -------------------- |
 | After any request                               | 400k                | 15.1%   | 267                  |
-| Only at turn ends                               | 350k                | 12.8%   | 0                    |
-| At turn ends, with a backstop after any request | 350k, backstop 400k | 15.0%   | 181                  |
+| Only at turn ends                               | 350k                | 12.9%   | 0                    |
+| At turn ends, with a backstop after any request | 350k, backstop 400k | 15.1%   | 181                  |
 
 On the heterogeneous-work base case ([Work that differs in β](#work-that-differs-in-β)),
 restricting a perfect classifier to turn ends reduces modeled work per dollar by
-about 4% compared with compacting after any request.
+about 3.5% compared with compacting after any request.
 
 Compacting after any request saves the most in these replays because no turn
 grows past its threshold. The replays count nothing for what a mid-turn
@@ -476,74 +489,88 @@ widely `β` varies across turns, and how accurately the model classifies them
 ### Work that differs in β
 
 Suppose a classifier sorts stretches of work into two groups, routine and
-context-heavy, and compacts each at its own most efficient threshold. With
-$`s_k`$ the share of work of kind `k`, $`q_k`$ the share the classifier compacts
-early, and $`J_k`$ its cost per unit of work at its own `β`, total cost per unit
-of work is
+context-heavy, and compacts each at the most efficient threshold of the `β` it
+names, `X*(β₁)` or `X*(β₀)`, as sparkjoy's question does with the `β` the model
+gives. With $`s_k`$ the share of work of kind `k`, $`q_k`$ the share of it the
+classifier names `β₁`, $`J_k`$ its cost per unit of work at its own `β`, and
+$`J^q_k`$ the same with the cost of the questions sparkjoy asks from where it
+starts asking, total cost per unit of work is
 
 ```math
-J_\text{classifier} = \min_{X_1} \sum_k q_k\,s_k\,J_k(X_1) + \min_{X_0} \sum_k (1 - q_k)\,s_k\,J_k(X_0)
+J_\text{classifier} = \sum_k q_k\,s_k\,J^q_k\big(X^*(\beta_1)\big) + \sum_k (1 - q_k)\,s_k\,J^q_k\big(X^*(\beta_0)\big)
 ```
 
 compared with $`J_\text{full} = \sum_k s_k\,J_k(965\text{k})`$ under the full
 1M window and $`J_\text{single} = \min_X \sum_k s_k\,J_k(X)`$ at the best single
-threshold. The chart measures accuracy as the share of a perfect classifier's
-information about `β`: right 9 times in 10 carries about half, and 99 in 100
-about 90%. Each line is a mix of work with mean `β = 0.5`:
+threshold. Work the classifier names wrongly compacts at the other kind's
+threshold: in the chart's mixes, where the routine work is at `β = 0`, a
+misjudged stretch of context-heavy work is compacted from 259k.
+The chart measures accuracy as the share of a perfect classifier's information
+about `β`: right 9 times in 10 carries about half, and 99 in 100 about 90%. Each
+line is a mix of work with mean `β = 0.5`:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-voi-dark/e2ca71a4abe4.svg">
-  <img alt="What a classifier saves against the full window, after what its questions cost, by its accuracy as a share of a perfect classifier's information, for 50% of the work at β = 1, 25% at β = 2 and 10% at β = 5, the rest at β = 0. With no information the β = 1 line starts at 0.8%, what the most efficient single threshold saves less the questions, and the other two at −1.6%, the questions' cost alone, since for them that threshold is Claude Code's own. A perfect classifier saves 14%, 21% and 25%. The β = 1 line climbs fastest at first, the β = 2 line crosses 0 at 16% of the information and then rises nearly straight, and the β = 5 line stays below 0 until about 46% of the information and reaches half its saving only at about 90%." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-voi-light/42769eef6b90.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-voi-dark/b3cf6a8fc738.svg">
+  <img alt="What a classifier saves against the full window, after what its questions cost, by its accuracy as a share of a perfect classifier's information, for 50% of the work at β = 1, 25% at β = 2 and 10% at β = 5, the rest at β = 0. Each stretch of work compacts at the most efficient threshold of the β the classifier names. With no information, the lines start at losses of 11%, 85% and 4,499%, the last two below the bottom of the chart, since half the work that gains from a larger context is compacted from 259k. A perfect classifier saves 15%, 22% and 25%. The β = 1 line crosses 0 early, the β = 2 line near half the information, and the β = 5 line enters the chart only past 90% and crosses 0 near its right edge." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-voi-light/1d2fc0cce73b.svg">
 </picture>
 
 | Mix (all mean `β = 0.5`)                                | Best single threshold | Single-threshold savings | Perfect classifier | 90% accurate classifier | Accuracy to beat single threshold |
 | ------------------------------------------------------- | --------------------- | ------------------------ | ------------------ | ----------------------- | --------------------------------- |
-| 50% at `β = 1`, 50% at `β = 0`                          | 667k                  | 2.4%                     | 14.1%              | 10.1%                   | 66%                               |
-| 25% at `β = 2`, 75% at `β = 0`                          | Full window           | 0%                       | 21.4%              | 8.5%                    | 74%                               |
-| 10% at `β = 5` (stalls without history), 90% at `β = 0` | Full window           | 0%                       | 24.7%              | 0.0%                    | 91%                               |
-| 75% at `β = 0.25`, 25% at `β = 1.25` (base case)        | 643k                  | 3.3%                     | 18.2%              | 13.4%                   | 64%                               |
+| 50% at `β = 1`, 50% at `β = 0`                          | 667k                  | 2.4%                     | 14.5%              | 9.4%                    | 76%                               |
+| 25% at `β = 2`, 75% at `β = 0`                          | Full window           | 0%                       | 22.0%              | 0.7%                    | 90%                               |
+| 10% at `β = 5` (stalls without history), 90% at `β = 0` | Full window           | 0%                       | 25.4%              | −879.5%                 | 99.7%                             |
+| 75% at `β = 0.25`, 25% at `β = 1.25` (base case)        | 643k                  | 3.3%                     | 18.1%              | 13.0%                   | 71%                               |
+
+Across the first three mixes, the larger the `β` of the context-heavy work, the
+more a wrong name costs, so the accuracy a classifier needs to beat a single
+threshold rises with it.
 
 Sweeping the spread between the 75% of routine turns and 25% of context-heavy
 turns (holding mean `β = 0.5`) in the agent-view session replay shows why a
 classifier stays ahead while a fixed 400K cap degrades:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-dark/558e8785c11d.svg">
-  <img alt="Work per dollar in agent view, as a share of the full window's, against how far the two kinds of work differ in β, with the mean β held at 0.5: from β = 0.5 for both at the left, through the base case (β = 0.25 for three quarters of turns and 1.25 for the quarter that need a large context), to β = 0 and 2 at the right. The full 1M window is a flat line at 100%. sparkjoy stays above it: 117% to 119% where the two kinds differ less than in the base case, 119% at the base case and 112% at the right. The 400K default falls from 114% at the left to 96% at the base case and 56% at the right." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-light/fba9b9c54095.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-dark/0f1fad0e46d0.svg">
+  <img alt="Work per dollar in agent view, as a share of the full window's, against how far the two kinds of work differ in β, with the mean β held at 0.5: from β = 0.5 for both at the left, through the base case (β = 0.25 for three quarters of turns and 1.25 for the quarter that need a large context), to β = 0 and 2 at the right. The full 1M window is a flat line at 100%. sparkjoy stays above it: 117% to 118% where the two kinds differ less than in the base case, 118% at the base case and 111% at the right. The 400K default falls from 114% at the left to 96% at the base case and 56% at the right." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-light/2e378a05f7eb.svg">
 </picture>
 
-Across every spread, sparkjoy beats the full 1M window (+12% to +19%). The 400K
+Across every spread, sparkjoy beats the full 1M window (+11% to +18%). The 400K
 default gains 14% when all work is identical (`β = 0.5`), drops to −4% at the
 base case, and falls to −44% where the quarter of context-heavy turns is at
 `β = 2` and the rest at `β = 0`, because it compacts context-heavy turns at 367k
-just like routine ones. sparkjoy's lead over 400K grows from 3% when work is
-uniform to 24% at the base case and 2× at the far right.
+just like routine ones. sparkjoy's lead over 400K grows from 2% when work is
+uniform to 23% at the base case and 2× at the far right.
 
-Replaying the base-case mix (5-turn stretches by default) across classifier
-policies and accuracy levels (extra work per dollar vs. full window and 400K
-default, without and with Claude Code's terminal idle compaction):
+Replaying the base-case mix (5-turn stretches by default), each kind compacts
+after any request once its context passes the threshold the question's rule
+gives the `β` it is named, or in an idle session the idle question's
+([Idle sessions](#idle-sessions)). One row compacts only at turn ends, as
+sparkjoy does, and one uses the thresholds the replay finds most efficient
+(extra work per dollar vs. full window and 400K default, without and with Claude
+Code's terminal idle compaction):
 
-| Policy                                                | Thresholds (`β = 0.25`, `β = 1.25`) | Idle thresholds    | Full window | Full window + idle | 400K default | 400K default + idle |
-| ----------------------------------------------------- | ----------------------------------- | ------------------ | ----------- | ------------------ | ------------ | ------------------- |
-| Compact after any request from where sparkjoy asks    | 318k for both                       | 164k for both      | −6.4%       | −12.5%             | −2.3%        | −4.3%               |
-| Classifier always right (base case)                   | 318k and full window                | 220k and 900k      | 18.9%       | 11.1%              | 24.1%        | 21.6%               |
-| Classifier right 90% of the time                      | 318k and full window                | 164k and 790k      | 15.6%       | 8.1%               | 20.7%        | 18.3%               |
-| Classifier always right, 20-turn stretches            | 318k and full window                | 220k and 840k      | 21.2%       | 13.5%              | 26.7%        | 24.1%               |
-| Classifier always right, compacting only at turn ends | 320k and full window                | 210k and 880k      | 14.1%       | 6.6%               | 19.1%        | 16.7%               |
-| Claude Code's 400K default                            | 367k, after any request             | 200k in a terminal | −4.2%       | −8.6%              |              |                     |
+| Policy                                                    | Thresholds (`β = 0.25`, `β = 1.25`) | Idle thresholds    | Full window | Full window + idle | 400K default | 400K default + idle |
+| --------------------------------------------------------- | ----------------------------------- | ------------------ | ----------- | ------------------ | ------------ | ------------------- |
+| Compact after any request from where sparkjoy asks        | 259k for both                       | 164k for both      | −14.8%      | −20.4%             | −11.1%       | −12.9%              |
+| Classifier always right (base case)                       | 296k and full window                | 171k and 826k      | 18.0%       | 10.2%              | 23.1%        | 20.6%               |
+| Classifier right 90% of the time                          | 296k and full window                | 171k and 826k      | 14.7%       | 7.2%               | 19.8%        | 17.3%               |
+| Classifier always right, 20-turn stretches                | 296k and full window                | 171k and 826k      | 20.5%       | 12.8%              | 25.9%        | 23.3%               |
+| Classifier always right, compacting only at turn ends     | 296k and full window                | 171k and 826k      | 13.9%       | 6.4%               | 18.9%        | 16.4%               |
+| Classifier always right, the replay's most efficient pair | 340k and full window                | 190k and 900k      | 18.4%       | 10.7%              | 23.7%        | 21.1%               |
+| Claude Code's 400K default                                | 367k, after any request             | 200k in a terminal | −4.2%       | −8.6%              |              |                     |
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-dark/4bfe67294127.svg">
-  <img alt="More work per dollar where work differs, against how often the classifier names the next turn's kind right, from 50% to 100%, each point with its own most efficient pair of thresholds; each line is the mean of the replays without and with Claude Code's idle compaction, its band the two. Against the 400K default it rises from 9.8% at 50% to 22.8% at 100%; against the full window, from 2.8% to 15.0%." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-light/b432a86ad9b1.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-dark/3034f478b67a.svg">
+  <img alt="More work per dollar where work differs, against how often the model gives the next turn's β right, from 50% to 100%, each kind of work compacting where the question's rule compacts the β it is given; each line is the mean of the replays without and with Claude Code's idle compaction, its band the two. Against the 400K default it rises from 3.7% at 50% to 21.9% at 100%; against the full window, from −3.0% to 14.1%." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-light/4e9cce1f7f4c.svg">
 </picture>
 
-Sweeping accuracy from 100% down to a 50% coin flip (picking the most efficient
-thresholds at each point): at 90% accuracy, the classifier gets 18%–21% more
-work per dollar than the 400K default and 8%–16% more than the full 1M window.
-Even at 50% (zero signal), the most efficient pair is 610k and the full window,
-with idle sessions from about 225k. That still gets 9% to 11% more work per
-dollar than the 400K default, because it no longer compacts `β = 1.25` work at
-367k.
+Sweeping accuracy from 100% down to a 50% coin flip, with each kind compacting
+where the question's rule compacts the `β` it is given: at 90% accuracy, the
+classifier gets 17%–20% more work per dollar than the 400K default and 7%–15%
+more than the full 1M window. At 50% (zero signal), half of the context-heavy
+work is compacted from 296k. That still gets 3% to 5% more work per dollar than
+the 400K default, which compacts all of that work at 367k, and 6% less to about
+as much as the full window.
 
 ### What the model needs measured
 
@@ -560,8 +587,8 @@ cache lapses, and sessions that end early), the replay reruns every logged
 request from my 163 sessions and moves only the compactions.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-dark/726266e5b1f3.svg">
-  <img alt="Most efficient threshold against β from 0 to 1, with 90% bands. The steady-state model's, compacting after any request (grey), rises from 259k at β = 0 to 380k at 0.5, crosses 400k at 0.54 and reaches 965k, the end of the context window, from 0.81. The replay's most efficient turn-end threshold (black) stays lower: 210k at β = 0, 220k from 0.1 to 0.3, 270k to 280k from 0.35 to 0.5, 330k at 0.6 and 860k at 0.85 and 0.9, then 890k. A vertical line marks the base case, β = 0.5, and a horizontal one 318k, where sparkjoy starts asking at turn ends." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-light/03524e2d75e1.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-dark/3df288a2badd.svg">
+  <img alt="Most efficient threshold against β from 0 to 1, with 90% bands. The steady-state model's, compacting after any request (grey), rises from 259k at β = 0 to 380k at 0.5, crosses 400k at 0.53 and reaches 965k, the end of the context window, from 0.81. The replay's most efficient turn-end threshold (black) stays lower: 210k from β = 0 to 0.15, 220k from 0.2 to 0.3, 260k at 0.35, 280k from 0.4 to 0.5, 310k at 0.55, 400k from 0.6 to 0.65, 460k at 0.7, 540k at 0.75, 620k at 0.8, 860k from 0.85 to 0.9, then 890k from 0.95 to 1. A vertical line marks the base case, β = 0.5, and a horizontal one 259k, where sparkjoy starts asking at turn ends." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-light/e390bde2568d.svg">
 </picture>
 
 At `β = 0.5` with no idle compaction (against the full 1M window):
@@ -584,11 +611,12 @@ model](#idle-sessions) first finds compacting cheaper than keeping (164k on the
 sessions past that floor to compact.
 
 Idle checks capture most of the savings of a lower turn-end threshold: at
-`β = 0.5`, with idle checks starting at 164k, any turn-end start between 318k
-and 550k stays within 1 percentage point of the most efficient pair (12.2%–12.5%
-net of check costs without Claude Code's idle compaction, 3.7%–3.9% with it). On
-the 5-minute cache, where the cache lapses after half of all turn ends, adding
-idle checks after 4 minutes from 155k raises savings from 18.4% to 20.2%.
+`β = 0.5`, with idle checks starting at 164k, any turn-end start between 259k
+and 550k stays within 1 percentage point of the most efficient pair, 350k, which
+saves 12.5% net of check costs without Claude Code's idle compaction and 3.9%
+with it. Starting at 259k, as sparkjoy does, saves 11.8% and 3.1%. On the
+5-minute cache, where the cache lapses after half of all turn ends, adding idle
+checks after 4 minutes from 155k raises savings from 18.8% to 20.0%.
 
 ## Parameter values
 
@@ -605,7 +633,7 @@ idle checks after 4 minutes from 155k raises savings from 18.4% to 20.2%.
 | `w`, cache-write price                                  | 40 cached reads             | List price for 1-hour cache (25 cached reads for 5-minute cache).                                                                                                                                                                                                                                                                  |
 | `o`, output-token price                                 | 100 cached reads            | List price.                                                                                                                                                                                                                                                                                                                        |
 | `β`, context-effectiveness exponent                     | 0.5                         | Assumed base case (250k is half as effective as 1M).                                                                                                                                                                                                                                                                               |
-| `ℓ`, share of idle questions followed by a cache write  | 57%                         | Measured (51%–62%): of 198 turn ends from `K` that sat idle long enough to be asked, those where the next request came after the renewed cache lapsed (76% on 5-minute cache).                                                                                                                                                     |
+| `ℓ`, share of idle questions followed by a cache write  | 57%                         | Measured (51%–63%): of 198 turn ends from `K` that sat idle long enough to be asked, those where the next request came after the renewed cache lapsed (76% on 5-minute cache).                                                                                                                                                     |
 | `e`, share of idle questions after which a session ends | 7%                          | Measured (4%–10%): of the same 198 turn ends, those with no further requests (2% on 5-minute cache).                                                                                                                                                                                                                               |
 | `c₀`, fixed cost of a request                           | 131k cached reads (\$0.026) | Derived.                                                                                                                                                                                                                                                                                                                           |
 | `F₀`, fixed cost of a compaction                        | 4.75M cached reads (\$0.95) | Derived.                                                                                                                                                                                                                                                                                                                           |

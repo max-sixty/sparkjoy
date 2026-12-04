@@ -148,7 +148,7 @@ class TurnEnd:
     figures: dict  # by the names of their constants in hooks/decision.ts
     bias: float
     window: int  # the context window the threshold took
-    threshold: float  # the β threshold the question stated
+    threshold: float  # the β below which the question said to compact, to two decimals
     beta: float  # β in Claude's answer
     compact: bool
 
@@ -169,7 +169,7 @@ class Verdict:
         None  # tokens of its question's input read from the cache, and in all, when it missed
     )
     turn_end: TurnEnd | None = (
-        None  # from sparkjoy's log, where its question asked for β at a turn end
+        None  # from sparkjoy's log, where its question asked for β
     )
     # Whether sparkjoy's log records its question's use of the prompt cache, as it does for each
     # question since 28 November 2026. A line says so only when the question missed, so a line
@@ -764,8 +764,8 @@ def logged_verdict(r):
             beta,
             a["compact"],
         )
-        # Only turn-end questions (not idle checks, which carry idle_minutes) with a full record
-        # feed the turn-end bias recount.
+        # The hook acts on an answer with no more than `compact` and `reason`, so an answer can
+        # carry a β without the rest. An idle question states a threshold of its own model's.
         if r.get("idle_minutes") is None
         and isinstance(r.get("figures"), dict)
         and isinstance(r.get("tokens"), int)
@@ -943,7 +943,7 @@ class Params:
 def priced(figures):
     """The parameters and prices that the figures sparkjoy's question uses stand for, by the names
     of their constants in hooks/decision.ts, which `report.figures` gives them: what
-    `beta_is_cheapest` reads to work out the turn-end threshold, and `idle_start` where sparkjoy
+    `beta_is_cheapest` reads to work out the question's threshold, and `idle_start` where sparkjoy
     asks an idle session from. A verdict logged before sparkjoy took LAPSED leaves it undefined
     (nan). The rest are left at no effect, and the prices are in cached reads alone, so no dollar
     figure comes from them."""
@@ -1219,9 +1219,9 @@ def biased(bias):
 
 def beta_is_cheapest(p, c, x, beta, bias=0, window=WINDOW):
     """Whether compacting at a turn end with `x` tokens of context costs no more per unit of work than
-    the cheapest later compaction, every 100 tokens and at `window`, for work of `beta` with nothing read
-    back beyond K: `cycle` at `beta`, each compaction's g F(X) counted at `biased(bias)`. The β threshold
-    `betaBreakEven` in hooks/decision.ts restates this rule, which tests/test_decision.py checks."""
+    the cheapest later compaction, every 100 tokens and at `window`, for work of `beta`: `cycle` at
+    `beta`, each compaction's g F(X) counted at `biased(bias)`. The β threshold `betaBreakEven` in
+    hooks/decision.ts restates this rule, which tests/test_decision.py checks."""
     F0 = terms(p, c)[2]
 
     def J(X):
@@ -1255,6 +1255,24 @@ def least(holds, start, stop):
     return np.inf
 
 
+def stated_above(beta):
+    """The least threshold the question can work out at which it says to compact an answer of
+    `beta`: it states the threshold to two decimals and compacts where β is below that, which holds
+    exactly where the threshold is at least β's hundredths, rounded down, plus 0.005. A negative β
+    compacts wherever sparkjoy asks, which is where the threshold rounds above 0, so from 0.005."""
+    return (max(0, np.floor(round(beta * 100, 6))) + 0.5) / 100
+
+
+def compacts_from(p, c, beta, bias=0, window=WINDOW):
+    """The least context at a turn end at which compacting is cheapest for work of `beta`
+    (`beta_is_cheapest`): X*(β) of the steady state, searched as `firstAsked` in hooks/decision.ts
+    finds where sparkjoy starts asking (`least`); inf where it is cheapest nowhere short of
+    `window`. At `stated_above(β)`, where the question's rule first compacts an answer of β, and
+    from there on wherever the threshold rises with the context, as it does with my figures; with a
+    large K and costly requests it can fall again further on."""
+    return least(lambda x: beta_is_cheapest(p, c, x, beta, bias, window), 1_000, window)
+
+
 BETA_TOP = 3  # the most a question lets β be (BETA_TOP in hooks/decision.ts)
 
 
@@ -1279,12 +1297,9 @@ def beta_threshold(p, c, x, bias=0, window=WINDOW):
 
 def asks_from(p, c, bias=0, window=WINDOW):
     """The least context at a turn end at which the β threshold sparkjoy's question states, rounded to
-    two decimals, is above 0: where compacting is cheapest for work of β 0.005 (`beta_is_cheapest`),
-    as `firstAsked` in hooks/decision.ts finds it (`least`); inf where the threshold is 0 short of
-    `window`. sparkjoy asks at a turn end from there."""
-    return least(
-        lambda x: beta_is_cheapest(p, c, x, 0.005, bias, window), 1_000, window
-    )
+    two decimals, is above 0: where the rule compacts work of β 0.005 (`compacts_from`). sparkjoy
+    asks at a turn end from there."""
+    return compacts_from(p, c, 0.005, bias, window)
 
 
 def keep_worth(p, c, x, beta, bias=0, window=WINDOW):
@@ -1332,15 +1347,21 @@ def idle_compacts(p, c, x, beta, bias=0, window=WINDOW):
     )
 
 
+def idle_compacts_from(p, c, beta, bias=0, window=WINDOW):
+    """The least context from K at which compacting an idle session costs less than keeping it, for
+    work of `beta` (`idle_compacts`); inf where it costs less at none short of `window`."""
+    return least(
+        lambda x: idle_compacts(p, c, x, beta, bias, window), int(np.ceil(p.K)), window
+    )
+
+
 def idle_start(p, c, bias=0, window=WINDOW):
     """Where sparkjoy starts asking in an idle session: the least context from K at which the β
     threshold its question states there (`idle_beta`), rounded to two decimals, is above 0, where
-    compacting is cheapest for work of β 0.005 (`idle_compacts`), since a larger β only moves it
-    later; inf where it is cheapest at none short of `window`. `idleStart` in hooks/decision.ts
-    finds the same, which tests/test_decision.py checks."""
-    return least(
-        lambda x: idle_compacts(p, c, x, 0.005, bias, window), int(np.ceil(p.K)), window
-    )
+    compacting is cheapest for work of β 0.005 (`idle_compacts_from`), since a larger β only moves
+    it later. `idleStart` in hooks/decision.ts finds the same, which tests/test_decision.py
+    checks."""
+    return idle_compacts_from(p, c, 0.005, bias, window)
 
 
 def idle_beta(p, c, x, window=WINDOW):
@@ -1568,10 +1589,17 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
         # A reply that finished after the window's end leaves what follows it out of the window.
         inside = s.done[j] < s.until
         ended = bool(s.end[j]) and inside
-        if asks is not None and ended and ctx + out >= asks[0]:
+        # sparkjoy weighs a turn end at its last request's input, as the hook logs it, though its
+        # question and a compaction read the reply too. Claude Code weighs its next request by the
+        # last one's input and output.
+        if asks is not None and ended and ctx >= asks[0]:
             cost += question(ctx + out, c)
         trace[j], paid[j] = ctx, cost - before
-        pending = (every or ended) and inside and ctx + out >= threshold[j]
+        pending = (
+            (every or ended)
+            and inside
+            and (ctx + out if every else ctx) >= threshold[j]
+        )
     # A compaction after the session's last turn still runs its summary, and so does an idle
     # one within the window, with its question: the policy can't know the session is over.
     after = 0.0
@@ -1897,12 +1925,12 @@ def shared(m, mix=MIX):
     )
 
 
-def judging(S, p, c, ttl, draws, start, asks, mix=MIX, every=True, idle=None):
+def judging(S, p, c, ttl, draws, start, asks, mix=MIX, every=True):
     """The thresholds with the least cost per unit of work in `mixed`, one per kind of work the
     judgment names after any request, or with `every` false at a turn end, then one per kind in an
     idle session (`most_efficient`, from `start`, which holds both); and that cost. sparkjoy asks
     at a turn end and in an idle session from `asks`, as `replay` takes it, and compacts nothing
-    below. With `idle`, the idle thresholds stay at it, and only the others are searched."""
+    below."""
     seen = {}
     n = len(mix)
 
@@ -1926,12 +1954,8 @@ def judging(S, p, c, ttl, draws, start, asks, mix=MIX, every=True, idle=None):
             )
         return seen[at]
 
-    turn, idles = asks
-    if idle is None:
-        at = most_efficient(J, start, (turn,) * n + (idles,) * n)
-    else:
-        idle = tuple(idle)
-        at = (*most_efficient(lambda t: J((*t, *idle)), start[:n], (turn,) * n), *idle)
+    turn, idle = asks
+    at = most_efficient(J, start, (turn,) * n + (idle,) * n)
     return at, J(at)
 
 

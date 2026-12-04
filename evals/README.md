@@ -85,7 +85,7 @@ against the transcript). It states the figures the plugin ships (`AUTHOR`), so
 the evals ask what the plugin asks a user whose own report hasn't saved
 figures of theirs. The model's reply is parsed as the plugin parses it. A run
 asks every question at every case it runs. `--report` shows the runs below where
-the checkout's plugin asks (at a turn end from about 320k, in an idle session
+the checkout's plugin asks (at a turn end from about 260k, in an idle session
 from about 165k) as "not asked" and counts them in no total.
 
 The requests are published, so `build.py` takes out of them what shouldn't be:
@@ -236,17 +236,17 @@ summary would carry. Both followed thinking.
 All three compact at leaf-data-attrs-merged, the 294k natural break, as its
 label says. sparkjoy doesn't ask at the 210k one, so its runs count in no total.
 
-Round 27, on 2 December, asked the turn-end question's current wording at 14
+Round 27, on 2 December, asked the turn-end question's wording of the time at 14
 turn-end cases, 11 runs each, with the recorded adaptive thinking and xhigh
 effort. That wording asks whether compacting now would likely lead to a mistake
 (`mistake_likely`) and the share of the context the work ahead needs
 (`relevant_share`). Its runs stated round 21's threshold, 0 to 2 below 390k and
-45 to 47 past 800k, not the share fading over 200k that the question states
-now. A case matches when most of its runs give the label:
+45 to 47 past 800k, not the share fading over 200k that a later wording stated.
+A case matches when most of its runs give the label:
 
-| round | question                                       | cases | runs per case | cases matched | runs matched |
-| ----- | ---------------------------------------------- | ----- | ------------- | ------------- | ------------ |
-| 27    | the current wording, with round 21's threshold | 14    | 11            | 11 of 14      | 113 of 154   |
+| round | question                                           | cases | runs per case | cases matched | runs matched |
+| ----- | -------------------------------------------------- | ----- | ------------- | ------------- | ------------ |
+| 27    | the wording of the time, with round 21's threshold | 14    | 11            | 11 of 14      | 113 of 154   |
 
 It missed sparkjoy-evals-fail-keeps, sparkjoy-cost-model-comments and
 leaf-menu-build-wait.
@@ -447,7 +447,7 @@ The question (`SHARE` in `share.py`) asks only for "the percentage of this
 context that might possibly be helpful for the work ahead", stating the size
 the plugin states, and adds that models generally underweigh the chance of
 context being helpful, so to lean toward counting it. The plugin's question
-asks for no share yet, so this one belongs to the eval. A run at a case in
+asks for no share, so this one belongs to the eval. A run at a case in
 `cases.json` sends the request rebuilt from its transcript, thinking and all,
 as the live fork sends it; elsewhere it sends the published one.
 
