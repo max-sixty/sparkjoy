@@ -22,7 +22,7 @@ used ([How much of the context the work ahead needs](#how-much-of-the-context-th
 ```
 uv run --script evals/run.py                                    # this checkout's question, each case once
 uv run --script evals/run.py --question-from ../other-checkout  # another checkout's question
-uv run --script evals/run.py --question-from a.ts --question-from b.ts  # two variants of register.ts
+uv run --script evals/run.py --question-from a.ts --question-from b.ts  # two variants of decision.ts's question
 uv run --script evals/run.py --case leaf-menu-design --repeat 4
 uv run --script evals/run.py --told recorded --told 500000      # also as though the context held 500k
 uv run --script evals/run.py --report                           # the results table, from every batch's results

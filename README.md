@@ -436,7 +436,7 @@ about 20 output tokens per check.
 /sparkjoy on         ask and compact when the model says to (default)
 /sparkjoy classify   ask and show each verdict without compacting
 /sparkjoy off        disable sparkjoy checks
-/sparkjoy            show the current mode, floors, and any lean
+/sparkjoy            show the settings, the session's context against them, and the latest verdict
 ```
 
 | Setting        | Default                     | What it controls                                                                                                                                             |
@@ -492,7 +492,8 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   status line, still counts against its 400K window: a status line reads 100%
   from 400k while the session runs on to 967k. `/autocompact 1M` makes it count
   against 1M for the model you run it on, and subagents on that model then
-  compact at 967k too. `/sparkjoy report` says so where it applies.
+  compact at 967k too. `/sparkjoy` and `/sparkjoy report` say so where it
+  applies.
 - On organization accounts (Team, Enterprise) and some machines with managed
   settings, Claude Code doesn't let plugins hold off its compaction, so it still
   compacts on its own (at about 370k unless you raise the window with

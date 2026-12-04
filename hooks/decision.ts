@@ -637,6 +637,13 @@ export function thousands(tokens: number) {
   return `${Math.round(tokens / 1000)}k`
 }
 
+// Where a question was asked, as its verdict's line says it: at a turn end, or
+// in a session idle `idleMinutes`.
+export function askedAt(tokens: number, idleMinutes?: number) {
+  const idle = idleMinutes === undefined ? '' : `, idle ${idleMinutes} minutes`
+  return `${thousands(tokens)} tokens${idle}`
+}
+
 export type ClassifiedVerdict = {
   kind: string
   reason: string
@@ -701,19 +708,14 @@ export function classifyVerdict(
 // beside the floor where the threshold holds it past the floor.
 export function formatStatusLines(
   settings: Settings,
-  figures: Figures,
+  figures: Pick<Figures, 'FLOOR' | 'IDLE_FLOOR'>,
   from: Record<'FLOOR' | 'IDLE_FLOOR', Source>,
   asksFrom: number | undefined,
   sessionLines: string[] = [],
   isWhole = false,
 ): string[] {
-  const floor = (name: 'FLOOR' | 'IDLE_FLOOR', set: number | undefined) => {
-    const ignored =
-      set !== undefined && from[name] !== 'setting'
-        ? `, as your ${thousands(set)} is out of range`
-        : ''
-    return `${thousands(figures[name])} (${SOURCES[from[name]]}${ignored})`
-  }
+  const floor = (name: 'FLOOR' | 'IDLE_FLOOR', set: number | undefined) =>
+    `${thousands(figures[name])} (${floorSource(from[name], set)})`
   const turnFloor = floor('FLOOR', settings.floor)
   const turn =
     asksFrom === undefined
@@ -723,25 +725,41 @@ export function formatStatusLines(
         : `at a turn end from ${turnFloor}`
   const floors = `${turn} and in an idle session from ${floor('IDLE_FLOOR', settings.idleFloor)}`
   const { mode, lean, instructions } = settings
-  // To two significant figures: 50% at a lean of 1, 71% at 0.5, 200% at -1.
-  const share = `${Number((100 * leaned(lean)).toPrecision(2))}%`
   const leanLine =
     lean === 0
       ? []
       : [
-          `Its question at a turn end counts a compaction at ${share} of its cost, as your lean of ${lean} sets.`,
+          `Its question at a turn end counts a compaction at ${leanShare(lean)} of its cost, as your lean of ${lean} sets.`,
         ]
-  // The first 60 characters, cut at a space.
-  const excerpt =
-    !isWhole && instructions.length > 60
-      ? `${instructions.slice(0, 61).replace(/\s+\S*$/, '')}…`
-      : instructions
   return [
     MODES[mode].status(floors),
     ...leanLine,
     ...sessionLines,
     instructions
-      ? `Its question carries your instructions: "${excerpt}"`
+      ? `Its question carries your instructions: "${isWhole ? instructions : excerpt(instructions)}"`
       : 'Its question carries no instructions of yours.',
   ]
+}
+
+// Where a floor comes from, `source`, and why the floor the user set, `set`,
+// doesn't count where it doesn't.
+export function floorSource(source: Source, set: number | undefined) {
+  const ignored =
+    set !== undefined && source !== 'setting'
+      ? `, as your ${thousands(set)} is out of range`
+      : ''
+  return `${SOURCES[source]}${ignored}`
+}
+
+// The share of its cost a compaction counts at under `lean`, to two
+// significant figures: 50% at a lean of 1, 71% at 0.5, 200% at -1.
+export function leanShare(lean: number) {
+  return `${Number((100 * leaned(lean)).toPrecision(2))}%`
+}
+
+// The first 60 characters of the user's instructions, cut at a space.
+export function excerpt(instructions: string) {
+  return instructions.length > 60
+    ? `${instructions.slice(0, 61).replace(/\s+\S*$/, '')}…`
+    : instructions
 }
