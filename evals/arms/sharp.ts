@@ -40,8 +40,8 @@
 //                           against 100 with this context, from which code
 //                           could derive β
 //
-// A third round, drafted but not run, pushes harder on sharp-ends, the one
-// variant that raised the top:
+// A third round pushes harder on sharp-ends, the one variant that raised the
+// top, and ran at the five keep cases whose β had been highest:
 //
 //   sharp-ends-wide.ts       wider numbers: 0 for finished work, 1 to 2 for
 //                            work that leans on detail, 2 to 3 where a mistake
