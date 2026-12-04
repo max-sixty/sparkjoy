@@ -21,13 +21,13 @@ export const AUTHOR = {
   // alone, since the question decides above it and any β > 0 only raises it.
   // In docs/cost-model.md's replay of my sessions of 18-22 Nov 2026 ("Where
   // sparkjoy starts asking"), asking at turn ends from 318k, the idle floor
-  // that costs least is 150k; this one, fitted to an earlier set of my sessions, saves as
-  // much at the model's base case for β, 0.2 points short of the most
-  // efficient pair. The report fits it to the user's sessions (`idle_floor` in
-  // model/fit.py). Claude Code's own idle compaction acts only from 200k, only on a
-  // one-hour cache, and only in a session someone is attending (a terminal, VS
-  // Code, the desktop app), so a five-minute cache or a background session
-  // (`claude --bg`, agent view) is left to this.
+  // that costs least is 150k; this one, fitted to an earlier set of my
+  // sessions, saves as much at the model's base case for β, 0.2 points short
+  // of the most efficient pair. The report fits it to the user's sessions
+  // (`idle_floor` in model/fit.py). Claude Code's own idle compaction acts
+  // only from 200k, only on a one-hour cache, and only in a session someone is
+  // attending (a terminal, VS Code, the desktop app), so a five-minute cache or
+  // a background session (`claude --bg`, agent view) is left to this.
   IDLE_FLOOR: 175_000,
   // What a token costs, in cached reads: on Opus and Sonnet 5.5 a read is
   // 0.05x the input price (i), a one-hour cache write 2x (w) and an output
@@ -140,8 +140,8 @@ export const MODES: Record<
 
 // The Claude Code mod acts only in a session whose model has a context window
 // of at least this many tokens. The figures in `AUTHOR` come from sessions
-// with a 1M window, and on a 200k one Claude Code compacts before the context
-// reaches where sparkjoy would ask at a turn end.
+// with a 1M window, and on a 200k one the session compacts at the end of its
+// context window before it reaches where sparkjoy would ask at a turn end.
 export const WINDOW = 1_000_000
 
 // How long a session sits idle before it is asked, by the lifetime of the
@@ -744,9 +744,7 @@ export function starts(
     worthwhileFrom === undefined
       ? { why: 'its cost model finds compacting at one never worthwhile' }
       : asksFrom === undefined
-        ? {
-            why: `no turn end short of the window reaches your floor of ${thousands(floor!)}`,
-          }
+        ? { why: `your floor of ${thousands(floor!)} leaves no turn end to ask at` }
         : asksFrom > worthwhileFrom
           ? {
               at: asksFrom,

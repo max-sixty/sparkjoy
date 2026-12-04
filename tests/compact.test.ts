@@ -2102,6 +2102,13 @@ test('/sparkjoy promises no question that comes only past where Claude Code comp
     'sparkjoy has asked nothing in this session yet.',
     'Next, sparkjoy asks its idle question from 175k, once the session sits idle after a turn.',
   ])
+  const ui = await row($, 'terminal', text!)
+  const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)
+  expect(drawn).toContain('no turn-end question')
+  expect(drawn).toContain(
+    'no turn ends (the session compacts at the end of its context window, 247k, before reaching 318k)',
+  )
+  await ui.unmount()
 })
 
 test('/sparkjoy says a compaction the engine refused', async ($, on) => {

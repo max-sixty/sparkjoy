@@ -144,7 +144,7 @@ const FIGURES = 'figures.json'
 //   off or can't be read, as right after a compaction), the context below
 //   which the mod holds Claude Code's compactions off within a turn, where
 //   Claude Code passes them to it (`holds_below`, null where it holds none off
-//   or can't read where Claude Code compacts), where the mod asks an idle
+//   or can't read where the session compacts), where the mod asks an idle
 //   session from (`idle_floor`), how many of
 //   Claude Code's compactions the mod held off during it, by trigger
 //   (`holds`), the wait the mod set before its idle question

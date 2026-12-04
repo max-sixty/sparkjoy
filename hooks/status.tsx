@@ -94,7 +94,8 @@ function windowNote({ window, compactsAt, threshold, autoWindow, holdsBelow }: S
 // first asks and how far off that is. Where it asks nothing (`isLive` false),
 // as while off, only where each starts. A question is undefined where it never
 // comes: the turn-end question where it asks at no turn end short of the
-// window, and either where Claude Code compacts on its own first.
+// window, and either where the session compacts at the end of its context
+// window first.
 // `isTurnFirst` where the turn-end question comes first.
 function when({
   settings,
@@ -251,16 +252,12 @@ export function drawStatus(
     items(
       settings.mode === 'off' && <Text dimColor>when on:</Text>,
       idle === undefined ? (
-        <Text dimColor>no idle question: Claude Code compacts first</Text>
+        <Text dimColor>no idle question</Text>
       ) : (
         swatch('idle', `idle question ${idle}`)
       ),
       turn === undefined ? (
-        <Text dimColor>
-          {asksFrom === undefined
-            ? 'no turn-end question'
-            : 'no turn-end question: Claude Code compacts first'}
-        </Text>
+        <Text dimColor>no turn-end question</Text>
       ) : (
         swatch('turn', `turn-end question ${turn}`)
       ),
@@ -281,10 +278,22 @@ export function drawStatus(
   )
 
   // Where a question starts, `at`, and why, or why it never comes, which the
-  // legend leaves to this row. Below a 1M window sparkjoy asks nothing, as the
-  // legend says, and while off this is what it would ask when on.
-  const asksAt = (where: string, { at, why }: { at?: number; why: string }) =>
-    at === undefined ? (
+  // legend leaves to this row: from `starts`, or because the session compacts
+  // at the end of its context window first, where `when` finds the question
+  // never `comes`. Below a 1M window
+  // sparkjoy asks nothing, as the legend says, and while off this is what it
+  // would ask when on.
+  const asksAt = (
+    where: string,
+    { at, why }: { at?: number; why: string },
+    comes: boolean,
+  ) =>
+    at !== undefined && !comes ? (
+      <Text dimColor>
+        no {where} (the session compacts at the end of its context window,{' '}
+        {thousands(compactsAt!)}, before reaching {thousands(at)})
+      </Text>
+    ) : at === undefined ? (
       <Text dimColor>
         no {where} ({why})
       </Text>
@@ -338,7 +347,10 @@ export function drawStatus(
         {isActing &&
           row(
             settings.mode === 'off' ? 'when on' : 'asks at',
-            items(asksAt('turn ends', start.turn), asksAt('idle sessions', start.idle)),
+            items(
+              asksAt('turn ends', start.turn, turn !== undefined),
+              asksAt('idle sessions', start.idle, idle !== undefined),
+            ),
           )}
         {row(
           'settings',
