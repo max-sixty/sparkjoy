@@ -40,11 +40,29 @@
 //                           against 100 with this context, from which code
 //                           could derive β
 //
+// A third round, drafted but not run, pushes harder on sharp-ends, the one
+// variant that raised the top:
+//
+//   sharp-ends-wide.ts       wider numbers: 0 for finished work, 1 to 2 for
+//                            work that leans on detail, 2 to 3 where a mistake
+//                            is likely
+//   sharp-ends-every.ts      sharp-ends' numbers, and 0.1 to 0.2 for work that
+//                            goes on from files, git or a page
+//   sharp-ladder.ts          a ladder of values from 0 to 3 after the
+//                            considerations, each rung a kind of work
+//   sharp-ends-meaning.ts    sharp-ends' numbers, and what a request right
+//                            after compacting loses at this size at β 0.1,
+//                            0.3, 1 and 2
+//   sharp-ends-no-middle.ts  sharp-ends' numbers, and that a β between 0.2
+//                            and 0.8 fits only work between those cases
+//   sharp-ends-far.ts        0, 1.5 and 3 or more for the three cases, without
+//                            the sentence that β averages about 0.5
+//
 // Each but sharp-combined differs from the question by its one change, made by
 // replacing text in the question as it renders, so a change to that text
 // makes the variant fail rather than ask something else.
 
-import { question as current, thousands } from '../../hooks/decision.ts'
+import { AUTHOR, question as current, thousands } from '../../hooks/decision.ts'
 
 export type Change =
   | 'no-average'
@@ -56,6 +74,12 @@ export type Change =
   | 'loss-first'
   | 'kinds'
   | 'units-first'
+  | 'ends-wide'
+  | 'ends-every'
+  | 'ladder'
+  | 'ends-meaning'
+  | 'ends-no-middle'
+  | 'ends-far'
 
 const COMMIT =
   'Give the β your reasons support rather than one hedged toward the middle. Where a summary carries what the work ahead needs, β is near 0; where that work leans on detail a summary drops, β is 1 or more. A β near 0.5 fits work that needs some of that detail now and then.'
@@ -74,6 +98,32 @@ const KINDS =
 
 const UNITS =
   '"units": {"type": "number", "description": "suppose the next request with this full context makes 100 units of useful progress: how many units the same request would make right after compacting, 100 if it would do the work equally well, counting re-reading and correcting mistakes"},\n    '
+
+const ENDS = [
+  [
+    'That puts β above 1, potentially much higher, since',
+    'That puts β at 2 or more, since',
+  ],
+  ['puts β well above 0.5, often near 1.', 'puts β at 1 or more.'],
+  ['β is close to 0.', 'β is 0 to 0.1.'],
+]
+
+const LADDER =
+  'Pick β from this ladder, and give a value between two rungs only where the work sits between them:\n\n- 0: finished, or the next step starts something new\n- 0.1: goes on from what files, git, a page or your last reply hold\n- 0.5: now and then needs detail only this conversation holds\n- 1: leans on such detail throughout\n- 2: a summary would likely lead to a substantive mistake\n- 3: a summary would almost certainly lead to one'
+
+const NO_MIDDLE =
+  'A β between 0.2 and 0.8 fits only work that sits between these cases. Where the work matches one of them, give its number rather than one in between.'
+
+// What a request right after compacting gets done less than one at `tokens`,
+// in percent, if the work's β is `beta`.
+function loss(tokens: number, beta: number) {
+  return Math.round(100 * (1 - (AUTHOR.K / tokens) ** beta))
+}
+
+// `text` with each `[old, replacement]` pair swapped in turn.
+function swaps(text: string, pairs: string[][]) {
+  return pairs.reduce((t, [old, replacement]) => swap(t, old!, replacement!), text)
+}
 
 // `text` with `old` replaced by `replacement`, where `old` occurs exactly once.
 function swap(text: string, old: string, replacement: string) {
@@ -97,14 +147,44 @@ function edit(text: string, change: Change, tokens: number) {
     case 'commit':
       return swap(text, threshold, `\n\n${COMMIT}${threshold}`)
     case 'ends':
-      return [
+      return swaps(text, ENDS)
+    case 'ends-wide':
+      return swaps(text, [
         [
           'That puts β above 1, potentially much higher, since',
-          'That puts β at 2 or more, since',
+          'That puts β at 2 to 3, since',
         ],
-        ['puts β well above 0.5, often near 1.', 'puts β at 1 or more.'],
-        ['β is close to 0.', 'β is 0 to 0.1.'],
-      ].reduce((t, [old, replacement]) => swap(t, old!, replacement!), text)
+        ['puts β well above 0.5, often near 1.', 'puts β at 1 to 2.'],
+        ['β is close to 0.', 'β is 0.'],
+      ])
+    case 'ends-every':
+      return swaps(text, [
+        ...ENDS,
+        [
+          'What re-reading files or checking git recovers adds little to β.',
+          'Work that goes on from what files, git or a page hold has a β of 0.1 to 0.2, since re-reading them recovers what it needs.',
+        ],
+      ])
+    case 'ladder':
+      return swap(text, threshold, `\n\n${LADDER}${threshold}`)
+    case 'ends-meaning':
+      return swap(
+        swaps(text, ENDS),
+        threshold,
+        `\n\nAt ${thousands(tokens)}, a request right after compacting gets ${loss(tokens, 0.1)}% less done than one with this context if β is 0.1, ${loss(tokens, 0.3)}% less if it is 0.3, ${loss(tokens, 1)}% less if 1 and ${loss(tokens, 2)}% less if 2. Give the β whose loss you expect.${threshold}`,
+      )
+    case 'ends-no-middle':
+      return swap(swaps(text, ENDS), threshold, `\n\n${NO_MIDDLE}${threshold}`)
+    case 'ends-far':
+      return swaps(text, [
+        [
+          'That puts β above 1, potentially much higher, since',
+          'That puts β at 3 or more, since',
+        ],
+        ['puts β well above 0.5, often near 1.', 'puts β at 1.5.'],
+        ['β is close to 0.', 'β is 0.'],
+        [' Across sessions β averages about 0.5, usually between 0 and 3.', ''],
+      ])
     case 'lost-first':
       return swap(
         swap(text, '"beta": {', `${LOST}"beta": {`),
