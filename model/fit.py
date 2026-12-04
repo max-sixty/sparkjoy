@@ -192,6 +192,12 @@ class Session:
     # Claude Code's own compactions within a turn that sparkjoy held off, as (seconds since the
     # epoch, the threshold Claude Code compacts at), from sparkjoy's log since it records them.
     held: list
+    # At the session's last turn end sparkjoy logged in a 1M context window, as (seconds since the
+    # epoch, Claude Code's auto-compact window, the threshold it compacts at, where the session
+    # compacts on its own as `/sparkjoy` states it), or None. The last two are None where Claude
+    # Code's automatic compaction is off. Turn ends logged before Claude Code measured the
+    # context, as right after a compaction, are skipped.
+    own_compaction: tuple | None
     summaries: (
         list  # the characters of each compaction's summary, as its request wrote it
     )
@@ -610,6 +616,23 @@ def transcript(path, since=None, until=None):
             for r in records
             if r["event"] == "session.compact" and r["held"] and not r["between_turns"]
         ],
+        # Records from before sparkjoy logged `compacts_at` say nothing of it.
+        own_compaction=next(
+            (
+                (
+                    epoch(r["t"]),
+                    r["auto_compact_window"],
+                    r["auto_compact_threshold"],
+                    r["compacts_at"],
+                )
+                for r in reversed(records)
+                if r["event"] == "turn.complete"
+                and "compacts_at" in r
+                and r["tokens"] is not None
+                and r["window"] >= WINDOW
+            ),
+            None,
+        ),
     )
 
 
