@@ -1454,12 +1454,13 @@ def mix_of(betas):
     """Two kinds of work in the form of MIX, (share of the turns, β), whose mean, variance and skew
     match those of `betas`: the two-point distribution of Gauss quadrature on them, so the mean of
     any cubic in β is the same over the mix as over `betas`. Two kinds are what `kinds` and
-    `judging` take, and three moments are as many as two kinds can match. Where every β is the
-    same, both kinds take it, in equal shares."""
+    `judging` take, and three moments are as many as two kinds can match. None where every β is
+    the same, which leaves nothing to split."""
     b = np.asarray(betas, float)
-    m = b.mean()
-    sd = b.std() if np.ptp(b) else 0.0
-    skew = (((b - m) / sd) ** 3).mean() if sd else 0.0
+    if not np.ptp(b):
+        return None
+    m, sd = b.mean(), b.std()
+    skew = (((b - m) / sd) ** 3).mean()
     p = (1 - skew / np.sqrt(skew**2 + 4)) / 2  # the share of the kind with the larger β
     gap = sd / np.sqrt(p * (1 - p))
     return ((1 - p, m - p * gap), (p, m + (1 - p) * gap))

@@ -457,19 +457,22 @@ CSS += f".more:not([open]) + .scroll tbody tr:nth-child(n+{ROWS + 1}) {{ display
 def work_mix(verdicts):
     """The section on the mix of work, from the β Claude gave at turn ends, or "" where no answer
     gave one: their mean and the share above 1, and the two kinds of work with the same mean,
-    spread and skew (fit.mix_of), beside the cost model's base case where work differs (fit.MIX).
+    spread and skew (fit.mix_of), a dash where every β is the same, beside the cost model's base
+    case where work differs (fit.MIX).
     An idle question's β is left out, since its work is often that of the turn end before it, which
     would then count twice."""
     asked = [(s, v) for s, v in verdicts if v.beta is not None and v.idle is None]
     if not asked:
         return ""
     betas = np.array([v.beta for _, v in asked])
-    at = [v.tokens for _, v in asked]
+    lo, hi = (tokens(f([v.tokens for _, v in asked])) for f in (min, max))
     sessions = len({id(s) for s, _ in asked})
     fitted, base = fit.mix_of(betas), fit.MIX
     kind = lambda share, beta: f"{share:.0%} at β = {beta:.2f}"
+    fitted_kind = lambda i: kind(*fitted[i]) if fitted else "—"
     return (
-        h2("Mix of work") + f"<p>At {len(asked):,} turn ends in {sessions:,} "
+        h2("Mix of work")
+        + f"<p>At {len(asked):,} {'turn end' if len(asked) == 1 else 'turn ends'} in {sessions:,} "
         f"{'session' if sessions == 1 else 'sessions'}, Claude estimated β "
         "for the work ahead: how much more a request gets done with more context, where doubling "
         "the context makes a request 2<sup>β</sup> times as effective. The table gives the "
@@ -488,15 +491,15 @@ def work_mix(verdicts):
                     f"{(betas > 1).mean():.0%}",
                     f"{sum(w for w, b in base if b > 1):.0%}",
                 ),
-                ("Kind of work that gains less", kind(*fitted[0]), kind(*base[0])),
-                ("Kind of work that gains more", kind(*fitted[1]), kind(*base[1])),
+                ("Kind of work that gains less", fitted_kind(0), kind(*base[0])),
+                ("Kind of work that gains more", fitted_kind(1), kind(*base[1])),
             ],
             numeric=(1, 2),
         )
         + "</div>"
         + "<p class=note>sparkjoy asks at a turn end only where compacting can be worthwhile, so "
         "the work at smaller contexts is missing from these estimates, which come from contexts of "
-        f"{tokens(min(at))} to {tokens(max(at))}. Each β is Claude's estimate rather than a "
+        f"{lo if lo == hi else f'{lo} to {hi}'}. Each β is Claude's estimate rather than a "
         "measurement. Nothing sparkjoy decides uses this fit yet.</p>"
     )
 
