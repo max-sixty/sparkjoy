@@ -1,9 +1,10 @@
 """Writes the README's copies of what other files own: docs/cost-model.md, collapsed in the Cost model
-section, so the model reads both on its own page and in the README; the doc's account of what sparkjoy
-saves in Work per dollar; and in The prompt, the question `question()` in hooks/decision.ts asks at a turn end
-and in an idle session, rendered by evals/question.ts with bun. Edit the owning file, then run
-`python3 docs/embed.py`; `--check` exits 1 when the README's copies are out of date."""
+section, so the model reads both on its own page and in the README; and in The prompt, the question
+`question()` in hooks/decision.ts asks at a turn end and in an idle session, rendered by
+evals/question.ts with bun. Edit the owning file, then run `python3 docs/embed.py`; `--check` exits
+1 when the README's copies are out of date."""
 
+import posixpath
 import re
 import subprocess
 import sys
@@ -17,7 +18,16 @@ END = "<!-- End of the generated copy. -->"
 def from_root(text):
     """`text` from the doc, with paths from the repo root, and links to the doc's sections opening the
     doc's own page there."""
-    return text.replace("](../", "](").replace("](#", "](docs/cost-model.md#")
+
+    def fix(m):
+        target = m[1]
+        if target.startswith("#"):
+            return f"](docs/cost-model.md{target})"
+        if re.match(r"[a-z]+:", target):
+            return m[0]
+        return f"]({posixpath.normpath('docs/' + target)})"
+
+    return re.sub(r"\]\(([^)\s]+)\)", fix, text)
 
 
 def section(doc):
@@ -35,15 +45,6 @@ def section(doc):
     )
     body = from_root(body)
     return f"{START}\n<details>\n<summary>The cost model</summary>\n\n{body.rstrip()}\n\n</details>\n{END}"
-
-
-# The doc marks its account of what sparkjoy saves with these lines, and the README's copy of it sits
-# between the generated ones.
-SAVES, SAVES_END = (
-    "<!-- What sparkjoy saves -->",
-    "<!-- End of what sparkjoy saves. -->",
-)
-SAVES_START = "<!-- Generated from docs/cost-model.md's Results by docs/embed.py; edit that file. -->"
 
 
 # Each copy of the question sits between one of these lines and QUESTION_END, as question() renders it
@@ -87,8 +88,6 @@ def between(text, start, end, body):
 def embedded(readme, doc):
     start, end = readme.index(START), readme.index(END) + len(END)
     readme = readme[:start] + section(doc) + readme[end:]
-    saves = from_root(doc[doc.index(SAVES) + len(SAVES) : doc.index(SAVES_END)].strip())
-    readme = between(readme, SAVES_START, SAVES_END, saves)
     for marker, args in QUESTIONS.items():
         readme = between(readme, marker, QUESTION_END, question(args))
     return readme
