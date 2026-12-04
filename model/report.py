@@ -1613,12 +1613,12 @@ def compactions_section(S, verdicts, fitted):
         for name in order
         if name in by
     ]
-    befores = [m[2] for m in made if m[2]]
+    contexts = [m[2] for m in made if m[2]]
     foot = [
         "All",
         f"{len(made):,}",
         f"{sum(m[3] for m in made):,}" if any(m[3] for m in made) else "",
-        tokens(np.median(befores)) if befores else "—",
+        tokens(np.median(contexts)) if contexts else "—",
     ]
     who_table = (
         table(
