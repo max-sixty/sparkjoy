@@ -192,12 +192,14 @@ class Session:
     # Claude Code's own compactions within a turn that sparkjoy held off, as (seconds since the
     # epoch, the threshold Claude Code compacts at), from sparkjoy's log since it records them.
     held: list
-    # At the session's last turn end sparkjoy logged in a 1M context window, as (seconds since the
-    # epoch, Claude Code's auto-compact window, the threshold it compacts at, where the session
-    # compacts on its own as `/sparkjoy` states it), or None. The last two are None where Claude
-    # Code's automatic compaction is off. Turn ends logged before Claude Code measured the
-    # context, as right after a compaction, are skipped.
-    own_compaction: tuple | None
+    # Claude Code's own compactions within a turn that sparkjoy would have held off but never heard
+    # of, as on Team and Enterprise plans, as (seconds since the epoch, the threshold Claude Code
+    # compacts at).
+    unheard: list
+    # The record of the session's last turn end sparkjoy logged in a 1M context window (LOG in
+    # hooks/register.ts), or None. Turn ends logged before Claude Code measured the context, as
+    # right after a compaction, are skipped.
+    last_turn_end: dict | None
     summaries: (
         list  # the characters of each compaction's summary, as its request wrote it
     )
@@ -596,6 +598,30 @@ def transcript(path, since=None, until=None):
         (t, took, origin(t - took, t, trigger, marks, spans(records)), before)
         for t, took, trigger, before in bounds
     ]
+    # Claude Code's own compactions within a turn, in a session whose log records none of Claude
+    # Code's own compactions reaching sparkjoy (HEARS in hooks/register.ts), where sparkjoy would
+    # hold such compactions off by the turn end it logged last before each, or else first after
+    # it. Records from before sparkjoy logged `holds_below` say nothing of it, nor do turn ends that
+    # couldn't read Claude Code's threshold.
+    heard = any(
+        r["event"] == "session.compact" and r["trigger"] in ("auto", "precompute")
+        for r in records
+    )
+    ends = [
+        (epoch(r["t"]), r)
+        for r in records
+        if r["event"] == "turn.complete"
+        and "holds_below" in r
+        and r["auto_compact_threshold"] is not None
+    ]
+    unheard = []
+    for t, took, by, _ in comps:
+        start = t - took
+        end = next((r for at, r in reversed(ends) if at < start), None) or next(
+            (r for at, r in ends if at >= start), None
+        )
+        if by == "auto" and not heard and end and end["holds_below"]:
+            unheard.append((t, end["auto_compact_threshold"]))
     return session(
         sorted(reqs.values(), key=lambda q: q[0]),
         comps,
@@ -616,18 +642,13 @@ def transcript(path, since=None, until=None):
             for r in records
             if r["event"] == "session.compact" and r["held"] and not r["between_turns"]
         ],
-        # Records from before sparkjoy logged `compacts_at` say nothing of it.
-        own_compaction=next(
+        unheard=unheard,
+        last_turn_end=next(
             (
-                (
-                    epoch(r["t"]),
-                    r["auto_compact_window"],
-                    r["auto_compact_threshold"],
-                    r["compacts_at"],
-                )
+                r
                 for r in reversed(records)
                 if r["event"] == "turn.complete"
-                and "compacts_at" in r
+                and "holds_below" in r
                 and r["tokens"] is not None
                 and r["window"] >= WINDOW
             ),

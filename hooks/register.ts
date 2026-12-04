@@ -131,7 +131,10 @@ const FIGURES = 'figures.json'
 //   size (null before Claude Code has measured it, as right after a
 //   compaction), where the main conversation compacts on its own as `/sparkjoy`
 //   states it (`compacts_at`, null where Claude Code's automatic compaction is
-//   off or can't be read, as right after a compaction), the floors, how many of
+//   off or can't be read, as right after a compaction), the context below
+//   which the mod holds Claude Code's compactions off within a turn, where
+//   Claude Code passes them to it (`holds_below`, null where it holds none off
+//   or can't read where Claude Code compacts), the floors, how many of
 //   Claude Code's compactions the mod held off during it, by trigger
 //   (`holds`), the wait the mod set before its idle question
 //   (`idle_wait_minutes`, null for none), and why it asked nothing (`skipped`,
@@ -385,8 +388,21 @@ function holds(
   if (!isClaudeCodes || !isAsking) return
   if (window < WINDOW || limit === undefined || tokens >= limit) return
   const isIdle = e.trigger === 'auto' && watch.turn === undefined
-  const isDecided = isIdle ? watch.idle === watch.changes : limit !== threshold
+  const isDecided = isIdle
+    ? watch.idle === watch.changes
+    : holdsBelow(settings, { threshold, limit }) !== undefined
   if (isDecided) return `sparkjoy decides when to compact, below ${thousands(limit)}`
+}
+
+// The context below which the mod holds Claude Code's compactions of the main
+// conversation off within a turn, where Claude Code passes them to it
+// (`holds`): the limit, where the mod is on and the limit lies past Claude
+// Code's threshold.
+function holdsBelow(
+  settings: Settings,
+  { threshold, limit }: { threshold?: number; limit?: number },
+) {
+  return settings.mode === 'on' && limit !== threshold ? limit : undefined
 }
 
 // Decides what follows a main-loop turn's end, `turn`, during which the mod
@@ -409,6 +425,7 @@ async function afterTurn(
     const { context } = await $.session.usage()
     const tokens = context.tokens
     const { figures } = await fitted($, settings)
+    const own = await ownCompaction($, settings).catch(() => undefined)
     const facts = {
       event: 'turn.complete',
       turn_id: turn.turnId,
@@ -417,8 +434,8 @@ async function afterTurn(
       usage: turn.usage,
       tokens: tokens ?? null,
       window: context.window,
-      compacts_at:
-        (await ownCompaction($, settings).catch(() => undefined))?.at ?? null,
+      compacts_at: own?.at ?? null,
+      holds_below: own?.holdsBelow ?? null,
       floor: figures.FLOOR,
       idle_floor: figures.IDLE_FLOOR,
       holds,
@@ -771,14 +788,19 @@ async function autoCompaction($: EngineInterface) {
 }
 
 // Where the main conversation compacts on its own (`at`): at the limit where
-// the mod is on, the limit is past Claude Code's threshold, and Claude Code
-// lets the mod hold its compaction off (`isHeld`, HEARS); otherwise at the
-// threshold, and nowhere where Claude Code's automatic compaction is off.
+// the mod holds Claude Code's compactions off below it (`holdsBelow`) and
+// Claude Code passes them to it (`isHeld`, HEARS); otherwise at the threshold,
+// and nowhere where Claude Code's automatic compaction is off.
 async function ownCompaction($: EngineInterface, settings: Settings) {
-  const { threshold, limit } = await autoCompaction($)
-  const isHeld =
-    settings.mode === 'on' && limit !== threshold && (await $.store.get(HEARS)) === true
-  return { at: isHeld ? limit : threshold, threshold, isHeld }
+  const auto = await autoCompaction($)
+  const below = holdsBelow(settings, auto)
+  const isHeld = below !== undefined && (await $.store.get(HEARS)) === true
+  return {
+    at: isHeld ? auto.limit : auto.threshold,
+    threshold: auto.threshold,
+    holdsBelow: below,
+    isHeld,
+  }
 }
 
 // Read for each question, so a report run mid-session counts from the next one;
