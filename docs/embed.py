@@ -4,6 +4,7 @@ section, so the model reads both on its own page and in the README; and in The p
 evals/question.ts with bun. Edit the owning file, then run `python3 docs/embed.py`; `--check` exits
 1 when the README's copies are out of date."""
 
+import posixpath
 import re
 import subprocess
 import sys
@@ -17,8 +18,16 @@ END = "<!-- End of the generated copy. -->"
 def from_root(text):
     """`text` from the doc, with paths from the repo root, and links to the doc's sections opening the
     doc's own page there."""
-    text = text.replace("](../", "](").replace("](#", "](docs/cost-model.md#")
-    return re.sub(r"\]\(([a-z0-9-]+\.md(?:#[^)]*)?)\)", r"](docs/\1)", text)
+
+    def fix(m):
+        target = m[1]
+        if target.startswith("#"):
+            return f"](docs/cost-model.md{target})"
+        if re.match(r"[a-z]+:", target):
+            return m[0]
+        return f"]({posixpath.normpath('docs/' + target)})"
+
+    return re.sub(r"\]\(([^)\s]+)\)", fix, text)
 
 
 def section(doc):
