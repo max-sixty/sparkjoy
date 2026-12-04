@@ -1089,6 +1089,20 @@ test('on, sparkjoy sets the auto-compact window to the model’s whole window wh
   expect(TURN_ENDS(records)).toEqual([967_000])
 })
 
+test('on, sparkjoy sets no window where the model’s own stands, which it would not move', async ($, on) => {
+  const { begin, clock, turn, windows, records } = engine(on, {
+    tokens: 300_000,
+    verdict: KEEP,
+  })
+  await begin($)
+  await clock.settle()
+
+  await turn($, 't1')
+
+  expect(windows).toEqual([])
+  expect(TURN_ENDS(records)).toEqual([967_000])
+})
+
 test('on, Claude Code’s compactions within a turn go ahead, as they come only at the end of the context window', async ($, on) => {
   const { begin, own, turn } = engine(on, {
     ...EXPERIMENT,

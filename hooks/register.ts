@@ -393,8 +393,11 @@ export const register: Register = (on, options) => {
 }
 
 // Sets Claude Code's auto-compact window to the model's whole window where
-// `isOn`, in a session on a 1M model whose window the user didn't set, and
-// otherwise takes away a window a sparkjoy set, leaving Claude Code's own.
+// `isOn`, in a session on a 1M model whose window Claude Code's account
+// (`clientdata`) or an experiment shrank, and otherwise takes away a window a
+// sparkjoy set, leaving Claude Code's own. Where the model's own window stands,
+// setting the variable would move nothing, yet every process started from the
+// session would inherit it.
 //
 // The window is CLAUDE_CODE_AUTO_COMPACT_WINDOW in the environment of Claude
 // Code's process. Claude Code reads the variable each time it resolves a
@@ -439,7 +442,8 @@ async function setWindow($: EngineInterface, isOn: boolean) {
     if (context.window < WINDOW) return isMarked ? await putWindow($, mark) : undefined
     if (isMarked) return held === window ? undefined : await putWindow($, mark, window)
     const source = context.breakdown?.autocompactSource
-    if (source !== undefined && source !== 'settings') await putWindow($, mark, window)
+    if (source === 'clientdata' || source === 'experiment')
+      await putWindow($, mark, window)
   } catch (error) {
     $.ui.log(`Left the auto-compact window as it was: ${error}`, { to: 'debug' })
   }
