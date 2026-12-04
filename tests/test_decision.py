@@ -35,8 +35,20 @@ POINTS = [
     (500_000, -12, 600_000),
 ]
 
+# Leans and windows at which where sparkjoy starts asking in an idle session is checked against
+# fit.idle_start: at a lean of 4 it starts at K, at -14 near the full window, and on a 200k window
+# below where it starts on 1M.
+IDLE_POINTS = [
+    (0, 1_000_000),
+    (1, 1_000_000),
+    (-2, 1_000_000),
+    (4, 1_000_000),
+    (-14, 1_000_000),
+    (0, 200_000),
+]
+
 TS = f"""
-import {{ AUTHOR, BETA, betaBreakEven, breakEven, FADE, firstAsked, MEAN_SHARE, shareThreshold, terms }} from './hooks/decision'
+import {{ AUTHOR, BETA, betaBreakEven, breakEven, FADE, firstAsked, idleStart, MEAN_SHARE, shareThreshold, terms }} from './hooks/decision'
 const picked = {json.dumps(list(PICKED))}
 console.log(JSON.stringify({{
   figures: AUTHOR,
@@ -47,14 +59,15 @@ console.log(JSON.stringify({{
   picked: picked.map(x => breakEven(x, AUTHOR)),
   stated: picked.map(x => shareThreshold(x, AUTHOR)),
   first_asked: firstAsked(() => AUTHOR),
+  idle_starts: {json.dumps(IDLE_POINTS)}.map(([lean, window]) => idleStart(AUTHOR, lean, window)),
 }}))
 """
 
 # The same costs from fit.terms, the model's constants, at each point whether compacting now costs no
 # more per unit of work than the cheapest later compaction at each whole percentage the work ahead
-# needs (fit.is_cheapest), and where sparkjoy starts asking at a turn end (fit.asks_from). Then whether
-# compacting now is cheapest at each hundredth of beta up to 3 with nothing read back: fit.cycle at that
-# beta, with the lean.
+# needs (fit.is_cheapest), and where sparkjoy starts asking at a turn end (fit.asks_from) and in an idle
+# session (fit.idle_start, at each of IDLE_POINTS). Then whether compacting now is cheapest at each
+# hundredth of beta up to 3 with nothing read back: fit.cycle at that beta, with the lean.
 PY = """
 import json, sys
 sys.path.insert(0, "model")
@@ -72,7 +85,7 @@ cheapest = [
 def beta_cheapest(x, beta, lean, window):
     def J(X):
         cost, effectiveness = fit.cycle(p, c, X, beta)
-        return (cost - (1 - 2.0 ** -lean) * p.g * (X + F0)) / effectiveness
+        return (cost - (1 - fit.leaned(lean)) * p.g * (X + F0)) / effectiveness
 
     return bool(J(x) <= J(np.arange(x + 100, window + 1, 100.0)).min())
 
@@ -88,6 +101,8 @@ print(json.dumps({
     "beta_cheapest": betas,
     "asks_from": fit.asks_from(p, c),
     "turn_start": fit.default_start(),
+    "idle_starts": [fit.idle_start(p, c, lean, window) for lean, window in d["idle_points"]],
+    "idle_start": fit.default_idle_start(),
 }))
 """
 
@@ -105,7 +120,7 @@ def model(ts):
         subprocess.run(
             ["uv", "run", "-q", "--with", "numpy", "python", "-c", PY],
             cwd=ROOT,
-            input=json.dumps({**ts, "points": POINTS}),
+            input=json.dumps({**ts, "points": POINTS, "idle_points": IDLE_POINTS}),
             capture_output=True,
             text=True,
             check=True,
@@ -144,6 +159,19 @@ def test_sparkjoy_starts_asking_at_a_turn_end_where_the_cost_model_says():
     py = model(ts)
     assert abs(py["turn_start"] - ts["first_asked"]) < 1_000
     assert abs(py["asks_from"] - ts["first_asked"]) < 1_000
+
+
+def test_sparkjoy_starts_asking_in_an_idle_session_where_the_cost_model_says():
+    """Where the plugin first asks in an idle session is where model/fit.py's model of one first
+    finds compacting cheapest, with the plugin's figures at each lean and window and with the docs'
+    fit they round, to within a hundred tokens, the width of fit.py's grid."""
+    ts = decision()
+    py = model(ts)
+    for point, plugin, fitted in zip(
+        IDLE_POINTS, ts["idle_starts"], py["idle_starts"], strict=True
+    ):
+        assert abs(plugin - fitted) < 100, point
+    assert abs(py["idle_start"] - ts["idle_starts"][0]) < 100
 
 
 def test_the_threshold_is_the_one_picked():

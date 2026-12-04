@@ -54,16 +54,16 @@ async function fromRegister(path: string) {
 
 // With --bounds, the sizes from which the checkout asks at all, as JSON, with
 // the figures in `AUTHOR`, no lean and a 1M window: `turnEnd`, the least
-// context at which it asks at a turn end (`firstAsked`, or the window where it
-// asks at none short of it), and `idle`, where it asks an idle session from.
-// evals/run.py asks this only of the checkout it runs from, whose
-// hooks/decision.ts exports `firstAsked`.
+// context at which it asks at a turn end (`firstAsked`), and `idle`, where it
+// asks an idle session from (`idleStart`), each the window where it asks at
+// none short of it. evals/run.py asks this only of the checkout it runs from,
+// whose hooks/decision.ts exports both.
 if (bounds) {
-  const { AUTHOR, WINDOW, firstAsked } = loaded
+  const { AUTHOR, WINDOW, firstAsked, idleStart } = loaded
   process.stdout.write(
     JSON.stringify({
       turnEnd: firstAsked(() => AUTHOR) ?? WINDOW,
-      idle: AUTHOR.IDLE_FLOOR,
+      idle: idleStart(AUTHOR) ?? WINDOW,
     }),
   )
   process.exit(0)

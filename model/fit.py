@@ -66,10 +66,6 @@ MIX_DRAWS = 10  # draws of which turns are of which kind, pooled
 # From below K, where every turn end compacts, to just short of AUTO.
 THRESHOLDS = np.arange(50_000, 960_001, 10_000)
 DRAWS = 200  # bootstrap resamples of sessions
-# Where sparkjoy asks an idle session from unless the report fitted it or the user set it: its
-# estimate of where compacting an idle session can first be worthwhile (IDLE_FLOOR in
-# hooks/decision.ts, and `idle_floor` below). At a turn end it asks from `asks_from`.
-IDLE_FLOOR = 175_000
 IDLE = {
     3600: 55 * 60,
     300: 4 * 60,
@@ -856,6 +852,10 @@ class Params:
     idle_turns: (
         float  # share of turn ends followed by a gap longer than the cache lives
     )
+    # Of the turn ends from K after which the session sat idle long enough for sparkjoy's idle
+    # question, the share where the next request came after the cache the question renewed had
+    # lapsed (`idle_returns`): ℓ in docs/cost-model.md.
+    idle_lapsed: float
     compactions: int
     duration: float  # median seconds a compaction took
 
@@ -868,8 +868,10 @@ class Params:
 def priced(figures):
     """The parameters and prices that the figures sparkjoy's question uses stand for, by the names
     of their constants in hooks/decision.ts, which `report.figures` gives them: what `is_cheapest`
-    reads to work out the question's threshold. The rest are left at no effect, and the prices are
-    in cached reads alone, so no dollar figure comes from them."""
+    reads to work out the question's threshold, and `idle_start` where sparkjoy asks an idle
+    session from. A verdict logged before sparkjoy took LAPSED leaves it undefined (nan). The rest
+    are left at no effect, and the prices are in cached reads alone, so no dollar figure comes from
+    them."""
     f = figures
     p = Params(
         K=f["K"],
@@ -886,6 +888,7 @@ def priced(figures):
         turn_median=1,
         turn_growth=1,
         idle_turns=0,
+        idle_lapsed=f.get("LAPSED", np.nan),
         compactions=0,
         duration=0,
     )
@@ -914,8 +917,9 @@ def measure(S, ttl, c):
     # likelier below 250k (0.35% of requests) than from it (0.21%).
     lapses = cat(lambda s: lapsed(s, ttl) & (s.kind == NORMAL))
     requests = cat(lambda s: s.kind != FIRST)
+    K = float(np.median([a for a, _ in first])) + E
     return Params(
-        K=float(np.median([a for a, _ in first])) + E,
+        K=K,
         E=E,
         P=float(np.median([b for _, b in first])),
         N=summary_output(S)[0],
@@ -930,6 +934,7 @@ def measure(S, ttl, c):
         turn_median=float(np.median(m)),
         turn_growth=float(np.mean([sum(t[1]) for t in turns])),
         idle_turns=float((gaps > ttl).mean()),
+        idle_lapsed=idle_returns(S, ttl, K)["after"],
         compactions=len(first),
         duration=float(np.median([d for s in S for d in s.durations])),
     )
@@ -1160,38 +1165,116 @@ def leaned(lean):
     return 2.0 ** (-lean / 2)
 
 
-def asks_from(p, c, lean=0, window=WINDOW):
-    """The least context at a turn end at which the share threshold sparkjoy's question states,
-    rounded to a whole percent, is above 0: where compacting is cheapest when the work needs half a
-    percent of the context (`is_cheapest`), found every 1,000 tokens and then by bisection within the step, as
-    `firstAsked` in hooks/decision.ts finds it; inf where the threshold is 0 short of `window`.
-    sparkjoy asks at a turn end from there."""
-    asks = lambda x: is_cheapest(p, c, x, 0.005, lean, window)
-    for x in range(1_000, window, 1_000):
-        if asks(x):
-            lo, hi = x - 1_000, x
+def least(holds, start, stop):
+    """The least whole number from `start` short of `stop` at which `holds`, for a `holds` that is
+    false below some number and true from it: the first of every 1,000 from `start` at which it
+    holds, then a bisection within the step below; inf where it holds at none. `least` in
+    hooks/decision.ts searches the same way."""
+    lo = start
+    for x in range(start, stop, 1_000):
+        if holds(x):
+            hi = x
             while hi - lo > 1:
                 mid = (lo + hi) // 2
-                lo, hi = (lo, mid) if asks(mid) else (mid, hi)
+                lo, hi = (lo, mid) if holds(mid) else (mid, hi)
             return hi
+        lo = x
     return np.inf
 
 
+def asks_from(p, c, lean=0, window=WINDOW):
+    """The least context at a turn end at which the share threshold sparkjoy's question states,
+    rounded to a whole percent, is above 0: where compacting is cheapest when the work needs half a
+    percent of the context (`is_cheapest`), as `firstAsked` in hooks/decision.ts finds it; inf where
+    the threshold is 0 short of `window`. sparkjoy asks at a turn end from there."""
+    return least(lambda x: is_cheapest(p, c, x, 0.005, lean, window), 1_000, window)
+
+
+def keep_worth(p, c, x, beta, lean=0, window=WINDOW):
+    """V(x) in docs/cost-model.md ("Idle sessions"): what keeping the context at `x` tokens is worth
+    over compacting there, in cached reads, for work at `beta`. J(X*), the least cost per unit of
+    work of a cycle that compacts at any X up to `window` (`cycle`), prices the work each later
+    request gets done. V is the most that the requests up to a later compaction get done at that
+    price, less what they cost, their reads of the growing context and the g tokens each adds to
+    the compaction's read; 0 where compacting now is cheapest. Over a cycle from K that is
+    E(X) (J(X*) - J(X)), J and E its cost per unit of work and its effectiveness, at its most from
+    x on, less its value at x. Each compaction counts at `leaned(lean)` of its cost."""
+    _, _, F0 = terms(p, c)
+
+    def cost_and_work(X):
+        cost, effectiveness = cycle(p, c, X, beta)
+        return cost - (1 - leaned(lean)) * p.g * (X + F0), effectiveness
+
+    X = np.append(np.arange(p.K + 100, window, 100.0), window)
+    cost, effectiveness = cost_and_work(X)
+    best = (cost / effectiveness).min()
+    cost_x, work_x = cost_and_work(x)
+    at = best * work_x - cost_x
+    later = (best * effectiveness - cost)[X > x]
+    return (later.max(initial=at) - at) / p.g
+
+
+def idle_compacts(p, c, x, beta, lean=0, window=WINDOW):
+    """Whether compacting an idle session with `x` tokens of context costs less than keeping it,
+    for work at `beta`: where the cache write that keeping risks, the context but P written again
+    after the share `p.idle_lapsed` of idle questions, comes to at least what keeping is worth
+    (`keep_worth`). At a turn end, where keeping risks no cache write, the same rule compacts only
+    from the most efficient threshold."""
+    return p.idle_lapsed * (c.write - 1) * (x - p.P) >= keep_worth(
+        p, c, x, beta, lean, window
+    )
+
+
+def idle_start(p, c, lean=0, window=WINDOW):
+    """Where sparkjoy starts asking in an idle session: the least context from K at which compacting
+    one is cheapest for work that gains nothing from a larger context (`idle_compacts` at β = 0),
+    since a larger β only raises it; inf where it is cheapest at none short of `window`.
+    `idleStart` in hooks/decision.ts finds the same, which tests/test_decision.py checks."""
+    return least(
+        lambda x: idle_compacts(p, c, x, 0, lean, window), int(np.ceil(p.K)), window
+    )
+
+
+def idle_beta(p, c, x, top=3):
+    """The β below which compacting an idle session with `x` tokens of context costs less than
+    keeping it (`idle_compacts`), to within a thousandth, up to `top`; 0 where it costs more at
+    every β."""
+    if not idle_compacts(p, c, x, 0):
+        return 0.0
+    lo, hi = 0.0, float(top)
+    while hi - lo > 1e-3:
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if idle_compacts(p, c, x, mid) else (lo, mid)
+    return lo
+
+
 @cache
-def default_start():
-    """Where sparkjoy starts asking at a turn end with its default figures, where the share threshold
-    its question states first rises above 0 (`asks_from`), with the parameters docs.py fitted to my
-    sessions and their prices (docs/figures.json's `fit`), which `AUTHOR` in hooks/decision.ts
-    rounds. tests/test_decision.py checks it against `firstAsked` there, which works it out from
-    the rounded figures."""
+def defaults():
+    """The parameters docs.py fitted to my sessions and their prices (docs/figures.json's `fit`),
+    which `AUTHOR` in hooks/decision.ts rounds."""
     fitted = json.loads(DOC_FIGURES.read_text())["fit"]
     values = {name: v["value"] for name, v in fitted["parameters"].items()}
     p = Params(**{f.name: values.get(f.name, 0) for f in fields(Params)})
     c = prices(fitted["prices"]["model"], 60 * fitted["prices"]["cache_minutes"])
-    return asks_from(p, c)
+    return p, c
 
 
-def idle_returns(S, ttl, floor=IDLE_FLOOR):
+@cache
+def default_start():
+    """Where sparkjoy starts asking at a turn end with its default figures (`defaults`, `asks_from`).
+    tests/test_decision.py checks it against `firstAsked` in hooks/decision.ts, which works it out
+    from the rounded figures."""
+    return asks_from(*defaults())
+
+
+@cache
+def default_idle_start():
+    """Where sparkjoy starts asking in an idle session with its default figures (`defaults`,
+    `idle_start`). tests/test_decision.py checks it against `idleStart` in hooks/decision.ts."""
+    return idle_start(*defaults())
+
+
+def idle_returns(S, ttl, floor):
     """Of the turn ends from `floor` after which a session sat idle long enough for sparkjoy's idle
     question (IDLE[ttl]), the shares where the next request came within `ttl` of the question,
     while the cache it renewed still held, after that, and never. The question renews the cache by
@@ -1215,11 +1298,12 @@ def idle_returns(S, ttl, floor=IDLE_FLOOR):
                 else:
                     after += 1
     n = within + after + never
+    share = lambda k: k / n if n else np.nan
     return {
         "turn_ends": n,
-        "within": within / n,
-        "after": after / n,
-        "never": never / n,
+        "within": share(within),
+        "after": share(after),
+        "never": share(never),
     }
 
 
@@ -1366,11 +1450,7 @@ def best(cost, effectiveness, rows=slice(None)):
     return np.append(THRESHOLDS, np.inf)[t], J[t, np.arange(J.shape[1])] / J[-1]
 
 
-# The idle floors sparkjoy can ask from.
-IDLE_FLOORS = range(100_000, 250_001, 25_000)
-
-
-def pairs(S, p, c, ttl, turns, idles=IDLE_FLOORS, betas=(BASE,)):
+def pairs(S, p, c, ttl, turns, idles, betas=(BASE,)):
     """Each pair of starts' cost and effectiveness at each β in `betas`, summed over the sessions,
     compacting wherever sparkjoy asks and counting what its questions cost, keyed (turn-end start,
     idle start): at turn ends from the first, and in an idle session from the second, None
@@ -1384,27 +1464,9 @@ def pairs(S, p, c, ttl, turns, idles=IDLE_FLOORS, betas=(BASE,)):
     }
 
 
-def idle_floor(S, p, c, ttl):
-    """The idle floor that costs least in the replay, compacting wherever sparkjoy asks from it and
-    at turn ends from where the share threshold its question states first rises above 0
-    (`asks_from`, `pairs`). The idle floor is where sparkjoy starts asking in an idle session, and
-    the question decides past it, so it is fitted by cost alone, which puts it at the lowest best
-    point any β gives: an estimate of where compacting an idle session can first be worthwhile.
-    It is fitted only over starts from K, as sparkjoy asks from K at the least (`resolveFigures` in
-    hooks/decision.ts), since below K a compaction leaves the context larger; where none of the grid
-    reaches K, it is K. `/sparkjoy report` fits it to the user's sessions; sparkjoy's IDLE_FLOOR is
-    the one fitted to mine."""
-    start = asks_from(p, c)
-    idles = [i for i in IDLE_FLOORS if i >= p.K] or [round(p.K)]
-    cost = {
-        i: v[0] for (_, i), v in pairs(S, p, c, ttl, (start,), idles, betas=()).items()
-    }
-    return min(cost, key=cost.get)
-
-
 # Where Claude Code compacts an idle session on its own: from 200k, just before a one-hour cache
 # lapses, and only in a session someone is attending, not a background one (hooks/register.ts,
-# IDLE_FLOOR's comment).
+# `idleStart`'s comment).
 CC_IDLE = 200_000
 
 
@@ -1494,16 +1556,16 @@ MOMENTS = (
 def moments(S, p, c, ttl, betas, policies=MOMENTS):
     """For each policy, keyed (turn-end threshold, any-request threshold): the cost summed over the
     sessions, the compactions made in the middle of a turn, Claude Code's own included, and the
-    effectiveness at each β in `betas`, all also compacting idle sessions from IDLE_FLOOR."""
+    effectiveness at each β in `betas`, all also compacting idle sessions from where sparkjoy asks
+    them (`idle_start`)."""
+    idle = idle_start(p, c)
     out = {}
     for turn, anywhere in policies:
         cost = mid = 0.0
         effectiveness = np.zeros(len(betas))
         for s in S:
             threshold = np.where(s.end, min(turn, anywhere), anywhere)
-            spent, trace, _, at = replay(
-                s, p, c, threshold, ttl, every=True, idle=IDLE_FLOOR
-            )
+            spent, trace, _, at = replay(s, p, c, threshold, ttl, every=True, idle=idle)
             cost, mid = cost + spent, mid + mid_turn(s, at > 0).sum()
             effectiveness += [eta(trace, b).sum() for b in betas]
         out[turn, anywhere] = cost, mid, effectiveness
@@ -1553,7 +1615,7 @@ def mixed(
     mix=MIX,
     judged=False,
     every=False,
-    idle=IDLE_FLOOR,
+    idle=None,
     asks=None,
 ):
     """Each kind of work's cost and effectiveness, summed over the sessions and `draws` of `kinds`,

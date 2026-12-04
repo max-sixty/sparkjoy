@@ -233,12 +233,11 @@ def test_counts_verdicts_and_returns(tmp_path):
         "with sparkjoy's compactions, $3.70 of it for its checks. Without them, with Claude Code "
         "compacting on its own near the full window and, in a session you had open, an idle context "
         "from 200k, they would have cost $5.95, and $7.51 at its 400K default.",
-        "Asking from 250k in idle sessions costs least in this session's replay, of the sizes "
-        "it tried where compacting can shrink the context, with turn ends asked from 651k, where "
-        "this session's figures raise its question's threshold above 0.",
+        "With this session's figures, compacting can first be worthwhile from 231k in an idle "
+        "session, and from 651k at a turn end, where they raise its question's threshold above 0.",
         "None of sparkjoy's 2 compactions ended a session. Of the 2, the next request came once "
         "before the prompt cache lapsed, and once after it lapsed.",
-        "3 returns after an hour or more idle to sessions left with 175k or more in context; 2 had "
+        "3 returns after an hour or more idle to sessions left with 166k or more in context; 2 had "
         "been compacted in between (1 by /compact, 1 by sparkjoy). The other 1 wrote 230k tokens to "
         "the cache again, for $1.84.",
     ]
@@ -366,7 +365,7 @@ def test_names_who_made_each_compaction_by_its_mark_wherever_the_log_puts_it(tmp
     )
     assert "None of sparkjoy's 2 compactions ended a session." in " ".join(summary)
     assert (
-        "4 returns after an hour or more idle to sessions left with 175k or more in context; 4 "
+        "4 returns after an hour or more idle to sessions left with 166k or more in context; 4 "
         "had been compacted in between (2 by sparkjoy, 1 by another tool, 1 by /compact)."
         in summary
     )
@@ -568,11 +567,11 @@ def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path
         ],
     )
     assert summary[:2] == [
-        "Compacting at every turn end from 651k and in every idle session from 250k would have left "
+        "Compacting at every turn end from 651k and in every idle session from 231k would have left "
         "this session's cost at $7.60, the cost of keeping the full window, replayed at Opus 5.5 list "
         "prices.",
         "sparkjoy logged no verdict in this session, which reached where it asks by default: 318k "
-        "at a turn end, or 175k before the session sat idle.",
+        "at a turn end, or 166k before the session sat idle.",
     ]
     assert "<b>$7.60</b>" in page and "Verdicts" not in page
 
@@ -607,7 +606,7 @@ def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
     assert summary == [
         "sparkjoy can't act in these 2 sessions. Claude Code compacted 1 of them on its own before "
         "200k, as it does in a 200k context window or where auto-compact is set to start earlier, "
-        "and none of them passed 200k. sparkjoy acts only in sessions with a 1M window, from 175k."
+        "and none of them passed 200k. sparkjoy acts only in sessions with a 1M window, from 166k."
     ]
     assert "Thresholds" not in page
 
@@ -623,7 +622,7 @@ def test_a_session_below_where_sparkjoy_asks_had_nothing_to_ask(tmp_path):
         ],
     )
     assert summary == [
-        "No session reached where sparkjoy asks by default: 318k at a turn end, or 175k before the "
+        "No session reached where sparkjoy asks by default: 318k at a turn end, or 166k before the "
         "session sat idle."
     ]
 
@@ -639,14 +638,13 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     # past the cache's lifetime, so READ is a read blended with a write to the hour-long cache, 40
     # reads on Opus 5.5, at one request in five. The request at 15:00 also came after an hour, but as
     # the first after a compaction, whose cache write the compaction's cost already counts.
-    # IDLE_FLOOR is the replay's cheapest on fit.py's grid from K up, counting the questions each
-    # asks, with turn ends asked from 651k, where these figures raise the question's threshold above
-    # 0; with K at 225k, 250k is the grid's one start from K.
     # G is the 150k the context grew from 300k to 450k, the one request the fit counts growth at.
     # Every request outputs 500 tokens and reads 2 uncached, and an uncached input token costs 20
-    # reads on Opus 5.5.
+    # reads on Opus 5.5. LAPSED is 1, since each turn end from K that sat idle long enough for an
+    # idle question, at 10:05 and 12:30, was followed by a request two and a half hours later, past
+    # the hour the question would have renewed the cache for; with it, compacting an idle session
+    # can first be worthwhile from 231k.
     assert json.loads(figures.read_text()) == {
-        "IDLE_FLOOR": 250_000,
         "K": 225_002,
         "P": 30_000,
         "SUMMARY": 2_160,
@@ -657,16 +655,14 @@ def test_saves_the_figures_the_question_uses(tmp_path):
         "INPUT": 20,
         "WRITE": 40,
         "OUTPUT": 100,
+        "LAPSED": 1,
     }
     assert (
-        "Asking from 250k in idle sessions costs least in this session's replay, of the sizes "
-        "it tried where compacting can shrink the context, with turn ends asked from 651k, where "
-        "this session's figures raise its question's threshold above 0. sparkjoy asks from both "
-        "from the next turn end."
+        "With this session's figures, compacting can first be worthwhile from 231k in an idle "
+        "session, and from 651k at a turn end, where they raise its question's threshold above 0. "
+        "sparkjoy asks from both from the next turn end."
     ) in summary
-    assert summary[-1].startswith(
-        "Fitted figures: idle sessions asked from 250k; context after a compaction 225k;"
-    )
+    assert summary[-1].startswith("Fitted figures: context after a compaction 225k;")
     assert (
         "sparkjoy asks in idle sessions from where these figures put it, and its question"
         in page
@@ -793,7 +789,6 @@ def test_reads_verdicts_and_compactions_from_sparkjoys_log_where_a_session_has_o
 # The figures sparkjoy's question uses by default, `AUTHOR` in hooks/decision.ts, with which the
 # threshold at 400k is 13 at a lean of -2, 19 at -1, 25 at 0, 32 at 1 and 39 at 2.
 AUTHOR = {
-    "IDLE_FLOOR": 175_000,
     "INPUT": 20,
     "WRITE": 40,
     "OUTPUT": 100,

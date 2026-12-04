@@ -280,7 +280,6 @@ describe('pi/shared', () => {
       },
     })
     const figs = modelFigures(luna, 20_000, turn(150_000))
-    expect(figs.IDLE_FLOOR).toBe(47_600)
     expect(figs.INPUT).toBeCloseTo(10)
     expect(figs.WRITE).toBeCloseTo(12.5)
     expect(figs.OUTPUT).toBeCloseTo(50)
@@ -670,7 +669,7 @@ describe('pi/extension', () => {
       expect(ctx.events.map(e => e.idle_minutes)).toEqual([55])
 
       expect(await status(ctx)).toContain(
-        'at no turn end, as its cost model finds compacting at one never worthwhile, and in an idle session from 35k, where compacting can first be worthwhile, as sparkjoy estimates it.',
+        'at no turn end, as its cost model finds compacting at one never worthwhile, and in an idle session from 25k, where compacting can first be worthwhile.',
       )
     } finally {
       ctx.cleanup()
@@ -730,7 +729,7 @@ describe('pi/extension', () => {
     // Late wake (machine slept past due + LATE_MS) skips idle judge
     const sleepCtx = await setupPi({
       replies: [
-        // Where the question's threshold is 0, above the 175k idle floor, 5m cache
+        // Where the question's threshold is 0, above where it starts asking in an idle session, 5m cache
         {
           text: 'Done.',
           usage: {
@@ -792,7 +791,7 @@ describe('pi/extension', () => {
   test('/sparkjoy off cancels an already-armed idle timer', async () => {
     const ctx = await setupPi({
       replies: [
-        // Where the question's threshold is 0, above the 175k idle floor, 5m cache -> arms idle timer
+        // Where the question's threshold is 0, above where it starts asking in an idle session, 5m cache -> arms idle timer
         {
           text: 'Mid-task reply.',
           usage: {

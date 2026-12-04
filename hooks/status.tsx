@@ -192,7 +192,7 @@ export function drawStatus(
         ? undefined
         : asksFrom !== undefined && x >= asksFrom
           ? 'turn'
-          : x >= idleFrom
+          : idleFrom !== undefined && x >= idleFrom
             ? 'idle'
             : undefined
   const tint = (z: Zone | undefined) =>
@@ -203,7 +203,7 @@ export function drawStatus(
   const width = Math.max(10, Math.min(80, columns - INDENT - LABEL - scale.length - 2))
   const cellOf = (x: number) => Math.min(width - 1, Math.floor((x / window) * width))
   const ticks = new Map<number, Zone>()
-  if (isActing && idle !== undefined) ticks.set(cellOf(idleFrom), 'idle')
+  if (isActing && idle !== undefined) ticks.set(cellOf(idleFrom!), 'idle')
   if (isActing && turn !== undefined) ticks.set(cellOf(asksFrom!), 'turn')
   if (compactsAt !== undefined) ticks.set(cellOf(compactsAt), 'own')
   const filled = (Math.min(tokens, window) / window) * width

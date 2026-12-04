@@ -33,6 +33,7 @@ import tempfile
 import warnings
 import webbrowser
 from collections import Counter
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -76,7 +77,8 @@ MADE_BY = {
 
 
 def returns(S):
-    """Each request that took up a context of IDLE_FLOOR or more after RETURN seconds idle, with
+    """Each request that took up a context from where sparkjoy asks idle sessions by default or more
+    after RETURN seconds idle, with
     that context, who compacted it in between, if anyone, and what the request's cache write of
     its prompt cost in dollars (None for a model with no price here)."""
     rows = []
@@ -88,7 +90,7 @@ def returns(S):
             np.roll(s.end, 1) & (s.gap >= RETURN)
         ):  # gap[0] is 0, so j > 0
             context = s.size[j - 1] + s.out[j - 1]
-            if context >= fit.IDLE_FLOOR:
+            if context >= fit.default_idle_start():
                 by = MADE_BY.get(made.get(j))
                 rows.append((s, j, context, by, c and s.write[j] * c.write * c.read))
     return sorted(rows, key=lambda r: -r[0].t[r[1]])
@@ -155,7 +157,9 @@ def reached(s):
     before it sat idle as long as sparkjoy waits."""
     context = s.size + s.out
     idle = (
-        s.end[:-1] & (context[:-1] >= fit.IDLE_FLOOR) & (s.idle[1:] > fit.IDLE[s.ttl])
+        s.end[:-1]
+        & (context[:-1] >= fit.default_idle_start())
+        & (s.idle[1:] > fit.IDLE[s.ttl])
     )
     return bool((s.end & (context >= fit.default_start())).any() or idle.any())
 
@@ -172,19 +176,23 @@ def usual_model(S):
 def thresholds(S, p, model, ttl):
     """Where sparkjoy asks with the figures fitted to these sessions, at `model`'s prices: at turn
     ends from where the share threshold its question states first rises above 0 (fit.asks_from),
-    and in idle sessions from the idle floor that costs least for these sessions in the replay
-    (fit.idle_floor). Then what the sessions cost in dollars compacting from there, from where
+    and in idle sessions from where compacting one first costs less than keeping it
+    (fit.idle_start). Then what the sessions cost in dollars compacting from there, from where
     sparkjoy asks with its default figures and never, and what the first two save per unit of
     effectiveness against never compacting, at the base case for β."""
     c = fit.prices(model, ttl)
-    starts = (fit.asks_from(p, c), fit.idle_floor(S, p, c, ttl))
+    # Where the window holds no idle question to measure LAPSED by, the question keeps its own, as
+    # `resolveFigures` in hooks/decision.ts does.
+    if not np.isfinite(p.idle_lapsed):
+        p = replace(p, idle_lapsed=fit.defaults()[0].idle_lapsed)
+    starts = (fit.asks_from(p, c), fit.idle_start(p, c))
     # Cost and effectiveness, summed over the sessions, for each policy.
     arms = {
         name: [v.sum() for v in fit.arm(S, p, c, ttl, threshold, idle=idle)]
         for name, (threshold, idle) in (
             ("never", (np.inf, None)),
             ("fitted", starts),
-            ("author", (fit.default_start(), fit.IDLE_FLOOR)),
+            ("author", (fit.default_start(), fit.default_idle_start())),
         )
     }
     unit = {name: cost / work for name, (cost, work) in arms.items()}
@@ -290,7 +298,6 @@ def model_name(model):
 # The figures sparkjoy's question uses, by the names of their constants in hooks/decision.ts,
 # each with how the page and the summary name and show it.
 FIGURES = (
-    ("IDLE_FLOOR", "idle sessions asked from", tokens),
     ("K", "context after a compaction", tokens),
     ("P", "system prompt and tools within it", tokens),
     ("SUMMARY", "output of the request that writes the summary", tokens),
@@ -301,17 +308,20 @@ FIGURES = (
     ("INPUT", "cached reads an uncached input token costs", "{:g}".format),
     ("WRITE", "cached reads a cache write costs", "{:g}".format),
     ("OUTPUT", "cached reads an output token costs", "{:g}".format),
+    (
+        "LAPSED",
+        "idle questions after which the user returned once the cache had lapsed",
+        "{:.0%}".format,
+    ),
 )
 
 
-def figures(p, c, idle_floor=None):
+def figures(p, c):
     """The figures sparkjoy's question uses, fitted to these sessions at the prices `c`, by
     the names of their constants in hooks/decision.ts. Any the window couldn't measure is left
-    out, and the question uses the one in `AUTHOR` instead. `idle_floor` is where sparkjoy asks
-    from in idle sessions, where the report fitted it. At a turn end the threshold these figures
-    give decides where sparkjoy starts asking."""
+    out, and the question uses the one in `AUTHOR` instead. They also decide where sparkjoy starts
+    asking, at a turn end and in an idle session."""
     fitted = {
-        **({} if idle_floor is None else {"IDLE_FLOOR": idle_floor}),
         "K": p.K,
         "P": p.P,
         "SUMMARY": p.N,
@@ -322,6 +332,7 @@ def figures(p, c, idle_floor=None):
         "INPUT": c.input,
         "WRITE": c.write,
         "OUTPUT": c.output,
+        "LAPSED": p.idle_lapsed,
     }
     return {k: v for k, v in fitted.items() if np.isfinite(v)}
 
@@ -643,7 +654,7 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
         f"on its own before {tokens(SMALL)}, as it does in a 200k context window or where "
         "auto-compact is set to start earlier"
     )
-    needs = f"sparkjoy acts only in sessions with a 1M window, from {tokens(fit.IDLE_FLOOR)}."
+    needs = f"sparkjoy acts only in sessions with a 1M window, from {tokens(fit.default_idle_start())}."
     if small and not S:
         k = sum(map(cramped, found))
         out.append(
@@ -664,7 +675,7 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
     if not verdicts and S:
         k = sum(map(reached, S))
         starts = (
-            f"{tokens(fit.default_start())} at a turn end, or {tokens(fit.IDLE_FLOOR)} before the "
+            f"{tokens(fit.default_start())} at a turn end, or {tokens(fit.default_idle_start())} before the "
             "session sat idle"
         )
         other = "the other" if small else "these"
@@ -680,9 +691,9 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
     if fitted and (saving or unpriced or compacted):
         turn, idle = fitted["starts"]
         out.append(
-            f"**Asking from {tokens(idle)} in idle sessions** costs least in {these} replay, of the "
-            f"sizes it tried where compacting can shrink the context, with turn ends asked from {tokens(turn)}, where {these} figures "
-            "raise its question's threshold above 0"
+            f"**With {these} figures, compacting can first be worthwhile from {tokens(idle)} in an idle "
+            f"session**, and from {tokens(turn)} at a turn end, where they raise its question's "
+            "threshold above 0"
             + (". sparkjoy asks from both from the next turn end." if saved else ".")
         )
     elif fitted and saved:
@@ -690,7 +701,7 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
         out.append(
             f"From the next turn end, sparkjoy asks from {tokens(turn)} at turn ends, where {these} "
             f"figures raise its question's threshold above 0, and from {tokens(idle)} in idle "
-            "sessions."
+            "sessions, where they first make compacting one cost less than keeping it."
         )
     if compacted:
         after = follows(S)
@@ -717,7 +728,7 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
         first = ", ".join(f"{k} by {who}" for who, k in by.most_common())
         out.append(
             f"**{len(rows):,} returns** after an hour or more idle to sessions left with "
-            f"{tokens(fit.IDLE_FLOOR)} or more in context; {len(rows) - len(lapsed):,} had been "
+            f"{tokens(fit.default_idle_start())} or more in context; {len(rows) - len(lapsed):,} had been "
             f"compacted in between{f' ({first})' if first else ''}."
             + (
                 f" The other {len(lapsed):,} wrote {tokens(sum(r[0].write[r[1]] for r in lapsed))} "
@@ -920,7 +931,12 @@ def page(
                             tokens(fit.default_start()),
                             tokens(turn),
                         ),
-                        ("In idle sessions", "—", tokens(fit.IDLE_FLOOR), tokens(idle)),
+                        (
+                            "In idle sessions",
+                            "—",
+                            tokens(fit.default_idle_start()),
+                            tokens(idle),
+                        ),
                         (
                             "Cost",
                             *(usd(f["cost"][k]) for k in ("never", "author", "fitted")),
@@ -939,17 +955,16 @@ def page(
             parts.append(
                 f"<p>Each column replays these sessions at {model_name(f['model'])} list prices, compacting "
                 f"at every turn end and in every idle session from where sparkjoy asks, as if each question "
-                f"said to. At a turn end it asks from where the threshold its question states rises above "
-                f"0, which the table shows for its default figures and for "
-                f"these sessions'. Never compacting keeps only Claude "
-                f"Code's compaction when the window fills, and your /compact. Of the sizes tried for idle "
-                f"sessions, the fitted one costs least. The last row compares each with never compacting by cost per unit "
+                f"said to. It asks from where compacting can first be worthwhile, which the table shows "
+                f"for its default figures and for these sessions': at a turn end where the threshold its "
+                f"question states rises above 0, and in an idle session where compacting it first costs "
+                f"less than the cache write keeping it risks. Never compacting keeps only Claude "
+                f"Code's compaction when the window fills, and your /compact. The last row compares each with never compacting by cost per unit "
                 f"of work, which also counts how much less a request gets done with a smaller context: it takes a request at "
                 f"250k to get half as much done as one at 1M, the cost model's base case, "
                 f"β = {fit.BASE:g}.</p>"
                 f"<p class=note>Fitted to {len(S):,} sessions and the {f['compactions']:,} compactions in "
-                f"them, with a {'5-minute' if f['ttl'] == 300 else '1-hour'} cache. Where idle sessions "
-                f"are asked from is fitted by cost alone, since the question decides past it. The "
+                f"them, with a {'5-minute' if f['ttl'] == 300 else '1-hour'} cache. The "
                 f'<a href="{DOC}">cost model</a> explains these figures.</p>'
             )
         else:
@@ -1029,7 +1044,7 @@ def page(
     if rows:
         parts.append(h2("Idle returns"))
         parts.append(
-            f"<p>Each time a session left with {tokens(fit.IDLE_FLOOR)} or more in context took a new message "
+            f"<p>Each time a session left with {tokens(fit.default_idle_start())} or more in context took a new message "
             "after an hour or more, past the prompt cache's lifetime. Without a compaction in between, the "
             "message's first request writes the whole context to the cache again.</p>"
         )
@@ -1110,7 +1125,7 @@ def main():
             fitted = thresholds(S, p, model, ttl)
         unfit = "The window holds too few requests to fit the cost model."
         if a.figures:
-            values = figures(p, c, fitted and fitted["starts"][1])
+            values = figures(p, c)
             try:
                 a.figures.parent.mkdir(parents=True, exist_ok=True)
                 a.figures.write_text(json.dumps(values))

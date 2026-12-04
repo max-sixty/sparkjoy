@@ -3,31 +3,16 @@
 // parsing, cache-miss check, and status formatting shared by the Claude Code,
 // Pi, and Pi Durable adapters.
 
-// Where sparkjoy asks an idle session from and the figures the question's
-// threshold takes, as docs/cost-model.md fits them to my sessions of 18-22 Nov
-// 2026 ("Parameter values"). `/sparkjoy report` fits the same figures to the
-// user's own sessions and saves them (`FIGURES`), and sparkjoy uses those
-// instead (`fitted`), falling back to these figure by figure. The costs
+// The figures that set the question's threshold and where sparkjoy starts
+// asking, as docs/cost-model.md fits them to my sessions of 18-22 Nov 2026
+// ("Parameter values"). `/sparkjoy report` fits the same figures to the user's
+// own sessions and saves them (`FIGURES`), and sparkjoy uses those instead
+// (`fitted`), falling back to these figure by figure. The costs
 // follow that page's model and its table of symbols ("Costs"), which are those
 // of `terms()` in model/fit.py, and each key is the name model/report.py saves
 // its figure under: a figure whose meaning changes takes a new name, so a file
 // an older report saved falls back for it.
 export const AUTHOR = {
-  // The judge is asked at a turn end wherever its question's threshold is
-  // above 0 (`turnEnd`), which with these figures is from 317,607 tokens, and
-  // in an idle session from IDLE_FLOOR. That is sparkjoy's estimate of where
-  // compacting an idle session can first be worthwhile: it is fitted by cost
-  // alone, since the question decides above it and any β > 0 only raises it.
-  // In docs/cost-model.md's replay of my sessions of 18-22 Nov 2026 ("Where
-  // sparkjoy starts asking"), asking at turn ends from 318k, the idle floor
-  // that costs least is 150k; this one, fitted to an earlier set of my
-  // sessions, saves as much at the model's base case for β, 0.2 points short
-  // of the most efficient pair. The report fits it to the user's sessions
-  // (`idle_floor` in model/fit.py). Claude Code's own idle compaction acts
-  // only from 200k, only on a one-hour cache, and only in a session someone is
-  // attending (a terminal, VS Code, the desktop app), so a five-minute cache or
-  // a background session (`claude --bg`, agent view) is left to this.
-  IDLE_FLOOR: 175_000,
   // What a token costs, in cached reads: on Opus and Sonnet 5.5 a read is
   // 0.05x the input price (i), a one-hour cache write 2x (w) and an output
   // token 5x (o). The report prices the model most of the user's requests
@@ -85,6 +70,14 @@ export const AUTHOR = {
   // beside the context it holds (`terms`).
   OUT: 713,
   IN: 2,
+  // Of the turn ends from K after which a session sat idle long enough for the
+  // idle question, the share where the next request came after the cache the
+  // question renewed had lapsed, so that keeping the context cost a cache
+  // write (ℓ in docs/cost-model.md, "Idle sessions"): 112 of 198 in my
+  // sessions of 18-22 Nov 2026 on the one-hour cache. On the five-minute
+  // cache, 76% did. In the others the next request came while the cache held,
+  // or never came.
+  LAPSED: 0.5657,
 }
 
 export type Figures = typeof AUTHOR
@@ -96,19 +89,6 @@ export type Settings = {
   lean: number
   instructions: string
 }
-
-// Where the context sparkjoy asks an idle session from comes from
-// (`resolveFigures`): the report's estimate for the user's sessions, sparkjoy's
-// own, or the context a compaction leaves (K), where that is larger than
-// either.
-export const SOURCES = {
-  report:
-    'where compacting can first be worthwhile in your sessions, as the report estimates it',
-  author: 'where compacting can first be worthwhile, as sparkjoy estimates it',
-  context: 'where compacting can first shrink the context',
-} as const
-
-export type Source = keyof typeof SOURCES
 
 export const MODES: Record<
   Mode,
@@ -263,24 +243,24 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // question reads the context, which renews the prompt cache, so keeping costs
 // a cache write of the context only if the user returns after that lapses too.
 // It tells the model to compact unless the next turns need detail a summary
-// drops. In docs/cost-model.md's replay, work that gains little from a large
-// context compacts an idle session from about 190k, close to IDLE_FLOOR where
-// sparkjoy asks, and work that gains a lot keeps its context through the cache
-// write nearly up to the full window ("Idle sessions"). Asked at the 13
-// `-idle` cases in evals/README.md, three runs each, it kept at the three
-// mid-iteration ones in 9 of 9 runs and compacted at the other ten in 29 of 30.
+// drops. In docs/cost-model.md's model of an idle session ("Idle sessions"),
+// compacting one is cheapest from 166k for work that gains nothing from a
+// larger context, where sparkjoy starts asking (`idleStart`); at 200k, for
+// work below a β of 0.59, where no turn end compacts; and at 400k, below 0.85,
+// where a turn end compacts below 0.53. Asked at the 13 `-idle` cases in
+// evals/README.md, three runs each, it kept at the three mid-iteration ones in
+// 9 of 9 runs and compacted at the other ten in 29 of 30.
 //
-// TODO: ask the idle question for `relevant_share` and `mistake_likely`, as
-// the turn-end question does, and state a threshold for the share fitted to
-// idle sessions, where keeping costs the cache write only if the user returns
-// after the renewed cache lapses, in place of `needs_detail`.
+// TODO: ask the idle question for beta, as the drafts in evals/arms ask at a
+// turn end, and state the beta below which that model compacts an idle
+// session, in place of `needs_detail`.
 //
 // README.md shows both questions with the figures in `AUTHOR`, for a 500k
 // context with no lean, and `$CUSTOM_INSTRUCTIONS` where the user's
 // `instructions` add a paragraph of their own. They change nothing else, so
 // the question keeps its figures and the format the hook parses whatever they
-// say. The user's `lean` changes only the threshold at a turn end; the idle
-// question states no cost of a compaction. `window` bounds the later
+// say. The user's `lean` changes the threshold at a turn end and where each
+// question starts; the idle question states no cost of a compaction. `window` bounds the later
 // compactions the threshold weighs. A caller that records the threshold passes
 // the one it records (`threshold`), so the question states that one. The fork
 // sends the turn's last request with the turn's reply after it, so the
@@ -417,8 +397,7 @@ export function turnEnd(tokens: number, figures: Figures, lean = 0, window = WIN
 
 // The least context at which sparkjoy asks at a turn end (`turnEnd`) under
 // `lean`, with the figures `figuresAt` gives at each context, or undefined
-// where it asks at none short of `window`: the least multiple of STEP at which
-// it asks, then a bisection within the step below it. That assumes sparkjoy
+// where it asks at none short of `window` (`least`). That assumes sparkjoy
 // asks at every context past the first it asks at, which holds with the
 // figures in `AUTHOR` at every lean from -2 to 4, where the threshold never
 // falls back to 0.
@@ -427,18 +406,35 @@ export function firstAsked(
   lean = 0,
   window = WINDOW,
 ) {
-  const asks = (x: number) =>
-    turnEnd(x, figuresAt(x), lean, window).skipped === undefined
-  for (let x = STEP; x < window; x += STEP) {
-    if (!asks(x)) continue
-    let [lo, hi] = [x - STEP, x]
-    while (hi - lo > 1) {
-      const mid = Math.floor((lo + hi) / 2)
-      if (asks(mid)) hi = mid
-      else lo = mid
-    }
-    return hi
-  }
+  return least(
+    x => turnEnd(x, figuresAt(x), lean, window).skipped === undefined,
+    STEP,
+    window,
+  )
+}
+
+// Where sparkjoy starts asking in an idle session: the least context from K at
+// which compacting one costs less than keeping it for work that gains nothing
+// from a larger context (β = 0), since a larger β only raises it, or undefined
+// where it does at none short of `window`. Keeping risks a cache write of the
+// context but P, made after LAPSED of idle questions, and compacting gives up
+// what keeping is worth (`keepWorth`), so the two cost the same where
+// LAPSED (WRITE - 1) (x - P) = V(x), docs/cost-model.md's model of an idle
+// session ("Idle sessions"). With the figures in `AUTHOR` and no lean, that is
+// from 166k. tests/test_decision.py checks it against model/fit.py's
+// `idle_start`.
+//
+// Claude Code's own idle compaction acts only from 200k, only on a one-hour
+// cache, and only in a session someone is attending (a terminal, VS Code, the
+// desktop app), so a five-minute cache or a background session (`claude
+// --bg`, agent view) is left to this.
+export function idleStart(figures: Figures, lean = 0, window = WINDOW) {
+  const { K, P, WRITE, LAPSED } = figures
+  return least(
+    x => LAPSED * (WRITE - 1) * (x - P) >= keepWorth(x, figures, 0, lean, window),
+    Math.ceil(K),
+    window,
+  )
 }
 
 // The relevant_share, as a percentage, below which compacting at a turn end
@@ -496,22 +492,59 @@ export function betaThreshold(
   return Math.round(100 * betaBreakEven(tokens, figures, lean, window)) / 100
 }
 
-// J(X, r) at `beta`: a cycle that restarts at K + r and compacts at X costs
-// its requests' cost and g times its compaction's, which reads X, outputs the
-// summary and writes K + r but P to the cache, over the requests'
-// effectiveness. The lean counts each compaction at `leaned(lean)` of its cost.
-function perUnit(figures: Figures, lean: number, beta: number) {
+// A cycle that restarts at K + r and compacts at X, at `beta`: its cost, its
+// requests' and its compaction's, which reads X, outputs the summary and
+// writes K + r but P to the cache, and its requests' effectiveness, each g
+// times its sum over the requests. The lean counts each compaction at
+// `leaned(lean)` of its cost.
+function cycle(figures: Figures, lean: number, beta: number) {
   const { K, READ, WRITE, G } = figures
   const { c0, F0 } = terms(figures)
   const weight = G * leaned(lean)
   return (X: number, r = 0) => {
     const k = K + r
-    if (X <= k) return Infinity
     const compaction = weight * (X + F0 + (WRITE - 1) * r)
     const held = (READ * (X ** 2 - k ** 2)) / 2 + c0 * (X - k)
-    const effectiveness = (X ** (beta + 1) - k ** (beta + 1)) / (beta + 1)
-    return (compaction + held) / effectiveness
+    return {
+      cost: compaction + held,
+      effectiveness: (X ** (beta + 1) - k ** (beta + 1)) / (beta + 1),
+    }
   }
+}
+
+// J(X, r) at `beta`: a cycle's cost per unit of work (`cycle`).
+function perUnit(figures: Figures, lean: number, beta: number) {
+  const of = cycle(figures, lean, beta)
+  return (X: number, r = 0) => {
+    if (X <= figures.K + r) return Infinity
+    const { cost, effectiveness } = of(X, r)
+    return cost / effectiveness
+  }
+}
+
+// V(x) in docs/cost-model.md ("Idle sessions"): what keeping the context at
+// `tokens` is worth over compacting there, in cached reads, for work at
+// `beta`. J(X*), the least J at any X up to `window` (`perUnit`), prices the
+// work each later request gets done. V is the most that the requests up to a
+// later compaction get done at that price, less what they cost, and 0 where
+// compacting now is cheapest. Over a cycle from K that is E(X) (J(X*) - J(X)),
+// with E its effectiveness, at its most from `tokens` on, less its value at
+// `tokens`. model/fit.py's `keep_worth` works out the same.
+function keepWorth(
+  tokens: number,
+  figures: Figures,
+  beta: number,
+  lean: number,
+  window: number,
+) {
+  const of = cycle(figures, lean, beta)
+  const best = lowest(perUnit(figures, lean, beta), figures.K + 1, window)
+  const value = (X: number) => {
+    const { cost, effectiveness } = of(X)
+    return best * effectiveness - cost
+  }
+  const most = -lowest(X => -value(X), tokens, window)
+  return Math.max(most - value(tokens), 0) / figures.G
 }
 
 // Whether compacting at x costs, to within rounding, no more per unit of work
@@ -536,6 +569,27 @@ function highest(holds: (value: number) => boolean, top: number) {
 }
 
 const STEP = 1_000
+
+// The least whole number from `start` short of `stop` at which `holds`, for a
+// `holds` that is false below some number and true from it: the first of every
+// STEP from `start` at which it holds, then a bisection within the step below;
+// undefined where it holds at none. `least` in model/fit.py searches the same
+// way.
+function least(holds: (x: number) => boolean, start: number, stop: number) {
+  let lo = start
+  for (let x = start; x < stop; x += STEP) {
+    if (holds(x)) {
+      let hi = x
+      while (hi - lo > 1) {
+        const mid = Math.floor((lo + hi) / 2)
+        if (holds(mid)) hi = mid
+        else lo = mid
+      }
+      return hi
+    }
+    lo = x
+  }
+}
 
 // The lowest of `f` over `from` to `to`: the lowest of every STEP tokens, then
 // a ternary search within a step either side of it. Infinity where the range
@@ -590,33 +644,27 @@ export function leaned(lean: number) {
   return 2 ** (-lean / 2)
 }
 
-// The figures sparkjoy uses, and where the one it asks an idle session from
-// comes from (`idleSource`). Each figure `/sparkjoy report` last saved wins
-// over `defaults`, unless sparkjoy can't use it: an IDLE_FLOOR outside the
-// window, a cache write no dearer than a read, a context after a compaction no
-// larger than the cached system prompt and tools or no smaller than the
-// window, a token held for less than one read or more than a cache write, a
-// free uncached input token, a context that doesn't grow, or a negative count
-// of a request's output or uncached input tokens.
-// At turn ends the context after a compaction needs no tighter bound: at one
-// too close to it for a compaction to be worthwhile, the threshold is 0, and
-// `turnEnd` asks nothing. An idle session is asked from K at the least, since
-// below K a compaction would leave the context larger than it found it.
+// The figures sparkjoy uses. Each figure `/sparkjoy report` last saved wins
+// over `defaults`, unless sparkjoy can't use it: a cache write no dearer than a
+// read, a context after a compaction no larger than the cached system prompt
+// and tools or no smaller than the window, a token held for less than one read
+// or more than a cache write, a free uncached input token, a context that
+// doesn't grow, a negative count of a request's output or uncached input
+// tokens, or a share of idle questions outside 0 to 1. The context after a
+// compaction needs no tighter bound: at one too close to it for a compaction
+// to be worthwhile, `turnEnd` asks nothing and `idleStart` starts past it.
 export function resolveFigures(
   saved: Record<string, unknown> | undefined,
   defaults: Figures = AUTHOR,
   window = WINDOW,
 ) {
   const figures = { ...defaults }
-  let idleSource: Source = 'author'
   const take = (name: keyof Figures, isValid: (value: number) => boolean) => {
     const v = saved?.[name]
     if (typeof v !== 'number' || !Number.isFinite(v) || !isValid(v)) return
     figures[name] = v
-    if (name === 'IDLE_FLOOR') idleSource = 'report'
   }
   const inWindow = (v: number) => v > 0 && v < window
-  take('IDLE_FLOOR', inWindow)
   take('WRITE', v => v > 1)
   take('OUTPUT', v => v > 0)
   take('SUMMARY', v => v > 0)
@@ -628,11 +676,8 @@ export function resolveFigures(
   take('G', v => v > 0)
   take('OUT', v => v >= 0)
   take('IN', v => v >= 0)
-  if (figures.IDLE_FLOOR < figures.K) {
-    figures.IDLE_FLOOR = figures.K
-    idleSource = 'context'
-  }
-  return { figures, idleSource }
+  take('LAPSED', v => v >= 0 && v <= 1)
+  return { figures }
 }
 
 // Clause added to a verdict line when the judge missed the prompt cache, or "".
@@ -735,27 +780,23 @@ export function classifyVerdict(
 }
 
 // Where sparkjoy asks from, as `/sparkjoy` reports it (`Status`): at a turn
-// end from `asksFrom` (`firstAsked`), where compacting at one can first be
-// worthwhile, undefined where it never can short of the window; and in an idle
-// session from `idleFrom`, which comes from `idleSource`.
+// end from `asksFrom` (`firstAsked`) and in an idle session from `idleFrom`
+// (`idleStart`), where compacting at each can first be worthwhile, each
+// undefined where it never can short of the window.
 export type Starts = {
   asksFrom?: number
-  idleFrom: number
-  idleSource: Source
+  idleFrom?: number
 }
 
 // Where each of sparkjoy's questions starts, `at`, undefined where it never
 // comes, and why, as `/sparkjoy` says them in its text and draws them in its
 // row (hooks/status.tsx).
-export function starts({ asksFrom, idleFrom, idleSource }: Starts): {
-  turn: { at?: number; why: string }
-  idle: { at: number; why: string }
-} {
-  const turn =
-    asksFrom === undefined
-      ? { why: 'its cost model finds compacting at one never worthwhile' }
-      : { at: asksFrom, why: 'where compacting can first be worthwhile' }
-  return { turn, idle: { at: idleFrom, why: SOURCES[idleSource] } }
+export function starts({ asksFrom, idleFrom }: Starts) {
+  const at = (from: number | undefined, where: string) =>
+    from === undefined
+      ? { why: `its cost model finds compacting ${where} never worthwhile` }
+      : { at: from, why: 'where compacting can first be worthwhile' }
+  return { turn: at(asksFrom, 'at one'), idle: at(idleFrom, 'one') }
 }
 
 // Formats `/sparkjoy` status lines shared by Claude Code and Pi: where each
@@ -772,7 +813,11 @@ export function formatStatusLines(
     turn.at === undefined
       ? `at no turn end, as ${turn.why}`
       : `at a turn end from ${thousands(turn.at)}, ${turn.why}`
-  const asks = `${turnClause}, and in an idle session from ${thousands(idle.at)}, ${idle.why}`
+  const idleClause =
+    idle.at === undefined
+      ? `in no idle session, as ${idle.why}`
+      : `in an idle session from ${thousands(idle.at)}, ${idle.why}`
+  const asks = `${turnClause}, and ${idleClause}`
   const { mode, lean, instructions } = settings
   const leanLine =
     lean === 0

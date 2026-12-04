@@ -32,6 +32,7 @@ import {
 } from '@earendil-works/pi-durable'
 import {
   classifyVerdict,
+  idleStart,
   LATE_MS,
   type Miss,
   missing,
@@ -704,7 +705,8 @@ export function createSparkjoyDurableExtension(
           if (
             stillCurrent &&
             !result.compacted &&
-            tokens >= figures.IDLE_FLOOR &&
+            tokens >=
+              (idleStart(figures, settings.lean, resolved.window) ?? Infinity) &&
             wait !== undefined
           ) {
             const due = runtime.now() + wait

@@ -352,7 +352,7 @@ test('each verdict and compaction is logged outside the transcript, with what it
     reason: 'the PR merged',
     tokens: 500_000,
     compacts_at: 967_000,
-    figures: expect.objectContaining({ IDLE_FLOOR: 175_000, K: 138_730 }),
+    figures: expect.objectContaining({ LAPSED: 0.5657, K: 138_730 }),
     share_threshold: 34,
     window: 1_000_000,
     lean: 0,
@@ -417,7 +417,7 @@ test('sparkjoy logs each session start and turn end, with why it asked nothing',
       usage: HOUR,
       tokens: 200_000,
       window: 1_000_000,
-      idle_floor: 175_000,
+      idle_from: 165_905,
       idle_wait_minutes: 55,
       skipped: 'threshold 0',
     }),
@@ -695,8 +695,10 @@ test('an idle session’s question states the fitted figures too', async ($, on)
   )
 })
 
-test('the idle floor the report fitted decides where sparkjoy asks an idle session', async ($, on) => {
-  const saved = JSON.stringify({ IDLE_FLOOR: 150_000 })
+test('the report’s figures decide where sparkjoy asks an idle session', async ($, on) => {
+  // With every idle question followed by a cache write, compacting an idle
+  // session can first be worthwhile from 145k.
+  const saved = JSON.stringify({ LAPSED: 1 })
   const { begin, clock, forks, turn, resize, type } = engine(on, {
     verdict: KEEP,
     tokens: 350_000,
@@ -708,8 +710,8 @@ test('the idle floor the report fitted decides where sparkjoy asks an idle sessi
   await turn($, 't1')
   expect(forks.length).toBe(1)
 
-  // Below the author's idle floor, above the fitted one.
-  resize(160_000)
+  // Below where the author's figures start asking, above where these do.
+  resize(155_000)
   await turn($, 't2')
   await clock.advance(IDLE)
   await clock.settle()
@@ -717,7 +719,7 @@ test('the idle floor the report fitted decides where sparkjoy asks an idle sessi
 
   const { text } = await type($, 'sparkjoy')
   expect(text).toContain(
-    'and in an idle session from 150k, where compacting can first be worthwhile in your sessions, as the report estimates it.',
+    'and in an idle session from 145k, where compacting can first be worthwhile.',
   )
 })
 
@@ -786,14 +788,14 @@ test('the report’s measure of the context after a compaction counts anywhere b
   expect(records('1970-01-01').find(r => r.event === 'verdict')).toEqual(
     expect.objectContaining({ figures: expect.objectContaining({ K: 300_000 }) }),
   )
-  // An idle session is asked from K, not from the idle floor below it, where a
-  // compaction would leave the context larger.
+  // An idle session is asked from past K, where compacting one can first be
+  // worthwhile with this K.
   expect(records('1970-01-01').find(r => r.event === 'turn.complete')).toEqual(
-    expect.objectContaining({ idle_floor: 300_000 }),
+    expect.objectContaining({ idle_from: 341_504 }),
   )
   const { text } = await type($, 'sparkjoy')
   expect(text).toContain(
-    'in an idle session from 300k, where compacting can first shrink the context.',
+    'in an idle session from 342k, where compacting can first be worthwhile.',
   )
 })
 
@@ -1738,8 +1740,8 @@ test('a compaction meanwhile, such as Claude Code’s own idle one, is not repea
   expect(compactions).toEqual([])
 })
 
-test('an idle session below 175k is left as it is', async ($, on) => {
-  const { begin, clock, compactions, turn, resize } = engine(on, { tokens: 174_000 })
+test('an idle session below 166k is left as it is', async ($, on) => {
+  const { begin, clock, compactions, turn, resize } = engine(on, { tokens: 165_000 })
   await begin($)
 
   await turn($, 't1')
@@ -1747,7 +1749,7 @@ test('an idle session below 175k is left as it is', async ($, on) => {
   await clock.settle()
   expect(compactions).toEqual([])
 
-  resize(175_000)
+  resize(166_000)
   await turn($, 't2')
   await clock.advance(IDLE)
   await clock.settle()
@@ -1928,11 +1930,11 @@ test('/sparkjoy on sets the mode on', { options: { mode: 'off' } }, async ($, on
 
 // Where `/sparkjoy` says sparkjoy asks from with the author's figures.
 const STARTS =
-  'at a turn end from 318k, where compacting can first be worthwhile, and in an idle session from 175k, where compacting can first be worthwhile, as sparkjoy estimates it'
+  'at a turn end from 318k, where compacting can first be worthwhile, and in an idle session from 166k, where compacting can first be worthwhile'
 
 test('/sparkjoy says where each question starts and why', async ($, on) => {
   const { begin, type, save } = engine(on, {
-    saved: JSON.stringify({ IDLE_FLOOR: 150_000 }),
+    saved: JSON.stringify({ LAPSED: 1 }),
   })
   await begin($)
 
@@ -1941,10 +1943,10 @@ test('/sparkjoy says where each question starts and why', async ($, on) => {
   const authors = await type($, 'sparkjoy')
 
   expect(text).toBe(
-    'On. It asks whether to compact at a turn end from 318k, where compacting can first be worthwhile, and in an idle session from 150k, where compacting can first be worthwhile in your sessions, as the report estimates it.\n' +
+    'On. It asks whether to compact at a turn end from 318k, where compacting can first be worthwhile, and in an idle session from 145k, where compacting can first be worthwhile.\n' +
       'This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.\n' +
       'sparkjoy has asked nothing in this session yet.\n' +
-      'Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 150k, once the session sits idle after a turn.\n' +
+      'Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 145k, once the session sits idle after a turn.\n' +
       'Its question carries no instructions of yours.\n' +
       '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the lean and instructions.',
   )
@@ -2046,7 +2048,7 @@ test(
         `> On. It asks whether to compact ${STARTS}.\n` +
         '> This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.\n' +
         '> sparkjoy has asked nothing in this session yet.\n' +
-        '> Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 175k, once the session sits idle after a turn.\n' +
+        '> Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 166k, once the session sits idle after a turn.\n' +
         `> Its question carries your instructions: "${INSTRUCTIONS}"`,
     ])
   },
@@ -2098,7 +2100,7 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
       'turn ends from 318k (where compacting can first be worthwhile)',
     )
     expect(drawn).toContain(
-      'idle sessions from 175k (where compacting can first be worthwhile, as sparkjoy estimates it)',
+      'idle sessions from 166k (where compacting can first be worthwhile)',
     )
     expect(drawn).toContain('/config sets the lean and instructions')
     await ui.unmount()
@@ -2119,7 +2121,7 @@ test('/sparkjoy says a compaction sparkjoy made, and no idle question after it',
   // Claude Code measures the compacted context only at the next request.
   expect(text?.split('\n').slice(2, 4)).toEqual([
     `sparkjoy's latest verdict, just now: "Compacted at 500k tokens: the PR merged"`,
-    'Next, sparkjoy asks its idle question from 175k (175k away) and its turn-end question from 318k (318k away).',
+    'Next, sparkjoy asks its idle question from 166k (166k away) and its turn-end question from 318k (318k away).',
   ])
 })
 
@@ -2136,7 +2138,7 @@ test('/sparkjoy promises no question that comes only past where Claude Code comp
   expect(text?.split('\n').slice(1, 4)).toEqual([
     'This session holds about 200k tokens, and Claude Code compacts it on its own at 247k.',
     'sparkjoy has asked nothing in this session yet.',
-    'Next, sparkjoy asks its idle question from 175k, once the session sits idle after a turn.',
+    'Next, sparkjoy asks its idle question from 166k, once the session sits idle after a turn.',
   ])
   const ui = await row($, 'terminal', text!)
   const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)

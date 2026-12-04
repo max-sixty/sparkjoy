@@ -30,7 +30,7 @@ The ways a Claude Code session gets compacted, with and without sparkjoy:
 | Claude Code         | at ~370k tokens (~965k with `/autocompact 1M`), usually mid-turn |
 | Claude Code (idle)  | from 200k, just before the 1-hour cache expires[^idle]           |
 | **sparkjoy**        | at a turn end from ~320k, if the model says to                   |
-| **sparkjoy** (idle) | from ~175k, just before the cache expires, if the model says to  |
+| **sparkjoy** (idle) | from ~170k, just before the cache expires, if the model says to  |
 
 Context size over a session with sparkjoy, compared
 with what the same requests would have carried under Claude Code's 400K default
@@ -261,9 +261,9 @@ windows.
 
 sparkjoy asks the session's model whether now is a good time to compact at the
 end of every turn where compacting can be worthwhile (from about 320k tokens),
-and just before an idle session's prompt cache expires from where sparkjoy
-estimates compacting one can first be worthwhile (about 175k tokens). Turn
-boundaries are when earlier details in the context are most likely no longer
+and just before an idle session's prompt cache expires wherever compacting it
+can be worthwhile (from about 170k tokens), where keeping the context would
+otherwise risk writing all of it to the cache again. Turn boundaries are when earlier details in the context are most likely no longer
 needed.
 
 To check, sparkjoy forks the conversation for a single request. Because the
@@ -468,7 +468,7 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 - sparkjoy only runs in interactive sessions with a 1M-token context window (the
   window size its defaults are fitted to). It stays inactive in `-p` runs and
   SDK hosts.
-- Where sparkjoy starts checking (about 320k at turn ends and 175k when idle)
+- Where sparkjoy starts checking (about 320k at turn ends and 170k when idle)
   comes from figures fitted to my sessions
   ([Where sparkjoy starts asking](docs/cost-model.md#where-sparkjoy-starts-asking)),
   which still hold about 139k tokens after a compaction, much of it from my

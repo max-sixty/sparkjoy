@@ -35,6 +35,7 @@ import {
   type Figures,
   firstAsked,
   formatStatusLines,
+  idleStart,
   LATE_MS,
   type Miss,
   missing,
@@ -541,7 +542,7 @@ export function createSparkjoyExtension(
       if (
         !compacted &&
         isCurrent() &&
-        tokens >= figures.IDLE_FLOOR &&
+        tokens >= (idleStart(figures, settings.lean, window) ?? Infinity) &&
         wait !== undefined
       ) {
         const due = now() + wait
@@ -575,7 +576,7 @@ export function createSparkjoyExtension(
     const formatStatus = (ctx: ExtensionContext) => {
       const last = lastAssistantMessage(ctx)
       const model = resolvePhysicalModel(ctx, last)
-      const { figures, idleSource, window } = resolveFor(model)
+      const { figures, window } = resolveFor(model)
       const asksFrom = firstAsked(
         tokens => resolveFor(model, { tokens, usage: last?.usage }).figures,
         settings.lean,
@@ -584,7 +585,7 @@ export function createSparkjoyExtension(
       return [
         ...formatStatusLines(
           settings,
-          { asksFrom, idleFrom: figures.IDLE_FLOOR, idleSource },
+          { asksFrom, idleFrom: idleStart(figures, settings.lean, window) },
           [],
           true,
         ),

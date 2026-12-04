@@ -479,7 +479,7 @@ describe('pi/durable', () => {
   test('idle task skips cleanly when a new turn happens before the deadline', async () => {
     const { harness, root, calls, verdicts, clock } = await setupDurable({
       replies: [
-        // Turn 1: where the question's threshold is 0, above the 175k idle floor, 5m cache -> schedules 4m idle
+        // Turn 1: where the question's threshold is 0, above where it starts asking in an idle session, 5m cache -> schedules 4m idle
         {
           text: 'Turn 1.',
           usage: {

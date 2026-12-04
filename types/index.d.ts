@@ -1,14 +1,13 @@
 // What `/sparkjoy` reports: the settings, where sparkjoy asks from, and the
-// session as the command found it. The settings, sources and where it asks
-// from are hooks/decision.ts's `Settings`, `Source` and `Starts`, spelled out
-// since a contract imports nothing; the command's `satisfies` holds them
-// together.
+// session as the command found it. The settings and where it asks from are
+// hooks/decision.ts's `Settings` and `Starts`, spelled out since a contract
+// imports nothing; the command's `satisfies` holds them together.
 //
-// `asksFrom` is where it first asks at a turn end (`firstAsked`), where
-// compacting at one can first be worthwhile, absent where it never can.
-// `idleFrom` is where it asks an idle session from, and `idleSource` where
-// that comes from. `tokens` is the session's context as Claude Code estimates
-// it, as /context does, in a model window of `window`. `compactsAt` is where
+// `asksFrom` is where it first asks at a turn end (`firstAsked`), and
+// `idleFrom` where it first asks in an idle session (`idleStart`): where
+// compacting at each can first be worthwhile, absent where it never can.
+// `tokens` is the session's context as Claude Code estimates it, as /context
+// does, in a model window of `window`. `compactsAt` is where
 // the session compacts on its own, and `threshold` where Claude Code's
 // automatic compaction stands, both absent where that is off; they differ
 // where sparkjoy holds Claude Code's compaction off. `autoWindow` is the
@@ -24,8 +23,7 @@ export type Status = {
     instructions: string
   }
   asksFrom?: number
-  idleFrom: number
-  idleSource: 'report' | 'author' | 'context'
+  idleFrom?: number
   tokens: number
   window: number
   compactsAt?: number
