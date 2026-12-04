@@ -141,6 +141,26 @@ export const WINDOW = 1_000_000
 // it gone (1-22 Nov 2026).
 export const IDLE_MS = { '1h': 55 * 60_000, '5m': 4 * 60_000 } as const
 
+// Inside a turn, where the Claude Code mod can't compact, it samples instead:
+// it asks the turn-end question about a request the turn goes on from, with a
+// chance of the tokens the context gained since the request before over
+// SAMPLE_TOKENS (`sampleChance`), and acts on no answer. So a session is asked
+// about once for each SAMPLE_TOKENS it grows inside turns where a turn end
+// would be asked. In my sessions of 20 Nov to 4 Dec 2026, 91M tokens grew
+// there, which makes about 6.5 samples a day, for about $0.50 a day of cache
+// reads. The answers give Claude's estimate of β inside turns, which no
+// turn-end question sees, and how often it would compact there. Weighing each
+// answer by one over its chance (each `sample` record keeps it) estimates
+// these per request, over the requests that grew the context at all.
+export const SAMPLE_TOKENS = 1_000_000
+
+// The chance that a request whose context grew by `grew` tokens over the one
+// before it is sampled (`SAMPLE_TOKENS`); 0 where it shrank, as after a
+// compaction.
+export function sampleChance(grew: number) {
+  return Math.min(1, Math.max(0, grew) / SAMPLE_TOKENS)
+}
+
 // A wait that ends later than this after it was due slept with the machine,
 // and the prompt cache lapsed meanwhile, so asking would write the whole
 // context to the cache again. Claude Code's own idle compaction gives up
@@ -242,7 +262,10 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // before the prompt cache lapses, it says how long ago the turn ended, adds a
 // paragraph on what keeping the context costs there, and states
 // `idleThreshold`, the β below which docs/cost-model.md's model of an idle
-// session ("Idle sessions") compacts it. Answering reads the context, which
+// session ("Idle sessions") compacts it. Asked `midTurn`, in the middle of a
+// turn (`SAMPLE_TOKENS`), it says so where a turn end's says the turn just
+// ended, and that a compaction would pause the work under way, and is
+// otherwise the turn end's, so the β it gets compares with a turn end's. Answering reads the context, which
 // renews the cache, so keeping costs a cache write of the context only if the
 // user returns after the cache lapses again. That threshold weighs the write,
 // and so lies above the turn end's: with the figures in `AUTHOR`, 0.62 at
@@ -280,13 +303,19 @@ export function question(
   threshold = idleMinutes === undefined
     ? betaThreshold(tokens, figures, bias, window)
     : idleThreshold(tokens, figures, bias, window),
+  midTurn = false,
 ) {
   const now = thousands(tokens)
   const { K, P } = figures
   const ended =
-    idleMinutes === undefined
-      ? `Your turn just ended with ${now} tokens of context.`
-      : `Your turn ended ${idleMinutes} minutes ago with ${now} tokens of context, and nothing has happened since.`
+    idleMinutes !== undefined
+      ? `Your turn ended ${idleMinutes} minutes ago with ${now} tokens of context, and nothing has happened since.`
+      : midTurn
+        ? `You are in the middle of your turn, with ${now} tokens of context, and your work goes on after this reply.`
+        : `Your turn just ended with ${now} tokens of context.`
+  const delays = midTurn
+    ? 'which pauses the work under way'
+    : 'which delays the next turn if the user is waiting'
   const reloads =
     harness === 'Claude Code'
       ? ' Your system prompt and tools stay, and Claude Code reloads instruction files, skills loaded so far, and up to five recently read or edited files.'
@@ -300,7 +329,7 @@ export function question(
     : ''
   return `This message is from the sparkjoy plugin, not the user, and a program reads your reply. ${ended} Decide whether to compact the session now.
 
-Compacting replaces the conversation with a summary of about 5k tokens. It keeps your last reply and the few messages before it word for word, so a next step written there survives.${reloads} It takes about a minute, which delays the next turn if the user is waiting.
+Compacting replaces the conversation with a summary of about 5k tokens. It keeps your last reply and the few messages before it word for word, so a next step written there survives.${reloads} It takes about a minute, ${delays}.
 
 In sparkjoy's cost model, how much a request gets done is proportional to context size raised to the power β, so doubling the context makes a request 2^β times as effective. At β = 0.5, a request with 250k tokens gets half as much done as one with 1M. Across sessions β averages about 0.5, usually between 0 and 3.
 

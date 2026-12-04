@@ -123,6 +123,13 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
   sparkjoy: Compacting at 404k tokens: Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read
   ```
 
+- **Samples the middle of turns.** sparkjoy can't compact inside a turn, so
+  there it only asks. About once for every 1M tokens the context grows inside
+  turns from ~259k, it puts the same question to the model and prints the answer
+  as a dim line (`Sampled mid-turn at 612k tokens, β 0.9 against 0.71: would
+  keep, …`), acting on none. The answers give Claude's estimate of β inside long
+  turns, which no turn-end question sees. Across my sessions they would read
+  about \$0.50 a day from the cache.
 - **`/sparkjoy report`** opens a local report of your last 14 days of sessions:
   what they cost and the work they got done per dollar with sparkjoy, at Claude
   Code's 400K default and at the full 1M window, how often they compacted in the

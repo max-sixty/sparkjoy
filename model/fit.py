@@ -186,6 +186,9 @@ class Session:
     version: str  # the Claude Code release that wrote its last request
     background: bool  # it ran in the background (`claude --bg`), where Claude Code compacts no idle session itself
     verdicts: list  # what sparkjoy logged
+    # sparkjoy's samples in the middle of a turn (`sample` records), which cost what a question does
+    # and decide nothing.
+    samples: list
     lines: list  # every line in `LINE`, as (seconds since the epoch, text)
     t: np.ndarray  # when each request started, in seconds since the epoch
     done: np.ndarray  # when the last block of each request's reply was logged
@@ -696,6 +699,18 @@ def transcript(path, since=None, until=None):
             if not any(r.kind == v.kind and abs(r.t - v.t) <= 1 for r in recorded)
         ] + recorded
         verdicts.sort(key=lambda v: v.t)
+    # A sample whose fork made no request, or one the API refused, logs no input and cost nothing.
+    # The rest are priced as questions are (`check`).
+    samples = [
+        logged_verdict(r)
+        for r in records
+        if r["event"] == "sample"
+        and r.get("tokens")
+        and (u := r.get("usage"))
+        and u["input_tokens"]
+        + u["cache_read_input_tokens"]
+        + u["cache_creation_input_tokens"]
+    ]
     comps = [
         (t, took, origin(t - took, t, trigger, marks, spans(records)), before)
         for t, took, trigger, before in bounds
@@ -711,6 +726,7 @@ def transcript(path, since=None, until=None):
         version=version,
         background=background,
         verdicts=verdicts,
+        samples=samples,
         lines=lines,
         said=sorted(said),
         summaries=summaries,
@@ -1675,10 +1691,10 @@ def check(v, c):
 
 
 def asked(s, c):
-    """What sparkjoy's questions cost in cached reads at the prices `c`, each at the request it was
-    asked after."""
+    """What sparkjoy's questions and samples cost in cached reads at the prices `c`, each at the
+    request it was asked after."""
     out = np.zeros(len(s.size))
-    for v in s.verdicts:
+    for v in [*s.verdicts, *s.samples]:
         if v.tokens:
             out[max(int(np.searchsorted(s.t, v.t)) - 1, 0)] += check(v, c)
     return out
