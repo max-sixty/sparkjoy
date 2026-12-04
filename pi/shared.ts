@@ -29,7 +29,8 @@ const IDLE_FLOOR_SHARE = AUTHOR.IDLE_FLOOR / WINDOW
 
 // Effective context window for a Pi model, falling back to `WINDOW` when the
 // catalog omits or zeroes `contextWindow`, since the figures, the question's
-// threshold and where Pi compacts on its own all depend on the window.
+// threshold and the end of the window, where the session compacts, all depend
+// on it.
 export function effectiveWindow(model: Model<Api> | undefined): number {
   return model && model.contextWindow > 0 ? model.contextWindow : WINDOW
 }
