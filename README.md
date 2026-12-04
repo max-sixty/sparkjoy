@@ -275,9 +275,10 @@ At a turn end, the prompt asks the model for two estimates about the work
 ahead: whether compacting now would likely lead to a mistake, such as a wrong
 edit or a lost decision, and what share of the context the work might draw on.
 It states the share below which the [cost
-model](docs/cost-model.md#the-share-at-a-turn-end) says compacting pays at the
-current context size, from 14% at 350k to 41% past 800k, and says to compact
-below it only where no mistake is likely. Just before an idle session's cache
+model](docs/cost-model.md#the-share-at-a-turn-end) says compacting now costs
+less per unit of work than any later compaction. That share grows with the
+context, from 14% at 350k to 41% past 800k, and the prompt says to compact below
+it only where no mistake is likely. Just before an idle session's cache
 expires, the prompt says instead that answering it renews the cache, so keeping
 costs a cache write of the context only if the user returns after that lapses
 too, and tells the model to compact unless the next turns need detail a summary
@@ -433,10 +434,10 @@ about 20 output tokens per check.
 ## Settings
 
 ```
-/sparkjoy on         ask and compact when the model says to (default)
-/sparkjoy classify   ask and show each verdict without compacting
+/sparkjoy on         let Claude decide when to compact (default)
+/sparkjoy classify   ask and show Claude's verdicts without compacting
 /sparkjoy off        disable sparkjoy checks
-/sparkjoy            show the current mode, floors, and any lean
+/sparkjoy            show the settings, the session's context against them, and the latest verdict
 ```
 
 | Setting        | Default                     | What it controls                                                                                                                                             |
@@ -488,12 +489,19 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   turn, such as the one auto mode asks for when the transcript outgrows its
   safety check. If tool calls are refused for that check, or Claude Code says
   the context limit is reached, run `/compact`.
+- On those accounts, Claude Code's context percentage, in `/context` and a
+  status line, still counts against its 400K window: a status line reads 100%
+  from 400k while the session runs on to 967k. `/autocompact 1M` makes it count
+  against 1M for the model you run it on, and subagents on that model then
+  compact at 967k too. `/sparkjoy` and `/sparkjoy report` say so where it
+  applies.
 - On organization accounts (Team, Enterprise) and some machines with managed
   settings, Claude Code doesn't let plugins hold off its compaction, so it still
   compacts on its own (at about 370k unless you raise the window with
-  `/autocompact`).
-- I run sparkjoy without `/autocompact`. If you enable it, keep its threshold
-  above where sparkjoy starts asking at a turn end (around 300k); below that,
+  `/autocompact`). `/sparkjoy report` says how often your sessions compacted
+  this way, and stops once you set the window.
+- If you set a window with `/autocompact`, keep its threshold above where
+  sparkjoy starts asking at a turn end (around 300k); below that,
   Claude Code compacts mid-turn whenever the context hits that limit, so the
   context is always too small when a turn ends and sparkjoy never gets to ask.
 
@@ -620,8 +628,8 @@ interrupting mid-turn:
 Both plugins base their decision on fewer than 8,000 characters of the
 transcript, and neither tells the model what keeping or compacting costs.
 sparkjoy asks the session's own model, which reads the full cached transcript,
-and tells it the share of the context below which compacting pays at the
-current context size.
+and tells it, for the current context size, the share of the context below
+which compacting now costs less per unit of work than any later compaction.
 
 </details>
 
@@ -669,8 +677,9 @@ models, adding detail the earlier ones leave out:
 - **[Idle sessions](docs/cost-model.md#idle-sessions).** Adds sessions that go idle. sparkjoy's
   idle question renews the prompt cache, so keeping an idle session's context
   costs a cache write only if the user returns after the renewed cache lapses
-  too. Compacting then pays from about 190k before work that gains little from a
-  large context, and almost never before work that gains a lot.
+  too. An idle session should then compact from about 190k before work that
+  gains little from a large context, and almost never before work that gains a
+  lot.
 - **[Mid-turn or at a turn end](docs/cost-model.md#mid-turn-or-at-a-turn-end).** Compares
   compacting after any request with compacting only at turn ends, as sparkjoy
   does. Waiting for turn ends lets long turns grow past the most efficient
@@ -991,7 +1000,7 @@ Because η depends only on context size, a request right after compaction (at K)
 is modeled as having the same effectiveness as a request at K before any
 compaction. When β > 0, a summary that preserves everything the task needs leaves
 post-compaction requests more effective than the model assumes, so compacting
-pays off more than modeled. A summary that drops details needed in the next
+saves more than modeled. A summary that drops details needed in the next
 turns costs more. The work reads back what it can find again, which [The share
 at a turn end](docs/cost-model.md#the-share-at-a-turn-end) prices. Where the detail is gone, it
 makes mistakes, draws user corrections, or repeats work, which the model doesn't
@@ -1043,9 +1052,9 @@ whenever the user returns.
 On the 1-hour cache, a session sat idle long enough to be asked after 163 of my
 turn ends from 175k. The next request came before the renewed cache lapsed
 after 37% of them and after it at 57%, and the other 6% ended their session. On
-the 5-minute cache, the shares are 21%, 77% and 2%. So keeping pays the cache
-write after more than half of these turn ends, while compacting pays for a
-compaction after every one.
+the 5-minute cache, the shares are 21%, 77% and 2%. So keeping the context
+costs a cache write after more than half of these turn ends, while compacting
+costs a compaction after every one.
 
 A compaction also makes every later request read a smaller context, and costs
 the work ahead whatever a summary drops, so the
@@ -1222,9 +1231,9 @@ At each turn end, sparkjoy asks the model what share s of the context beyond K
 the work ahead needs. A compaction there drops the rest, and the work reads that
 share back once, writing it to the cache again, so the cycle after the
 compaction restarts at K + s (x − K) rather than at K. Compacting at a turn end
-with context x pays when s is below T(x), the share at which compacting now
-costs as little per unit of effectiveness (J at β = 0.5) as the cheapest later
-compaction. For my sessions:
+with context x costs less per unit of effectiveness (J at β = 0.5) than the
+cheapest later compaction when s is below T(x), the share at which the two cost
+the same. For my sessions:
 
 | Context | Compact below |
 | ------- | ------------- |
@@ -1253,7 +1262,8 @@ Claude estimated across the evals' turn ends, and τ is 200k tokens, a guess tha
 nothing measures yet. A longer τ keeps the current share for longer, which
 raises T(x) past about 400k and lowers it below. With J(X; k) the cost per unit
 of effectiveness of a cycle that restarts at k and compacts at X, the read-back
-k − K written to the cache once, compacting at x pays when
+k − K written to the cache once, compacting at x costs no more than the cheapest
+later compaction when
 
 $`\displaystyle J\big(x;\ K + s\,(x - K)\big) \le \min_{x < X \le 1\text{M}} J\big(X;\ K + R(X)\big)`$
 

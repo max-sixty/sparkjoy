@@ -22,7 +22,7 @@ used ([How much of the context the work ahead needs](#how-much-of-the-context-th
 ```
 uv run --script evals/run.py                                    # this checkout's question, each case once
 uv run --script evals/run.py --question-from ../other-checkout  # another checkout's question
-uv run --script evals/run.py --question-from a.ts --question-from b.ts  # two variants of register.ts
+uv run --script evals/run.py --question-from a.ts --question-from b.ts  # two variants of decision.ts's question
 uv run --script evals/run.py --case leaf-menu-design --repeat 4
 uv run --script evals/run.py --told recorded --told 500000      # also as though the context held 500k
 uv run --script evals/run.py --report                           # the results table, from every batch's results
@@ -426,11 +426,11 @@ transcripts' requests.
 
 ## How much of the context the work ahead needs
 
-Whether compacting pays turns on how much of the context the work ahead will
-use: after a compaction, whatever it uses of what the compaction dropped has
-to be read back, and each token read back is written to the cache again.
-`share.py` asks the model for that share at each case and checks the
-answer against what the session did next.
+Whether compacting now costs less than compacting later depends on how much of
+the context the work ahead will use: after a compaction, whatever it uses of
+what the compaction dropped has to be read back, and each token read back is
+written to the cache again. `share.py` asks the model for that share at each
+case and checks the answer against what the session did next.
 
 ```
 uv run --script evals/share.py                  # every case: labels where they're missing, and the share twice

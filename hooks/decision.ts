@@ -147,7 +147,7 @@ export const WINDOW = 1_000_000
 // returns to a warm cache.
 //
 // The cache belongs to the account's organization, so once Claude Code signs
-// in to another account the question finds it gone and pays to write the
+// in to another account the question finds it gone and writes the
 // context to it again, as the user's next request would have. All 15 of my
 // idle questions that missed it (21-27 Nov 2026) followed such a switch.
 // Otherwise the API keeps it for the hour: of my requests 5 to 60 minutes
@@ -156,8 +156,8 @@ export const WINDOW = 1_000_000
 export const IDLE_MS = { '1h': 55 * 60_000, '5m': 4 * 60_000 } as const
 
 // A wait that ends later than this after it was due slept with the machine,
-// and the prompt cache lapsed meanwhile, so asking would pay to write the
-// whole context to the cache again. Claude Code's own idle compaction gives up
+// and the prompt cache lapsed meanwhile, so asking would write the whole
+// context to the cache again. Claude Code's own idle compaction gives up
 // at the same point.
 export const LATE_MS = 60_000
 
@@ -450,14 +450,15 @@ export function firstAsked(
 // back (`readBack`). The lean counts each compaction at `leaned(lean)` of its
 // cost.
 //
-// Compacting now pays where J at `tokens` is no more than the lowest J at a
-// later X, found every STEP tokens and then by a ternary search around the
-// lowest. It pays below one share and not above it, which the bisection
-// finds; tests/test_decision.py checks both against model/fit.py's cycle.
+// Compacting now is cheapest where J at `tokens` is no more than the lowest J
+// at a later X, found every STEP tokens and then by a ternary search around
+// the lowest. It is cheapest at every share below some threshold and at none
+// above it, so a bisection finds that threshold; tests/test_decision.py checks
+// both against model/fit.py's cycle.
 export function breakEven(tokens: number, figures: Figures, lean = 0, window = WINDOW) {
   const J = perUnit(figures, lean, BETA)
   const at = (s: number) => (X: number) => J(X, readBack(s, tokens, X, figures.K))
-  return 100 * highest(s => paysNow(at(s), tokens, window), 1)
+  return 100 * highest(s => isCheapest(at(s), tokens, window), 1)
 }
 
 // The beta below which compacting at a turn end with `tokens` of context
@@ -475,7 +476,7 @@ export function betaBreakEven(
   window = WINDOW,
 ) {
   return highest(
-    beta => paysNow(perUnit(figures, lean, beta), tokens, window),
+    beta => isCheapest(perUnit(figures, lean, beta), tokens, window),
     BETA_TOP,
   )
 }
@@ -515,19 +516,19 @@ function perUnit(figures: Figures, lean: number, beta: number) {
 // Whether compacting at x costs, to within rounding, no more per unit of work
 // than the cheapest later compaction up to `window`, for a cycle whose J at
 // each X is `J`.
-function paysNow(J: (X: number) => number, x: number, window: number) {
+function isCheapest(J: (X: number) => number, x: number, window: number) {
   return J(x) <= lowest(J, x + 1, window) * (1 + 1e-12)
 }
 
-// The largest value from 0 to `top` at which `pays` holds, for a `pays` that
-// holds below some value and not above it, by bisection; 0 where it doesn't
-// hold at 0.
-function highest(pays: (value: number) => boolean, top: number) {
-  if (!pays(0)) return 0
+// The largest value from 0 to `top` at which `holds` is true, for a `holds`
+// that is true below some value and false above it, by bisection; 0 where it
+// is false at 0.
+function highest(holds: (value: number) => boolean, top: number) {
+  if (!holds(0)) return 0
   let [lo, hi] = [0, top]
   for (let i = 0; i < 30; i++) {
     const mid = (lo + hi) / 2
-    if (pays(mid)) lo = mid
+    if (holds(mid)) lo = mid
     else hi = mid
   }
   return lo
@@ -598,7 +599,7 @@ export function leaned(lean: number) {
 // more than a cache write, a free uncached input token, a context that doesn't
 // grow, or a negative count of a request's output or uncached input tokens.
 // The user's floor at a turn end must also lie above the context after a
-// compaction, where a compaction can pay for itself.
+// compaction, since only above it does a compaction shrink the context.
 export function resolveFigures(
   saved: Record<string, unknown> | undefined,
   settings: Settings,
@@ -690,6 +691,13 @@ export function thousands(tokens: number) {
   return `${Math.round(tokens / 1000)}k`
 }
 
+// Where a question was asked, as its verdict's line says it: at a turn end, or
+// in a session idle `idleMinutes`.
+export function askedAt(tokens: number, idleMinutes?: number) {
+  const idle = idleMinutes === undefined ? '' : `, idle ${idleMinutes} minutes`
+  return `${thousands(tokens)} tokens${idle}`
+}
+
 export type ClassifiedVerdict = {
   kind: string
   reason: string
@@ -754,47 +762,58 @@ export function classifyVerdict(
 // beside the floor where the threshold holds it past the floor.
 export function formatStatusLines(
   settings: Settings,
-  figures: Figures,
+  figures: Pick<Figures, 'FLOOR' | 'IDLE_FLOOR'>,
   from: Record<'FLOOR' | 'IDLE_FLOOR', Source>,
   asksFrom: number | undefined,
   sessionLines: string[] = [],
   isWhole = false,
 ): string[] {
-  const floor = (name: 'FLOOR' | 'IDLE_FLOOR', set: number | undefined) => {
-    const ignored =
-      set !== undefined && from[name] !== 'setting'
-        ? `, as your ${thousands(set)} is out of range`
-        : ''
-    return `${thousands(figures[name])} (${SOURCES[from[name]]}${ignored})`
-  }
+  const floor = (name: 'FLOOR' | 'IDLE_FLOOR', set: number | undefined) =>
+    `${thousands(figures[name])} (${floorSource(from[name], set)})`
   const turnFloor = floor('FLOOR', settings.floor)
   const turn =
     asksFrom === undefined
-      ? `at no turn end, as no answer could have it compact at any size past its floor of ${turnFloor},`
+      ? `at no turn end, since its cost model says to keep the context at every size past its floor of ${turnFloor},`
       : asksFrom > figures.FLOOR
-        ? `at a turn end from ${thousands(asksFrom)}, where an answer could first have it compact, past its floor of ${turnFloor},`
+        ? `at a turn end from ${thousands(asksFrom)} rather than its floor of ${turnFloor}, since below ${thousands(asksFrom)} its cost model says to keep the context however little of it the work ahead needs,`
         : `at a turn end from ${turnFloor}`
   const floors = `${turn} and in an idle session from ${floor('IDLE_FLOOR', settings.idleFloor)}`
   const { mode, lean, instructions } = settings
-  // To two significant figures: 50% at a lean of 1, 71% at 0.5, 200% at -1.
-  const share = `${Number((100 * leaned(lean)).toPrecision(2))}%`
   const leanLine =
     lean === 0
       ? []
       : [
-          `Its question at a turn end counts a compaction at ${share} of its cost, as your lean of ${lean} sets.`,
+          `Its question at a turn end counts a compaction at ${leanShare(lean)} of its cost, as your lean of ${lean} sets.`,
         ]
-  // The first 60 characters, cut at a space.
-  const excerpt =
-    !isWhole && instructions.length > 60
-      ? `${instructions.slice(0, 61).replace(/\s+\S*$/, '')}…`
-      : instructions
   return [
     MODES[mode].status(floors),
     ...leanLine,
     ...sessionLines,
     instructions
-      ? `Its question carries your instructions: "${excerpt}"`
+      ? `Its question carries your instructions: "${isWhole ? instructions : excerpt(instructions)}"`
       : 'Its question carries no instructions of yours.',
   ]
+}
+
+// Where a floor comes from, `source`, and why the floor the user set, `set`,
+// doesn't count where it doesn't.
+export function floorSource(source: Source, set: number | undefined) {
+  const ignored =
+    set !== undefined && source !== 'setting'
+      ? `, as your ${thousands(set)} is out of range`
+      : ''
+  return `${SOURCES[source]}${ignored}`
+}
+
+// The share of its cost a compaction counts at under `lean`, to two
+// significant figures: 50% at a lean of 1, 71% at 0.5, 200% at -1.
+export function leanShare(lean: number) {
+  return `${Number((100 * leaned(lean)).toPrecision(2))}%`
+}
+
+// The first 60 characters of the user's instructions, cut at a space.
+export function excerpt(instructions: string) {
+  return instructions.length > 60
+    ? `${instructions.slice(0, 61).replace(/\s+\S*$/, '')}…`
+    : instructions
 }

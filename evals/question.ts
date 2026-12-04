@@ -1,13 +1,18 @@
 // Prints the question a checkout of sparkjoy asks, for one case, so the evals
 // and the README's copies of the question show exactly what the plugin asks.
 //
-//   bun evals/question.ts <checkout>/hooks/register.ts <tokens> [--idle <minutes>] [--instructions <text>] [--compacts-at <tokens>] < reply
+//   bun evals/question.ts <file> <tokens> [--idle <minutes>] [--instructions <text>] [--compacts-at <tokens>] < reply
 //
-// Current checkouts export `question()` from hooks/decision.ts, while older
-// checkouts define it unexported inside hooks/register.ts. To handle both
-// uniformly, this imports a copy of register.ts that re-exports `question()`,
-// written beside the original so relative imports resolve, and removed once
-// imported. It passes each parameter by name: `reply`, `tokens` (the context's
+// <file> is a checkout's hooks/register.ts, or a file that exports
+// `question()` itself, such as a scratch copy of hooks/decision.ts with a
+// variant of the question. Checkouts since Pi support export `question()` and
+// the figures from hooks/decision.ts, which imports nothing, so bun loads it
+// as it is, and loads a scratch copy of it the same way; the hooks module
+// beside it may not load outside Claude Code. Older checkouts
+// define `question()` unexported inside hooks/register.ts, so for those this
+// imports a copy of register.ts that re-exports it, written beside the
+// original so relative imports resolve, and removed once imported. It passes
+// each parameter by name: `reply`, `tokens` (the context's
 // size), `compactsAt`, `idleMinutes`, `figures`, `instructions`, `lean`,
 // `harness`, `window` and `threshold`, so a checkout whose question takes
 // fewer of them is called with just those. `figures`, `lean`, `harness`,
@@ -18,12 +23,12 @@
 // 967k unless told otherwise: where it compacts a 1M model while sparkjoy is
 // on, and where it compacted every case's session.
 
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 const {
-  positionals: [registerPath, tokens],
+  positionals: [file, tokens],
   values: { idle, instructions, bounds, 'compacts-at': compactsAt },
 } = parseArgs({
   allowPositionals: true,
@@ -34,22 +39,40 @@ const {
     'compacts-at': { type: 'string', default: '967000' },
   },
 })
-const source = readFileSync(registerPath, 'utf8')
-// A checkout from before the plugin's figures has no AUTHOR; newer ones import it from hooks/decision.ts.
-const has = (name: string) =>
-  new RegExp(`^const ${name}\\b|\\b${name}\\b(?=[^}]*} from)`, 'm').test(source)
-const copy = resolve(dirname(registerPath), `.question-${process.pid}.ts`)
-writeFileSync(
-  copy,
-  `${source}
+const isDecision = /^export function question\b/m.test(readFileSync(file, 'utf8'))
+const decisionPath = isDecision ? resolve(file) : resolve(dirname(file), 'decision.ts')
+const { question, BOUNDS } = existsSync(decisionPath)
+  ? await fromDecision(decisionPath)
+  : await fromRegister(file)
+
+async function fromDecision(path: string) {
+  const { question, AUTHOR, WINDOW, firstAsked } = await import(path)
+  return {
+    question,
+    BOUNDS: {
+      turnEnd: firstAsked ? (firstAsked(() => AUTHOR) ?? WINDOW) : AUTHOR.FLOOR,
+      idle: AUTHOR.IDLE_FLOOR,
+    },
+  }
+}
+
+// A checkout from before the plugin's figures has no AUTHOR.
+async function fromRegister(path: string) {
+  const source = readFileSync(path, 'utf8')
+  const hasAuthor = /^const AUTHOR\b/m.test(source)
+  const copy = resolve(dirname(path), `.question-${process.pid}.ts`)
+  writeFileSync(
+    copy,
+    `${source}
 export { question }
 export const BOUNDS = {
-  turnEnd: ${has('firstAsked') ? 'firstAsked(() => AUTHOR) ?? WINDOW' : has('AUTHOR') ? 'AUTHOR.FLOOR' : 'null'},
-  idle: ${has('AUTHOR') ? 'AUTHOR.IDLE_FLOOR' : 'null'},
+  turnEnd: ${hasAuthor ? 'AUTHOR.FLOOR' : 'null'},
+  idle: ${hasAuthor ? 'AUTHOR.IDLE_FLOOR' : 'null'},
 }
 `,
-)
-const { question, BOUNDS } = await import(copy).finally(() => unlinkSync(copy))
+  )
+  return await import(copy).finally(() => unlinkSync(copy))
+}
 
 // With --bounds, the sizes from which the checkout asks at all, as JSON, with
 // the figures in `AUTHOR`, no lean and a 1M window: `turnEnd`, the least

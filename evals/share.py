@@ -10,11 +10,12 @@ the work ahead, and checks the answer against what that work used.
     uv run --script evals/share.py --build [--case ID ...]  # the made-up cases' requests, to publish
     uv run --script evals/share.py --report    # the tables, and the chart to publish
 
-Whether compacting pays turns on that share: what the work ahead uses of what
-a compaction drops has to be read back after it, and each token read back is
-written to the cache again. A run asks for it with `SHARE`, after the case's
-request as the fork sends it (`run.body_of`), alone, since the plugin's
-question asks for no share yet, stating the size the plugin states.
+Whether compacting now costs less than compacting later depends on that share:
+what the work ahead uses of what a compaction drops has to be read back after
+it, and each token read back is written to the cache again. A run asks for it
+with `SHARE`, after the case's request as the fork sends it (`run.body_of`),
+alone, since the plugin's question asks for no share yet, stating the size the
+plugin states.
 
 Two kinds of case check the answer:
 

@@ -133,7 +133,19 @@ function engine(
       throw new Error(`ENOENT: no such file or directory, open '${e.path}'`)
     return { value: saved }
   })
-  on('fs.exists', (_, e) => ({ value: e.path in files }))
+  // A folder exists once a file is written in it.
+  const within = (folder: string) =>
+    Object.keys(files).filter(path => path.startsWith(`${folder}/`))
+  on('fs.exists', (_, e) => ({ value: e.path in files || within(e.path).length > 0 }))
+  on('fs.list', (_, e) => ({
+    value: within(e.path).map(path => ({
+      name: path.slice(e.path.length + 1),
+      kind: 'file' as const,
+      size: files[path]!.length,
+      mtimeMs: 0,
+      isLink: false,
+    })),
+  }))
   on('fs.write', (_, e) => {
     files[e.path] = e.text
     return { value: undefined }
@@ -322,6 +334,7 @@ test('each verdict and compaction is logged outside the transcript, with what it
     version: null,
     claude_code: '2.1.332',
     auto_compact_threshold: 967_000,
+    auto_compact_window: 1_000_000,
     event: 'verdict',
     kind: 'Compacting',
     reason: 'the PR merged',
@@ -461,7 +474,23 @@ test('with nobody at the prompt, sparkjoy logs nothing', async ($, on) => {
   expect(records('1970-01-01')).toEqual([])
 })
 
-test('sparkjoy logs each compaction that reaches it, held off or not, with what it came to', async ($, on) => {
+test('a turn end right after a compaction logs that the context has no size', async ($, on) => {
+  const { begin, turn, records } = engine(on)
+  await begin($)
+
+  await turn($, 't1')
+  await turn($, 't2')
+
+  expect(records('1970-01-01').find(r => r.turn_id === 't2')).toEqual(
+    expect.objectContaining({
+      event: 'turn.complete',
+      tokens: null,
+      skipped: 'no size',
+    }),
+  )
+})
+
+test('sparkjoy logs each compaction that reaches it, held off or not, with what it came to, and where the session compacts', async ($, on) => {
   const { begin, clock, resize, records } = engine(on, {
     ...EXPERIMENT,
     tokens: 380_000,
@@ -503,8 +532,17 @@ test('sparkjoy logs each compaction that reaches it, held off or not, with what 
     expect.objectContaining({ trigger: 'auto', agent_id: 'a1', held: false }),
     expect.objectContaining({ trigger: 'auto', tokens: 970_000, held: false }),
   ])
+  // Claude Code's context percentage counts against the account's 400k
+  // window, while the session compacts on its own at 967k.
   expect(logged.find(r => r.event === 'turn.complete')).toEqual(
-    expect.objectContaining({ turn_id: 't1', holds: { auto: 2, precompute: 1 } }),
+    expect.objectContaining({
+      turn_id: 't1',
+      holds: { auto: 2, precompute: 1 },
+      auto_compact_threshold: 367_000,
+      auto_compact_window: 400_000,
+      compacts_at: 967_000,
+      holds_below: 967_000,
+    }),
   )
 })
 
@@ -589,7 +627,7 @@ test('the question states the threshold the report’s figures give', async ($, 
 // of the context, and an unset one (Claude Code's "") counts it at its whole
 // cost. Where the threshold is 0, its rule could only keep, so sparkjoy asks
 // nothing. A lean past 20 either way counts as 20: at -2000 a compaction would
-// cost more than a number holds, and compacting would seem to pay at any share.
+// cost more than a number holds, and compacting would seem cheapest at any share.
 for (const [lean, threshold] of [
   [1, 31],
   [0.5, 23],
@@ -673,9 +711,8 @@ test('the idle floor the report fitted decides where sparkjoy asks an idle sessi
   expect(forks.length).toBe(2)
 
   const { text } = await type($, 'sparkjoy')
-  expect(text).toContain(
-    "past its floor of 250k (the default), and in an idle session from 120k (the report's fit)",
-  )
+  expect(text).toContain('rather than its floor of 250k (the default),')
+  expect(text).toContain("and in an idle session from 120k (the report's fit)")
 })
 
 test('a report saved mid-session counts from the next question', async ($, on) => {
@@ -691,7 +728,7 @@ test('a report saved mid-session counts from the next question', async ($, on) =
 })
 
 test('each figure the file lacks, or holds where the threshold can’t use it, stays the author’s', async ($, on) => {
-  // K at the floor, where no compaction asked about at a turn end would pay;
+  // K at the floor, so a compaction at the floor would shrink nothing;
   // P above the author's K; the summary as text; a token held for more than
   // a cache write; a negative count of a request's output tokens; the growth
   // per request kept, which alone moves the author's threshold at 500k from
@@ -772,7 +809,7 @@ test(
     expect(forks).toEqual([])
     const { text } = await type($, 'sparkjoy')
     expect(text).toContain(
-      'past its floor of 250k (the default, as your 135k is out of range)',
+      'rather than its floor of 250k (the default, as your 135k is out of range),',
     )
   },
 )
@@ -1102,16 +1139,19 @@ test('a subagent’s compaction goes ahead', async ($, on) => {
 })
 
 test('a compaction window the user set stands', async ($, on) => {
-  const { begin, own } = engine(on, {
+  const { begin, turn, own, records } = engine(on, {
     autoWindow: 400_000,
     autoSource: 'settings',
     tokens: 380_000,
+    verdict: KEEP,
   })
   await begin($)
 
+  await turn($, 't1')
   await auto($)
 
   expect(own).toEqual(['auto'])
+  expect(TURN_ENDS(records)).toEqual([[367_000, null]])
 })
 
 for (const [name, mode, isInteractive] of [
@@ -1139,6 +1179,13 @@ const COMPACTS_AT = (records: (day: string) => Record<string, unknown>[]) =>
     .filter(r => r.event === 'verdict')
     .map(r => r.compacts_at)
 
+// Where the session compacts on its own, and below what the mod holds Claude
+// Code's compactions off, as each turn end's record keeps them.
+const TURN_ENDS = (records: (day: string) => Record<string, unknown>[]) =>
+  records('1970-01-01')
+    .filter(r => r.event === 'turn.complete')
+    .map(r => [r.compacts_at, r.holds_below])
+
 test('each verdict’s record says where Claude Code compacts on its own', async ($, on) => {
   const { begin, turn, records } = engine(on, {
     ...EXPERIMENT,
@@ -1165,6 +1212,12 @@ test('once a compaction has reached sparkjoy, the record states where it lets Cl
   await turn($, 't2')
 
   expect(COMPACTS_AT(records)).toEqual([367_000, 967_000])
+  // Before then too, the mod would have held Claude Code's compactions off
+  // below 967k.
+  expect(TURN_ENDS(records)).toEqual([
+    [367_000, 967_000],
+    [967_000, 967_000],
+  ])
 })
 
 test('a compaction sparkjoy or the person starts leaves the record at Claude Code’s threshold', async ($, on) => {
@@ -1199,6 +1252,7 @@ test(
     await turn($, 't1')
 
     expect(COMPACTS_AT(records)).toEqual([367_000])
+    expect(TURN_ENDS(records)).toEqual([[367_000, null]])
   },
 )
 
@@ -1211,27 +1265,45 @@ test('with Claude Code’s automatic compaction off, the record names no compact
   expect(COMPACTS_AT(records)).toEqual([undefined])
 })
 
-test('/sparkjoy says where Claude Code compacts the session, and where sparkjoy holds it off', async ($, on) => {
+test('/sparkjoy says where Claude Code compacts the session, where sparkjoy holds it off, and what its percentage counts against', async ($, on) => {
   const { begin, type } = engine(on, { ...EXPERIMENT, stored: HEARD })
   await begin($)
 
   const { text } = await type($, 'sparkjoy')
 
-  expect(text?.split('\n')[1]).toBe(
-    'Claude Code compacts this session on its own at 967k: sparkjoy holds off the compaction Claude Code would make at 367k.',
-  )
+  expect(text?.split('\n').slice(1, 3)).toEqual([
+    'This session holds about 500k tokens, and Claude Code compacts it on its own at 967k: sparkjoy holds off the compaction Claude Code would make at 367k.',
+    "Claude Code's context percentage counts against its 400k auto-compact window, though sparkjoy lets this session grow to 967k. From 400k on, a status line reads 100%, and /context reads past 100% and suggests /compact. /autocompact 1M makes both count against the full 1M for this model. Subagents on it, which sparkjoy leaves to Claude Code, then compact at 967k instead of 367k.",
+  ])
 })
 
-test('/sparkjoy says Claude Code compacts at its threshold until a compaction has reached sparkjoy', async ($, on) => {
+test('/sparkjoy says Claude Code compacts at its threshold until a compaction has reached sparkjoy, and how to move it', async ($, on) => {
   const { begin, type } = engine(on, EXPERIMENT)
   await begin($)
 
   const { text } = await type($, 'sparkjoy')
 
-  expect(text?.split('\n')[1]).toBe(
-    'Claude Code compacts this session on its own at 367k.',
-  )
+  expect(text?.split('\n').slice(1, 3)).toEqual([
+    'This session holds about 500k tokens, and Claude Code compacts it on its own at 367k.',
+    "sparkjoy can hold off Claude Code's compactions only where they reach it, and none has yet. On Team and Enterprise plans none ever does; there, /autocompact 1M lets sparkjoy decide up to 967k.",
+  ])
 })
+
+test(
+  '/sparkjoy gives no /autocompact advice while it only classifies',
+  { options: { mode: 'classify' } },
+  async ($, on) => {
+    const { begin, type } = engine(on, EXPERIMENT)
+    await begin($)
+
+    const { text } = await type($, 'sparkjoy')
+
+    expect(text?.split('\n').slice(1, 3)).toEqual([
+      'This session holds about 500k tokens, and Claude Code compacts it on its own at 367k.',
+      'sparkjoy has asked nothing in this session yet.',
+    ])
+  },
+)
 
 // The line sparkjoy adds after one reporting a bug.
 const BUG = 'That looks like a bug: /sparkjoy bug drafts a report of it.'
@@ -1814,9 +1886,11 @@ test(
 
     expect(text).toBe(
       "On. It asks whether to compact at a turn end from 400k (your setting) and in an idle session from 120k (the report's fit).\n" +
-        'Claude Code compacts this session on its own at 967k.\n' +
+        'This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.\n' +
+        'sparkjoy has asked nothing in this session yet.\n' +
+        'Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 120k, once the session sits idle after a turn.\n' +
         'Its question carries no instructions of yours.\n' +
-        '/sparkjoy on compacts when the model says to, /sparkjoy classify only shows its verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.',
+        '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.',
     )
     expect(authors.text).toContain('in an idle session from 175k (the default).')
   },
@@ -1864,7 +1938,7 @@ test(
     const { text } = await type($, 'sparkjoy')
 
     expect(text?.split('\n')[0]).toBe(
-      'Classifying. It asks whether to compact at a turn end from 318k, where an answer could first have it compact, past its floor of 250k (the default), and in an idle session from 175k (the default), and shows each verdict without compacting.',
+      'Classifying. It asks whether to compact at a turn end from 318k rather than its floor of 250k (the default), since below 318k its cost model says to keep the context however little of it the work ahead needs, and in an idle session from 175k (the default), and shows each verdict without compacting.',
     )
   },
 )
@@ -1879,10 +1953,11 @@ test(
     const { text } = await type($, 'sparkjoy')
 
     expect(text).toBe(
-      'Off, so it asks nothing and compacts nothing. When on, it asks at a turn end from 318k, where an answer could first have it compact, past its floor of 250k (the default), and in an idle session from 175k (the default).\n' +
-        'Claude Code compacts this session on its own at 967k.\n' +
+      'Off, so it asks nothing and compacts nothing. When on, it asks at a turn end from 318k rather than its floor of 250k (the default), since below 318k its cost model says to keep the context however little of it the work ahead needs, and in an idle session from 175k (the default).\n' +
+        'This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.\n' +
+        'sparkjoy has asked nothing in this session yet.\n' +
         'Its question carries your instructions: "Keep the context while a pull request awaits review, and…"\n' +
-        '/sparkjoy on compacts when the model says to, /sparkjoy classify only shows its verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.',
+        '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.',
     )
   },
 )
@@ -1913,12 +1988,114 @@ test(
     expect(text).toBe('Asking the model to draft a bug report.')
     expect(prompts).toEqual([
       "The user typed /sparkjoy bug it compacted mid-debug. Run the sparkjoy:bug skill for them. The session's id is s1. /sparkjoy states its settings as:\n" +
-        '> On. It asks whether to compact at a turn end from 318k, where an answer could first have it compact, past its floor of 250k (the default), and in an idle session from 175k (the default).\n' +
-        '> Claude Code compacts this session on its own at 967k.\n' +
+        '> On. It asks whether to compact at a turn end from 318k rather than its floor of 250k (the default), since below 318k its cost model says to keep the context however little of it the work ahead needs, and in an idle session from 175k (the default).\n' +
+        '> This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.\n' +
+        '> sparkjoy has asked nothing in this session yet.\n' +
+        '> Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 175k, once the session sits idle after a turn.\n' +
         `> Its question carries your instructions: "${INSTRUCTIONS}"`,
     ])
   },
 )
+
+// The row a surface draws for `/sparkjoy`'s answer `text`, which Claude Code
+// passes after the plugin's name.
+const row = ($: Engine, surface: 'terminal' | 'desktop', text: string) =>
+  $.ui.mount({
+    plugin: 'sparkjoy',
+    surface,
+    component: 'CommandOutput',
+    requestId: 'm1',
+    props: {
+      command: 'sparkjoy',
+      args: '',
+      text: `sparkjoy: ${text}`,
+      isErrored: false,
+    },
+  })
+
+test('/sparkjoy says what sparkjoy last decided and when it asks the idle session, and draws it', async ($, on) => {
+  const { begin, clock, turn, type } = engine(on, { verdict: KEEP })
+  await begin($)
+  await turn($, 't1')
+  await clock.advance(5 * 60_000)
+
+  const { text } = await type($, 'sparkjoy')
+
+  expect(text?.split('\n').slice(1, 4)).toEqual([
+    'This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.',
+    `sparkjoy's latest verdict, 5 min ago: "Kept at 500k tokens: mid-debug"`,
+    'Next, sparkjoy asks its turn-end question at the next turn end and its idle question in 50 min, if the session sits idle.',
+  ])
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await row($, surface, text!)
+    const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)
+    expect(drawn).toContain('● sparkjoy on')
+    expect(drawn).toContain(' 500k of 1M')
+    expect(drawn).toContain('Kept at 500k tokens, 5 min ago: mid-debug')
+    expect(drawn).toContain('┃ turn-end question at the next turn end')
+    expect(drawn).toContain('┃ idle question in 50 min, if the session sits idle')
+    expect(drawn).toContain(
+      'turn-end floor 250k (the default; below 318k the cost model says to keep the context however little of it the work ahead needs, so sparkjoy asks from 318k)',
+    )
+    await ui.unmount()
+  }
+  // A row whose answer an earlier process gave shows the answer's text.
+  const earlier = await row($, 'terminal', 'On. It asks whether to compact.')
+  expect(await earlier.find({ type: 'Text', text: /sparkjoy on/ })).toBeUndefined()
+  await earlier.unmount()
+})
+
+test('/sparkjoy says a compaction sparkjoy made, and no idle question after it', async ($, on) => {
+  const { begin, turn, type } = engine(on)
+  await begin($)
+  await turn($, 't1')
+
+  const { text } = await type($, 'sparkjoy')
+
+  // Claude Code measures the compacted context only at the next request.
+  expect(text?.split('\n').slice(2, 4)).toEqual([
+    `sparkjoy's latest verdict, just now: "Compacted at 500k tokens: the PR merged"`,
+    'Next, sparkjoy asks its idle question from 175k (175k away) and its turn-end question from 318k (318k away).',
+  ])
+})
+
+test('/sparkjoy promises no question that comes only past where Claude Code compacts', async ($, on) => {
+  const { begin, type } = engine(on, {
+    tokens: 200_000,
+    autoWindow: 280_000,
+    autoSource: 'settings',
+  })
+  await begin($)
+
+  const { text } = await type($, 'sparkjoy')
+
+  expect(text?.split('\n').slice(1, 4)).toEqual([
+    'This session holds about 200k tokens, and Claude Code compacts it on its own at 247k.',
+    'sparkjoy has asked nothing in this session yet.',
+    'Next, sparkjoy asks its idle question from 175k, once the session sits idle after a turn.',
+  ])
+})
+
+test('/sparkjoy says a compaction the engine refused', async ($, on) => {
+  const { begin, turn, type } = engine(on, { compactFailures: 1 })
+  await begin($)
+  await turn($, 't1')
+
+  const { text } = await type($, 'sparkjoy')
+
+  expect(text?.split('\n')[2]).toMatch(
+    /^sparkjoy's latest verdict, just now: "Didn't compact at 500k tokens: \w*Error: /,
+  )
+})
+
+test('/sparkjoy says how sparkjoy stands where its data folder can’t be made', async ($, on) => {
+  const { begin, type } = engine(on, { data: null })
+  await begin($)
+
+  const { text } = await type($, 'sparkjoy')
+
+  expect(text?.split('\n')[2]).toBe('sparkjoy has asked nothing in this session yet.')
+})
 
 test('/sparkjoy with another word says what it takes', async ($, on) => {
   const { begin, sets, type } = engine(on)

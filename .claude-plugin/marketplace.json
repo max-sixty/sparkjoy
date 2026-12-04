@@ -5,7 +5,7 @@
     {
       "name": "sparkjoy",
       "source": "./",
-      "description": "Delegates when to compact to the model."
+      "description": "Lets Claude decide when to compact."
     }
   ]
 }

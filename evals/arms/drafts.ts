@@ -13,7 +13,7 @@
 //                     right after compacting, compared with one at this size,
 //                     by beta, and what it costs
 //   beta-map.ts       beta, with the threshold given as a table of the size
-//                     from which compacting pays at each beta, in place of
+//                     from which the cost model compacts at each beta, in place of
 //                     the one value at this size
 //   beta-levels.ts    beta, with a table of levels of work after the
 //                     considerations
@@ -131,9 +131,9 @@ ${rows}
 A request at ${small} also costs about ${cost}% as much as one at ${large}. As the context grows again after compacting, both come closer to 100%.`
 }
 
-// Beside each beta, the size from which compacting pays: the smallest size,
+// Beside each beta, the size from which the cost model compacts: the smallest size,
 // to the thousand, at which `betaBreakEven` passes it. Past the last row,
-// compacting pays from `last`, whatever beta.
+// it compacts from `last`, whatever beta.
 function map(figures: Figures, lean: number, last: number) {
   const from = (beta: number) => {
     let [lo, hi] = [figures.K, last]
@@ -300,7 +300,7 @@ export function draft(
   idleMinutes: number | undefined,
   figures: Figures,
   lean = 0,
-  // The last threshold: compacting pays there whatever beta, as in the cost
+  // The last threshold: the cost model compacts there whatever beta, as in the cost
   // model, whose thresholds run up to AUTO in model/fit.py.
   last = 965_000,
 ) {

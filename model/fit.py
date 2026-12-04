@@ -56,9 +56,9 @@ NEW_MESSAGE = 4_000
 # threshold chart draws the most efficient threshold at each of CHART_BETAS.
 BASE = 0.5
 CHART_BETAS = tuple(i / 20 for i in range(21))
-# The base case where work differs, as (share of the turns, β): most work's context loses its worth
-# quickly, and a quarter of it needs much more of its context. Its mean β is BASE. No session
-# measures it either.
+# The base case where work differs, as (share of the turns, β): three quarters of the turns gain
+# little from a larger context (β = 0.25), and a quarter gain much more (β = 1.25). Its mean β is
+# BASE. No session measures it either.
 MIX = ((0.75, 0.25), (0.25, 1.25))
 RIGHT = 1.0  # how often sparkjoy names the kind of work that comes next: always
 STRETCH = 5  # turns in a row of one kind of work, on average
@@ -192,6 +192,14 @@ class Session:
     # Claude Code's own compactions within a turn that sparkjoy held off, as (seconds since the
     # epoch, the threshold Claude Code compacts at), from sparkjoy's log since it records them.
     held: list
+    # Claude Code's own compactions within a turn that sparkjoy would have held off but never heard
+    # of, as on Team and Enterprise plans, as (seconds since the epoch, the threshold Claude Code
+    # compacts at).
+    unheard: list
+    # The record of the session's last turn end sparkjoy logged in a 1M context window (LOG in
+    # hooks/register.ts), or None. Turn ends logged before Claude Code measured the context, as
+    # right after a compaction, are skipped.
+    last_turn_end: dict | None
     summaries: (
         list  # the characters of each compaction's summary, as its request wrote it
     )
@@ -590,6 +598,30 @@ def transcript(path, since=None, until=None):
         (t, took, origin(t - took, t, trigger, marks, spans(records)), before)
         for t, took, trigger, before in bounds
     ]
+    # Claude Code's own compactions within a turn, in a session whose log records none of Claude
+    # Code's own compactions reaching sparkjoy (HEARS in hooks/register.ts), where sparkjoy would
+    # hold such compactions off by the turn end it logged last before each, or else first after
+    # it. Records from before sparkjoy logged `holds_below` say nothing of it, nor do turn ends that
+    # couldn't read Claude Code's threshold.
+    heard = any(
+        r["event"] == "session.compact" and r["trigger"] in ("auto", "precompute")
+        for r in records
+    )
+    ends = [
+        (epoch(r["t"]), r)
+        for r in records
+        if r["event"] == "turn.complete"
+        and "holds_below" in r
+        and r["auto_compact_threshold"] is not None
+    ]
+    unheard = []
+    for t, took, by, _ in comps:
+        start = t - took
+        end = next((r for at, r in reversed(ends) if at < start), None) or next(
+            (r for at, r in ends if at >= start), None
+        )
+        if by == "auto" and not heard and end and end["holds_below"]:
+            unheard.append((t, end["auto_compact_threshold"]))
     return session(
         sorted(reqs.values(), key=lambda q: q[0]),
         comps,
@@ -610,6 +642,18 @@ def transcript(path, since=None, until=None):
             for r in records
             if r["event"] == "session.compact" and r["held"] and not r["between_turns"]
         ],
+        unheard=unheard,
+        last_turn_end=next(
+            (
+                r
+                for r in reversed(records)
+                if r["event"] == "turn.complete"
+                and "holds_below" in r
+                and r["tokens"] is not None
+                and r["window"] >= WINDOW
+            ),
+            None,
+        ),
     )
 
 
@@ -803,7 +847,7 @@ def measure(S, ttl, c):
     E = excess(turns)
     # h: a token in the context costs a request one read, or a cache write where the request found the
     # cache lapsed (`lapsed`) and wrote its context again, blended over every request but each session's
-    # first. A lapse at the first request after a compaction adds nothing, since F0 already pays for
+    # first. A lapse at the first request after a compaction adds nothing, since F0 already counts
     # that request's cache write. Each request counts once, since a lapsed request writes each token
     # of its context again whatever the context's size; h pools them, though in my sessions lapses are
     # likelier below 250k (0.35% of requests) than from it (0.21%).
@@ -1028,7 +1072,7 @@ MEAN_SHARE = 0.2558
 FADE = 200_000
 
 
-def pays(p, c, x, share, lean=0, window=WINDOW):
+def is_cheapest(p, c, x, share, lean=0, window=WINDOW):
     """Whether compacting at a turn end with `x` tokens of context, where the work ahead needs `share`
     of it, costs no more per unit of work than the cheapest later compaction up to `window`, every
     100 tokens: `cycle` at β = BASE with K + r for K, which makes the cache write of r, what the
@@ -1050,11 +1094,11 @@ def pays(p, c, x, share, lean=0, window=WINDOW):
 
 def asks_from(p, c, window=WINDOW):
     """The least context at a turn end at which the share threshold sparkjoy's question states,
-    rounded to a whole percent, is above 0: where compacting pays when the work needs half a percent
-    of the context (`pays`), found every 1,000 tokens and then by bisection within the step, as
+    rounded to a whole percent, is above 0: where compacting is cheapest when the work needs half a
+    percent of the context (`is_cheapest`), found every 1,000 tokens and then by bisection within the step, as
     `firstAsked` in hooks/decision.ts finds it; None where the threshold is 0 short of `window`.
     sparkjoy asks at a turn end from there or from its floor, whichever is larger."""
-    asks = lambda x: pays(p, c, x, 0.005, window=window)
+    asks = lambda x: is_cheapest(p, c, x, 0.005, window=window)
     for x in range(1_000, window, 1_000):
         if asks(x):
             lo, hi = x - 1_000, x
@@ -1083,7 +1127,7 @@ def idle_returns(S, ttl, floor=IDLE_FLOOR):
     """Of the turn ends from `floor` after which a session sat idle long enough for sparkjoy's idle
     question (IDLE[ttl]), the shares where the next request came within `ttl` of the question,
     while the cache it renewed still held, after that, and never. The question renews the cache by
-    reading it, so only the second share pays the cache write that keeping the context costs. After
+    reading it, so keeping the context costs a cache write only in the second share. After
     a session's last turn end in the window, the next request is its first after the window
     (`Session.resumed`)."""
     within = after = never = 0
@@ -1260,7 +1304,7 @@ IDLE_FLOORS = range(100_000, 250_001, 25_000)
 
 def pairs(S, p, c, ttl, turns, idles=IDLE_FLOORS, betas=(BASE,)):
     """Each pair of floors' cost and effectiveness at each β in `betas`, summed over the sessions,
-    compacting wherever sparkjoy asks and paying its questions, keyed (turn-end floor, idle floor):
+    compacting wherever sparkjoy asks and counting what its questions cost, keyed (turn-end floor, idle floor):
     at a turn end from the floor where the share threshold its question states is above 0
     (`asks_from`), and in an idle session from the idle floor, None compacting none."""
     start = asks_from(p, c) or np.inf
