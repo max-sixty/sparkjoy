@@ -1464,6 +1464,9 @@ class Run:
     trace: np.ndarray  # the context each request carried
     # The context each compaction Claude Code made compacted, at the request after it.
     compacted: np.ndarray
+    # What each request cost in dollars, with a compaction before it and a question after it, or
+    # None for a model with no price here.
+    paid: np.ndarray | None
 
 
 def as_run(s, p, opened=None, model=None, windows=(AUTO, DEFAULT)):
@@ -1483,17 +1486,21 @@ def as_run(s, p, opened=None, model=None, windows=(AUTO, DEFAULT)):
     checks = sum(check(v, c) for v in s.verdicts if v.tokens)
     logged, last = as_logged(s)
     # The log holds every compaction Claude Code made, so the replay as it ran makes none of its own.
-    cost, trace, _, _ = replay(logged, p, c, last, s.ttl, auto=np.inf)
+    cost, trace, paid, _ = replay(logged, p, c, last, s.ttl, auto=np.inf)
+    # Each question counts at the request it was asked after.
+    for v in s.verdicts:
+        if v.tokens:
+            paid[max(int(np.searchsorted(s.t, v.t)) - 1, 0)] += check(v, c)
     # Claude Code's compactions, each of the context the request before it carried.
     compacted = np.where(np.isin(s.made, ("auto", "idle")), np.append(0, trace[:-1]), 0)
-    ran = Run(usd(cost + checks), trace, compacted)
+    ran = Run(usd(cost + checks), trace, compacted, usd(paid))
     without = []
     for window in windows:
         threshold, every = claude_code(window)
-        cost, trace, _, compacted = replay(
+        cost, trace, paid, compacted = replay(
             s, p, c, threshold, s.ttl, every=every, idle=idle
         )
-        without.append(Run(usd(cost), trace, compacted))
+        without.append(Run(usd(cost), trace, compacted, usd(paid)))
     return usd(checks), ran, without
 
 

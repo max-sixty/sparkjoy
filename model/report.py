@@ -425,10 +425,11 @@ def usd(x):
 
 
 def dollars(x):
-    """Whole dollars, as a column of a table shows every amount, or "<$1"."""
+    """Whole dollars, as a column of a table shows every amount: "<$1" below 50 cents, nothing for
+    none, and "—" for an amount with no price."""
     if x is None:
         return "—"
-    return "<$1" if 0 <= x < 0.5 else usd(round(x)) if abs(x) >= 0.5 else "$0"
+    return "" if x == 0 else "<$1" if abs(x) < 0.5 else usd(round(x))
 
 
 def pct(share, sign=True):
@@ -780,6 +781,64 @@ def histogram(questions, marks):
 DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
 
 
+def daily(rows):
+    """Each of ARMS' cost in dollars on each local day, over the sessions with a price, as
+    [(day, {arm: dollars})] in order."""
+    out = {}
+    for r in rows:
+        if r.ran.paid is None:
+            continue
+        days = [datetime.fromtimestamp(t).astimezone().date() for t in r.s.t]
+        for name in ARMS:
+            for d, x in zip(days, getattr(r, name).paid, strict=True):
+                out.setdefault(d, dict.fromkeys(ARMS, 0.0))[name] += x
+    return sorted(out.items())
+
+
+def ticks(top, n=4):
+    """Round steps from 0 that reach `top` in about `n` of them."""
+    raw = max(top, 1e-9) / n
+    step = 10 ** np.floor(np.log10(raw))
+    step *= next(m for m in (1, 2, 2.5, 5, 10) if m * step >= raw)
+    return np.arange(0, top + step, step)
+
+
+def lines(days):
+    """Each of ARMS' cost per day, as an SVG line chart."""
+    W, H, left, bottom, top = 900, 210, 56, 26, 12
+    peak = max(max(v.values()) for _, v in days)
+    steps = ticks(peak)
+    y = lambda v: H - bottom - v / steps[-1] * (H - bottom - top)
+    x = lambda i: left + (i + 0.5) * (W - left - 8) / len(days)
+    parts = []
+    for v in steps:
+        parts.append(
+            f'<line class="grid" x1="{left}" x2="{W - 8}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
+            f'<text class="tick" x="{left - 6}" y="{y(v) + 4:.1f}" text-anchor="end">'
+            f"{f'${v:,.0f}' if steps[-1] >= 10 else usd(v)}</text>"
+        )
+    every = max(1, round(len(days) / 8))
+    for i, (d, _) in enumerate(days):
+        if i % every == 0:
+            parts.append(
+                f'<text class="tick" x="{x(i):.1f}" y="{H - 6}" text-anchor="middle">{d:%b} {d.day}</text>'
+            )
+    for name, label in ARMS.items():
+        points = " ".join(
+            f"{x(i):.1f},{y(v[name]):.1f}" for i, (_, v) in enumerate(days)
+        )
+        parts.append(f'<polyline class="l {name}" points="{points}"/>')
+        parts += [
+            f'<circle class="pt {name}" cx="{x(i):.1f}" cy="{y(v[name]):.1f}" r="3.5">'
+            f"<title>{d:%b} {d.day}: {usd(v[name])} {label.lower()}</title></circle>"
+            for i, (d, v) in enumerate(days)
+        ]
+    return (
+        f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="Cost per day with '
+        f'sparkjoy, at the 400K default and at the full window">{"".join(parts)}</svg>'
+    )
+
+
 def squeeze(trace, n=240):
     """`trace` in thousands of tokens, at most `n` points, the largest in each of `n` runs of
     requests so the peaks before each compaction stay, each as two base-36 digits, which the
@@ -1090,7 +1149,9 @@ svg .l.ran { stroke: var(--ran); } svg .l.default { stroke: var(--default); stro
 svg .l.full { stroke: var(--full); stroke-width: 1.1; }
 svg .d { stroke: var(--page); stroke-width: 1.5; } svg .d.c { fill: var(--ran); } svg .d.w { fill: color-mix(in srgb, var(--ran) 45%, var(--page)); }
 svg .d.k { fill: var(--page); stroke: var(--ran); } svg .d.o { fill: var(--other); } svg .d.f { fill: var(--bad); }
-svg .g { stroke: var(--rule); } svg .t { fill: var(--muted); font-size: 11px; }
+svg .g { stroke: var(--rule); }
+.chart .l { stroke-width: 2; } .chart .pt { stroke: var(--page); stroke-width: 1.5; }
+.chart .pt.ran { fill: var(--ran); } .chart .pt.default { fill: var(--default); } .chart .pt.full { fill: var(--full); } svg .t { fill: var(--muted); font-size: 11px; }
 footer { margin-top: 48px; border-top: 1px solid var(--rule); padding-top: 12px; color: var(--muted); font-size: 12.5px; }
 footer li { margin: 4px 0; max-width: 100ch; }
 """
@@ -1175,7 +1236,7 @@ if (list) {
 """.replace("__ROWS__", str(ROWS))
 
 
-def cost_section(found, S, rows, saving, misses_, verdicts):
+def cost_section(S, rows, misses_, verdicts):
     """What the sessions cost and got done in each of ARMS: tiles for the headline figures and a
     table of the arms side by side."""
     a = arms(rows)
@@ -1197,8 +1258,8 @@ def cost_section(found, S, rows, saving, misses_, verdicts):
         tile(
             f"{compacted:,}",
             "Compactions by sparkjoy",
-            f"one per {ran.requests / max(ran.compactions, 1):,.0f} requests · "
-            f"{default.mid_turn:,} mid-turn at the 400K default, {ran.mid_turn:,} here",
+            f"one per {ran.requests / max(compacted, 1):,.0f} requests · mid-turn compactions: "
+            f"{ran.mid_turn:,} with sparkjoy, {default.mid_turn:,} at the 400K default",
         ),
     ]
     if measured:
@@ -1245,6 +1306,7 @@ def cost_section(found, S, rows, saving, misses_, verdicts):
         "compactions: at Claude Code's 400K default, which compacts after any request from 367k, "
         "and keeping the full 1M window."
     )
+    days = daily(rows)
     out = (
         f'<div class="tiles">{"".join(tiles)}</div>'
         + table(head, body, numeric=(1, 2, 3), cls="arms")
@@ -1259,6 +1321,14 @@ def cost_section(found, S, rows, saving, misses_, verdicts):
             "column, since sparkjoy leaves subagents to Claude Code. With them, sparkjoy's saving "
             f"against the full window is {pct((full.usd - ran.usd) / (full.usd + sub), sign=False)} "
             "of everything these sessions spent.</p>"
+        )
+    if len(days) > 1:
+        out += (
+            "<h3>Cost per day</h3>"
+            + lines(days)
+            + '<p class="legend"><span><i class="line ran"></i>with sparkjoy</span>'
+            '<span><i class="line default"></i>400K default</span>'
+            '<span><i class="line full"></i>full 1M window</span></p>'
         )
     return section("cost", "Cost and work", note, out)
 
@@ -1363,6 +1433,14 @@ def compactions_section(S, verdicts, fitted):
         if q_rows
         else ""
     )
+    said = sum(v.kind == "compacted" for _, v in verdicts)
+    ran = sum(by == "sparkjoy" for s in S for _, by, _ in s.compactions)
+    if said > ran:
+        asked += (
+            f'<p class="small">{said:,} answers said compact and {ran:,} compactions followed. '
+            "Claude Code refuses a compaction once a new turn has started, as when a notification "
+            "arrives during the question, and sparkjoy asks again at the next turn end.</p>"
+        )
     starts = fitted["starts"] if fitted else (fit.default_start(), fit.IDLE_FLOOR)
     sizes = [(v.tokens, v.kind) for _, v in verdicts if v.tokens]
     chart = (
@@ -1431,6 +1509,8 @@ def problems_section(S, verdicts, missed, rows, returned):
     measured = sum(v.measured for _, v in verdicts)
     if missed or measured:
         lost = [m for m in missed if m.lost]
+        warm = sum(int((s.rewrote & (s.gap < s.ttl)).sum()) for s in S)
+        normal = sum(int((s.kind == fit.NORMAL).sum()) for s in S)
         cost = sum(m.usd or 0 for m in missed)
         body = (
             "<p>A question reads the context from the prompt cache that the turn, or the session "
@@ -1440,6 +1520,14 @@ def problems_section(S, verdicts, missed, rows, returned):
             "the cache was lost for every session at once, as when Claude Code signs in to another "
             "account; if misses keep coming with none, run <code>/sparkjoy bug</code> in one of "
             "their sessions.</p>"
+            + (
+                f'<p class="small">For comparison, {warm:,} of the {normal:,} requests these '
+                f"sessions made in their own conversations ({pct(warm / normal, False)}) found "
+                "their cache gone within its lifetime and wrote their whole context to it "
+                "again.</p>"
+                if normal
+                else ""
+            )
             + (
                 table(
                     [
@@ -1717,7 +1805,7 @@ def figures_section(S, p, c, fitted, saved, kept_reason):
     )
 
 
-def page(found, S, since, until, headline, alerts, sections, data, notes):
+def page(S, since, until, headline, alerts, sections, data, notes):
     zone = datetime.now().astimezone().strftime("%Z")
     window = (
         f"{days(since, until)} · {plural(len(S), 'session')} · "
@@ -1814,7 +1902,7 @@ def main():
                 kept = f"saving them failed: {e}"
     # The replay prices each compaction from K, P and N.
     replays = p is not None and np.isfinite([p.K, p.P, p.N]).all()
-    unreplayed = lambda s: fit.Run(None, s.size, np.zeros(len(s.size)))
+    unreplayed = lambda s: fit.Run(None, s.size, np.zeros(len(s.size)), None)
     used = fit.each(fit.subagents, [s.path for s in S], since, until) if S else []
     rows = []
     for s, sub in zip(S, used, strict=True):
@@ -1851,7 +1939,7 @@ def main():
 
     sections, data = [], {}
     if saving:
-        sections.append(cost_section(found, S, priced, saving, missed, verdicts))
+        sections.append(cost_section(S, priced, missed, verdicts))
     if verdicts or any(s.compactions or s.held for s in S):
         sections.append(compactions_section(S, verdicts, fitted))
     if verdicts:
@@ -1912,9 +2000,7 @@ def main():
     fd, path = tempfile.mkstemp(prefix="sparkjoy-report-", suffix=".html")
     with open(fd, "w") as out:
         out.write(
-            page(
-                found, S, since, until, headline, alerts, "".join(sections), data, notes
-            )
+            page(S, since, until, headline, alerts, "".join(sections), data, notes)
         )
 
     # The summary: the headline, then a line each for the compactions, the questions and the
