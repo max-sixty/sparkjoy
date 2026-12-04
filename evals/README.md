@@ -471,3 +471,13 @@ detail lost at each kind of turn end.
 Runs on the published requests compact more often than the live fork would,
 so what a change to the question does to the plugin shows only on the
 transcripts' requests.
+
+To do: measure β at the cases. Every β above is one the model gave, and none
+was measured. `evals/continuation/` is a pilot for measuring it: it continues a
+case's next turn from the full context and from a compaction, scores both runs
+blind against what the session did next, and turns the scores into the β they
+imply. Telling a β of 0.05 at finished work from one of 0.3 (at 735k, a request
+right after compacting getting 8% less done rather than 39%) takes repeats at
+many cases, so a run large enough to settle it is expensive. Before one, the
+pilot's compaction prompt needs rebuilding for the current Claude Code release
+(`compaction_prompt.py`).
