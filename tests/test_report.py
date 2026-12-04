@@ -1219,6 +1219,29 @@ def test_the_report_finds_an_idle_question_at_its_own_turns_wait(tmp_path):
     ]
 
 
+def test_a_reply_past_the_window_s_end_keeps_only_its_finish_time_from_there(tmp_path):
+    """The last reply in the window streamed 10 tokens before the window's end, and 800 with the
+    end of its turn 15 seconds after it, which the next window counts. This one counts the 10
+    tokens and no turn end, and takes the reply to have finished after the window's end."""
+    early = request("23:59:50Z", 10_000, 170_000, output=10)
+    early["message"]["stop_reason"] = None
+    late = dated(request("00:00:05Z", 10_000, 170_000, output=800), "2026-11-03")
+    late["message"]["id"] = early["message"]["id"]
+    transcript(
+        tmp_path,
+        [
+            prompt("20:00:00Z", "start"),
+            request("20:00:10Z", 0, 10_000),
+            prompt("23:59:00Z", "go on"),
+            early,
+            late,
+        ],
+    )
+    assert loaded(
+        tmp_path, "[(s.out[-1], s.end[-1], s.done[-1] - s.t[-1]) for s in S]"
+    ) == [[10, False, 15]]
+
+
 def test_the_replay_charges_no_compaction_due_after_the_window(tmp_path):
     """Each session ends on a turn of 180k, and its user never returns. A replay that compacts at
     turn ends from 170k, or in idle sessions from 150k, charges what compacting after that turn
