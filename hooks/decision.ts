@@ -200,6 +200,8 @@ export type Ask = {
   idleMinutes?: number
   figures: Figures
   shareThreshold?: number
+  // The context window the threshold took, which Claude Code's log records.
+  window?: number
 }
 
 // What a question's line makes of a miss of the prompt cache. After a turn
@@ -226,7 +228,7 @@ export type CacheUsage = {
 }
 
 // A lean is held within LEAN either way. At 20 a compaction counts at a
-// millionth of its cost; far past it the cost of a compaction overflows or
+// thousandth of its cost; far past it the cost of a compaction overflows or
 // vanishes beside the rest of the cycle's.
 export const LEAN = 20
 
@@ -439,7 +441,7 @@ export function turnEnd(
 // where it asks at none short of `window`: the least multiple of STEP at which
 // it asks, then a bisection within the step below it. That assumes sparkjoy
 // asks at every context past the first it asks at, which holds with the
-// figures in `AUTHOR` at every lean from -1 to 2, where the threshold never
+// figures in `AUTHOR` at every lean from -2 to 4, where the threshold never
 // falls back to 0.
 export function firstAsked(
   figuresAt: (tokens: number) => Figures,
@@ -548,10 +550,13 @@ export function terms({
   }
 }
 
-// The share of its cost a compaction counts at under a lean: 2^-lean, so a
-// lean of 1 counts it at half its cost and -1 at twice it.
+// The share of its cost a compaction counts at under a lean: 2^(-lean/2), so
+// each step of 1 counts it at 71% of the step below, a lean of 2 at half its
+// cost and -2 at twice it. With the figures in `AUTHOR`, each step moves the
+// question's threshold by 4 to 9 points of the share between 350k and 600k,
+// close to the 5-point steps most of Claude's estimates of the share come in.
 export function leaned(lean: number) {
-  return 2 ** -lean
+  return 2 ** (-lean / 2)
 }
 
 // The figures sparkjoy uses, and where the one it asks an idle session from
@@ -804,7 +809,7 @@ export function formatStatusLines(
 }
 
 // The share of its cost a compaction counts at under `lean`, to two
-// significant figures: 50% at a lean of 1, 71% at 0.5, 200% at -1.
+// significant figures: 71% at a lean of 1, 50% at 2, 200% at -2.
 export function leanShare(lean: number) {
   return `${Number((100 * leaned(lean)).toPrecision(2))}%`
 }

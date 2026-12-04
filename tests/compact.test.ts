@@ -354,6 +354,7 @@ test('each verdict and compaction is logged outside the transcript, with what it
     compacts_at: 967_000,
     figures: expect.objectContaining({ IDLE_FLOOR: 175_000, K: 138_730 }),
     share_threshold: 34,
+    window: 1_000_000,
     lean: 0,
     usage: { ...USAGE, cache_read_input_tokens: 500_000 },
     missed: false,
@@ -642,15 +643,15 @@ test('the question states the threshold the report’s figures give', async ($, 
 })
 
 // The threshold at 350k at each lean, with the author's figures. A lean counts
-// each compaction at 2^-lean of its cost, so a positive one compacts on more
+// each compaction at 2^(-lean/2) of its cost, so a positive one compacts on more
 // of the context, and an unset one (Claude Code's "") counts it at its whole
 // cost. Where the threshold is 0, its rule could only keep, so sparkjoy asks
 // nothing. A lean past 20 either way counts as 20: at -2000 a compaction would
 // cost more than a number holds, and compacting would seem cheapest at any share.
 for (const [lean, threshold] of [
-  [1, 31],
-  [0.5, 23],
-  [-1, 0],
+  [2, 31],
+  [1, 23],
+  [-2, 0],
   [-2000, 0],
   ['', 14],
 ] as const) {
@@ -2037,9 +2038,9 @@ test(
 )
 
 for (const [lean, share] of [
-  [1, '50%'],
-  [0.5, '71%'],
-  [-1, '200%'],
+  [2, '50%'],
+  [1, '71%'],
+  [-2, '200%'],
 ] as const) {
   test(
     `/sparkjoy states a lean of ${lean} as the share of its cost a compaction counts at`,
