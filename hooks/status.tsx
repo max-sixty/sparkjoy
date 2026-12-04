@@ -82,7 +82,7 @@ function windowNote({ window, compactsAt, threshold, autoWindow, holdsBelow }: S
   if (holdsBelow === undefined) return
   const limit = thousands(holdsBelow)
   if (compactsAt === threshold)
-    return `sparkjoy can hold off Claude Code's compactions only where they reach it, and none has yet. On Team and Enterprise plans none ever does; there, /autocompact 1M lets sparkjoy decide up to ${limit}.`
+    return `sparkjoy can hold off Claude Code's compactions only where they reach it, and none has yet. On Team and Enterprise plans, and on some machines with managed settings, none ever does; there, /autocompact 1M lets sparkjoy decide up to ${limit}.`
   const small = thousands(autoWindow)
   return `Claude Code's context percentage counts against its ${small} auto-compact window, though sparkjoy lets this session grow to ${limit}. From ${small} on, a status line reads 100%, and /context reads past 100% and suggests /compact. /autocompact 1M makes both count against the full ${size(window)} for this model. Subagents on it, which sparkjoy leaves to Claude Code, then compact at ${limit} instead of ${thousands(threshold!)}.`
 }

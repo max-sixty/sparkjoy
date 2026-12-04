@@ -501,8 +501,9 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 - On organization accounts (Team, Enterprise) and some machines with managed
   settings, Claude Code doesn't let plugins hold off its compaction, so it still
   compacts on its own (at about 370k unless you raise the window with
-  `/autocompact`). `/sparkjoy report` says how often your sessions compacted
-  this way, and stops once you set the window.
+  `/autocompact`). The first time sparkjoy notices Claude Code compacting this
+  way, it says so in one line. `/sparkjoy report` counts these compactions,
+  and stops once you set the window.
 - If you set a window with `/autocompact`, keep its threshold above where
   sparkjoy starts asking at a turn end (about 320k); below that,
   Claude Code compacts mid-turn whenever the context hits that limit, so the

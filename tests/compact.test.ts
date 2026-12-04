@@ -156,6 +156,18 @@ function engine(
     return { turnId: e.turnId }
   })
   on('session.messages', () => ({ value: messages.map(said) }))
+  // A request whose response asks for nothing more, and streams no chunks.
+  // oxlint-disable-next-line require-yield
+  on('turn.step', async function* (_, e) {
+    return {
+      turnId: e.turnId,
+      index: e.index,
+      answer: '',
+      toolUses: [],
+      stopReason: 'end_turn' as const,
+      usage: null,
+    }
+  })
   on('turn.complete', async (_, e) => {
     // A held wait resolves only on an advance, so a turn the test awaits
     // whole takes none.
@@ -1259,6 +1271,100 @@ test(
   },
 )
 
+// What the mod says once Claude Code has compacted the conversation within a
+// turn without passing the compaction to it.
+const UNHEARD =
+  "Claude Code compacted this conversation on its own at 367k, where sparkjoy would have held the compaction off. On Team and Enterprise plans, and on some machines with managed settings, Claude Code doesn't let sparkjoy hold its compactions off. /autocompact 1M moves Claude Code's compaction to 967k for this model, so sparkjoy decides at turn ends before then, and subagents on it then compact at 967k instead of 367k. This line shows once; /sparkjoy repeats the advice."
+
+// Runs main-loop turn `turnId`, whose requests carry `counts` messages, and
+// `between` after its first, then lets what it starts settle.
+async function stepped(
+  $: Engine,
+  e: ReturnType<typeof engine>,
+  turnId: string,
+  counts: number[],
+  between: ($: Engine) => Promise<unknown> = async () => undefined,
+) {
+  await $.turn.start({ text: 'go', turnId })
+  for (const [index, messageCount] of counts.entries()) {
+    if (index === 1) await between($)
+    for await (const _ of $.turn.step({
+      turnId,
+      index,
+      model: 'claude-opus-5-5',
+      messageCount,
+    }));
+  }
+  await $.turn.complete({
+    answer: 'Done.',
+    durationMs: 1,
+    isAborted: false,
+    turnId,
+    reason: 'answer',
+    usage: HOUR,
+  })
+  await e.clock.settle()
+}
+
+test('once Claude Code compacts within a turn without passing the compaction to sparkjoy, sparkjoy says so, once', async ($, on) => {
+  const e = engine(on, { ...EXPERIMENT, tokens: 350_000, verdict: KEEP })
+  await e.begin($)
+
+  // A request sent again carries as many messages as the one before.
+  await stepped($, e, 't1', [40, 42, 42])
+  // Claude Code compacts between the requests, while a subagent makes one of
+  // its own, and the mod never hears it.
+  await stepped($, e, 't2', [44, 3, 5], async $ => {
+    const step = { turnId: 'a1-t1', index: 0, model: 'claude-opus-5-5', agentId: 'a1' }
+    for await (const _ of $.turn.step({ ...step, messageCount: 60 }));
+  })
+  // A compaction between turns, which the line leaves to the report.
+  await stepped($, e, 't3', [2, 4])
+  await stepped($, e, 't4', [6, 1])
+
+  expect(e.logs.filter(line => line.startsWith('Claude Code compacted'))).toEqual([
+    UNHEARD,
+  ])
+  expect(
+    e
+      .records('1970-01-01')
+      .filter(r => r.event === 'turn.complete')
+      .map(r => r.unheard_compaction),
+  ).toEqual([false, true, false, true])
+})
+
+for (const [name, mode, stored] of [
+  // A compaction that reached the mod shows Claude Code passes them to it.
+  ['once one of Claude Code’s compactions has reached it', 'on', HEARD],
+  ['classifying', 'classify', {}],
+] as const) {
+  test(
+    `${name}, sparkjoy says nothing of a compaction within a turn`,
+    { options: { mode } },
+    async ($, on) => {
+      const e = engine(on, { ...EXPERIMENT, tokens: 350_000, verdict: KEEP, stored })
+      await e.begin($)
+
+      await stepped($, e, 't1', [40, 3])
+
+      expect(e.logs.filter(line => line.startsWith('Claude Code compacted'))).toEqual(
+        [],
+      )
+    },
+  )
+}
+
+test('a compaction within a turn that reached sparkjoy isn’t logged as one it never heard', async ($, on) => {
+  const e = engine(on, { ...EXPERIMENT, tokens: 350_000, verdict: KEEP })
+  await e.begin($)
+
+  await stepped($, e, 't1', [40, 3], $ => auto($))
+
+  expect(e.records('1970-01-01').find(r => r.event === 'turn.complete')).toEqual(
+    expect.objectContaining({ unheard_compaction: false }),
+  )
+})
+
 test('with Claude Code’s automatic compaction off, the record names no compaction of its own', async ($, on) => {
   const { begin, turn, records } = engine(on, { autoWindow: null, verdict: KEEP })
   await begin($)
@@ -1288,7 +1394,7 @@ test('/sparkjoy says Claude Code compacts at its threshold until a compaction ha
 
   expect(text?.split('\n').slice(1, 3)).toEqual([
     'This session holds about 500k tokens, and Claude Code compacts it on its own at 367k.',
-    "sparkjoy can hold off Claude Code's compactions only where they reach it, and none has yet. On Team and Enterprise plans none ever does; there, /autocompact 1M lets sparkjoy decide up to 967k.",
+    "sparkjoy can hold off Claude Code's compactions only where they reach it, and none has yet. On Team and Enterprise plans, and on some machines with managed settings, none ever does; there, /autocompact 1M lets sparkjoy decide up to 967k.",
   ])
 })
 
