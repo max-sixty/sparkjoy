@@ -12,14 +12,10 @@
 // compacting at each can first be worthwhile, absent where it never can.
 // `tokens` is the session's context as Claude Code estimates it, as /context
 // does, in a model window of `window`. `compactsAt` is where the session
-// compacts, at the end of its context window or of Claude Code's smaller
-// auto-compact window, and `threshold` where Claude Code's automatic
-// compaction stands, both absent where that is off; they differ where sparkjoy
-// holds Claude Code's compaction off. `autoWindow` is the auto-compact window
-// Claude Code's context percentage counts against, and `holdsBelow` the context
-// below which sparkjoy holds Claude Code's compactions off where they reach it,
-// absent where it holds none off (`holdsBelow` in hooks/register.ts). `last` is
-// the latest verdict in the session, and `idleInMs` how long until its idle
+// compacts, absent where Claude Code's automatic compaction is off: at the end
+// of its context window, or of Claude Code's smaller auto-compact window,
+// `autoWindow`, which Claude Code's context percentage counts against. `last`
+// is the latest verdict in the session, and `idleInMs` how long until its idle
 // question, where one is due.
 export type Status = {
   settings: {
@@ -35,9 +31,7 @@ export type Status = {
   tokens: number
   window: number
   compactsAt?: number
-  threshold?: number
   autoWindow: number
-  holdsBelow?: number
   last?: Last
   idleInMs?: number
 }
