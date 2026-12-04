@@ -386,7 +386,7 @@ checks cost \$43 (under 1% of total session spend).
 </details>
 
 <details>
-<summary>Why does a background session show a verdict every few minutes?</summary>
+<summary>Why does a session waiting on background work show a verdict every few minutes?</summary>
 
 Claude's turn ends each time it stops to wait, whether for you or for a
 background command, subagent or monitor it started. When that work finishes,
