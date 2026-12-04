@@ -92,7 +92,6 @@ print(json.dumps({
     "beta_cheapest": betas,
     "asks_from": fit.asks_from(p, c),
     "turn_start": fit.default_start(),
-    "floor": fit.FLOOR,
 }))
 """
 
@@ -149,7 +148,6 @@ def test_sparkjoy_starts_asking_at_a_turn_end_where_the_cost_model_says():
     py = model(ts)
     assert abs(py["turn_start"] - ts["first_asked"]) < 1_000
     assert abs(py["asks_from"] - ts["first_asked"]) < 1_000
-    assert ts["first_asked"] > py["floor"]
 
 
 def test_the_threshold_is_the_one_picked():

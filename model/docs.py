@@ -44,13 +44,11 @@ import replay_charts
 import report
 import sparkjoy_assets
 from fit import (
-    ASKS,
     AUTO,
     BASE,
     CC_IDLE,
     CHART_BETAS,
     DEFAULT,
-    FLOOR,
     IDLE_FLOOR,
     IDLE_FLOORS,
     MIX,
@@ -258,11 +256,12 @@ def replayed(p, c, cost, effectiveness, cost_r, work_r, BT):
 def pairs_of_floors(S, p, c, ttl, cost, effectiveness):
     """Turn-end and idle floors chosen together at the base case, the turn-end floors running to
     compacting only idle sessions, against the full window; and the idle floor `fit.idle_floor`
-    fits by cost alone, as the report does, beside sparkjoy's turn-end floor. sparkjoy asks at a
-    turn end only where the share threshold is above 0 (`fit.pairs`), so a turn-end floor below
-    where it first is (`start`) asks from there, and each floor here is the one sparkjoy asks from."""
+    fits by cost alone, as the report does, with turn ends asked from where sparkjoy starts asking
+    at them. sparkjoy asks at a turn end only where the share threshold is above 0, from `start`,
+    so a turn-end floor a user sets below `start` changes nothing, and each floor here is held at
+    `start` or above."""
     ib = list(CHART_BETAS).index(BASE)
-    start = fit.asks_from(p, c) or np.inf
+    start = fit.asks_from(p, c)
     at = lambda t: max(t, start)
     turns = (*sorted({at(t) for t in range(100_000, 600_001, 50_000)}), np.inf)
     idles = (None, *IDLE_FLOORS)
@@ -277,7 +276,7 @@ def pairs_of_floors(S, p, c, ttl, cost, effectiveness):
     claude_open = 1 - cc_cost.sum() / cc_work.sum() / Jn
     top = max(saved, key=saved.get)
     near = [key for key in saved if (saved[top] - saved[key]) * 100 <= 1]
-    cheapest = (at(FLOOR), fit.idle_floor(S, p, c, ttl))
+    cheapest = (start, fit.idle_floor(S, p, c, ttl))
     saved |= {
         key: 1 - v[0] / v[1][0] / Jn
         for key, v in fit.pairs(S, p, c, ttl, *([x] for x in cheapest)).items()
@@ -297,8 +296,8 @@ def pairs_of_floors(S, p, c, ttl, cost, effectiveness):
 
     policies = {}
     for t, i in (
-        (at(FLOOR), None),
-        (at(FLOOR), IDLE_FLOOR),
+        (start, None),
+        (start, IDLE_FLOOR),
         (400_000, None),
         (400_000, 200_000),
     ):
@@ -307,7 +306,7 @@ def pairs_of_floors(S, p, c, ttl, cost, effectiveness):
         "claude_code_usd": never * c.read,
         "policies": policies,
         "best_pair": pair(*top),
-        "saving_sparkjoy_gives_up": saved[top] - saved[at(FLOOR), IDLE_FLOOR],
+        "saving_sparkjoy_gives_up": saved[top] - saved[start, IDLE_FLOOR],
         "within_a_point": {
             "turn_floors": [min(t for t, _ in near), max(t for t, _ in near)],
             "idle_floors": [
@@ -462,11 +461,6 @@ def mid_turn(S, p, c, ttl, cost, effectiveness):
     for i, b in enumerate(betas):
         out[f"beta_{b:g}"] = {
             "policies": {kind: policy(lowest(kind, i), i) for kind in PLACES},
-            "backstops_from_floor": {
-                k(y): policy((t, y), i)
-                for t, y in mo
-                if t == FLOOR and FLOOR < y < np.inf
-            },
             "after_any_request_by_threshold": {
                 k(t): policy((t, y), i)
                 for t, y in mo
@@ -501,16 +495,18 @@ def mixed_work(S, p, c, ttl):
     the sessions it asks about (hooks/register.ts). The judgment also names the kind of the work
     ahead in an idle session, which compacts from that kind's idle threshold. It doesn't know which
     kind of session it is in, so it compacts from the same thresholds in both. Every policy of
-    sparkjoy's counts the cost of the questions it asks from FLOOR at turn ends and IDLE_FLOOR in idle sessions,
-    as sparkjoy asks them. The replay runs at each of ACCURACIES, each with its own most efficient
-    thresholds, with the base case's judgment in longer stretches, on each mix of SPREADS, and
-    compacting only at turn ends, as sparkjoy does."""
+    sparkjoy's counts the cost of the questions it asks, from where it starts asking at turn ends
+    (`fit.asks_from`) and from IDLE_FLOOR in idle sessions, and compacts nowhere below them. The
+    replay runs at each of ACCURACIES, each with its own most efficient thresholds, with the base
+    case's judgment in longer stretches, on each mix of SPREADS, and compacting only at turn ends,
+    as sparkjoy does."""
+    asks = (fit.asks_from(p, c), IDLE_FLOOR)
     # The steady state on the same mix, each kind running whole cycles, as under "Work that differs
     # in β", where the full window compacts at AUTO, the last point of `curve`.
     X = fit.curve(p, c, 0)[0]
     Js = np.array([fit.curve(p, c, b)[1] for _, b in MIX])
     Jq = np.array(
-        [fit.curve(p, c, b, asks=FLOOR)[1] for _, b in MIX]
+        [fit.curve(p, c, b, asks=asks[0])[1] for _, b in MIX]
     )  # with its questions
     w = np.array([share for share, _ in MIX])
     single = (w[:, None] * Js).sum(0)
@@ -520,8 +516,6 @@ def mixed_work(S, p, c, ttl):
         return (keep[:, None] * Jq).sum(0).min() + ((w - keep)[:, None] * Jq).sum(
             0
         ).min()
-
-    at_floor = sum(share * fit.per_unit(p, c, FLOOR, b, asks=FLOOR) for share, b in MIX)
 
     def replay(
         stretch, right, mix=MIX, anywhere=True, against=None, idle_policies=False
@@ -539,21 +533,23 @@ def mixed_work(S, p, c, ttl):
             ttl,
             draws,
             (400_000, 800_000, IDLE_FLOOR, IDLE_FLOOR),
+            asks,
             mix,
             every=anywhere,
         )
-        at_floors = fit.shared(
+        # Compacting from where sparkjoy starts asking, whatever the work ahead.
+        at_starts = fit.shared(
             fit.mixed(
                 S,
                 p,
                 c,
                 ttl,
                 draws,
-                FLOOR,
+                asks[0],
                 mix,
                 every=anywhere,
-                idle=IDLE_FLOOR,
-                asks=ASKS,
+                idle=asks[1],
+                asks=asks,
             ),
             mix,
         )
@@ -568,7 +564,16 @@ def mixed_work(S, p, c, ttl):
         # ahead; only before work that gains little; and never.
         policies = {
             name: fit.judging(
-                S, p, c, ttl, draws, (*at[:n], *idle), mix, every=anywhere, idle=idle
+                S,
+                p,
+                c,
+                ttl,
+                draws,
+                (*at[:n], *idle),
+                asks,
+                mix,
+                every=anywhere,
+                idle=idle,
             )
             for name, idle in (
                 ("every", (IDLE_FLOOR, IDLE_FLOOR)),
@@ -600,7 +605,7 @@ def mixed_work(S, p, c, ttl):
                         judged=True,
                         every=anywhere,
                         idle=at[n:],
-                        asks=ASKS,
+                        asks=asks,
                     ),
                     mix,
                 )
@@ -619,7 +624,7 @@ def mixed_work(S, p, c, ttl):
                     judged=True,
                     every=anywhere,
                     idle=at[n:],
-                    asks=ASKS,
+                    asks=asks,
                 ),
             }
             J = {arm: fit.shared(v, mix) for arm, v in arms.items()}
@@ -630,9 +635,9 @@ def mixed_work(S, p, c, ttl):
                     "full_window": J["full_window"] / J["judgment"] - 1,
                     "default": J["default"] / J["judgment"] - 1,
                 },
-                "floors": {
-                    "full_window": J["full_window"] / at_floors - 1,
-                    "default": J["default"] / at_floors - 1,
+                "at_starts": {
+                    "full_window": J["full_window"] / at_starts - 1,
+                    "default": J["default"] / at_starts - 1,
                 },
                 "default_against_full_window": J["full_window"] / J["default"] - 1,
                 # Each arm's sessions: what they cost, and the work they get done, its cost over its
@@ -674,7 +679,6 @@ def mixed_work(S, p, c, ttl):
         "right": RIGHT,
         "draws": MIX_DRAWS,
         "steady": {
-            "saved_at_floor": 1 - at_floor / single[-1],
             "best_single_threshold": X[single.argmin()],
             "saved_best_single": 1 - single.min() / single[-1],
             "judgment_saved": 1 - judged(RIGHT) / single[-1],
@@ -717,10 +721,13 @@ def models(S):
             gc, ge = fit.grid(S, q, cq, t, betas=(BASE,))
             (tt,), (sv,) = fit.best(gc, ge)
             never = gc[:, -1].sum() / ge[:, -1, 0].sum()
-            from_floor = {
+            # Where sparkjoy starts asking at a turn end at these prices, which the two savings
+            # after it ask from.
+            start = fit.asks_from(q, cq)
+            from_start = {
                 i: v[0] / v[1][0] / never
                 for (_, i), v in fit.pairs(
-                    S, q, cq, t, (FLOOR,), (None, IDLE_FLOOR)
+                    S, q, cq, t, (start,), (None, IDLE_FLOOR)
                 ).items()
             }
             _, _, F0 = fit.terms(q, cq)
@@ -732,11 +739,9 @@ def models(S):
                 "steady_threshold": fit.steady(q, cq, BASE),
                 "replay_threshold": tt,
                 "replay_saved": 1 - sv,
-                # Where sparkjoy starts asking at a turn end at these prices, which the two after
-                # it ask from.
-                "turn_start": max(FLOOR, fit.asks_from(q, cq) or np.inf),
-                "saved_from_floor": 1 - from_floor[None],
-                "saved_from_floors": 1 - from_floor[IDLE_FLOOR],
+                "turn_start": start,
+                "saved_from_start": 1 - from_start[None],
+                "saved_from_starts": 1 - from_start[IDLE_FLOOR],
             }
     return out
 

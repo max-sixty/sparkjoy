@@ -1053,9 +1053,11 @@ def sensitivity(out, p, c, boot):
 
 def thresholds(out, cost, effectiveness, BT, BX, p, c):
     """The most efficient threshold against β: the steady-state model and the turn-end replay, with 90%
-    bands. The replay's legend entry takes the fit colour, since it is measured in the sessions."""
+    bands, and a line where sparkjoy starts asking at a turn end. The replay's legend entry takes the
+    fit colour, since it is measured in the sessions."""
     bs = np.array(fit.CHART_BETAS)
     X = [fit.steady(p, c, b) for b in bs]
+    start = min(fit.asks_from(p, c), fit.AUTO)
     # Never compacting short of Claude Code's own compaction is drawn at it.
     T, BT = (np.minimum(v, fit.AUTO) for v in (fit.best(cost, effectiveness)[0], BT))
     for theme, t in THEMES.items():
@@ -1079,11 +1081,11 @@ def thresholds(out, cost, effectiveness, BT, BX, p, c):
             fontsize=9,
             color=t["muted"],
         )
-        ax.axhline(fit.FLOOR, color=t["muted"], lw=0.8)
+        ax.axhline(start, color=t["muted"], lw=0.8)
         ax.text(
             bs[-1],
-            fit.FLOOR + 15_000,
-            f"sparkjoy's default floor, {tokens(fit.FLOOR)}",
+            start + 15_000,
+            f"sparkjoy asks at turn ends from {tokens(start)}",
             ha="right",
             fontsize=9,
             color=t["muted"],
@@ -1138,9 +1140,9 @@ def voi(out, p, c):
     """What a classifier saves on three mixes of work with the same mean β, the base case's: a share of
     the work at one β > 0, the rest at β = 0, where the context doesn't help. For each mix and each
     accuracy, the classifier splits the work into a group to keep and a group to compact, each
-    compacting at its own most efficient threshold, no lower than fit.FLOOR, where sparkjoy starts asking;
-    the saving is against the full window, compacting at fit.AUTO, after the questions sparkjoy asks
-    from fit.FLOOR, as fit.cycle counts them, and the x axis is the mutual
+    compacting at its own most efficient threshold, no lower than where sparkjoy starts asking at a
+    turn end (fit.asks_from); the saving is against the full window, compacting at fit.AUTO, after
+    the questions sparkjoy asks from there, as fit.cycle counts them, and the x axis is the mutual
     information between the classifier's verdict and the kind of work, as a share of a perfect
     classifier's. With no information it compacts all the work at the most efficient single
     threshold."""
@@ -1161,11 +1163,12 @@ def voi(out, p, c):
 
     # On fit.steady's 100-token grid, so the most efficient threshold of the work at β = 0 is the doc's X*(0).
     X, J0 = fit.curve(p, c, 0, step=100)
-    J0q = fit.curve(p, c, 0, step=100, asks=fit.FLOOR)[1]  # with sparkjoy's questions
+    start = min(fit.asks_from(p, c), fit.AUTO)
+    J0q = fit.curve(p, c, 0, step=100, asks=start)[1]  # with sparkjoy's questions
     lines, figures = [], {}
     for share, beta, step in mixes:
         Js = np.array([J0, fit.curve(p, c, beta, step=100)[1]])
-        Jq = np.array([J0q, fit.curve(p, c, beta, step=100, asks=fit.FLOOR)[1]])
+        Jq = np.array([J0q, fit.curve(p, c, beta, step=100, asks=start)[1]])
         w = np.array([1 - share, share])
         single = (w[:, None] * Js).sum(0)
         default = single[-1]  # fit.curve's last point is fit.AUTO

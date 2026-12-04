@@ -14,13 +14,16 @@ directory, prints a few lines of summary and the page's path, and opens the page
 SPARKJOY_DATA="${CLAUDE_PLUGIN_DATA}" uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" --figures
 ```
 
-With `--figures` it also saves the floor sparkjoy asks from in idle sessions and
-the figures its question's threshold takes, such as the context after a
-compaction and the tokens a request adds, fitted to the same sessions, to
-`figures.json` in sparkjoy's data folder, where it also reads sparkjoy's log.
-Those figures also set where sparkjoy starts asking at a turn end: where the
-threshold rises above 0. From the next turn end, the plugin uses them in place
-of its defaults, except for a floor the user set in sparkjoy's settings.
+With `--figures` it also saves where sparkjoy asks idle sessions from, its
+estimate of where compacting one can first be worthwhile, and the figures its
+question's threshold takes, such as the context after a compaction and the
+tokens a request adds, fitted to the same sessions, to `figures.json` in
+sparkjoy's data folder, where it also reads sparkjoy's log. Those figures also
+set where sparkjoy starts asking at a turn end: where the threshold rises above
+0, where compacting can first be worthwhile. From the next turn end, the plugin
+uses them in place of its defaults. An `idle_floor` the user set in sparkjoy's
+settings wins over the fitted idle start, and a `floor` only holds turn-end
+questions later.
 
 It covers the last 14 days. When the user names another window, pass it as
 `--since` and `--until`, each an ISO date or time, read as local time unless it
@@ -53,11 +56,12 @@ have saved; or why it had nothing to do. The page then shows:
   cause the user knows of are worth `/sparkjoy bug`.
 - **Thresholds**: where sparkjoy would ask with figures fitted to these
   sessions, at turn ends from where its threshold rises above 0 and in idle
-  sessions from the idle floor that costs least for them, beside where it asks
-  by default (318k and 175k) and never compacting, with what each costs and
-  what each saves per unit of work against never compacting, at the cost
-  model's base case for how much past context is worth to the work.
-- **Fitted figures**: the idle floor and figures it saved. A window without
+  sessions from where asking costs least for them, beside where it asks with
+  its default figures (about 320k and 175k) and never compacting, with what
+  each costs and what each saves per unit of work against never compacting, at
+  the cost model's base case for how much past context is worth to the work.
+- **Fitted figures**: where it asks idle sessions from and the figures it
+  saved. A window without
   compactions has nothing to fit them to, and the plugin keeps the ones it
   had.
 - **Idle returns**: each time a session left with 175k or more in context took
