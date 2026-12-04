@@ -92,7 +92,7 @@ function considerations(average: string, mistake: boolean) {
     `It is higher the more complicated the work and the more of this context it draws on. ${DETAIL} So β is higher midway through complicated work, and lower at a clean break.`,
     ...(mistake
       ? [
-          `If compacting now carries a significant chance that the work makes ${MISTAKE}, β is likely above 1. Such a mistake is ${KINDS}. Our cost model counts a mistake only as the work it loses, which understates what one costs, so in that case give β a higher value still.`,
+          `If compacting now carries a significant chance that the work makes ${MISTAKE}, β is likely above 1, potentially substantially so. Such a mistake is ${KINDS}. Our cost model counts a mistake only as the work it loses, which understates what one costs, so in that case give β a higher value still.`,
         ]
       : []),
     'Whatever the work can find again by re-reading files, checking git or opening a page, it gets back after a compaction, so that adds little to β; count what would be hard to find again.',
@@ -238,7 +238,7 @@ ${COMPACTING}
 ## What raises β
 
 - Complicated work that draws on this context. ${DETAIL} So β is higher midway through complicated work.
-- A significant chance that, compacted now, the work makes ${MISTAKE}: ${KINDS}. Then β is likely above 1, and higher still, since ${UNDERSTATED}.
+- A significant chance that, compacted now, the work makes ${MISTAKE}: ${KINDS}. Then β is likely above 1, potentially substantially so, since ${UNDERSTATED}.
 - A task that isn't finished yet, with only a few requests left to finish it. Give β for those requests, which still draw on this context: compacting once the task is finished means the summary only has to cover finished work.
 
 ## What lowers β
@@ -265,7 +265,7 @@ Work through these steps, then answer.
 
 1. **Say what comes next** (\`next\`): the work you can reasonably foresee from here.
 2. **Estimate beta (β) for that work** (\`beta\`): how much it gets out of a larger context. ${POWER} We expect it to average about 0.5 across sessions, ranging from 0 to 3. Take the first of these that fits:
-   - Compacting now carries a significant chance that the work makes ${MISTAKE}: ${KINDS}. Then β is likely above 1, and higher still, since ${UNDERSTATED}.${arm === 'risk' || arm === 'unused' ? ` ${HANDOVER}` : ''}
+   - Compacting now carries a significant chance that the work makes ${MISTAKE}: ${KINDS}. Then β is likely above 1, potentially substantially so, since ${UNDERSTATED}.${arm === 'risk' || arm === 'unused' ? ` ${HANDOVER}` : ''}
    - The current task isn't finished yet, but only a few requests remain to finish it. Give β for those requests, which still draw on this context: compacting once the task is finished means the summary only has to cover finished work.
    - The work is complicated and draws on this context. ${DETAIL} Then β is above the average.
    - The work is all finished, with nothing about it left open, or what comes next only reports a result or starts something new. Then β is close to 0, since the summary carries all it needs. Open items the user may take up next keep it nearer the average.
@@ -285,7 +285,7 @@ Compacting replaces the conversation with a summary of about 5k tokens, keeps yo
 **Estimate beta (β)**: how much the work you can foresee from here gets out of a larger context. Doubling the context makes a request 2^β times as effective, so at β = 0.5 a request with 250k of context gets half as much done as one with 1M. We expect β to average about 0.5, ranging from 0 to 3.
 
 - It is higher midway through complicated work that needs detail a summary drops: exact output, what was tried and failed, what the user objected to and why, a design or fix still taking shape.
-- It is likely above 1 if compacting now carries a significant chance of a substantive mistake, such as a wrong edit, a missed decision or heading in the wrong direction, and higher still, since ${UNDERSTATED}.
+- It is likely above 1, potentially substantially so, if compacting now carries a significant chance of a substantive mistake, such as a wrong edit, a missed decision or heading in the wrong direction, since ${UNDERSTATED}.
 - If the current task isn't finished but only a few requests remain to finish it, give β for those requests.
 - It is close to 0 if the work is all finished with nothing left open, or what comes next only reports a result or starts something new.
 - What re-reading files or checking git recovers adds little.
