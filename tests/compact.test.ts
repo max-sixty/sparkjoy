@@ -627,7 +627,7 @@ test('the question states the threshold the report’s figures give', async ($, 
 // of the context, and an unset one (Claude Code's "") counts it at its whole
 // cost. Where the threshold is 0, its rule could only keep, so sparkjoy asks
 // nothing. A lean past 20 either way counts as 20: at -2000 a compaction would
-// cost more than a number holds, and compacting would seem to pay at any share.
+// cost more than a number holds, and compacting would seem cheapest at any share.
 for (const [lean, threshold] of [
   [1, 31],
   [0.5, 23],
@@ -711,9 +711,8 @@ test('the idle floor the report fitted decides where sparkjoy asks an idle sessi
   expect(forks.length).toBe(2)
 
   const { text } = await type($, 'sparkjoy')
-  expect(text).toContain(
-    "past its floor of 250k (the default), and in an idle session from 120k (the report's fit)",
-  )
+  expect(text).toContain('rather than its floor of 250k (the default),')
+  expect(text).toContain("and in an idle session from 120k (the report's fit)")
 })
 
 test('a report saved mid-session counts from the next question', async ($, on) => {
@@ -729,7 +728,7 @@ test('a report saved mid-session counts from the next question', async ($, on) =
 })
 
 test('each figure the file lacks, or holds where the threshold can’t use it, stays the author’s', async ($, on) => {
-  // K at the floor, where no compaction asked about at a turn end would pay;
+  // K at the floor, so a compaction at the floor would shrink nothing;
   // P above the author's K; the summary as text; a token held for more than
   // a cache write; a negative count of a request's output tokens; the growth
   // per request kept, which alone moves the author's threshold at 500k from
@@ -810,7 +809,7 @@ test(
     expect(forks).toEqual([])
     const { text } = await type($, 'sparkjoy')
     expect(text).toContain(
-      'past its floor of 250k (the default, as your 135k is out of range)',
+      'rather than its floor of 250k (the default, as your 135k is out of range),',
     )
   },
 )
@@ -1939,7 +1938,7 @@ test(
     const { text } = await type($, 'sparkjoy')
 
     expect(text?.split('\n')[0]).toBe(
-      'Classifying. It asks whether to compact at a turn end from 318k, where an answer could first have it compact, past its floor of 250k (the default), and in an idle session from 175k (the default), and shows each verdict without compacting.',
+      'Classifying. It asks whether to compact at a turn end from 318k rather than its floor of 250k (the default), since below 318k its cost model says to keep the context however little of it the work ahead needs, and in an idle session from 175k (the default), and shows each verdict without compacting.',
     )
   },
 )
@@ -1954,7 +1953,7 @@ test(
     const { text } = await type($, 'sparkjoy')
 
     expect(text).toBe(
-      'Off, so it asks nothing and compacts nothing. When on, it asks at a turn end from 318k, where an answer could first have it compact, past its floor of 250k (the default), and in an idle session from 175k (the default).\n' +
+      'Off, so it asks nothing and compacts nothing. When on, it asks at a turn end from 318k rather than its floor of 250k (the default), since below 318k its cost model says to keep the context however little of it the work ahead needs, and in an idle session from 175k (the default).\n' +
         'This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.\n' +
         'sparkjoy has asked nothing in this session yet.\n' +
         'Its question carries your instructions: "Keep the context while a pull request awaits review, and…"\n' +
@@ -1989,7 +1988,7 @@ test(
     expect(text).toBe('Asking the model to draft a bug report.')
     expect(prompts).toEqual([
       "The user typed /sparkjoy bug it compacted mid-debug. Run the sparkjoy:bug skill for them. The session's id is s1. /sparkjoy states its settings as:\n" +
-        '> On. It asks whether to compact at a turn end from 318k, where an answer could first have it compact, past its floor of 250k (the default), and in an idle session from 175k (the default).\n' +
+        '> On. It asks whether to compact at a turn end from 318k rather than its floor of 250k (the default), since below 318k its cost model says to keep the context however little of it the work ahead needs, and in an idle session from 175k (the default).\n' +
         '> This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.\n' +
         '> sparkjoy has asked nothing in this session yet.\n' +
         '> Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 175k, once the session sits idle after a turn.\n' +
@@ -2035,6 +2034,9 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
     expect(drawn).toContain('Kept at 500k tokens, 5 min ago: mid-debug')
     expect(drawn).toContain('┃ turn-end question at the next turn end')
     expect(drawn).toContain('┃ idle question in 50 min, if the session sits idle')
+    expect(drawn).toContain(
+      'turn-end floor 250k (the default; below 318k the cost model says to keep the context however little of it the work ahead needs, so sparkjoy asks from 318k)',
+    )
     await ui.unmount()
   }
   // A row whose answer an earlier process gave shows the answer's text.

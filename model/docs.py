@@ -501,7 +501,7 @@ def mixed_work(S, p, c, ttl):
     the sessions it asks about (hooks/register.ts). The judgment also names the kind of the work
     ahead in an idle session, which compacts from that kind's idle threshold. It doesn't know which
     kind of session it is in, so it compacts from the same thresholds in both. Every policy of
-    sparkjoy's pays the questions it asks from FLOOR at turn ends and IDLE_FLOOR in idle sessions,
+    sparkjoy's counts the cost of the questions it asks from FLOOR at turn ends and IDLE_FLOOR in idle sessions,
     as sparkjoy asks them. The replay runs at each of ACCURACIES, each with its own most efficient
     thresholds, with the base case's judgment in longer stretches, on each mix of SPREADS, and
     compacting only at turn ends, as sparkjoy does."""
