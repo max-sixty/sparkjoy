@@ -1183,7 +1183,7 @@ def beta_is_cheapest(p, c, x, beta, bias=0, window=WINDOW):
     F0 = terms(p, c)[2]
 
     def J(X):
-        cost, effectiveness = cycle(p, c, X, beta)
+        cost, effectiveness = cycle(p, c, X, beta, scale=window)
         with np.errstate(divide="ignore", invalid="ignore"):
             return np.where(
                 X > p.K,

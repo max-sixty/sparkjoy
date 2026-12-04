@@ -291,8 +291,8 @@ def test_the_idle_question_states_the_cost_model_s_threshold():
     # Below K, where compacting would leave the context no smaller, even with a compaction counted
     # at a quarter of its cost.
     assert ts["below_k"] == 0
-    # A token short of where the session compacts on its own, keeping is worth nothing at any β, so
-    # the question states the most the search reaches.
+    # A token short of where the session compacts on its own, compacting is cheaper up to a β of
+    # about 56,000, past the most the search reaches, so the question states that.
     assert ts["saturated"] == 1536
 
 

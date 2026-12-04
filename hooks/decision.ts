@@ -546,9 +546,10 @@ export function betaBreakEven(
 // BETA_TOP, the most Claude's estimates of β usually reach, doubled while
 // `compacts` still holds there. Near the end of the window an idle session
 // compacts work at a β far past 3, since keeping is worth little there and the
-// cache write it risks is largest, and at its last tokens at any β. So the
-// doubling stops once past BETA_MOST, and where `compacts` holds up to there
-// the question states 1,536, a β no estimate reaches.
+// cache write it risks is largest: past 57 at 964k on a 965k window, and past
+// 56,000 a token short of it. So the doubling stops once past BETA_MOST, and
+// where `compacts` holds up to there the question states 1,536, a β no
+// estimate reaches.
 function betaBelow(compacts: (beta: number) => boolean) {
   if (!compacts(0)) return 0
   let [lo, hi] = [0, BETA_TOP]
