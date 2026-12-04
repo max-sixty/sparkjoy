@@ -140,15 +140,14 @@ FIRST, USER, POLICY, NORMAL = range(4)
 
 @dataclass
 class TurnEnd:
-    """What sparkjoy logged of a question at a turn end that asked for the share of the context the
-    work ahead needs: the figures and bias its threshold took, that threshold, and Claude's answer."""
+    """What sparkjoy logged of a question at a turn end that asked for β: the figures and bias its
+    threshold took, that threshold, and Claude's answer."""
 
     figures: dict  # by the names of their constants in hooks/decision.ts
     bias: float
     window: int  # the context window the threshold took
-    threshold: int  # the share threshold the question stated, in percent
-    share: float  # relevant_share, in percent
-    mistake: bool  # mistake_likely
+    threshold: float  # the β threshold the question stated
+    beta: float  # β in Claude's answer
     compact: bool
 
 
@@ -692,19 +691,20 @@ def logged_verdict(r):
             r["figures"],
             r["compact_bias"],
             r["window"],
-            r["share_threshold"],
-            a["relevant_share"],
-            a["mistake_likely"],
+            r["beta_threshold"],
+            beta,
             a["compact"],
         )
-        # The hook acts on an answer with no more than `compact` and `reason`, so an answer can
-        # carry a share without the rest, or an idle question's answer one it wasn't asked for.
-        if isinstance(r.get("share_threshold"), int)
+        # Only turn-end questions (not idle checks, which carry idle_minutes) with a full record
+        # feed the turn-end bias recount.
+        if r.get("idle_minutes") is None
+        and isinstance(r.get("figures"), dict)
+        and isinstance(r.get("tokens"), int)
+        and type(r.get("beta_threshold")) in (int, float)
         and isinstance(r.get("window"), int)
         and type(r.get("compact_bias")) in (int, float)
-        and type(a.get("relevant_share")) in (int, float)
-        and 0 <= a["relevant_share"] <= 100
-        and isinstance(a.get("mistake_likely"), bool)
+        and type(beta) in (int, float)
+        and isinstance(a.get("compact"), bool)
         else None,
         beta=beta if type(beta) in (int, float) else None,
     )
@@ -872,11 +872,11 @@ class Params:
 
 def priced(figures):
     """The parameters and prices that the figures sparkjoy's question uses stand for, by the names
-    of their constants in hooks/decision.ts, which `report.figures` gives them: what `is_cheapest`
-    reads to work out the question's threshold, and `idle_start` where sparkjoy asks an idle
-    session from. A verdict logged before sparkjoy took LAPSED leaves it undefined (nan). The rest
-    are left at no effect, and the prices are in cached reads alone, so no dollar figure comes from
-    them."""
+    of their constants in hooks/decision.ts, which `report.figures` gives them: what
+    `beta_is_cheapest` reads to work out the turn-end threshold, and `idle_start` where sparkjoy
+    asks an idle session from. A verdict logged before sparkjoy took LAPSED leaves it undefined
+    (nan). The rest are left at no effect, and the prices are in cached reads alone, so no dollar
+    figure comes from them."""
     f = figures
     p = Params(
         K=f["K"],
@@ -1139,34 +1139,6 @@ def closed_form(p, c):
     """X* where every request is equally effective (β = 0): K + sqrt(2 g (F0 + K) / h)."""
     h, _, F0 = terms(p, c)
     return p.K + np.sqrt(2 * p.g * (F0 + p.K) / h)
-
-
-# What a later compaction reads back of the context, as `readBack` in hooks/decision.ts says: the
-# share the work ahead needs at the turn end, drifting to MEAN_SHARE over FADE tokens of new context.
-# tests/test_decision.py checks these agree with that file's.
-MEAN_SHARE = 0.2558
-FADE = 200_000
-
-
-def is_cheapest(p, c, x, share, bias=0, window=WINDOW):
-    """Whether compacting at a turn end with `x` tokens of context, where the work ahead needs `share`
-    of it, costs no more per unit of work than the cheapest later compaction up to `window`, every
-    100 tokens: `cycle` at β = BASE with K + r for K, which makes the cache write of r, what the
-    compaction reads back, and each compaction's g F(X) counted at `biased(bias)`. The share
-    threshold `breakEven` in hooks/decision.ts restates this rule, which tests/test_decision.py
-    checks."""
-    X = np.arange(x + 100, window + 1, 100.0)
-    later = MEAN_SHARE + (share - MEAN_SHARE) * np.exp(-(X - x) / FADE)
-
-    def J(X, r):
-        q = replace(p, K=p.K + r)
-        cost, effectiveness = cycle(q, c, X, BASE)
-        cost = cost - (1 - biased(bias)) * q.g * (X + terms(q, c)[2])
-        with np.errstate(divide="ignore", invalid="ignore"):
-            return np.where(X > q.K, cost / effectiveness, np.inf)
-
-    # With no later compaction short of the window, compacting now is cheapest, as in `breakEven`.
-    return bool(X.size == 0 or J(x, share * (x - p.K)) <= J(X, later * (X - p.K)).min())
 
 
 def biased(bias):

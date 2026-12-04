@@ -35,6 +35,7 @@ import webbrowser
 from collections import Counter
 from dataclasses import replace
 from datetime import datetime
+from decimal import ROUND_FLOOR, Decimal
 from pathlib import Path
 
 import fit
@@ -176,7 +177,7 @@ def usual_model(S):
 
 def thresholds(S, p, model, ttl):
     """Where sparkjoy asks with the figures fitted to these sessions, at `model`'s prices: at turn
-    ends from where the share threshold its question states first rises above 0 (fit.asks_from),
+    ends from where the β threshold its question states first rises above 0 (fit.asks_from),
     and in idle sessions from where compacting one first costs less than keeping it
     (fit.idle_start). Then what the sessions cost in dollars compacting from there, from where
     sparkjoy asks with its default figures and never, and what the first two save per unit of
@@ -215,24 +216,31 @@ BIASES = (-2, -1, 0, 1, 2)
 
 
 def recount(verdicts):
-    """How the turn-end verdicts that recorded Claude's share, and that the conversation didn't
-    move on from, would have gone at each bias in BIASES and at the latest question's own, by the
-    rule each question states: compact where the share is below the threshold, unless a mistake is
-    likely. For each bias, where sparkjoy starts asking at a turn end with the latest question's
-    figures, and how many of the verdicts would have compacted, with each question's figures and
-    window. Also how many verdicts the rule gives as Claude gave them, at the thresholds their
-    questions stated. None where no verdict recorded a share.
+    """How the turn-end verdicts that recorded Claude's β, and that the conversation didn't move on
+    from, would have gone at each bias in BIASES and at the latest question's own, by the rule each
+    question states: compact where β is below the threshold. For each bias, where sparkjoy starts
+    asking at a turn end with the latest question's figures, and how many of the verdicts would have
+    compacted, with each question's figures and window. Also how many verdicts the rule gives as
+    Claude gave them, at the thresholds their questions stated. None where no verdict recorded β.
 
-    A share is below the threshold rounded to a whole percent, as the question states it, exactly
-    when the threshold is at least the share's whole part plus a half, so one `is_cheapest` call at
-    that share replays a verdict at another bias."""
+    A β is below the threshold rounded to two decimals, as the question states it, exactly when the
+    unrounded threshold is at least (floor(100 * β) + 0.5) / 100 (or 0.005 for negative β, where the
+    threshold must still rise above 0 for sparkjoy to ask), so one `beta_is_cheapest` call at that
+    value replays a verdict at another bias."""
     asked = [v for _, v in verdicts if v.turn_end and v.kind != "dropped"]
     if not asked:
         return None
-    rule = lambda e, threshold: not e.mistake and e.share < threshold
+    rule = lambda e, threshold: e.beta < threshold
     latest = max(asked, key=lambda v: v.t).turn_end
     p, c = fit.priced(latest.figures)
     each = [(v.tokens, v.turn_end, fit.priced(v.turn_end.figures)) for v in asked]
+
+    def cutoff(beta):
+        hundredths = int(
+            (Decimal(str(beta)) * 100).to_integral_value(rounding=ROUND_FLOOR)
+        )
+        return (max(0, hundredths) + 0.5) / 100
+
     return {
         "bias": latest.bias,
         "rows": [
@@ -240,10 +248,7 @@ def recount(verdicts):
                 bias,
                 fit.asks_from(p, c, bias, latest.window),
                 sum(
-                    not e.mistake
-                    and fit.is_cheapest(
-                        q, cq, x, (e.share // 1 + 0.5) / 100, bias, e.window
-                    )
+                    fit.beta_is_cheapest(q, cq, x, cutoff(e.beta), bias, e.window)
                     for x, e, (q, cq) in each
                 ),
             )
@@ -986,7 +991,7 @@ def page(
             "compacts at more turn ends and starts asking at a smaller context, a lower one does "
             "the opposite, and 0 is the default. Set it under sparkjoy in <code>/config</code>. "
             f"The table replays at each bias the {n:,} turn {'end' if n == 1 else 'ends'} in this "
-            "window where Claude estimated the share of the context the work ahead needs, and "
+            "window where Claude estimated β for the work ahead, and "
             "the conversation waited for its verdict.</p>"
         )
         mine = lambda bias, cell: f"<b>{cell}</b>" if bias == biases["bias"] else cell
@@ -1012,12 +1017,12 @@ def page(
         )
         parts.append(
             "<p class=note>A bias of 2 counts each compaction at half its cost, 4 at a quarter and "
-            "-2 at twice, so every two steps halve or double it. That moves the share below which "
+            "-2 at twice, so every two steps halve or double it. That moves the β below which "
             "the question tells Claude to compact. "
-            "The replay compacts where Claude's estimate is below that share and Claude judged no "
-            "mistake likely, as the question tells it to. At the shares the questions stated, this "
+            "The replay compacts where Claude's estimate is below that β, as the question tells it "
+            "to. At the thresholds the questions stated, this "
             f"rule matches what Claude decided at {biases['matched']:,} of the {n:,} turn ends. The "
-            "replay holds each estimate and judgment of a mistake as Claude gave them, at any bias. "
+            "replay holds each β estimate as Claude gave it, at any bias. "
             "A bias that starts asking earlier would also ask at turn ends where Claude gave no "
             "estimate to replay. Where sparkjoy starts asking takes the figures of the latest "
             "question.</p>"
