@@ -1,7 +1,7 @@
 // Pi (`@earendil-works/pi-coding-agent`) extension for sparkjoy.
 //
-// At the end of each settled run (`agent_settled`) past the floor where its
-// question's threshold is above 0 (`turnEnd`), and before an idle session's
+// At the end of each settled run (`agent_settled`) where its question's
+// threshold is above 0 (`turnEnd`), and before an idle session's
 // prompt cache lapses, asks the session's own model over its
 // prompt-cached transcript whether to compact, and compacts via `ctx.compact()`
 // if it says to. Because Pi persists the system prompt and active tool
@@ -33,7 +33,6 @@ import {
   type Ask,
   classifyVerdict,
   type Figures,
-  firstAsked,
   formatStatusLines,
   LATE_MS,
   type Miss,
@@ -46,6 +45,7 @@ import {
   settingsOf,
   thousands,
   turnEnd,
+  turnStarts,
   type Verdict,
 } from '../hooks/decision'
 import {
@@ -517,7 +517,7 @@ export function createSparkjoyExtension(
       let compacted = false
 
       // Pi logs no turn end it asks nothing of.
-      const { threshold, skipped } = turnEnd(tokens, figures, settings.lean, window)
+      const { threshold, skipped } = turnEnd(tokens, figures, settings, window)
       if (skipped === undefined) {
         const ask: Ask = {
           at: `${thousands(tokens)} tokens`,
@@ -577,15 +577,20 @@ export function createSparkjoyExtension(
     const formatStatus = (ctx: ExtensionContext) => {
       const last = lastAssistantMessage(ctx)
       const model = resolvePhysicalModel(ctx, last)
-      const { figures, from, window } = resolveFor(model)
-      const asksFrom = firstAsked(
+      const { figures, idleSource, window } = resolveFor(model)
+      const turn = turnStarts(
         tokens => resolveFor(model, { tokens, usage: last?.usage }).figures,
-        settings.lean,
+        settings,
         window,
       )
       return [
-        ...formatStatusLines(settings, figures, from, asksFrom, [], true),
-        '/sparkjoy on | classify | off | floor <n|default> | idle-floor <n|default> | lean <n> | instructions <text|clear>',
+        ...formatStatusLines(
+          settings,
+          { ...turn, idleFrom: figures.IDLE_FLOOR, idleSource },
+          [],
+          true,
+        ),
+        '/sparkjoy on | classify | off | floor <n|clear> | idle-floor <n|clear> | lean <n> | instructions <text|clear>',
       ].join('\n')
     }
 
@@ -614,15 +619,15 @@ export function createSparkjoyExtension(
         }
         if (word === 'floor' || word === 'idle-floor') {
           const key = word === 'floor' ? 'floor' : 'idleFloor'
-          if (value === 'default' || value === 'clear') {
+          if (value === 'clear') {
             settings = { ...settings, [key]: undefined }
             writeSettingsFile(dataDir, settings)
-            notify(`Reset ${word} to the default.`)
+            notify(`Cleared ${word}.`)
             return
           }
           const parsed = Number(value)
           if (value === '' || !Number.isFinite(parsed) || parsed <= 0) {
-            notify(`Usage: /sparkjoy ${word} <tokens|default>`)
+            notify(`Usage: /sparkjoy ${word} <tokens|clear>`)
             return
           }
           settings = { ...settings, [key]: parsed }
