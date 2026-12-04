@@ -1796,7 +1796,11 @@ def problems_section(S, verdicts, missed, rows, returned, floor):
         out.append(
             problem(
                 title,
-                f"{k:,} of {measured:,}" if measured else f"{len(missed):,}",
+                f"{k:,} of {measured:,}"
+                if measured and k == len(missed)
+                else f"{len(missed):,} ({k:,} of {measured:,} logged)"
+                if measured
+                else f"{len(missed):,}",
                 cents(sum(m.usd or 0 for m in missed)) if missed else "",
                 body,
             )
