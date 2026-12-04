@@ -58,9 +58,9 @@ shows, each section only where it has something to show:
   that missed the prompt cache, each beside how many sessions lost their cache
   at the same time, as signing in to another account makes every session do;
   questions that failed or got no answer; answers that came after the
-  conversation moved on; returns after an hour or more to a large context
-  sparkjoy never asked about; and sessions that cost more with sparkjoy than at
-  the full window. Misses that keep coming with no other session losing its
+  conversation moved on; returns after an hour or more idle to a context of 175k
+  or more with no idle question between; and sessions sparkjoy asked in that
+  cost more with it than at the full window. Misses that keep coming with no other session losing its
   cache are worth `/sparkjoy bug`.
 - **Sessions**: every session, sortable and searchable, with its context per
   request, its compactions and its cost in each column. Opening one shows its

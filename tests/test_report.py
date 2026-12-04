@@ -452,7 +452,7 @@ def test_lists_the_returns_to_a_large_context_sparkjoy_never_asked_about(tmp_pat
         ],
     )
     assert re.search(
-        r"that sparkjoy never asked about</span><span class=\"count\">1</span>"
+        r"with no idle question between</span><span class=\"count\">1</span>"
         r"<span class=\"cost\">\$2\.40</span>",
         page,
     )
@@ -651,10 +651,12 @@ def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path
     )
     assert summary == [
         "Compacting at every turn end from 651k and in every idle session from 250k would have left "
-        "this session's cost at $7.60, the cost of keeping the full window, replayed at Opus 5.5 list "
-        "prices.",
+        "this session's cost at $7.60, the cost of compacting only at the end of the full window, "
+        "replayed at Opus 5.5 list prices.",
     ]
-    assert "<b>$7.60</b>" in page and 'id="problems"' not in page
+    assert "<b>$7.60</b>" in page
+    # The return at 12:30 to 240k wrote the whole context again, with no idle question before it.
+    assert "with no idle question between" in page
 
 
 def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
