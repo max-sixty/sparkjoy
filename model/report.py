@@ -664,61 +664,6 @@ def lead(found, S, verdicts, saving, unpriced, fitted, projects, priced=0):
     )
 
 
-def notices(S):
-    """What the user can do something about, each a paragraph with its first sentence in bold
-    between **: Claude Code's compactions that never reached sparkjoy, and its context percentage
-    counting against a smaller window than sparkjoy lets the session grow to."""
-    out = []
-    # The latest turn end sparkjoy logged in a 1M session, which says where Claude Code's window
-    # and sparkjoy stand now.
-    latest = max(
-        (s.last_turn_end for s in S if s.last_turn_end),
-        key=lambda r: r["t"],
-        default=None,
-    )
-    span = lambda lo, hi: tokens(lo) if lo == hi else f"{tokens(lo)} to {tokens(hi)}"
-    # Claude Code's compactions that never reached sparkjoy, while the latest turn end finds
-    # sparkjoy still holding such compactions off, as it does until /autocompact 1M sets the window.
-    if (unheard := [s for s in S if s.unheard]) and latest and latest["holds_below"]:
-        at = [t for s in unheard for _, t in s.unheard]
-        below, threshold = latest["holds_below"], latest["auto_compact_threshold"]
-        window = latest["auto_compact_window"]
-        who = plural(len(unheard), "session")
-        out.append(
-            f"**{who[0].upper()}{who[1:]} compacted {times(len(at))} at {span(min(at), max(at))}, "
-            f"the end of Claude Code's {tokens(window)} auto-compact window, where sparkjoy would "
-            f"have held the compaction off.** "
-            + (
-                "That compaction never reached sparkjoy."
-                if len(at) == 1
-                else "None of these compactions reached sparkjoy."
-            )
-            + " Claude Code passes no compactions to plugins on Team and Enterprise plans and on "
-            "some machines with managed settings. Running /autocompact 1M in a session sets the "
-            "auto-compact window to the full 1M for that session's model, so main conversations "
-            f"on that model compact at {tokens(below)}, the end of the context window, and "
-            f"sparkjoy asks at turn ends before then. Subagents on that model then compact at "
-            f"{tokens(below)} instead of {tokens(threshold)}."
-        )
-    # Where the latest turn end finds the session compacting at the end of the model's context
-    # window, past Claude Code's threshold, Claude Code's context percentage still counts against
-    # the smaller window.
-    at = latest and latest["compacts_at"]
-    threshold = latest and latest["auto_compact_threshold"]
-    if at and threshold and at > threshold:
-        window = latest["auto_compact_window"]
-        out.append(
-            f"**Claude Code's context percentage counts against its {tokens(window)} auto-compact "
-            f"window, though sparkjoy lets a session grow to {tokens(at)}.** From {tokens(window)} "
-            "on, a status line reads 100%, and /context reads past 100% and suggests /compact. "
-            "Running /autocompact 1M in a session makes both count against the full 1M for its "
-            f"model. Main conversations still compact at {tokens(at)}, and subagents on that model, "
-            f"which sparkjoy leaves to Claude Code, then compact at {tokens(at)} instead of "
-            f"{tokens(threshold)}."
-        )
-    return out
-
-
 # HTML pieces.
 
 
@@ -1220,8 +1165,6 @@ p { margin: 8px 0; }
 .note { color: var(--muted); margin: 2px 0 14px; }
 .small { font-size: 12.5px; color: var(--muted); }
 .lead { font-size: 22px; line-height: 1.35; margin: 26px 0 18px; letter-spacing: -0.01em; }
-.notice { border-left: 3px solid var(--full); background: var(--tile); padding: 10px 14px; margin: 14px 0;
-  border-radius: 0 6px 6px 0; max-width: none; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 0 0 26px; }
 .tile { background: var(--tile); border-radius: 8px; padding: 12px 16px 14px; display: flex; flex-direction: column; }
 .tile .label { color: var(--muted); font-size: 12.5px; }
@@ -1640,7 +1583,6 @@ def compactions_section(S, verdicts, fitted):
         for name in order
         if name in by
     ]
-    held = sum(len(s.held) for s in S)
     foot = ["All", f"{len(made):,}", f"{sum(m[3] for m in made):,}", ""]
     who_table = (
         table(
@@ -1652,12 +1594,6 @@ def compactions_section(S, verdicts, fitted):
         if made
         else "<p>No session compacted in this window.</p>"
     )
-    if held:
-        who_table += (
-            f'<p class="small">sparkjoy also held off {plural(held, "compaction")} Claude Code '
-            f"started at its own threshold in {plural(sum(1 for s in S if s.held), 'session')}, "
-            "so that the question decided at the turn's end.</p>"
-        )
 
     # The questions, by what prompted them.
     groups = {
@@ -2238,7 +2174,7 @@ def bias_section(biases):
     )
 
 
-def page(S, since, until, headline, alerts, sections, data, notes):
+def page(S, since, until, headline, sections, data, notes):
     zone = datetime.now().astimezone().strftime("%Z")
     window = (
         f"{days(since, until)} · {plural(len(S), 'session')} · "
@@ -2259,7 +2195,6 @@ def page(S, since, until, headline, alerts, sections, data, notes):
     parts = [
         f'<header><h1>{logo()}</h1><span class="window">{window}</span><nav>{nav}</nav></header>',
         f'<p class="lead">{bold(headline)}</p>',
-        *(f'<p class="notice">{bold(a)}</p>' for a in alerts),
         sections,
     ]
     if notes:
@@ -2381,13 +2316,12 @@ def main():
     headline = lead(
         found, S, verdicts, saving, unpriced, fitted, a.projects, len(priced)
     )
-    alerts = notices(S)
 
     sections, data = [], {}
     if saving:
         sections.append(glance(S, rows, missed, verdicts, saving))
         sections.append(cost_section(rows, since, until))
-    if verdicts or any(s.compactions or s.held for s in S):
+    if verdicts or any(s.compactions for s in S):
         sections.append(compactions_section(S, verdicts, fitted))
     sections.append(problems_section(S, verdicts, missed, rows, returned, floor))
     if rows:
@@ -2449,18 +2383,17 @@ def main():
     # A file of its own, readable by this user alone: the page quotes prompts and reasons.
     fd, path = tempfile.mkstemp(prefix="sparkjoy-report-", suffix=".html")
     with open(fd, "w") as out:
-        out.write(
-            page(S, since, until, headline, alerts, "".join(sections), data, notes)
-        )
+        out.write(page(S, since, until, headline, "".join(sections), data, notes))
 
     # The summary: the headline, then a line each for the compactions, the questions and the
     # figures, as the page puts them.
     print(headline.replace("**", ""))
     if saving:
         x = arms(rows)
+        some = lambda k: f"{k:,}" if k else "none"
         print(
-            f"{plural(x['ran'].compactions, 'compaction')}, {x['ran'].mid_turn:,} of them in the "
-            f"middle of a turn, against {x['default'].mid_turn:,} at the 400K default."
+            f"{plural(x['ran'].compactions, 'compaction')}, {some(x['ran'].mid_turn)} in the "
+            f"middle of a turn, against {some(x['default'].mid_turn)} at the 400K default."
         )
     if compacted or verdicts:
         k = sum(by == "sparkjoy" for s in S for _, by, _ in s.compactions)
@@ -2485,8 +2418,6 @@ def main():
             )
             + "."
         )
-    for alert in alerts:
-        print(alert.split("**")[1])
     if saved and fitted:
         turn, idle = fitted["starts"]
         print(
