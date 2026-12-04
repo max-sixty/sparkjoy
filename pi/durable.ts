@@ -79,8 +79,6 @@ export type SparkjoyVerdictRecord = {
 export type SparkjoyDocState = {
   verdicts: SparkjoyVerdictRecord[]
   mode?: 'on' | 'classify' | 'off'
-  floor?: number
-  idleFloor?: number
   lean?: number
   instructions?: string
 }
@@ -101,8 +99,6 @@ const MAX_STORED_VERDICTS = 100
 
 export interface SparkjoyDurableOptions {
   mode?: 'on' | 'classify' | 'off'
-  floor?: number
-  idleFloor?: number
   lean?: number
   instructions?: string
   /** Optional observer invoked whenever a verdict is recorded. */
@@ -220,8 +216,6 @@ function effectiveSettings(
   if (!doc) return defaults
   return settingsOf({
     mode: doc.mode ?? defaults.mode,
-    floor: doc.floor ?? defaults.floor,
-    idleFloor: doc.idleFloor ?? defaults.idleFloor,
     lean: doc.lean ?? defaults.lean,
     instructions: doc.instructions ?? defaults.instructions,
   })
@@ -262,14 +256,13 @@ async function resolveCompactionPolicy<
 async function resolveFor<I, S extends { phase: string }, R, H extends object>(
   runtime: TaskRuntime<I, S, R, H>,
   context: Context,
-  settings: Settings,
   model: Model<Api>,
   at?: TurnEnd,
 ) {
   const policy = await resolveCompactionPolicy(runtime, context)
   const defaults = modelFigures(model, policy.keepRecentTokens, at)
   const window = effectiveWindow(model)
-  const { figures } = resolveFigures(undefined, settings, defaults, window)
+  const { figures } = resolveFigures(undefined, defaults, window)
   const compactsAt = policy.enabled
     ? window - policy.reserveTokens - policy.backgroundTokens
     : undefined
@@ -513,7 +506,7 @@ export function createSparkjoyDurableExtension(
           context,
           settings,
           model,
-          await resolveFor(runtime, context, settings, model),
+          await resolveFor(runtime, context, model),
           tokens,
           idleMinutes,
           'idle',
@@ -653,16 +646,13 @@ export function createSparkjoyDurableExtension(
         }
 
         const anchorEntryId = tailEntryId
-        const resolved = await resolveFor(runtime, context, settings, model, {
-          tokens,
-          usage,
-        })
+        const resolved = await resolveFor(runtime, context, model, { tokens, usage })
         const { figures } = resolved
         const wait = idleWaitMs(usage, model, runtime.settings.stream)
         const { threshold, skipped } = turnEnd(
           tokens,
           figures,
-          settings,
+          settings.lean,
           resolved.window,
         )
 

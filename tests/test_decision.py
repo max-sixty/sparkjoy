@@ -21,7 +21,7 @@ PICKED = {
 }
 
 # Contexts, leans and windows at which the threshold is checked against fit.cycle. On a 600k window,
-# at 500k and a lean of -6, the cheapest later compaction would lie past the window, which raises the
+# at 500k and a lean of -12, the cheapest later compaction would lie past the window, which raises the
 # threshold from 2 to 6.
 POINTS = [
     (280_000, 0, 1_000_000),
@@ -29,10 +29,10 @@ POINTS = [
     (400_000, 0, 1_000_000),
     (604_049, 0, 1_000_000),
     (853_000, 0, 1_000_000),
-    (500_000, 1, 1_000_000),
-    (450_000, -1, 1_000_000),
-    (700_000, 3, 1_000_000),
-    (500_000, -6, 600_000),
+    (500_000, 2, 1_000_000),
+    (450_000, -2, 1_000_000),
+    (700_000, 6, 1_000_000),
+    (500_000, -12, 600_000),
 ]
 
 TS = f"""
@@ -62,11 +62,7 @@ import fit
 import numpy as np
 
 d = json.load(sys.stdin)
-f = d["figures"]
-p = fit.Params(K=f["K"], E=0, P=f["P"], N=f["SUMMARY"], rereads=0, g=f["G"], out=f["OUT"], inp=f["IN"],
-               h=f["READ"], lapse_turn_end=0, turn=1, turn_median=1, turn_growth=1, idle_turns=0,
-               compactions=0, duration=0)
-c = fit.Prices(input=f["INPUT"], output=f["OUTPUT"], write=f["WRITE"], read=2e-7)
+p, c = fit.priced(d["figures"])
 _, c0, F0 = fit.terms(p, c)
 cheapest = [
     [fit.is_cheapest(p, c, x, s, lean, window) for s in np.arange(0, 0.99, 0.01)]
@@ -76,7 +72,7 @@ cheapest = [
 def beta_cheapest(x, beta, lean, window):
     def J(X):
         cost, effectiveness = fit.cycle(p, c, X, beta)
-        return (cost - (1 - 2.0 ** -lean) * p.g * (X + F0)) / effectiveness
+        return (cost - (1 - fit.leaned(lean)) * p.g * (X + F0)) / effectiveness
 
     return bool(J(x) <= J(np.arange(x + 100, window + 1, 100.0)).min())
 

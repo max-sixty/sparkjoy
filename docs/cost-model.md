@@ -650,8 +650,12 @@ material. Counting reloads twice makes T(x) slightly low: K includes E, the 11k
 tokens of files re-read right after a compaction, which s can count again.
 
 T(x) takes the parameters of my sessions, or those `/sparkjoy report` fits to
-yours. The `lean` setting counts each compaction at 2^−lean of its cost, which
-raises T(x) for a positive lean and lowers it for a negative one.
+yours. The `lean` setting counts each compaction at 2^(−lean/2) of its cost, so
+every two steps of lean halve it: a lean of 2 counts it at half its cost, 4 at a
+quarter and −2 at twice. That raises T(x) for a positive lean and lowers it for
+a negative one. With my parameters, two steps to a halving keep each step to 4
+to 9 points of the share between 350k and 600k, about as fine as Claude's
+estimates of the share, which mostly come in steps of 5.
 
 ## A replay of my sessions
 
@@ -697,9 +701,9 @@ to them (150k):
 
 Compacting idle sessions captures much of the savings of a lower turn-end
 threshold: asking idle sessions from 150k, sparkjoy could start asking at turn
-ends anywhere from 318k to 550k, as a `floor` setting would have it, and land
-within 1 percentage point of the most efficient pair. All savings above include
-the cost of checking at every turn end and idle session where sparkjoy asks.
+ends anywhere from 318k to 550k and land within 1 percentage point of the most
+efficient pair. All savings above include the cost of checking at every turn end
+and idle session where sparkjoy asks.
 
 On the 5-minute cache, where the cache lapses after half of all turn ends,
 compacting at turn ends from 277k, where sparkjoy starts asking on that cache,
@@ -750,12 +754,10 @@ Prices are for the 1-hour cache. Figures in all other sections use Opus 5.5.
 its Thresholds section reports where sparkjoy would start asking with your
 figures: at turn ends where T(x) rises above 0, and in idle sessions where
 asking costs your sessions least. From then on, sparkjoy asks from there and
-plugs your measured parameters into its prompt calculations instead of mine. An
-`idle_floor` you set wins over the fitted idle start, and a `floor` only holds
-turn-end questions later. Neither question comes below K, where a compaction
-would leave the context larger than it found it, so an idle start below K
-rises to K. Fitting requires some compactions in those sessions to measure K
-and N.
+plugs your measured parameters into its prompt calculations instead of mine.
+Neither question comes below K, where a compaction would leave the context
+larger than it found it, so an idle start below K rises to K. Fitting requires
+some compactions in those sessions to measure K and N.
 
 ## Questions about the model
 

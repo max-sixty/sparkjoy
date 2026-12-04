@@ -35,6 +35,7 @@ import {
   betaThreshold,
   classifyVerdict,
   type Figures,
+  firstAsked,
   formatStatusLines,
   LATE_MS,
   type Miss,
@@ -47,7 +48,6 @@ import {
   settingsOf,
   thousands,
   turnEnd,
-  turnStarts,
   type Verdict,
   verdictLine,
 } from '../hooks/decision'
@@ -120,8 +120,6 @@ function readSettingsFile(dataDir: string): Record<string, unknown> {
 function writeSettingsFile(dataDir: string, settings: Settings) {
   mkdirSync(dataDir, { recursive: true })
   const out: Record<string, unknown> = { mode: settings.mode, lean: settings.lean }
-  if (settings.floor !== undefined) out.floor = settings.floor
-  if (settings.idleFloor !== undefined) out.idle_floor = settings.idleFloor
   if (settings.instructions) out.instructions = settings.instructions
   writeFileSync(join(dataDir, 'settings.json'), `${JSON.stringify(out, null, 2)}\n`)
 }
@@ -291,7 +289,7 @@ export function createSparkjoyExtension(
         : undefined
       const window = effectiveWindow(model)
       return {
-        ...resolveFigures(readSavedFigures(dataDir), settings, defaults, window),
+        ...resolveFigures(readSavedFigures(dataDir), defaults, window),
         window,
         compactsAt: isAuto ? window - reserve : undefined,
       }
@@ -524,7 +522,7 @@ export function createSparkjoyExtension(
       let compacted = false
 
       // Pi logs no turn end it asks nothing of.
-      const { threshold, skipped } = turnEnd(tokens, figures, settings, window)
+      const { threshold, skipped } = turnEnd(tokens, figures, settings.lean, window)
       if (skipped === undefined) {
         const ask: Ask = {
           at: askedAt(tokens),
@@ -586,19 +584,19 @@ export function createSparkjoyExtension(
       const last = lastAssistantMessage(ctx)
       const model = resolvePhysicalModel(ctx, last)
       const { figures, idleSource, window } = resolveFor(model)
-      const turn = turnStarts(
+      const asksFrom = firstAsked(
         tokens => resolveFor(model, { tokens, usage: last?.usage }).figures,
-        settings,
+        settings.lean,
         window,
       )
       return [
         ...formatStatusLines(
           settings,
-          { ...turn, idleFrom: figures.IDLE_FLOOR, idleSource },
+          { asksFrom, idleFrom: figures.IDLE_FLOOR, idleSource },
           [],
           true,
         ),
-        '/sparkjoy on | classify | off | floor <n|clear> | idle-floor <n|clear> | lean <n> | instructions <text|clear>',
+        '/sparkjoy on | classify | off | lean <n> | instructions <text|clear>',
       ].join('\n')
     }
 
@@ -623,24 +621,6 @@ export function createSparkjoyExtension(
           // flight, so the new mode governs the next ask.
           bump()
           notify(MODES[settings.mode].set)
-          return
-        }
-        if (word === 'floor' || word === 'idle-floor') {
-          const key = word === 'floor' ? 'floor' : 'idleFloor'
-          if (value === 'clear') {
-            settings = { ...settings, [key]: undefined }
-            writeSettingsFile(dataDir, settings)
-            notify(`Cleared ${word}.`)
-            return
-          }
-          const parsed = Number(value)
-          if (value === '' || !Number.isFinite(parsed) || parsed <= 0) {
-            notify(`Usage: /sparkjoy ${word} <tokens|clear>`)
-            return
-          }
-          settings = { ...settings, [key]: parsed }
-          writeSettingsFile(dataDir, settings)
-          notify(`Set ${word} to ${thousands(parsed)} tokens.`)
           return
         }
         if (word === 'lean') {
@@ -670,7 +650,7 @@ export function createSparkjoyExtension(
           return
         }
         notify(
-          `/sparkjoy takes on, classify, off, floor, idle-floor, lean, or instructions, not "${word}".`,
+          `/sparkjoy takes on, classify, off, lean, or instructions, not "${word}".`,
         )
       },
     })

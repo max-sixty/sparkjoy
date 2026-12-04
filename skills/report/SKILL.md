@@ -17,13 +17,12 @@ SPARKJOY_DATA="${CLAUDE_PLUGIN_DATA}" uv run --script --locked "${CLAUDE_PLUGIN_
 With `--figures` it also saves where sparkjoy asks idle sessions from, its
 estimate of where compacting one can first be worthwhile, and the figures its
 question's threshold takes, such as the context after a compaction and the
-tokens a request adds, fitted to the same sessions, to `figures.json` in
-sparkjoy's data folder, where it also reads sparkjoy's log. Those figures also
+tokens a request adds, fitted to the same sessions, with the price of a cached
+read, which `/sparkjoy` states costs in, to `figures.json` in sparkjoy's data
+folder, where it also reads sparkjoy's log. Those figures also
 set where sparkjoy starts asking at a turn end: where the threshold rises above
 0, where compacting can first be worthwhile. From the next turn end, the plugin
-uses them in place of its defaults. An `idle_floor` the user set in sparkjoy's
-settings wins over the fitted idle start, and a `floor` only holds turn-end
-questions later.
+uses them in place of its defaults.
 
 It covers the last 14 days. When the user names another window, pass it as
 `--since` and `--until`, each an ISO date or time, read as local time unless it
@@ -60,6 +59,10 @@ have saved; or why it had nothing to do. The page then shows:
   its default figures (about 320k and 175k) and never compacting, with what
   each costs and what each saves per unit of work against never compacting, at
   the cost model's base case for how much past context is worth to the work.
+- **Lean**: at each lean from -2 to 2 and at the one last used, where sparkjoy
+  starts asking at a turn end and how many of the turn-end verdicts that
+  recorded Claude's share of the context would have compacted, recounted by
+  the rule the question states.
 - **Mix of work**: where Claude's answers at turn ends gave β, how much more a
   request gets done with more context, their mean and the share above 1, and
   the two kinds of work fitted to them with the same mean, spread and skew,

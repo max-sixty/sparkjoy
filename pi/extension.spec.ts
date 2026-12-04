@@ -284,6 +284,8 @@ describe('pi/shared', () => {
     expect(figs.INPUT).toBeCloseTo(10)
     expect(figs.WRITE).toBeCloseTo(12.5)
     expect(figs.OUTPUT).toBeCloseTo(50)
+    // A cached read at the model's $0.01 per million tokens.
+    expect(figs.PRICE).toBeCloseTo(0.01e-6, 12)
     // What Pi keeps after a compaction: the recent 20k, the system prompt and
     // the summary.
     expect(figs.K).toBe(20_000 + 4_000 + 6_428)
@@ -757,7 +759,7 @@ describe('pi/extension', () => {
     }
   })
 
-  test('/sparkjoy command persists mode, floor, lean, and instructions', async () => {
+  test('/sparkjoy command persists mode, lean, and instructions', async () => {
     const ctx = await setupPi({ replies: [] })
     try {
       const cmd = ctx.session.extensionRunner?.getCommand('sparkjoy')
@@ -775,9 +777,6 @@ describe('pi/extension', () => {
       } as never
 
       await cmd!.handler('classify', fakeCmdCtx)
-      await cmd!.handler('floor 300000', fakeCmdCtx)
-      await cmd!.handler('idle-floor 150000', fakeCmdCtx)
-      await cmd!.handler('idle-floor clear', fakeCmdCtx)
       await cmd!.handler('lean 1', fakeCmdCtx)
       await cmd!.handler('lean', fakeCmdCtx) // bare `/sparkjoy lean` must not reset to 0
       await cmd!.handler('instructions Keep while PR is open', fakeCmdCtx)
@@ -785,7 +784,6 @@ describe('pi/extension', () => {
       const saved = JSON.parse(readFileSync(join(ctx.dataDir, 'settings.json'), 'utf8'))
       expect(saved).toEqual({
         mode: 'classify',
-        floor: 300000,
         lean: 1,
         instructions: 'Keep while PR is open',
       })

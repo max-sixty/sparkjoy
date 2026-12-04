@@ -200,6 +200,50 @@ def thresholds(S, p, model, ttl):
     }
 
 
+# The leans the report recounts the turn-end verdicts at, beside the one the latest question took.
+LEANS = (-2, -1, 0, 1, 2)
+
+
+def recount(verdicts):
+    """How the turn-end verdicts that recorded Claude's share, and that the conversation didn't
+    move on from, would have gone at each lean in LEANS and at the latest question's own, by the
+    rule each question states: compact where the share is below the threshold, unless a mistake is
+    likely. For each lean, where sparkjoy starts asking at a turn end with the latest question's
+    figures, and how many of the verdicts would have compacted, with each question's figures and
+    window. Also how many verdicts the rule gives as Claude gave them, at the thresholds their
+    questions stated. None where no verdict recorded a share.
+
+    A share is below the threshold rounded to a whole percent, as the question states it, exactly
+    when the threshold is at least the share's whole part plus a half, so one `is_cheapest` call at
+    that share replays a verdict at another lean."""
+    asked = [v for _, v in verdicts if v.turn_end and v.kind != "dropped"]
+    if not asked:
+        return None
+    rule = lambda e, threshold: not e.mistake and e.share < threshold
+    latest = max(asked, key=lambda v: v.t).turn_end
+    p, c = fit.priced(latest.figures)
+    each = [(v.tokens, v.turn_end, fit.priced(v.turn_end.figures)) for v in asked]
+    return {
+        "lean": latest.lean,
+        "rows": [
+            (
+                lean,
+                fit.asks_from(p, c, lean, latest.window),
+                sum(
+                    not e.mistake
+                    and fit.is_cheapest(
+                        q, cq, x, (e.share // 1 + 0.5) / 100, lean, e.window
+                    )
+                    for x, e, (q, cq) in each
+                ),
+            )
+            for lean in sorted({*LEANS, latest.lean})
+        ],
+        "verdicts": len(asked),
+        "matched": sum(rule(e, e.threshold) == e.compact for _, e, _ in each),
+    }
+
+
 def tokens(n):
     if n == np.inf:  # where sparkjoy's question's threshold is 0 at every size
         return "never"
@@ -243,13 +287,6 @@ def model_name(model):
     return f"{family.title()} {'.'.join(version)}"
 
 
-# What the user's floors do to where sparkjoy asks with fitted figures (`resolveFigures` and
-# `turnEnd` in hooks/decision.ts).
-FLOORS = (
-    "An idle floor you set takes the place of where it asks idle sessions from, and a turn-end "
-    "floor you set can only make it start later at turn ends."
-)
-
 # The figures sparkjoy's question uses, by the names of their constants in hooks/decision.ts,
 # each with how the page and the summary name and show it.
 FIGURES = (
@@ -264,6 +301,7 @@ FIGURES = (
     ("INPUT", "cached reads an uncached input token costs", "{:g}".format),
     ("WRITE", "cached reads a cache write costs", "{:g}".format),
     ("OUTPUT", "cached reads an output token costs", "{:g}".format),
+    ("PRICE", "dollars a million cached reads cost", lambda v: f"${v * 1e6:.2f}"),
 )
 
 
@@ -285,6 +323,7 @@ def figures(p, c, idle_floor=None):
         "INPUT": c.input,
         "WRITE": c.write,
         "OUTPUT": c.output,
+        "PRICE": c.read,
     }
     return {k: v for k, v in fitted.items() if np.isfinite(v)}
 
@@ -696,18 +735,14 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
             f"**Asking from {tokens(idle)} in idle sessions** costs least in {these} replay, of the "
             f"sizes it tried where compacting can shrink the context, with turn ends asked from {tokens(turn)}, where {these} figures "
             "raise its question's threshold above 0"
-            + (
-                f". sparkjoy asks from both from the next turn end. {FLOORS}"
-                if saved
-                else "."
-            )
+            + (". sparkjoy asks from both from the next turn end." if saved else ".")
         )
     elif fitted and saved:
         turn, idle = fitted["starts"]
         out.append(
             f"From the next turn end, sparkjoy asks from {tokens(turn)} at turn ends, where {these} "
             f"figures raise its question's threshold above 0, and from {tokens(idle)} in idle "
-            f"sessions. {FLOORS}"
+            "sessions."
         )
     if compacted:
         after = follows(S)
@@ -759,6 +794,7 @@ def page(
     fitted,
     unfit,
     saved,
+    leans,
 ):
     zone = datetime.now().astimezone().strftime("%Z")
     head = (
@@ -794,6 +830,7 @@ def page(
         ["Sessions", "Verdicts"] * bool(verdicts)
         + ["Cache misses"] * bool(missed)
         + ["Thresholds"] * bool(S)
+        + ["Lean"] * bool(leans)
         + ["Mix of work"] * bool(mix)
         + ["Fitted figures"] * bool(saved)
         + ["Idle returns"] * bool(rows)
@@ -973,12 +1010,57 @@ def page(
             parts.append(f"<p>{unfit}</p>")
     parts.append(mix)
 
+    if leans:
+        n = leans["verdicts"]
+        parts.append(h2("Lean"))
+        parts.append(
+            "<p>The lean setting sets how readily Claude compacts at a turn end. A higher lean "
+            "compacts at more turn ends and starts asking at a smaller context, a lower one does "
+            "the opposite, and 0 is the default. Set it under sparkjoy in <code>/config</code>. "
+            f"The table replays at each lean the {n:,} turn {'end' if n == 1 else 'ends'} in this "
+            "window where Claude estimated the share of the context the work ahead needs, and "
+            "the conversation waited for its verdict.</p>"
+        )
+        mine = lambda lean, cell: f"<b>{cell}</b>" if lean == leans["lean"] else cell
+        parts.append(
+            '<div class="narrow">'
+            + table(
+                ["Lean", "Starts asking at", "Would have compacted"],
+                [
+                    (
+                        mine(
+                            lean,
+                            f"{lean:g}"
+                            + (" (last used)" if lean == leans["lean"] else ""),
+                        ),
+                        mine(lean, tokens(start)),
+                        mine(lean, f"{compacted:,} of {n:,}"),
+                    )
+                    for lean, start, compacted in leans["rows"]
+                ],
+                numeric=(1, 2),
+            )
+            + "</div>"
+        )
+        parts.append(
+            "<p class=note>A lean of 2 counts each compaction at half its cost, 4 at a quarter and "
+            "-2 at twice, so every two steps halve or double it. That moves the share below which "
+            "the question tells Claude to compact. "
+            "The replay compacts where Claude's estimate is below that share and Claude judged no "
+            "mistake likely, as the question tells it to. At the shares the questions stated, this "
+            f"rule matches what Claude decided at {leans['matched']:,} of the {n:,} turn ends. The "
+            "replay holds each estimate and judgment of a mistake as Claude gave them, at any lean. "
+            "A lean that starts asking earlier would also ask at turn ends where Claude gave no "
+            "estimate to replay. Where sparkjoy starts asking takes the figures of the latest "
+            "question.</p>"
+        )
+
     if saved:
         parts.append(h2("Fitted figures"))
         parts.append(
             "<p>From the next turn end or idle session, sparkjoy asks in idle sessions from where these "
             "figures put it, and its question uses these figures, fitted to these sessions, in place of "
-            f"its defaults, which also set where it starts asking at a turn end. {FLOORS}</p>"
+            "its defaults, which also set where it starts asking at a turn end.</p>"
         )
         parts.append(
             '<div class="narrow">'
@@ -1161,6 +1243,7 @@ def main():
                 fitted,
                 unfit,
                 saved,
+                recount(verdicts),
             )
         )
     # The page's opening as plain text, with the count of each kind of verdict after the first
