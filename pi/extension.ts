@@ -36,6 +36,8 @@ import {
   type Figures,
   firstAsked,
   formatStatusLines,
+  idleDue,
+  idleStart,
   LATE_MS,
   type Miss,
   missing,
@@ -72,9 +74,8 @@ export interface SparkjoyPiVerdict {
   phase?: 'start' | 'end'
   error?: string
   line?: string
-  // Where the session compacts at the end of its context window, and at a turn
-  // end the β below which the question said to compact; and the model's whole
-  // answer.
+  // Where the session compacts at the end of its context window, and the β
+  // below which the question said to compact; and the model's whole answer.
   compacts_at?: number
   beta_threshold?: number
   answer?: Verdict
@@ -476,6 +477,7 @@ export function createSparkjoyExtension(
       tokens: number,
       due: number,
       minutes: number,
+      at: TurnEnd,
     ) => {
       watch.idleTimer = undefined
       const isUntouched = () =>
@@ -484,13 +486,26 @@ export function createSparkjoyExtension(
         ctx.isIdle() &&
         ctx.getContextUsage()?.tokens === tokens
       if (now() > due + LATE_MS || !isUntouched()) return
-      const { figures, compactsAt } = resolveFor(model)
+      // The figures as they stand now, priced at the turn end, as where the
+      // idle question starts took them.
+      const { figures, compactsAt, window } = resolveFor(model, at)
+      // No later compaction comes past where the session compacts on its own,
+      // as where the idle question starts (`idleStart`) takes it.
+      const until = compactsAt ?? window
+      const { threshold, skipped } = idleDue(
+        tokens,
+        figures,
+        settings.compact_bias,
+        until,
+      )
+      if (skipped !== undefined) return
       const ask: Ask = {
         at: askedAt(tokens, minutes),
         tokens,
         compactsAt,
         idleMinutes: minutes,
         figures,
+        betaThreshold: threshold,
       }
       const prompt = question(
         tokens,
@@ -499,6 +514,8 @@ export function createSparkjoyExtension(
         settings.instructions,
         settings.compact_bias,
         'Pi',
+        until,
+        ask.betaThreshold,
       )
       await askJudge(ctx, model, isUntouched, ask, prompt, 'idle')
     }
@@ -552,14 +569,16 @@ export function createSparkjoyExtension(
       if (
         !compacted &&
         isCurrent() &&
-        tokens >= figures.IDLE_FLOOR &&
-        wait !== undefined
+        wait !== undefined &&
+        tokens >=
+          (idleStart(figures, settings.compact_bias, compactsAt ?? window) ?? Infinity)
       ) {
         const due = now() + wait
         const minutes = Math.max(1, Math.round(wait / 60_000))
         clearIdle()
         watch.idleTimer = setTimer(
-          () => void runIdle(ctx, model, changes, tokens, due, minutes),
+          () =>
+            void runIdle(ctx, model, changes, tokens, due, minutes, { tokens, usage }),
           wait,
         )
       }
@@ -582,20 +601,30 @@ export function createSparkjoyExtension(
     })
 
     // Where sparkjoy first asks at a turn end, priced as a turn end with the
-    // last turn's mix of cache writes would be.
+    // last turn's mix of cache writes would be, and in an idle session, priced
+    // as the last turn end was, which set the idle question's timer.
     const formatStatus = (ctx: ExtensionContext) => {
       const last = lastAssistantMessage(ctx)
       const model = resolvePhysicalModel(ctx, last)
-      const { figures, idleSource, window } = resolveFor(model)
-      const asksFrom = firstAsked(
-        tokens => resolveFor(model, { tokens, usage: last?.usage }).figures,
-        settings.compact_bias,
-        window,
-      )
+      const { window, compactsAt } = resolveFor(model)
+      const priced = (tokens: number | undefined) =>
+        resolveFor(
+          model,
+          tokens === undefined ? undefined : { tokens, usage: last?.usage },
+        ).figures
+      const asksFrom = firstAsked(priced, settings.compact_bias, window)
+      const tokens = ctx.getContextUsage()?.tokens ?? contextTokensOf(last?.usage)
       return [
         ...formatStatusLines(
           settings,
-          { asksFrom, idleFrom: figures.IDLE_FLOOR, idleSource },
+          {
+            asksFrom,
+            idleFrom: idleStart(
+              priced(tokens ?? undefined),
+              settings.compact_bias,
+              compactsAt ?? window,
+            ),
+          },
           [],
           true,
         ),

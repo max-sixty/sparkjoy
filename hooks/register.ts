@@ -7,10 +7,12 @@
 // session's own model judges, over its prompt-cached
 // transcript (`$.model.fork`), whether to compact, weighing what a compaction
 // costs against the parts of the transcript the work ahead no longer needs, and
-// the mod compacts if it says to. A session left idle at IDLE_FLOOR or more is
-// asked again just before its prompt cache lapses, whether the cache lives an
-// hour or five minutes, told that the next request would otherwise write the
-// whole context to the cache again. Each decision shows in the transcript as a
+// the mod compacts if it says to. A session left idle where compacting one can
+// first be worthwhile or past it (`idleStart`), so from 164k with sparkjoy's
+// own figures, is asked again just before its prompt cache lapses, whether the
+// cache lives an hour or five minutes, told that keeping the context costs a
+// cache write of all but its system prompt and tools if the user returns after
+// the cache lapses again. Each decision shows in the transcript as a
 // dim line the model never reads, so a session that stays large says why.
 //
 // While on, the mod sets Claude Code's auto-compact window to the model's whole
@@ -72,6 +74,8 @@ import {
   compactionCost,
   firstAsked,
   IDLE_MS,
+  idleDue,
+  idleStart,
   LATE_MS,
   type Miss,
   missing as missingCache,
@@ -117,16 +121,17 @@ const FIGURES = 'figures.json'
 //   Claude Code applies once the session is under way.
 // - `turn.complete`: each main-loop turn's end, with its usage, the context's
 //   size (null before Claude Code has measured it, as right after a
-//   compaction), where the mod asks an idle session from (`idle_floor`), the
-//   wait the mod set before its idle question (`idle_wait_minutes`, null for
-//   none), and why it asked nothing (`skipped`, null where it asked).
+//   compaction), where the mod asks an idle session from (`idle_from`, null
+//   where it asks none), the wait the mod set before its idle question
+//   (`idle_wait_minutes`, null for none), and why it asked nothing
+//   (`skipped`, null where it asked).
 // - `idle`: each idle question's wait ending, and why it asked nothing.
 // - `verdict`: each question's answer, with what the transcript's line drops:
-//   the figures the question took, at a turn end the β threshold it stated
-//   (`beta_threshold`), which the line sets beside the answer's β, and the
-//   context window that threshold took (`window`), the model's whole answer,
-//   and what its fork read. Its `kind` is the line's word for the verdict, and
-//   one without `usage` was reached with no request.
+//   the figures the question took, the β threshold it stated
+//   (`beta_threshold`), which the line sets beside the answer's β, the
+//   context window (`window`), the model's whole answer, and what its fork
+//   read. Its `kind` is the line's word for the verdict, and one without
+//   `usage` was reached with no request.
 // - `compaction`: the start and end of each compaction the mod makes, which
 //   model/fit.py tells from another by the time between them. Its end carries
 //   `error` where the engine refused it, or `skip` where a hook held it off.
@@ -522,6 +527,13 @@ async function afterTurn(
     const { context } = await $.session.usage()
     const tokens = context.tokens
     const { figures } = await fitted($)
+    // No later compaction comes past where the conversation compacts on its own.
+    const compactsAt = (await autoCompaction($).catch(() => undefined))?.threshold
+    const idleFrom = idleStart(
+      figures,
+      settings.compact_bias,
+      compactsAt ?? context.window,
+    )
     const facts = {
       event: 'turn.complete',
       turn_id: turn.turnId,
@@ -530,7 +542,7 @@ async function afterTurn(
       usage: turn.usage,
       tokens: tokens ?? null,
       window: context.window,
-      idle_floor: figures.IDLE_FLOOR,
+      idle_from: idleFrom ?? null,
       idle_wait_minutes: null as number | null,
     }
     const skip = (why: string) => void record($, { ...facts, skipped: why })
@@ -558,7 +570,7 @@ async function afterTurn(
         : fiveMinutes > 0 && hour === 0
           ? IDLE_MS['5m']
           : undefined
-    if (tokens >= figures.IDLE_FLOOR && wait !== undefined) {
+    if (idleFrom !== undefined && tokens >= idleFrom && wait !== undefined) {
       facts.idle_wait_minutes = wait / 60_000
       const due = (await $.clock.now()) + wait
       const pending = { changes, due, tokens }
@@ -579,7 +591,7 @@ async function afterTurn(
     const ask: Ask = {
       at: askedAt(tokens),
       tokens,
-      compactsAt: (await autoCompaction($).catch(() => undefined))?.threshold,
+      compactsAt,
       figures,
       betaThreshold: threshold,
       window: context.window,
@@ -632,24 +644,46 @@ async function idle(
   const { due, tokens } = pending
   const stands = () => isUntouched($, watch, pending)
   try {
-    const skipped =
+    const log = (skipped: string | null) =>
+      void record($, { event: 'idle', tokens, idle_minutes: minutes, skipped })
+    const early =
       (await $.clock.now()) > due + LATE_MS
         ? 'late'
         : !(await stands())
           ? 'moved on'
-          : null
-    void record($, { event: 'idle', tokens, idle_minutes: minutes, skipped })
-    if (skipped !== null) return
+          : undefined
+    if (early !== undefined) return log(early)
     const { figures } = await fitted($)
-    const { threshold: compactsAt } = await autoCompaction($)
-    const at = askedAt(tokens, minutes)
-    const ask: Ask = { at, tokens, compactsAt, idleMinutes: minutes, figures }
+    const { threshold: compactsAt, window } = await autoCompaction($)
+    // No later compaction comes past where the conversation compacts on its
+    // own, as where the idle question starts (`idleStart`) takes it.
+    const until = compactsAt ?? window
+    const { threshold, skipped } = idleDue(
+      tokens,
+      figures,
+      settings.compact_bias,
+      until,
+    )
+    log(skipped ?? null)
+    if (skipped !== undefined) return
+    const ask: Ask = {
+      at: askedAt(tokens, minutes),
+      tokens,
+      compactsAt,
+      idleMinutes: minutes,
+      figures,
+      betaThreshold: threshold,
+      window,
+    }
     const prompt = question(
       tokens,
       minutes,
       figures,
       settings.instructions,
       settings.compact_bias,
+      'Claude Code',
+      until,
+      ask.betaThreshold,
     )
     await judge($, settings, say, stands, ask, prompt, 'idle')
   } catch (error) {
@@ -702,8 +736,7 @@ async function judge(
       compact_bias: bias,
       usage,
       missed: missed !== '',
-      // The whole answer: at a turn end its β, in an idle session
-      // `needs_detail`, with `next` and what the mod reads.
+      // The whole answer: its β, with `next` and what the mod reads.
       answer: outcome.verdict,
     })
   }
@@ -969,7 +1002,7 @@ async function command(
 // which of them the report fitted and when, the session's context and where it
 // compacts, the latest verdict, and when the idle question comes.
 async function status($: EngineInterface, settings: Settings, watch: Watch) {
-  const { figures, idleSource, fitted: fit } = await fitted($)
+  const { figures, fitted: fit } = await fitted($)
   const savedAt = await fittedAt($)
   const { tokens, window, autoWindow, threshold } = await autoCompaction($)
   const now = await $.clock.now()
@@ -983,8 +1016,11 @@ async function status($: EngineInterface, settings: Settings, watch: Watch) {
       settings.compact_bias,
       Math.max(window, WINDOW),
     ),
-    idleFrom: figures.IDLE_FLOOR,
-    idleSource,
+    idleFrom: idleStart(
+      figures,
+      settings.compact_bias,
+      threshold ?? Math.max(window, WINDOW),
+    ),
     figures,
     fitted: fit,
     fitAgoMs: savedAt === undefined ? undefined : now - savedAt,
