@@ -76,7 +76,6 @@ import {
   idleDue,
   idleStart,
   LATE_MS,
-  type Miss,
   missing as missingCache,
   MODES,
   question,
@@ -605,11 +604,7 @@ async function afterTurn(
       context.window,
       ask.betaThreshold,
     )
-    // A turn that wrote to the cache left it seconds old, so a question that
-    // misses it had a prompt that differed from the turn's, which is a bug. A
-    // turn that wrote nothing left nothing to read.
-    const miss = (usage?.cache_creation_input_tokens ?? 0) > 0 ? 'bug' : 'plain'
-    await judge($, settings, say, async () => isCurrent(), ask, prompt, miss)
+    await judge($, settings, say, async () => isCurrent(), ask, prompt)
   } catch (error) {
     // At a turn end the mod asks nothing about, it only logs, so a failure
     // there is the log's (`record`).
@@ -684,7 +679,7 @@ async function idle(
       until,
       ask.betaThreshold,
     )
-    await judge($, settings, say, stands, ask, prompt, 'idle')
+    await judge($, settings, say, stands, ask, prompt)
   } catch (error) {
     fail($, say, error)
   }
@@ -701,12 +696,11 @@ async function judge(
   stands: () => Promise<boolean>,
   ask: Ask,
   prompt: string,
-  miss: Miss,
 ) {
   const answer = await $.model.fork({ prompt })
   // A fork that made no request reports no usage.
   const usage = 'usage' in answer ? answer.usage : undefined
-  const missed = usage ? missing(usage, ask.tokens, miss) : ''
+  const missed = usage ? missing(usage, ask.tokens) : ''
   const outcome = classifyVerdict(
     mode,
     answer.isAnswered,
@@ -714,13 +708,12 @@ async function judge(
     answer.isAnswered ? '' : answer.reason,
   )
   // Says what came of the question in one line (`verdictLine`). When the line
-  // reports a bug, or the question's miss is one, the line saying how to
-  // report it follows. Each
-  // line is also recorded in the log (LOG), with the user's bias and what the
-  // question's fork answered and read.
+  // reports a bug, the line saying how to report it follows. Each line is also
+  // recorded in the log (LOG), with the user's bias and what the question's
+  // fork answered and read.
   const line = (kind: string, reason: string, isBug = false) => {
     const text = verdictLine(kind, ask, missed, reason, outcome.verdict)
-    if (isBug || (missed !== '' && miss === 'bug')) sayBug(say, text)
+    if (isBug) sayBug(say, text)
     else say(text)
     void record($, {
       event: 'verdict',
@@ -749,7 +742,7 @@ async function judge(
   }
 }
 
-function missing(usage: ModelUsage, tokens: number, miss: Miss) {
+function missing(usage: ModelUsage, tokens: number) {
   return missingCache(
     {
       input: usage.input_tokens,
@@ -757,7 +750,6 @@ function missing(usage: ModelUsage, tokens: number, miss: Miss) {
       cacheWrite: usage.cache_creation_input_tokens,
     },
     tokens,
-    miss,
   )
 }
 

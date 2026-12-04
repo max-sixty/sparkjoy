@@ -207,23 +207,6 @@ export function betaAgainst(beta: unknown, threshold: number | undefined) {
     : ''
 }
 
-// What a question's line makes of a miss of the prompt cache. After a turn
-// that had just written to the cache (`bug`), the miss is a bug, and the line
-// says so. In an idle session (`idle`) it needn't be: Claude Code may have
-// signed in to another account meanwhile (IDLE_MS), or, as the wait runs from
-// the turn's end, a last request that ran long may have used up the cache's
-// margin. The mod can't tell which, since `$.session.identity` answers only a
-// mod that managed settings enable. So the line points to `/sparkjoy report`,
-// whose table of misses shows whether other sessions lost their cache at the
-// same time, as a switch makes them do, and the README's FAQ lists the causes.
-// The mod acts on an idle question's verdict even when the question missed.
-// The miss wrote the context to the cache again, so waiting another lifetime
-// and asking again would keep the context for a user who returns within it.
-// That would be a second path for a case that should stay rare, and the report
-// and `/sparkjoy bug` are there to make it rarer. After a turn that wrote
-// nothing (`plain`), there was nothing to read.
-export type Miss = 'bug' | 'idle' | 'plain'
-
 export type CacheUsage = {
   input: number
   cacheRead: number
@@ -708,21 +691,25 @@ export function resolveFigures(
 }
 
 // Clause added to a verdict line when the judge missed the prompt cache, or "".
+// A miss, at a turn end or in an idle session, most often follows Claude Code
+// signing in to another account, since the cache belongs to the account's
+// organization. The mod can't see a switch: `$.session.identity` answers only
+// a mod that managed settings enable. So `route` points to `/sparkjoy report`,
+// whose table of misses shows whether other sessions lost their cache at the
+// same time, as a switch makes them do, and the README's FAQ lists the other
+// causes. The mod acts on an idle question's verdict even when the question
+// missed. The miss wrote the context to the cache again, so waiting another
+// lifetime and asking again would keep the context for a user who returns
+// within it, but that would be a second path for a case that should stay rare.
 export function missing(
   usage: CacheUsage,
   tokens: number,
-  miss: Miss,
-  idleHint = '; /sparkjoy report lists the misses',
+  route = '; /sparkjoy report lists the misses',
 ) {
   const read = usage.cacheRead
   const input = usage.input + read + usage.cacheWrite
   if (input === 0 || read >= (1 - MISSED) * tokens) return ''
-  const cache =
-    miss === 'bug'
-      ? 'the prompt cache the turn had just written to'
-      : 'the prompt cache'
-  const route = miss === 'idle' ? idleHint : ''
-  return `, after missing ${cache} (read ${thousands(read)} of ${thousands(input)}${route})`
+  return `, after missing the prompt cache (read ${thousands(read)} of ${thousands(input)}${route})`
 }
 
 export function parse(text: string): Verdict | undefined {
