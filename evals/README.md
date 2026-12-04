@@ -86,7 +86,7 @@ the evals ask what the plugin asks a user whose own report hasn't saved
 figures of theirs. The model's reply is parsed as the plugin parses it. A run
 asks every question at every case it runs. `--report` shows the runs below where
 the checkout's plugin asks (at a turn end from about 320k, in an idle session
-from about 170k) as "not asked" and counts them in no total.
+from about 165k) as "not asked" and counts them in no total.
 
 The requests are published, so `build.py` takes out of them what shouldn't be:
 each sentence about my work outside open source, all of them in my

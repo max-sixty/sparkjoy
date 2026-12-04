@@ -8,7 +8,7 @@
 // transcript (`$.model.fork`), whether to compact, weighing what a compaction
 // costs against the parts of the transcript the work ahead no longer needs, and
 // the mod compacts if it says to. A session left idle where compacting one can
-// first be worthwhile or past it (`idleStart`), so from 166k with sparkjoy's
+// first be worthwhile or past it (`idleStart`), so from 164k with sparkjoy's
 // own figures, is asked again just before its prompt cache lapses, whether the
 // cache lives an hour or five minutes, told that the next request would
 // otherwise write the whole context to the cache again. Each decision shows in the transcript as a

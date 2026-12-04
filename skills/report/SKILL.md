@@ -56,7 +56,7 @@ have saved; or why it had nothing to do. The page then shows:
 - **Thresholds**: where sparkjoy would ask with figures fitted to these
   sessions, from where compacting can first be worthwhile at a turn end and in
   an idle session, beside where it asks with its default figures (about 320k
-  and 170k) and never compacting, with what
+  and 165k) and never compacting, with what
   each costs and what each saves per unit of work against never compacting, at
   the cost model's base case for how much past context is worth to the work.
 - **Compact bias**: at each bias from -2 to 2 and at the one last used, where sparkjoy
@@ -72,7 +72,7 @@ have saved; or why it had nothing to do. The page then shows:
 - **Fitted figures**: the figures it saved. A window without
   compactions has nothing to fit them to, and the plugin keeps the ones it
   had.
-- **Idle returns**: each time a session left with 166k or more in context took
+- **Idle returns**: each time a session left with 164k or more in context took
   a new message after an hour or more, and whether a compaction came in
   between.
 

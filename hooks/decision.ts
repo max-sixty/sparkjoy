@@ -279,9 +279,9 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // a cache write of the context only if the user returns after that lapses too.
 // It tells the model to compact unless the next turns need detail a summary
 // drops. In docs/cost-model.md's model of an idle session ("Idle sessions"),
-// compacting one is cheapest from 166k for work that gains nothing from a
+// compacting one is cheapest from 164k for work that gains nothing from a
 // larger context, where sparkjoy starts asking (`idleStart`); at 200k, for
-// work below a β of 0.59, where no turn end compacts; and at 400k, below 0.85,
+// work below a β of 0.62, where no turn end compacts; and at 400k, below 0.86,
 // where a turn end compacts below 0.53. Asked at the 13 `-idle` cases in
 // evals/README.md, three runs each, it kept at the three mid-iteration ones in
 // 9 of 9 runs and compacted at the other ten in 29 of 30.
