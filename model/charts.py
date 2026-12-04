@@ -275,8 +275,8 @@ def cycles(out, p, c):
                 fontweight="bold",
             )
             if x == fit.AUTO:
-                # sparkjoy never compacts, so the drop is the end of the context window's: named above
-                # it, ending at it.
+                # sparkjoy never compacts in this column, so the drop is the compaction at the end of
+                # the context window, named by a label above the drop that ends at it.
                 top.text(
                     n + 10,
                     x + 30_000,
@@ -828,7 +828,8 @@ def cost_curve(out, p, c):
             )
             best = fit.steady(p, c, b)
             if best >= fit.AUTO:
-                # No compaction short of Claude Code's own costs less per unit, so the name sits above the line's descent.
+                # No compaction short of the end of the context window costs less per unit, so the
+                # name sits above the line's descent.
                 x = 600_000
                 low.text(
                     x,
@@ -1067,7 +1068,7 @@ def thresholds(out, cost, effectiveness, BT, BX, p, c):
         ax.text(
             bs[0] + 0.01,
             fit.AUTO + 15_000,
-            f"the full window: compacts at its end, {tokens(fit.AUTO)}",
+            f"{tokens(fit.AUTO)}, the end of the context window",
             ha="left",
             fontsize=9,
             color=t["muted"],

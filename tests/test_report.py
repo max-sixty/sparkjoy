@@ -664,9 +664,8 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     assert (
         "Asking from 250k in idle sessions costs least in this session's replay, of the sizes "
         "it tried where compacting can shrink the context, with turn ends asked from 651k, where "
-        "this session's figures raise its question's threshold above 0. sparkjoy asks from both from the next turn end. An idle "
-        "floor you set takes the place of where it asks idle sessions from, and a turn-end floor "
-        "you set can only make it start later at turn ends."
+        "this session's figures raise its question's threshold above 0. sparkjoy asks from both "
+        "from the next turn end."
     ) in summary
     assert summary[-1].startswith(
         "Fitted figures: idle sessions asked from 250k; context after a compaction 225k;"
@@ -790,6 +789,93 @@ def test_reads_verdicts_and_compactions_from_sparkjoys_log_where_a_session_has_o
     assert "1 missed the prompt cache" in summary[1]
     assert "<td>30k of 230k</td>" in page
     assert "2 had been compacted in between (2 by sparkjoy)" in " ".join(summary)
+    # Neither question asked for the share, so there is nothing to recount at another lean.
+    assert 'id="lean"' not in page
+
+
+# The figures sparkjoy's question uses by default, `AUTHOR` in hooks/decision.ts, with which the
+# threshold at 400k is 13 at a lean of -2, 19 at -1, 25 at 0, 32 at 1 and 39 at 2.
+AUTHOR = {
+    "IDLE_FLOOR": 175_000,
+    "INPUT": 20,
+    "WRITE": 40,
+    "OUTPUT": 100,
+    "SUMMARY": 6428,
+    "K": 138_730,
+    "P": 33_453,
+    "READ": 1.1073,
+    "G": 1627,
+    "OUT": 713,
+    "IN": 2,
+}
+
+
+def test_recounts_the_turn_end_verdicts_at_each_lean(tmp_path):
+    """Three questions at 400k under a lean of 1, which stated a threshold of 32: Claude compacted
+    at shares of 20 and 30 and kept at 10, where it judged a mistake likely. Below a lean of 0 the
+    threshold falls under 20, so neither compacts; at 0 it falls between them; from 1 both do. The
+    mistake keeps the third at every lean. The recount leaves out a verdict the conversation moved
+    on from, and an answer that gave a share but no judgment of a mistake, which the hook still
+    acts on."""
+
+    def verdict(time, share, mistake, compact, kind=None):
+        return logged(
+            time,
+            event="verdict",
+            kind=kind or ("Compacting" if compact else "Kept"),
+            reason="why",
+            tokens=400_000,
+            figures=AUTHOR,
+            share_threshold=32,
+            window=1_000_000,
+            lean=1,
+            answer={
+                "mistake_likely": mistake,
+                "relevant_share": share,
+                "compact": compact,
+                "reason": "why",
+            },
+        )
+
+    log(
+        tmp_path,
+        [
+            verdict("10:00:59", 20, False, True),
+            verdict("11:00:59", 30, False, True),
+            verdict("12:00:59", 10, True, False),
+            verdict("12:30:59", 5, False, True, kind="Dropped the verdict"),
+            {
+                **verdict("12:40:59", 5, False, True),
+                "answer": {"relevant_share": 5, "compact": True, "reason": "why"},
+            },
+        ],
+    )
+    _, page = report(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "go on"),
+            request("10:00:10Z", 30_000, 370_000),
+            prompt("11:00:00Z", "go on"),
+            request("11:00:10Z", 30_000, 370_000),
+            prompt("12:00:00Z", "go on"),
+            request("12:00:10Z", 30_000, 370_000),
+        ],
+    )
+    section = page.split('id="lean"')[1]
+    rows = re.findall(
+        r"<tr><td>(?:<b>)?([^<]*)(?:</b>)?</td><td class=num>(?:<b>)?([^<]*)(?:</b>)?</td>"
+        r"<td class=num>(?:<b>)?(\d+) of 3",
+        section,
+    )
+    assert rows == [
+        ("-2", "353k", "0"),
+        ("-1", "335k", "0"),
+        ("0", "318k", "1"),
+        ("1 (last used)", "300k", "2"),
+        ("2", "283k", "2"),
+    ]
+    assert "<td><b>1 (last used)</b></td>" in section
+    assert "this rule matches what Claude decided at 3 of the 3 turn ends" in section
 
 
 def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):

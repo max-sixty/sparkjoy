@@ -16,20 +16,10 @@
       "options": ["on", "classify", "off"],
       "default": "on"
     },
-    "floor": {
-      "type": "number",
-      "title": "Floor at turn ends",
-      "description": "The context, in tokens, below which sparkjoy asks nothing at a turn end. Unset, it asks wherever compacting can be worthwhile, from about 320k tokens with its own figures."
-    },
-    "idle_floor": {
-      "type": "number",
-      "title": "Floor in idle sessions",
-      "description": "The context, in tokens, from which sparkjoy asks before an idle session's prompt cache lapses: below 1000000. Unset, it asks from where it estimates compacting an idle session can first be worthwhile: about 175k tokens, or what /sparkjoy report fitted to your sessions."
-    },
     "lean": {
       "type": "number",
       "title": "Lean toward compacting",
-      "description": "sparkjoy counts a compaction 2^lean times cheaper in its question at a turn end: 1 counts it at half its cost, -1 at twice its cost, and 0 at its cost. Fractions work too, from -20 to 20. A positive lean also has it start asking at turn ends earlier, and a negative one later.",
+      "description": "A positive lean compacts at more turn ends and starts asking earlier, and a negative one the opposite: its question at a turn end counts a compaction at 71% of its cost at 1, half at 2 and twice at -2. /sparkjoy report shows what each lean would have done at your turn ends. From -20 to 20.",
       "default": 0
     },
     "instructions": {
