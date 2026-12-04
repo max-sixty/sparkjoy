@@ -200,6 +200,50 @@ def thresholds(S, p, model, ttl):
     }
 
 
+# The leans the report recounts the turn-end verdicts at, beside the one the latest question took.
+LEANS = (-2, -1, 0, 1, 2)
+
+
+def recount(verdicts):
+    """How the turn-end verdicts that recorded Claude's share, and that the conversation didn't
+    move on from, would have gone at each lean in LEANS and at the latest question's own, by the
+    rule each question states: compact where the share is below the threshold, unless a mistake is
+    likely. For each lean, where sparkjoy starts asking at a turn end with the latest question's
+    figures, and how many of the verdicts would have compacted, with each question's figures and
+    window. Also how many verdicts the rule gives as Claude gave them, at the thresholds their
+    questions stated. None where no verdict recorded a share.
+
+    A share is below the threshold rounded to a whole percent, as the question states it, exactly
+    when the threshold is at least the share's whole part plus a half, so one `is_cheapest` call at
+    that share replays a verdict at another lean."""
+    asked = [v for _, v in verdicts if v.turn_end and v.kind != "dropped"]
+    if not asked:
+        return None
+    rule = lambda e, threshold: not e.mistake and e.share < threshold
+    latest = max(asked, key=lambda v: v.t).turn_end
+    p, c = fit.priced(latest.figures)
+    each = [(v.tokens, v.turn_end, fit.priced(v.turn_end.figures)) for v in asked]
+    return {
+        "lean": latest.lean,
+        "rows": [
+            (
+                lean,
+                fit.asks_from(p, c, lean, latest.window),
+                sum(
+                    not e.mistake
+                    and fit.is_cheapest(
+                        q, cq, x, (e.share // 1 + 0.5) / 100, lean, e.window
+                    )
+                    for x, e, (q, cq) in each
+                ),
+            )
+            for lean in sorted({*LEANS, latest.lean})
+        ],
+        "verdicts": len(asked),
+        "matched": sum(rule(e, e.threshold) == e.compact for _, e, _ in each),
+    }
+
+
 def tokens(n):
     if n == np.inf:  # where sparkjoy's question's threshold is 0 at every size
         return "never"
@@ -698,6 +742,7 @@ def page(
     fitted,
     unfit,
     saved,
+    leans,
 ):
     zone = datetime.now().astimezone().strftime("%Z")
     head = (
@@ -732,6 +777,7 @@ def page(
         ["Sessions", "Verdicts"] * bool(verdicts)
         + ["Cache misses"] * bool(missed)
         + ["Thresholds"] * bool(S)
+        + ["Lean"] * bool(leans)
         + ["Fitted figures"] * bool(saved)
         + ["Idle returns"] * bool(rows)
     )
@@ -908,6 +954,50 @@ def page(
             )
         else:
             parts.append(f"<p>{unfit}</p>")
+
+    if leans:
+        n = leans["verdicts"]
+        parts.append(h2("Lean"))
+        parts.append(
+            "<p>The lean setting sets how readily Claude compacts at a turn end. A higher lean "
+            "compacts at more turn ends and starts asking at a smaller context, a lower one does "
+            "the opposite, and 0 is the default. Set it under sparkjoy in <code>/config</code>. "
+            f"The table replays at each lean the {n:,} turn {'end' if n == 1 else 'ends'} in this "
+            "window where Claude estimated the share of the context the work ahead needs, and "
+            "the conversation waited for its verdict.</p>"
+        )
+        mine = lambda lean, cell: f"<b>{cell}</b>" if lean == leans["lean"] else cell
+        parts.append(
+            '<div class="narrow">'
+            + table(
+                ["Lean", "Starts asking at", "Would have compacted"],
+                [
+                    (
+                        mine(
+                            lean,
+                            f"{lean:g}"
+                            + (" (last used)" if lean == leans["lean"] else ""),
+                        ),
+                        mine(lean, tokens(start)),
+                        mine(lean, f"{compacted:,} of {n:,}"),
+                    )
+                    for lean, start, compacted in leans["rows"]
+                ],
+                numeric=(1, 2),
+            )
+            + "</div>"
+        )
+        parts.append(
+            "<p class=note>A lean counts each compaction at 71% of its cost at 1, half at 2 and "
+            "twice at -2, which moves the share below which the question tells Claude to compact. "
+            "The replay compacts where Claude's estimate is below that share and Claude judged no "
+            "mistake likely, as the question tells it to. At the shares the questions stated, this "
+            f"rule matches what Claude decided at {leans['matched']:,} of the {n:,} turn ends. The "
+            "replay holds each estimate and judgment of a mistake as Claude gave them, at any lean. "
+            "A lean that starts asking earlier would also ask at turn ends where Claude gave no "
+            "estimate to replay. Where sparkjoy starts asking takes the figures of the latest "
+            "question.</p>"
+        )
 
     if saved:
         parts.append(h2("Fitted figures"))
@@ -1097,6 +1187,7 @@ def main():
                 fitted,
                 unfit,
                 saved,
+                recount(verdicts),
             )
         )
     # The page's opening as plain text, with the count of each kind of verdict after the first

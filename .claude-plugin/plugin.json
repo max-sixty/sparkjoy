@@ -19,7 +19,7 @@
     "lean": {
       "type": "number",
       "title": "Lean toward compacting",
-      "description": "sparkjoy counts a compaction 2^lean times cheaper in its question at a turn end: 1 counts it at half its cost, -1 at twice its cost, and 0 at its cost. Fractions work too, from -20 to 20. A positive lean also has it start asking at turn ends earlier, and a negative one later.",
+      "description": "A positive lean compacts at more turn ends and starts asking earlier, and a negative one the opposite: its question at a turn end counts a compaction at 71% of its cost at 1, half at 2 and twice at -2. /sparkjoy report shows what each lean would have done at your turn ends. From -20 to 20.",
       "default": 0
     },
     "instructions": {
