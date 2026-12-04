@@ -454,6 +454,51 @@ td.wrap { white-space: normal; min-width: 160px; }
 CSS += f".more:not([open]) + .scroll tbody tr:nth-child(n+{ROWS + 1}) {{ display: none; }}\n"
 
 
+def work_mix(verdicts):
+    """The section on the mix of work, from the β Claude gave at turn ends, or "" where no answer
+    gave one: their mean and the share above 1, and the two kinds of work with the same mean,
+    spread and skew (fit.mix_of), beside the cost model's base case where work differs (fit.MIX).
+    An idle question's β is left out, since its work is often that of the turn end before it, which
+    would then count twice."""
+    asked = [(s, v) for s, v in verdicts if v.beta is not None and v.idle is None]
+    if not asked:
+        return ""
+    betas = np.array([v.beta for _, v in asked])
+    at = [v.tokens for _, v in asked]
+    sessions = len({id(s) for s, _ in asked})
+    fitted, base = fit.mix_of(betas), fit.MIX
+    kind = lambda share, beta: f"{share:.0%} at β = {beta:.2f}"
+    return (
+        h2("Mix of work") + f"<p>At {len(asked):,} turn ends in {sessions:,} "
+        f"{'session' if sessions == 1 else 'sessions'}, Claude estimated β "
+        "for the work ahead: how much more a request gets done with more context, where doubling "
+        "the context makes a request 2<sup>β</sup> times as effective. The cost model's base case "
+        "where work differs splits the turns into two kinds, each with its own β, and no session "
+        "measures it. Beside it are the two kinds with the same mean, spread and skew as these "
+        "estimates.</p>"
+        + '<div class="narrow">'
+        + table(
+            ["", "These turn ends", "The cost model's base case"],
+            [
+                ("Mean β", f"{betas.mean():.2f}", f"{sum(w * b for w, b in base):.2f}"),
+                (
+                    "Turns above β = 1",
+                    f"{(betas > 1).mean():.0%}",
+                    f"{sum(w for w, b in base if b > 1):.0%}",
+                ),
+                ("Work that gains less", kind(*fitted[0]), kind(*base[0])),
+                ("Work that gains more", kind(*fitted[1]), kind(*base[1])),
+            ],
+            numeric=(1, 2),
+        )
+        + "</div>"
+        + f"<p class=note>These turn ends lie between {tokens(min(at))} and {tokens(max(at))} of "
+        "context, since sparkjoy asks only where compacting can be worthwhile, so the work at "
+        "smaller contexts is missing from them. Each β is Claude's estimate rather than a "
+        "measurement. Nothing sparkjoy decides uses this fit yet.</p>"
+    )
+
+
 def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, projects):
     """The paragraphs that open the page and make up the summary the script prints, with what
     reads in bold between **. The first states the result: the context these sessions kept past
@@ -739,10 +784,12 @@ def page(
                 "cost, are missing here.</p>"
             )
     parts.extend(f"<p>{bold(p)}</p>" for p in rest)
+    mix = work_mix(verdicts)
     sections = (
         ["Sessions", "Verdicts"] * bool(verdicts)
         + ["Cache misses"] * bool(missed)
         + ["Thresholds"] * bool(S)
+        + ["Mix of work"] * bool(mix)
         + ["Fitted figures"] * bool(saved)
         + ["Idle returns"] * bool(rows)
     )
@@ -919,6 +966,7 @@ def page(
             )
         else:
             parts.append(f"<p>{unfit}</p>")
+    parts.append(mix)
 
     if saved:
         parts.append(h2("Fitted figures"))

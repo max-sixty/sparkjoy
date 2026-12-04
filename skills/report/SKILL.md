@@ -60,6 +60,11 @@ have saved; or why it had nothing to do. The page then shows:
   its default figures (about 320k and 175k) and never compacting, with what
   each costs and what each saves per unit of work against never compacting, at
   the cost model's base case for how much past context is worth to the work.
+- **Mix of work**: where Claude's answers at turn ends gave β, how much more a
+  request gets done with more context, their mean, the share above 1, and the
+  two kinds of work with the same mean, spread and skew, beside the cost
+  model's base case. They come only from the turn ends sparkjoy asks at, each
+  β is Claude's estimate, and nothing sparkjoy decides uses the fit yet.
 - **Fitted figures**: where it asks idle sessions from and the figures it
   saved. A window without
   compactions has nothing to fit them to, and the plugin keeps the ones it

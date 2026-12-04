@@ -58,7 +58,8 @@ BASE = 0.5
 CHART_BETAS = tuple(i / 20 for i in range(21))
 # The base case where work differs, as (share of the turns, β): three quarters of the turns gain
 # little from a larger context (β = 0.25), and a quarter gain much more (β = 1.25). Its mean β is
-# BASE. No session measures it either.
+# BASE. No session measures it either; the report fits a mix of the same form to the β Claude
+# estimates at turn ends (`mix_of`), which nothing here takes yet.
 MIX = ((0.75, 0.25), (0.25, 1.25))
 RIGHT = 1.0  # how often sparkjoy names the kind of work that comes next: always
 STRETCH = 5  # turns in a row of one kind of work, on average
@@ -155,6 +156,7 @@ class Verdict:
     missed: tuple | None = (
         None  # tokens of its question's input read from the cache, and in all, when it missed
     )
+    beta: float | None = None  # the β its answer gave, where it gave one
 
 
 @dataclass
@@ -567,6 +569,7 @@ def transcript(path, since=None, until=None):
                         line["reason"],
                         line["read"]
                         and (int(line["read"]) * 1000, int(line["input"]) * 1000),
+                        beta=None if line["beta"] is None else float(line["beta"]),
                     )
                 )
         elif e.get("subtype") == "compact_boundary":
@@ -681,6 +684,9 @@ def logged_verdict(r):
     """A verdict from its record in sparkjoy's log."""
     u = r.get("usage")
     read = u and u["cache_read_input_tokens"]
+    # The hook acts on an answer with no more than `compact` and `reason`, so its β can be missing
+    # or something other than a number.
+    beta = (r.get("answer") or {}).get("beta")
     return Verdict(
         epoch(r["t"]),
         "sparkjoy",
@@ -691,6 +697,7 @@ def logged_verdict(r):
         (read, u["input_tokens"] + read + u["cache_creation_input_tokens"])
         if r.get("missed")
         else None,
+        beta=beta if type(beta) in (int, float) else None,
     )
 
 
@@ -1441,6 +1448,20 @@ def moments(S, p, c, ttl, betas, policies=MOMENTS):
             effectiveness += [eta(trace, b).sum() for b in betas]
         out[turn, anywhere] = cost, mid, effectiveness
     return out
+
+
+def mix_of(betas):
+    """Two kinds of work in the form of MIX, (share of the turns, β), whose mean, variance and skew
+    match those of `betas`: the two-point distribution of Gauss quadrature on them, so the mean of
+    any cubic in β is the same over the mix as over `betas`. Two kinds are what `kinds` and
+    `judging` take, and three moments are as many as two kinds can match. Where every β is the
+    same, both kinds take it, in equal shares."""
+    b = np.asarray(betas, float)
+    m, sd = b.mean(), b.std()
+    skew = ((b - m) ** 3).mean() / sd**3 if sd else 0.0
+    p = (1 - skew / np.sqrt(skew**2 + 4)) / 2  # the share of the kind with the larger β
+    gap = sd / np.sqrt(p * (1 - p))
+    return ((1 - p, m - p * gap), (p, m + (1 - p) * gap))
 
 
 def kinds(S, rng, mix=MIX, stretch=STRETCH, right=RIGHT):

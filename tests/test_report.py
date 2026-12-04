@@ -790,9 +790,11 @@ def test_reads_verdicts_and_compactions_from_sparkjoys_log_where_a_session_has_o
 
 
 def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
-    """A session whose log records the first and last of three verdicts to keep: the middle one's
-    record was lost, as when its process exited with the write still queued. All three count, the
-    recorded ones as their records give them."""
+    """A session whose log records the first and last of three verdicts to keep at turn ends, then
+    one in the idle session after them: the middle one's record was lost, as when its process exited
+    with the write still queued. All four count, the recorded ones as their records give them. The
+    mix of work comes from the β of the three at turn ends, the middle one's from its line, and
+    matches their two values exactly; the idle question's β is left out."""
     log(
         tmp_path,
         [
@@ -802,6 +804,7 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
                 kind="Kept",
                 reason="as recorded first",
                 tokens=301_000,
+                answer={"beta": 0.25, "compact": False, "reason": "as recorded first"},
             ),
             logged(
                 "12:00:59",
@@ -809,6 +812,16 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
                 kind="Kept",
                 reason="as recorded last",
                 tokens=301_000,
+                answer={"beta": 1.25, "compact": False, "reason": "as recorded last"},
+            ),
+            logged(
+                "13:00:59",
+                event="verdict",
+                kind="Kept",
+                reason="as recorded idle",
+                tokens=301_000,
+                idle_minutes=55,
+                answer={"beta": 3, "compact": False, "reason": "as recorded idle"},
             ),
         ],
     )
@@ -820,18 +833,32 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
             line("10:00:59Z", "sparkjoy: Kept at 300k tokens: as the line said first"),
             prompt("11:00:00Z", "go on"),
             request("11:00:10Z", 290_000, 10_000),
-            line("11:00:59Z", "sparkjoy: Kept at 300k tokens: the fix is half done"),
+            line(
+                "11:00:59Z",
+                "sparkjoy: Kept at 300k tokens, β 0.25 against 0.17: the fix is half done",
+            ),
             prompt("12:00:00Z", "and on"),
             request("12:00:10Z", 290_000, 10_000),
             line("12:00:59Z", "sparkjoy: Kept at 300k tokens: as the line said last"),
         ],
     )
     assert summary[1].startswith(
-        "3 verdicts in 1 of 1 sessions: 0 compacted, 0 would compact, 3 kept"
+        "4 verdicts in 1 of 1 sessions: 0 compacted, 0 would compact, 4 kept"
     )
     assert "the fix is half done" in page
     assert "as recorded first" in page and "as recorded last" in page
     assert "as the line said" not in page
+    mix = page.split('<h2 id="mix-of-work">')[1].split("<h2")[0]
+    assert "At 3 turn ends in 1 session," in mix
+    assert re.findall(
+        r"<tr><td>(.*?)</td><td class=num>(.*?)</td><td class=num>(.*?)</td></tr>", mix
+    ) == [
+        ("Mean β", "0.58", "0.50"),
+        ("Turns above β = 1", "33%", "25%"),
+        ("Work that gains less", "67% at β = 0.25", "75% at β = 0.25"),
+        ("Work that gains more", "33% at β = 1.25", "25% at β = 1.25"),
+    ]
+    assert "between 300k and 301k of context" in mix
 
 
 def turn_end(
