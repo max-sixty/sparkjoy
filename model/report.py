@@ -1732,11 +1732,19 @@ def compactions_section(S, verdicts, fitted):
     )
     said = sum(v.kind == "compacted" for _, v in verdicts)
     ran = sum(by == "sparkjoy" for s in S for _, by, _ in s.compactions)
-    if said > ran:
+    if q_rows:
         asked += (
-            f'<p class="small">{said:,} answers said compact and {ran:,} compactions followed. '
-            "Claude Code refuses a compaction once a new turn has started, as when a notification "
-            "arrives during the question, and sparkjoy asks again at the next turn end.</p>"
+            '<p class="small">An answer is dropped when the conversation moved on before it came. '
+            "A question failed or got no answer when an error stopped it, or when Claude's reply "
+            "was missing or not in the form the question asks for."
+            + (
+                f" {said:,} answers said compact and {ran:,} compactions followed: Claude Code "
+                "refuses a compaction once a new turn has started, as when a notification arrives "
+                "during the question, and sparkjoy asks again at the next turn end."
+                if said > ran
+                else ""
+            )
+            + "</p>"
         )
     defaults = (fit.default_start(), fit.IDLE_FLOOR)
     starts = fitted["starts"] if fitted else defaults
@@ -1750,7 +1758,7 @@ def compactions_section(S, verdicts, fitted):
             [
                 (starts[1], f"idle, {whose}: {tokens(starts[1])}"),
                 (starts[0], f"turn ends, {whose}: {tokens(starts[0])}"),
-                (fit.DEFAULT, f"400K default: {tokens(fit.DEFAULT)}"),
+                (fit.DEFAULT, f"400K default compacts at {tokens(fit.DEFAULT)}"),
             ],
         )
         + '<p class="legend">'
@@ -1800,7 +1808,7 @@ def compactions_section(S, verdicts, fitted):
             numeric=(1, 2, 3, 4),
             foot=after_rows[2] if len(after_rows) == 3 else None,
         )
-        + '<p class="small">Where the next request came after the cache would have lapsed, the '
+        + '<p class="small">Where the next request came after the cache lapsed, the '
         "compaction saved writing the whole context to the cache again. Where it came before, the "
         "compaction cost its summary and the cache write of the smaller context, and each request "
         "after it read less.</p>"
