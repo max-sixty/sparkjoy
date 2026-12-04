@@ -433,8 +433,8 @@ about 20 output tokens per check.
 ## Settings
 
 ```
-/sparkjoy on         ask and compact when the model says to (default)
-/sparkjoy classify   ask and show each verdict without compacting
+/sparkjoy on         let Claude decide when to compact (default)
+/sparkjoy classify   ask and show Claude's verdicts without compacting
 /sparkjoy off        disable sparkjoy checks
 /sparkjoy            show the settings, the session's context against them, and the latest verdict
 ```

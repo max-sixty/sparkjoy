@@ -1891,7 +1891,7 @@ test(
         'sparkjoy has asked nothing in this session yet.\n' +
         'Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 120k, once the session sits idle after a turn.\n' +
         'Its question carries no instructions of yours.\n' +
-        '/sparkjoy on compacts when the model says to, /sparkjoy classify only shows its verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.',
+        '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.',
     )
     expect(authors.text).toContain('in an idle session from 175k (the default).')
   },
@@ -1958,7 +1958,7 @@ test(
         'This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.\n' +
         'sparkjoy has asked nothing in this session yet.\n' +
         'Its question carries your instructions: "Keep the context while a pull request awaits review, and…"\n' +
-        '/sparkjoy on compacts when the model says to, /sparkjoy classify only shows its verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.',
+        '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.',
     )
   },
 )
