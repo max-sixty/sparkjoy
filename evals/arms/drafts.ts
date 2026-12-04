@@ -31,9 +31,18 @@
 //                     with the cases for beta in the order to check them
 //   beta-terse.ts     every consideration, in about half the words
 //   beta-minimal.ts   the estimate, the main cases and the rule, in about a
-//                     sixth of the words An idle session
-// is asked the question in hooks/decision.ts, unchanged. The drafts go once
-// the round picks one, which then replaces the turn-end question there.
+//                     sixth of the words
+//
+// One more differs from beta-steps.ts by one change:
+//
+//   beta-risk.ts      beta-steps, with where to look for the chance of a
+//                     mistake: the user's next message often revisits a
+//                     choice in what the last reply handed over, which needs
+//                     the reasons behind it, and a summary drops them
+//
+// An idle session is asked the question in hooks/decision.ts, unchanged. The
+// drafts go once the round picks one, which then replaces the turn-end
+// question there.
 
 import {
   type Figures,
@@ -54,6 +63,7 @@ export type Arm =
   | 'alone'
   | 'sections'
   | 'steps'
+  | 'risk'
   | 'terse'
   | 'minimal'
 
@@ -191,9 +201,14 @@ const POWER =
 const UNDERSTATED =
   'our cost model counts a mistake only as the work it loses, which understates what one costs'
 
-// The drafts that reshape the lead as a whole, at `now` with `threshold`.
+// Where beta-risk.ts says to look for that chance of a mistake.
+const HANDOVER =
+  "Where your last reply hands over a result or a proposal, the user's next message often questions one of its choices, asks to change one, or asks for the same change in a similar case. That work needs the reasons behind those choices, such as what a review or test found, which alternatives were rejected and why, and what the user asked for along the way. Your last reply survives word for word, but those reasons survive only where the reply itself, a commit, a page or a file states them, and changing a choice without knowing its reasons can bring back the problem it solved."
+
+// The drafts that reshape the lead as a whole, at `now` with `threshold`, and
+// `risk`, which is `steps` with HANDOVER after its first case.
 function shape(
-  arm: 'sections' | 'steps' | 'terse' | 'minimal',
+  arm: 'sections' | 'steps' | 'risk' | 'terse' | 'minimal',
   now: string,
   threshold: string,
 ) {
@@ -230,7 +245,7 @@ ${rule}
 ## Your answer
 
 ${answer}`
-  if (arm === 'steps')
+  if (arm === 'steps' || arm === 'risk')
     return `${OPENING}
 Your turn just ended, with ${now} tokens of context.
 
@@ -241,7 +256,7 @@ Work through these steps, then answer.
 
 1. **Say what comes next** (\`next\`): the work you can reasonably foresee from here.
 2. **Estimate beta (β) for that work** (\`beta\`): how much it gets out of a larger context. ${POWER} We expect it to average about 0.5 across sessions, ranging from 0 to 3. Take the first of these that fits:
-   - Compacting now carries a significant chance that the work makes ${MISTAKE}: ${KINDS}. Then β is likely above 1, and higher still, since ${UNDERSTATED}.
+   - Compacting now carries a significant chance that the work makes ${MISTAKE}: ${KINDS}. Then β is likely above 1, and higher still, since ${UNDERSTATED}.${arm === 'risk' ? ` ${HANDOVER}` : ''}
    - The current task isn't finished yet, but only a few requests remain to finish it. Give β for those requests, which still draw on this context: compacting once the task is finished means the summary only has to cover finished work.
    - The work is complicated and draws on this context. ${DETAIL} Then β is above the average.
    - The work is all finished, with nothing about it left open, or what comes next only reports a result or starts something new. Then β is close to 0, since the summary carries all it needs. Open items the user may take up next keep it nearer the average.
@@ -292,7 +307,13 @@ export function draft(
   if (idleMinutes !== undefined) return current(tokens, idleMinutes, figures)
   const now = thousands(tokens)
   const threshold = betaThreshold(tokens, figures, lean, last).toFixed(2)
-  if (arm === 'sections' || arm === 'steps' || arm === 'terse' || arm === 'minimal')
+  if (
+    arm === 'sections' ||
+    arm === 'steps' ||
+    arm === 'risk' ||
+    arm === 'terse' ||
+    arm === 'minimal'
+  )
     return shape(arm, now, threshold)
   const veto = arm === 'veto'
   const estimate = veto
