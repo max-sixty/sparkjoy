@@ -14,15 +14,15 @@ directory, prints a few lines of summary and the page's path, and opens the page
 SPARKJOY_DATA="${CLAUDE_PLUGIN_DATA}" uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" --figures
 ```
 
-With `--figures` it also saves where sparkjoy asks idle sessions from, its
-estimate of where compacting one can first be worthwhile, and the figures its
-question's threshold takes, such as the context after a compaction and the
-tokens a request adds, fitted to the same sessions, with the price of a cached
-read, which `/sparkjoy` states costs in, to `figures.json` in sparkjoy's data
-folder, where it also reads sparkjoy's log. Those figures also
-set where sparkjoy starts asking at a turn end: where the threshold rises above
-0, where compacting can first be worthwhile. From the next turn end, the plugin
-uses them in place of its defaults.
+With `--figures` it also saves the figures sparkjoy's cost model takes, such as
+the context after a compaction, the tokens a request adds and how often the user
+returns to an idle session after its prompt cache lapsed, fitted to the same
+sessions, with the price of a cached read, which `/sparkjoy` states costs in, to
+`figures.json` in sparkjoy's data folder, where it also reads sparkjoy's log.
+Those figures set the threshold sparkjoy's question states and where sparkjoy
+starts asking: where compacting can first be worthwhile, at a turn end and in an
+idle session. From the next turn end, the plugin uses them in place of its
+defaults.
 
 It covers the last 14 days. When the user names another window, pass it as
 `--since` and `--until`, each an ISO date or time, read as local time unless it
@@ -62,8 +62,8 @@ shows, each section only where it has something to show:
   that missed the prompt cache, each beside how many sessions lost their cache
   at the same time, as signing in to another account makes every session do;
   questions that failed or got no answer; answers that came after the
-  conversation moved on; returns after an hour or more idle to a context of 175k
-  or more with no idle question between; and sessions sparkjoy asked in that
+  conversation moved on; returns after an hour or more idle to a context past where sparkjoy
+  asks idle sessions from, with no idle question between; and sessions sparkjoy asked in that
   cost more with it than at the full window. Misses that keep coming with no other session losing its
   cache are worth `/sparkjoy bug`.
 - **Fitted figures**: each figure fitted to these sessions beside sparkjoy's

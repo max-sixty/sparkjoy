@@ -243,11 +243,11 @@ def ran(summary):
 def test_counts_questions_compactions_and_misses(tmp_path):
     summary, page = report(tmp_path, session_with_compactions())
     assert summary == [
-        "With sparkjoy, this session cost $11: 90% more than keeping the full 1M window and 50% "
+        "With sparkjoy, this session cost $11.30: 90% more than keeping the full 1M window and 50% "
         "more than Claude Code's 400K default.",
         "7 questions: 4 compact, 1 keep, 2 failed or no answer; 2 compactions by sparkjoy.",
     ]
-    assert costs(page) == ("$11", "$7.51", "$5.95")
+    assert costs(page) == ("$11.30", "$7.51", "$5.95")
     # Each question, under its session, with what prompted it; the line that isn't a verdict isn't.
     assert '<span class="mark would-compact"' in page
     assert "Fix the parser" in page
@@ -367,7 +367,7 @@ def test_a_compaction_after_the_last_request_ends_its_session_and_costs_its_summ
             compact_summary("17:01:00Z"),
         ],
     )
-    assert "92% more than keeping the full 1M window" in summary[0]
+    assert "91% more than keeping the full 1M window" in summary[0]
     # The turn end's compactions: one the next request found in the cache's lifetime, and one with
     # no request after it; the idle one's next request came after the cache would have lapsed.
     share = lambda n, of: f'{n}<span class="share">({100 * n / of:.1f}%)</span>'
@@ -648,7 +648,7 @@ def test_puts_what_each_sessions_subagents_cost_beside_it(tmp_path):
     agent.write_text(json.dumps(block) + "\n" + json.dumps(block) + "\n")
     _, page = report(tmp_path, session_with_compactions())
     # A read at $0.20, a one-hour cache write at $8 and output at $20 a million tokens.
-    assert "their $10 is the same in each" in page
+    assert "their $10.20 is the same in each" in page
     assert '<span class="num">$10</span></summary>' in page
 
 
@@ -665,7 +665,7 @@ def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path
         ],
     )
     assert summary == [
-        "Compacting at every turn end from 752k and in every idle session from 250k would have left "
+        "Compacting at every turn end from 752k and in every idle session from 231k would have left "
         "this session's cost at $7.60, the cost of compacting only at the end of the full window, "
         "replayed at Opus 5.5 list prices.",
     ]
@@ -704,7 +704,7 @@ def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
     assert summary == [
         "sparkjoy can't act in these 2 sessions. 1 of them compacted before 200k, at the end of a "
         "200k context window or of a smaller auto-compact window, and none of them passed 200k. "
-        "sparkjoy acts only in sessions with a 1M window, from 175k."
+        "sparkjoy acts only in sessions with a 1M window, from 164k."
     ]
     assert 'id="figures"' not in page
 
@@ -720,7 +720,7 @@ def test_a_session_below_where_sparkjoy_asks_had_nothing_to_ask(tmp_path):
         ],
     )
     assert summary == [
-        "No session reached where sparkjoy asks by default: 259k at a turn end, or 175k before the "
+        "No session reached where sparkjoy asks by default: 259k at a turn end, or 164k before the "
         "session sat idle."
     ]
 
@@ -736,14 +736,13 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     # past the cache's lifetime, so READ is a read blended with a write to the hour-long cache, 40
     # reads on Opus 5.5, at one request in five. The request at 15:00 also came after an hour, but as
     # the first after a compaction, whose cache write the compaction's cost already counts.
-    # IDLE_FLOOR is the replay's cheapest on fit.py's grid from K up, counting the questions each
-    # asks, with turn ends asked from 752k, where these figures raise the question's threshold above
-    # 0; with K at 225k, 250k is the grid's one start from K.
     # G is the 150k the context grew from 300k to 450k, the one request the fit counts growth at.
     # Every request outputs 500 tokens and reads 2 uncached, and an uncached input token costs 20
-    # reads on Opus 5.5, where a read costs $0.20 a million.
+    # reads on Opus 5.5, where a read costs $0.20 a million. LAPSED is 1 and ENDED 0, since each turn
+    # end from K that sat idle long enough for an idle question, at 10:05 and 12:30, was followed by
+    # a request two and a half hours later, past the hour the question would have renewed the cache
+    # for; with them, compacting an idle session can first be worthwhile from 231k.
     assert json.loads(figures.read_text()) == {
-        "IDLE_FLOOR": 250_000,
         "K": 225_002,
         "P": 30_000,
         "SUMMARY": 2_160,
@@ -755,10 +754,12 @@ def test_saves_the_figures_the_question_uses(tmp_path):
         "WRITE": 40,
         "OUTPUT": 100,
         "PRICE": 0.2e-6,
+        "LAPSED": 1,
+        "ENDED": 0,
     }
     assert summary[-1] == (
         "Saved figures fitted to these sessions: sparkjoy now asks from 752k at turn ends "
-        "(default 259k) and 250k in idle sessions (default 175k)."
+        "(default 259k) and 231k in idle sessions (default 164k)."
     )
     # Each figure beside sparkjoy's default.
     assert (
@@ -895,7 +896,6 @@ def test_reads_verdicts_and_compactions_from_sparkjoys_log_where_a_session_has_o
 # The figures sparkjoy's question uses by default, `AUTHOR` in hooks/decision.ts, with which the
 # threshold at 400k is 13 at a bias of -2, 19 at -1, 25 at 0, 32 at 1 and 39 at 2.
 AUTHOR = {
-    "IDLE_FLOOR": 175_000,
     "INPUT": 20,
     "WRITE": 40,
     "OUTPUT": 100,
@@ -1087,3 +1087,334 @@ def test_saves_what_a_window_too_short_to_fit_measured(tmp_path):
     )
     assert "G" not in json.loads(figures.read_text())
     assert summary[-1].startswith("Saved the figures these sessions measured;")
+
+
+def loaded(tmp_path, expr):
+    """The value of `expr` over `S`, the sessions `transcript` wrote under `tmp_path` as fit.load
+    reads them from 1 to 3 November, in order of their ids, with model/fit.py and model/report.py
+    imported and sparkjoy's data folder in `tmp_path`."""
+    code = f"""
+import json, sys
+from datetime import datetime
+sys.path.insert(0, "model")
+import fit, report
+S = fit.load(
+    fit.Path({str(tmp_path / "projects")!r}),
+    datetime.fromisoformat("2026-11-01T00:00+00:00"),
+    datetime.fromisoformat("2026-11-03T00:00+00:00"),
+)
+S = sorted(S, key=lambda s: s.path.stem)
+print(json.dumps(fit.jsonable({expr})))
+"""
+    run = subprocess.run(
+        ["uv", "run", "-q", "--with", "numpy", "python", "-c", code],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env=isolated(tmp_path, SPARKJOY_DATA=str(tmp_path / "plugin-data")),
+        check=True,
+    )
+    return json.loads(run.stdout)
+
+
+def dated(entry, day):
+    """`entry` on `day` rather than DAY: "2026-11-03" is past the window `loaded` reads, and
+    "2026-10-31" before it."""
+    return {**entry, "timestamp": entry["timestamp"].replace(DAY, day + "T")}
+
+
+def five_minutes(entry):
+    """`entry`, a request, with its cache write at the five-minute lifetime."""
+    usage = entry["message"]["usage"]
+    usage["cache_creation"] = {
+        "ephemeral_5m_input_tokens": usage["cache_creation_input_tokens"]
+    }
+    return entry
+
+
+def test_idle_returns_count_the_turn_ends_where_sparkjoy_sets_its_idle_timer(tmp_path):
+    """sparkjoy sets the idle question's timer after a turn whose last request read the idle start
+    or more and whose requests wrote to the cache at one lifetime, as hooks/register.ts reads them,
+    and the user's next prompt cancels it. Only the first turn counts: its last request wrote
+    nothing, and its user returned three hours later, after the cache the question renewed had
+    lapsed. The second's last request read less than the start, though its reply takes the context
+    past it. The third wrote at both lifetimes. The fourth's context is small. The last ends the
+    window, and its user typed 54 minutes later, before the question, though the request came after
+    the window, 65 minutes after the turn end."""
+    tool_use = request("10:00:10Z", 150_000, 10_000)
+    tool_use["message"]["stop_reason"] = "tool_use"
+    both = request("13:56:10Z", 160_000, 5_000)
+    both["message"]["stop_reason"] = "tool_use"
+    five = request("13:56:20Z", 165_000, 5_000)
+    five["message"]["usage"]["cache_creation"] = {"ephemeral_5m_input_tokens": 5_000}
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "go on"),
+            tool_use,
+            request("10:00:20Z", 160_000, 0),
+            prompt("13:00:00Z", "next"),
+            request("13:00:10Z", 140_000, 5_000, output=10_000),
+            prompt("13:56:00Z", "and on"),
+            both,
+            five,
+            prompt("17:00:00Z", "later"),
+            request("17:00:10Z", 10_000, 1_000),
+            prompt("22:59:00Z", "last"),
+            request("23:00:00Z", 180_000, 1_000),
+            prompt("23:54:00Z", "back"),
+            dated(request("00:05:10Z", 185_000, 1_000), "2026-11-03"),
+        ],
+    )
+    assert loaded(tmp_path, "fit.idle_returns(S, 3600, 150_000)") == {
+        "turn_ends": 1,
+        "within": 0.0,
+        "after": 1.0,
+        "never": 0.0,
+    }
+
+
+def test_idle_returns_start_a_turn_at_its_prompt_and_end_the_idle_at_the_next_request(
+    tmp_path,
+):
+    """A turn starts at its prompt, as the hook's turns do, even where the turn before it was
+    interrupted mid-tool call and never ended. Here the interrupted turn wrote at an hour and the
+    next turn at five minutes alone; that turn's user returned three hours later, so it counts. In
+    the other session, ten minutes after its last turn in the window, a request came with no prompt
+    before it. That ended the idle before the question would have come, though the user's next
+    prompt came only the next noon."""
+    tool_use = request("10:00:10Z", 0, 150_000)
+    tool_use["message"]["stop_reason"] = "tool_use"
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "edit it"),
+            tool_use,
+            prompt("10:01:00Z", "no, this instead"),
+            five_minutes(request("10:01:10Z", 160_000, 5_000)),
+            prompt("13:00:00Z", "next"),
+            request("13:00:10Z", 10_000, 1_000),
+        ],
+        session="aborted",
+    )
+    transcript(
+        tmp_path,
+        [
+            prompt("23:00:00Z", "start"),
+            request("23:00:10Z", 0, 10_000),
+            prompt("23:49:00Z", "go on"),
+            request("23:50:00Z", 10_000, 170_000),
+            dated(request("00:00:10Z", 180_000, 1_000), "2026-11-03"),
+            dated(prompt("12:00:00Z", "back"), "2026-11-03"),
+        ],
+        session="notified",
+    )
+    assert loaded(tmp_path, "fit.idle_returns(S, 3600, 150_000)") == {
+        "turn_ends": 1,
+        "within": 0.0,
+        "after": 1.0,
+        "never": 0.0,
+    }
+
+
+def test_idle_returns_leave_out_questions_sparkjoy_could_not_ask(tmp_path):
+    """Of four sessions whose users all returned hours after a turn end from the idle start, only
+    the one whose last reply in the window ran past the window's end counts: the rest of that reply
+    is no return. sparkjoy logged the end of the first session a minute after each of its turn ends,
+    which stopped its timer, though the user returned to the first and never to the second. The second's turn began before the window, which leaves its cache writes
+    unknown. In the third, the body of a skill the turn loaded, logged as a user line, is part of
+    the turn, which wrote at both lifetimes."""
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "start"),
+            request("10:00:10Z", 0, 10_000),
+            prompt("10:01:00Z", "go on"),
+            request("10:01:10Z", 10_000, 161_000),
+            prompt("13:00:00Z", "back"),
+            request("13:00:10Z", 171_000, 1_000),
+        ],
+        session="a-exited",
+    )
+    log(
+        tmp_path,
+        [
+            logged("10:02:10", event="session.end", reason="stop"),
+            logged("13:01:10", event="session.end", reason="stop"),
+        ],
+        "a-exited",
+    )
+    tool_use = request("23:59:50Z", 0, 150_000)
+    tool_use["message"]["stop_reason"] = "tool_use"
+    transcript(
+        tmp_path,
+        [
+            dated(prompt("23:59:00Z", "start"), "2026-10-31"),
+            dated(tool_use, "2026-10-31"),
+            dated(five_minutes(request("00:00:10Z", 150_000, 16_000)), "2026-11-01"),
+            dated(prompt("03:00:00Z", "back"), "2026-11-01"),
+            dated(request("03:00:10Z", 10_000, 1_000), "2026-11-01"),
+        ],
+        session="b-before",
+    )
+    skill = request("10:00:10Z", 0, 150_000)
+    skill["message"]["stop_reason"] = "tool_use"
+    body = prompt("10:00:20Z", "Base directory for this skill: ...")
+    body["turnCompanion"] = True
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "start"),
+            skill,
+            body,
+            five_minutes(request("10:00:30Z", 150_000, 16_000)),
+            prompt("13:00:00Z", "back"),
+            request("13:00:10Z", 10_000, 1_000),
+        ],
+        session="c-skill",
+    )
+    last = request("23:59:59Z", 10_000, 170_000)
+    transcript(
+        tmp_path,
+        [
+            prompt("23:00:00Z", "start"),
+            request("23:00:10Z", 0, 10_000),
+            prompt("23:59:00Z", "go on"),
+            last,
+            dated({**last, "timestamp": DAY + "00:00:01Z"}, "2026-11-03"),
+            dated(prompt("02:00:00Z", "back"), "2026-11-03"),
+            dated(request("02:00:10Z", 180_000, 1_000), "2026-11-03"),
+        ],
+        session="d-straddled",
+    )
+    assert loaded(tmp_path, "fit.idle_returns(S, 3600, 150_000)") == {
+        "turn_ends": 1,
+        "within": 0.0,
+        "after": 1.0,
+        "never": 0.0,
+    }
+
+
+def test_the_report_finds_an_idle_question_at_its_own_turns_wait(tmp_path):
+    """sparkjoy would have asked in the first two sessions, none of which reach where it asks at turn
+    ends. In the first, which caches for an hour, a turn that wrote at five minutes sat idle ten
+    minutes, past that lifetime's wait. In the second, the user came back to its last turn in the
+    window two hours later. In the third, the user came back as late, but to a turn ten minutes
+    before the window's end, so the question would have come after it. The fourth's last reply,
+    from where sparkjoy asks at turn ends, finished after the window's end."""
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "start"),
+            request("10:00:10Z", 0, 200_000),
+            prompt("10:01:00Z", "go on"),
+            five_minutes(request("10:01:10Z", 200_000, 5_000)),
+            prompt("10:11:00Z", "and on"),
+            request("10:11:10Z", 10_000, 1_000),
+        ],
+        session="a",
+    )
+    transcript(
+        tmp_path,
+        [
+            prompt("22:00:00Z", "start"),
+            request("22:00:10Z", 0, 10_000),
+            prompt("23:00:00Z", "go on"),
+            request("23:00:10Z", 10_000, 170_000),
+            dated(prompt("01:00:00Z", "back"), "2026-11-03"),
+            dated(request("01:00:10Z", 180_000, 1_000), "2026-11-03"),
+        ],
+        session="b",
+    )
+    transcript(
+        tmp_path,
+        [
+            prompt("22:00:00Z", "start"),
+            request("22:00:10Z", 0, 10_000),
+            prompt("23:49:00Z", "go on"),
+            request("23:50:00Z", 10_000, 170_000),
+            dated(prompt("01:50:00Z", "back"), "2026-11-03"),
+            dated(request("01:50:10Z", 180_000, 1_000), "2026-11-03"),
+        ],
+        session="c",
+    )
+    streamed = request("23:59:50Z", 10_000, 290_000)
+    transcript(
+        tmp_path,
+        [
+            prompt("22:00:00Z", "start"),
+            request("22:00:10Z", 0, 10_000),
+            prompt("23:59:00Z", "go on"),
+            streamed,
+            dated({**streamed, "timestamp": DAY + "00:00:05Z"}, "2026-11-03"),
+        ],
+        session="d",
+    )
+    assert loaded(tmp_path, "[report.reached(s) for s in S]") == [
+        True,
+        True,
+        False,
+        False,
+    ]
+
+
+def test_a_reply_past_the_window_s_end_keeps_only_its_finish_time_from_there(tmp_path):
+    """The last reply in the window streamed 10 tokens before the window's end, and 800 with the
+    end of its turn 15 seconds after it, which the next window counts. This one counts the 10
+    tokens and no turn end, and takes the reply to have finished after the window's end."""
+    early = request("23:59:50Z", 10_000, 170_000, output=10)
+    early["message"]["stop_reason"] = None
+    late = dated(request("00:00:05Z", 10_000, 170_000, output=800), "2026-11-03")
+    late["message"]["id"] = early["message"]["id"]
+    transcript(
+        tmp_path,
+        [
+            prompt("20:00:00Z", "start"),
+            request("20:00:10Z", 0, 10_000),
+            prompt("23:59:00Z", "go on"),
+            early,
+            late,
+        ],
+    )
+    assert loaded(
+        tmp_path, "[(s.out[-1], s.end[-1], s.done[-1] - s.t[-1]) for s in S]"
+    ) == [[10, False, 15]]
+
+
+def test_the_replay_charges_no_compaction_due_after_the_window(tmp_path):
+    """Each session ends on a turn of 180k, and its user never returns. A replay that compacts at
+    turn ends from 170k, or in idle sessions from 150k, charges what compacting after that turn
+    costs where it would come in the window. It would come in the first, whose turn ended two hours
+    before the window's end. In the second, whose turn ended ten minutes before it, only a turn end's
+    would. In the third, whose last reply finished after the window's end, neither would."""
+    for session, start in (("early", "21:59"), ("late", "23:49")):
+        transcript(
+            tmp_path,
+            [
+                prompt("20:00:00Z", "start"),
+                request("20:00:10Z", 0, 10_000),
+                prompt(f"{start}:00Z", "go on"),
+                request(f"{start}:50Z", 10_000, 170_000),
+            ],
+            session=session,
+        )
+    streamed = request("23:59:50Z", 10_000, 170_000)
+    transcript(
+        tmp_path,
+        [
+            prompt("20:00:00Z", "start"),
+            request("20:00:10Z", 0, 10_000),
+            prompt("23:59:00Z", "go on"),
+            streamed,
+            dated({**streamed, "timestamp": DAY + "00:00:05Z"}, "2026-11-03"),
+        ],
+        session="streamed",
+    )
+    costs = """(lambda p, c, never: [
+        [
+            fit.replay(s, p, c, never, 3600, idle=150_000)[0] > fit.replay(s, p, c, never, 3600)[0],
+            fit.replay(s, p, c, 170_000, 3600)[0] > fit.replay(s, p, c, never, 3600)[0],
+        ]
+        for s in S
+    ])(*fit.defaults(), float("inf"))"""
+    assert loaded(tmp_path, costs) == [[True, True], [False, True], [False, False]]

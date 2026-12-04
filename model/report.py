@@ -33,7 +33,7 @@ import tempfile
 import warnings
 import webbrowser
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -90,7 +90,17 @@ MADE_BY = {
 # replayed without sparkjoy's compactions at Claude Code's 400K default and at the full window.
 ARMS = {"ran": "With sparkjoy", "default": "400K default", "full": "Full 1M window"}
 # How docs/cost-model.md writes each measured figure.
-SYMBOLS = {"K": "K", "P": "P", "N": "N", "g": "g", "out": "", "inp": "", "h": "h"}
+SYMBOLS = {
+    "K": "K",
+    "P": "P",
+    "N": "N",
+    "g": "g",
+    "out": "",
+    "inp": "",
+    "h": "h",
+    "idle_lapsed": "ℓ",
+    "idle_ended": "e",
+}
 # Context sizes at which the figures table compares the β threshold at a turn end.
 BETA_AT = (300_000, 400_000, 500_000, 700_000)
 
@@ -218,7 +228,7 @@ def follows(S):
 
 @dataclass
 class Return:
-    """A request that took up a context of IDLE_FLOOR or more after RETURN seconds idle."""
+    """A request that took up a context of `returns`' floor or more after RETURN seconds idle."""
 
     s: fit.Session
     j: int  # the request
@@ -350,14 +360,25 @@ def cramped(s):
 
 
 def reached(s):
-    """sparkjoy would have asked in the session with its default figures: a turn end left its context
-    where it starts asking at turn ends or above, or where it starts asking in idle sessions or above
-    before it sat idle as long as sparkjoy waits."""
-    context = s.size + s.out
-    idle = (
-        s.end[:-1] & (context[:-1] >= fit.IDLE_FLOOR) & (s.idle[1:] > fit.IDLE[s.ttl])
+    """sparkjoy would have asked in the session with its default figures within the window: at a
+    turn end whose last request read where it starts asking at turn ends or more, or after a turn
+    end at which it sets its idle timer (`fit.idle_turn_ends`), once the session had sat idle as
+    long as it waits for that turn's cache lifetime (`fit.idle_asked`)."""
+    turn_end = s.end & (s.size >= fit.default_start()) & (s.done < s.until)
+    idle = any(
+        fit.idle_asked(s, j, ttl)
+        for j, ttl in fit.idle_turn_ends(s, fit.default_idle_start())
     )
-    return bool((s.end & (context >= fit.default_start())).any() or idle.any())
+    return bool(turn_end.any() or idle)
+
+
+def idle_kept(p):
+    """`p`, with sparkjoy's default LAPSED and ENDED where the window holds no idle question to
+    measure them by, as the question keeps its own then (`resolveFigures` in hooks/decision.ts)."""
+    if np.isfinite(p.idle_lapsed):
+        return p
+    mine = fit.defaults()[0]
+    return replace(p, idle_lapsed=mine.idle_lapsed, idle_ended=mine.idle_ended)
 
 
 def usual_model(S):
@@ -372,15 +393,15 @@ def usual_model(S):
 def thresholds(S, p, model, ttl):
     """Where sparkjoy asks with the figures fitted to these sessions, at `model`'s prices: at turn
     ends from where the β threshold its question states first rises above 0 (fit.asks_from),
-    and in idle sessions from the idle floor that costs least for these sessions in the replay
-    (fit.idle_floor). Then what the sessions cost in dollars compacting wherever sparkjoy asks,
+    and in idle sessions from where compacting one first costs less than keeping it
+    (fit.idle_start). Then what the sessions cost in dollars compacting wherever sparkjoy asks,
     its questions included, from there, from where it asks with its default figures and never, and
     what the first two save per unit of effectiveness against never compacting, at the base case
     for β."""
     c = fit.prices(model, ttl)
-    starts = (fit.asks_from(p, c), fit.idle_floor(S, p, c, ttl))
-    # Cost and effectiveness, summed over the sessions, for each policy, priced as idle_floor
-    # prices the idle floors it tries.
+    p = idle_kept(p)
+    starts = (fit.asks_from(p, c), fit.idle_start(p, c))
+    # Cost and effectiveness, summed over the sessions, for each policy.
     arms = {
         name: [v.sum() for v in fit.arm(S, p, c, ttl, threshold, idle=idle, asks=asks)]
         for name, (threshold, idle, asks) in (
@@ -390,8 +411,8 @@ def thresholds(S, p, model, ttl):
                 "author",
                 (
                     fit.default_start(),
-                    fit.IDLE_FLOOR,
-                    (fit.default_start(), fit.IDLE_FLOOR),
+                    fit.default_idle_start(),
+                    (fit.default_start(), fit.default_idle_start()),
                 ),
             ),
         )
@@ -457,7 +478,6 @@ def recount(verdicts):
 # with the Params field it comes from (None for one the report fits or prices), how the page names
 # it and how it shows it.
 FIGURES = (
-    ("IDLE_FLOOR", None, "Starts asking in idle sessions from", "tokens"),
     ("K", "K", "Context after a compaction", "tokens"),
     ("P", "P", "System prompt and tools within it", "tokens"),
     ("SUMMARY", "N", "Output of the request that writes the summary", "tokens"),
@@ -469,17 +489,22 @@ FIGURES = (
     ("WRITE", None, "A cache write, in cache reads", "price"),
     ("OUTPUT", None, "An output token, in cache reads", "price"),
     ("PRICE", None, "Dollars a million cached reads cost", "price"),
+    (
+        "LAPSED",
+        "idle_lapsed",
+        "Idle questions after which you returned once the cache had lapsed",
+        "share",
+    ),
+    ("ENDED", "idle_ended", "Idle questions after which you never returned", "share"),
 )
 
 
-def figures(p, c, idle_floor=None):
+def figures(p, c):
     """The figures sparkjoy's question uses, fitted to these sessions at the prices `c`, by
     the names of their constants in hooks/decision.ts. Any the window couldn't measure is left
-    out, and the question uses the one in `AUTHOR` instead. `idle_floor` is where sparkjoy asks
-    from in idle sessions, where the report fitted it. At a turn end the threshold these figures
-    give decides where sparkjoy starts asking."""
+    out, and the question uses the one in `AUTHOR` instead. They also decide where sparkjoy starts
+    asking, at a turn end and in an idle session."""
     fitted = {
-        **({} if idle_floor is None else {"IDLE_FLOOR": idle_floor}),
         "K": p.K,
         "P": p.P,
         "SUMMARY": p.N,
@@ -491,6 +516,8 @@ def figures(p, c, idle_floor=None):
         "WRITE": c.write,
         "OUTPUT": c.output,
         "PRICE": c.read,
+        "LAPSED": p.idle_lapsed,
+        "ENDED": p.idle_ended,
     }
     return {k: v for k, v in fitted.items() if np.isfinite(v)}
 
@@ -507,10 +534,17 @@ def tokens(n):
 
 
 def usd(x):
-    """Dollars, whole from $10, and to the cent below."""
+    """Dollars, whole from $100, and to the cent below, so that a share worked out from two amounts
+    as shown (`as_shown`) is within half a percent of the amounts'."""
     sign = "−" if x < 0 else ""
     x = abs(x)
-    return f"{sign}${x:,.0f}" if round(x, 2) >= 10 else f"{sign}${x:,.2f}"
+    return f"{sign}${x:,.0f}" if round(x, 2) >= 100 else f"{sign}${x:,.2f}"
+
+
+def as_shown(x):
+    """The dollars `usd` shows for `x`, as a number, so that a figure worked out from amounts on
+    the page agrees with them."""
+    return round(x) if round(abs(x), 2) >= 100 else round(x, 2)
 
 
 def dollars(x):
@@ -629,11 +663,13 @@ def lead(found, S, verdicts, saving, unpriced, fitted, projects, priced=0, mid=(
                 if k == small
                 else f"{k:,} of them compacted {cause}, and none of them passed {tokens(SMALL)}."
             )
-            + f" sparkjoy acts only in sessions with a 1M window, from {tokens(fit.IDLE_FLOOR)}."
+            + f" sparkjoy acts only in sessions with a 1M window, from {tokens(fit.default_idle_start())}."
         )
     if saving:
         ran, full, default, _ = saving
-        than = lambda x: f"{abs(1 - ran / x):.0%} {'less' if ran <= x else 'more'}"
+        than = lambda x: (
+            f"{abs(1 - as_shown(ran) / as_shown(x)):.0%} {'less' if ran <= x else 'more'}"
+        )
         these = (
             these
             if priced == n
@@ -679,7 +715,7 @@ def lead(found, S, verdicts, saving, unpriced, fitted, projects, priced=0, mid=(
         return f"sparkjoy gave {plural(len(verdicts), 'verdict')} in this window and compacted nothing."
     k = sum(map(reached, S))
     starts = (
-        f"{tokens(fit.default_start())} at a turn end, or {tokens(fit.IDLE_FLOOR)} before the "
+        f"{tokens(fit.default_start())} at a turn end, or {tokens(fit.default_idle_start())} before the "
         "session sat idle"
     )
     other = "the other" if small else "these"
@@ -1578,7 +1614,7 @@ def cost_section(rows, since, until):
             row(
                 "With subagents",
                 f"their {usd(sub)} is the same in each{covers}",
-                [usd(round(x.usd) + round(sub)) for x in a.values()],
+                [usd(as_shown(x.usd) + as_shown(sub)) for x in a.values()],
             )
         )
     body += [
@@ -1746,7 +1782,7 @@ def compactions_section(S, verdicts, fitted):
             )
             + "</p>"
         )
-    defaults = (fit.default_start(), fit.IDLE_FLOOR)
+    defaults = (fit.default_start(), fit.default_idle_start())
     starts = fitted["starts"] if fitted else defaults
     whose = "fitted" if fitted else "default"
     sizes = [(v.tokens, v.kind) for _, v in verdicts if v.tokens]
@@ -2105,8 +2141,8 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
     saved for the question to use."""
     dp, dc = fit.defaults()
     turn, idle = fitted["starts"]
-    default_figures = figures(dp, dc, fit.IDLE_FLOOR)
-    mine = figures(p, c, idle)
+    default_figures = figures(dp, dc)
+    mine = figures(p, c)
 
     def show(kind, v):
         return {
@@ -2115,6 +2151,7 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
             "decimal": "{:.1f}".format,
             "ratio": "{:.3f}".format,
             "price": "{:g}".format,
+            "share": "{:.0%}".format,
         }[kind](v)
 
     def shown(kind, v):
@@ -2125,6 +2162,7 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
             "decimal": round(v, 1),
             "ratio": round(v, 3),
             "price": v,
+            "share": round(v, 2),
         }[kind]
 
     def change(kind, a, b):
@@ -2132,6 +2170,12 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
         if not np.isfinite(b):
             return ""
         a, b = shown(kind, a), shown(kind, b)
+        if kind == "share":
+            return (
+                "same"
+                if a == b
+                else f"{'+' if b > a else '−'}{abs(b - a) * 100:.0f} points"
+            )
         return "same" if a == b or not a else pct(b / a - 1)
 
     def moved(a, b):
@@ -2150,15 +2194,28 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
         ],
         [
             "In idle sessions, from",
-            tokens(fit.IDLE_FLOOR),
+            tokens(fit.default_idle_start()),
             tokens(idle),
-            moved(fit.IDLE_FLOOR, idle),
+            moved(fit.default_idle_start(), idle),
         ],
     ]
     rows.insert(0, "Where sparkjoy asks")
     rows.append("At a turn end, compact when Claude puts the work ahead's β below this")
     for x in BETA_AT:
         a, b = fit.beta_threshold(dp, dc, x), fit.beta_threshold(p, c, x)
+        rows.append(
+            [
+                f"at {tokens(x)}",
+                f"{a:.2f}",
+                f"{b:.2f}",
+                "same" if a == b else f"{'+' if b > a else '−'}{abs(b - a):.2f}",
+            ]
+        )
+    rows.append(
+        "In an idle session, compact when Claude puts the work ahead's β below this"
+    )
+    for x in BETA_AT:
+        a, b = fit.idle_beta(dp, dc, x), fit.idle_beta(idle_kept(p), c, x)
         rows.append(
             [
                 f"at {tokens(x)}",
@@ -2417,7 +2474,7 @@ def main():
             fitted = thresholds(S, p, model, ttl)
         unfit = "The window holds too few requests to fit the cost model."
         if a.figures:
-            values = figures(p, c, fitted and fitted["starts"][1])
+            values = figures(p, c)
             try:
                 a.figures.parent.mkdir(parents=True, exist_ok=True)
                 a.figures.write_text(json.dumps(values))
@@ -2462,7 +2519,7 @@ def main():
     )
     # Where sparkjoy asks idle sessions from by default: where it asked during the window is
     # unknown where it asked nothing.
-    floor = fit.IDLE_FLOOR
+    floor = fit.default_idle_start()
     returned = returns(S, floor, p if replays else fit.defaults()[0])
     missed = misses(found, verdicts)
     x = arms(rows) if saving else None
@@ -2582,7 +2639,7 @@ def main():
                 else f"Saved figures fitted to these sessions to {a.figures}, which would ask"
             )
             + f" from {tokens(turn)} at turn ends (default {tokens(fit.default_start())}) and "
-            f"{tokens(idle)} in idle sessions (default {tokens(fit.IDLE_FLOOR)})."
+            f"{tokens(idle)} in idle sessions (default {tokens(fit.default_idle_start())})."
         )
     elif saved:
         print(
