@@ -497,8 +497,8 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   settings, Claude Code doesn't let plugins hold off its compaction, so it still
   compacts on its own (at about 370k unless you raise the window with
   `/autocompact`).
-- I run sparkjoy without `/autocompact`. If you enable it, keep its threshold
-  above where sparkjoy starts asking at a turn end (around 300k); below that,
+- If you set a window with `/autocompact`, keep its threshold above where
+  sparkjoy starts asking at a turn end (around 300k); below that,
   Claude Code compacts mid-turn whenever the context hits that limit, so the
   context is always too small when a turn ends and sparkjoy never gets to ask.
 
