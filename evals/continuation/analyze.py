@@ -28,8 +28,10 @@ import sparkjoy_assets
 
 
 def turn_requests(c: dict) -> int:
-    """Requests from the next turn's start to the next message the user typed."""
-    n, started = 0, False
+    """Requests from the next turn's start to the next message the user typed.
+    Claude Code writes a line per block of a reply, each with its usage, so
+    lines are counted by their message's id."""
+    requests, started = set(), False
     for e in c["entries"][c["line"] + 1 :]:
         if e.get("isSidechain"):
             continue
@@ -42,8 +44,8 @@ def turn_requests(c: dict) -> int:
                 break
             started = True
         if fit.is_request(e):
-            n += 1
-    return max(n, 1)
+            requests.add(e["message"]["id"])
+    return max(len(requests), 1)
 
 
 def model_betas(case: str, files: list[Path]) -> list[float]:
@@ -109,9 +111,10 @@ def main() -> None:
                         "mistakes": len(s.get("mistakes") or []),
                         "errors": len(s.get("state_errors") or []),
                         "recovery": len(s.get("recovery") or []),
+                        # A run the judge left unranked counts as last.
                         "rank": v["ranking"].index(label) + 1
                         if label in v["ranking"]
-                        else None,
+                        else len(j["labels"]),
                     }
                 )
             print(f"  {jf.name}:")
