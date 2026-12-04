@@ -417,15 +417,21 @@ def request_messages(lines):
 
 
 def load(root, since, until):
-    """The main thread of each interactive session in [since, until)."""
+    """The main thread of each interactive session in [since, until). A transcript deleted between
+    the listing and its reading, as a session in a temporary folder deletes its own when it ends,
+    is left out."""
+
+    def session(path):
+        try:
+            return path.stat().st_mtime >= since.timestamp() and transcript(
+                path, since, until
+            )
+        except FileNotFoundError:
+            return None
+
     # A subagent's transcript sits a level deeper. Sorted, so the resampling draws the same sessions
     # whatever order the filesystem lists them in.
-    return [
-        s
-        for path in sorted(root.glob("*/*.jsonl"))
-        if path.stat().st_mtime >= since.timestamp()
-        and (s := transcript(path, since, until))
-    ]
+    return [s for path in sorted(root.glob("*/*.jsonl")) if (s := session(path))]
 
 
 def is_request(e):
