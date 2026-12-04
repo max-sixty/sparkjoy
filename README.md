@@ -1083,8 +1083,8 @@ reads, as `/sparkjoy report` fits them for a user whose sessions mostly use it,
 it is 155k.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-idle-dark/f0c924e127b8.svg">
-  <img alt="What compacting an idle session gives up, and what keeping its context risks, in dollars, against the context x when the session goes idle, in two panels: on the left from 139k to 250k, and on the right from 139k to 965k, where the left panel's range is shaded. The cache write that keeping risks, ℓ(w − 1)(x − P), is a green line rising from $0.46 at 139k to $4.11 at 965k. What compacting gives up is a curve for each β of 0, 0.25, 0.5, 1 and 1.25, on one blue ramp with the base case, β = 0.5, drawn thicker, each valued to 965k, where the session compacts on its own. Each starts at $0.92 at 139k. The curves for β of 0, 0.25 and 0.5 fall below $0.05 by 240k, 270k and 340k, and cross the line at 164k, 171k and 185k, named in the left panel. The curve for β = 1 rises to $3.02 near 510k and crosses the line at 653k, and the curve for β = 1.25 rises to $5.71 near 575k and crosses the line at 824k; both fall to $0.02 at 965k. A dot marks each crossing, from which an idle session compacts work at that β." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-idle-light/3932dba2964e.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-idle-dark/9a56155f1411.svg">
+  <img alt="What compacting an idle session gives up, and what keeping its context risks, in dollars, against the context x when the session goes idle, in two panels: on the left from 139k to 250k, with a key, and on the right from 139k to 965k, where the left panel's range is shaded. The cache write that keeping risks, ℓ(w − 1)(x − P), is a green line rising from $0.46 at 139k to $4.11 at 965k. What compacting gives up is a curve for each β of 0, 0.25, 0.5, 1 and 1.25, on one blue ramp, darker for a larger β on the light page and lighter on the dark one, with the base case, β = 0.5, drawn thicker; each is valued to 965k, where the session compacts on its own. Each starts at $0.92 at 139k. The curves for β of 0, 0.25 and 0.5 fall below $0.05 by 240k, 270k and 340k, and cross the line at 164k, 171k and 185k, marked and named in the left panel, where the curves for β = 1 and 1.25 rise off its top. In the right panel the curve for β = 1 rises to $3.02 near 510k and crosses the line at 653k, and the curve for β = 1.25 rises to $5.71 near 575k and crosses the line at 824k; both fall to $0.02 at 965k. A dot marks each crossing, from which an idle session compacts work at that β." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-idle-light/c611aaa05fdc.svg">
 </picture>
 
 For work at each β, an idle session compacts from where that β's curve falls
@@ -1109,7 +1109,9 @@ classifier's turn-end thresholds fitted alongside, the replay compacts an idle
 session from 220k before work that gains little from a large context, and keeps
 its context until 900k before work that gains a lot. The table compares this
 with three simpler idle policies, each with its own most efficient turn-end
-threshold. Values are extra work done per dollar compared with the full window
+threshold. The replay's thresholds for the two kinds of work lie above the
+model's, 171k and 824k; the replay also counts what the model leaves out ([A
+replay of my sessions](docs/cost-model.md#a-replay-of-my-sessions)). Values are extra work done per dollar compared with the full window
 and Claude Code's 400K default, without idle compaction (agent view) and with it
 (terminal):
 

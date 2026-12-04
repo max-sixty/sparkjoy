@@ -673,8 +673,9 @@ def idle(out, p, c):
                     lw=2.6 if b == fit.BASE else 1.6,
                     zorder=3,
                 )
+            # Each crossing's dot, in the left panel those near K, which the right leaves to it.
             for b in IDLE_BETAS:
-                if start[b] < np.inf:
+                if start[b] < np.inf and (ax is left) == (b in near):
                     ax.plot(
                         start[b],
                         risk(start[b]),
@@ -687,6 +688,7 @@ def idle(out, p, c):
                     )
             ax.xaxis.set_major_formatter(tokens)
             ax.yaxis.set_major_formatter(dollars)
+        leader = {"arrowstyle": "-", "color": t["muted"], "lw": 0.6, "relpos": (0, 0.5)}
         # Left: the crossings near K, named in the clear space above the line, which the curves
         # that rise leave by 150k. Each leader starts at its name's left edge, and the lowest β is
         # named highest, so no leader crosses a name or another leader.
@@ -694,18 +696,37 @@ def idle(out, p, c):
             left.annotate(
                 f"β = {b:g}: from {tokens(start[b])}",
                 (start[b], risk(start[b])),
-                xytext=(200_000, 1.22 - 0.09 * i),
+                xytext=(178_000, 1.18 - 0.09 * i),
                 ha="left",
                 va="center",
                 fontsize=9,
                 color=t["ink"],
-                arrowprops={
-                    "arrowstyle": "-",
-                    "color": t["muted"],
-                    "lw": 0.6,
-                    "relpos": (0, 0.5),
-                },
+                arrowprops=leader,
             )
+        # A key to the line and to each β's curve, in the space the falling curves leave.
+        left.legend(
+            handles=[
+                plt.Line2D([], [], color=t["cost"], lw=2.2),
+                *(
+                    plt.Line2D(
+                        [], [], color=shade(t, b), lw=2.6 if b == fit.BASE else 1.6
+                    )
+                    for b in IDLE_BETAS
+                ),
+            ],
+            labels=[
+                "keeping risks",
+                *(
+                    f"β = {b:g}" + (" (base case)" if b == fit.BASE else "")
+                    for b in IDLE_BETAS
+                ),
+            ],
+            loc="lower left",
+            frameon=False,
+            fontsize=8.5,
+            labelcolor=t["ink"],
+            handlelength=1.6,
+        )
         left.set_xlim(p.K, NEAR)
         left.set_ylim(0, 1.3)
         left.set_xticks([p.K, 175_000, 200_000, 225_000, NEAR])
@@ -715,7 +736,7 @@ def idle(out, p, c):
         right.text(
             (p.K + NEAR) / 2,
             top * 0.97,
-            "left",
+            "left\npanel",
             ha="center",
             va="top",
             fontsize=9,
@@ -730,33 +751,26 @@ def idle(out, p, c):
             fontsize=9,
             color=t["ink"],
         )
+        # The crossings past NEAR, each named with a leader in the clear space beside its curve:
+        # below the line and right of the dot where the curve falls gently, above the line where
+        # it falls steeply, so no name sits on a curve or the line.
         for b in IDLE_BETAS:
-            if b in near:
+            if b in near or start[b] == np.inf:
                 continue
-            i = worth[b].argmax()
-            right.text(
-                x[i],
-                worth[b][i] + 0.15,
-                f"β = {b:g}",
-                ha="center",
-                va="bottom",
+            at = (start[b], risk(start[b]))
+            steep = b > 1
+            right.annotate(
+                f"β = {b:g}: from {tokens(start[b])}",
+                at,
+                xytext=(fit.AUTO - 120_000, at[1] + 1.1)
+                if steep
+                else (at[0] + 20_000, at[1] - 1.65),
+                ha="left",
+                va="center",
                 fontsize=9,
                 color=t["ink"],
+                arrowprops=leader,
             )
-            # Each crossing named left of its dot, where its own curve and the line leave room:
-            # below the line where the curve falls gently, above it where it falls steeply.
-            if start[b] < np.inf:
-                steep = b > 1
-                right.annotate(
-                    f"from {tokens(start[b])}",
-                    (start[b], risk(start[b])),
-                    xytext=(-16, 12) if steep else (-10, -28),
-                    textcoords="offset points",
-                    ha="right",
-                    va="bottom" if steep else "top",
-                    fontsize=9,
-                    color=t["ink"],
-                )
         right.set_xlim(p.K, fit.AUTO)
         right.set_ylim(0, top)
         right.set_xticks([p.K, 400_000, 600_000, 800_000, fit.AUTO])
