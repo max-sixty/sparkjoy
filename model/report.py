@@ -287,13 +287,6 @@ def model_name(model):
     return f"{family.title()} {'.'.join(version)}"
 
 
-# What the user's floors do to where sparkjoy asks with fitted figures (`resolveFigures` and
-# `turnEnd` in hooks/decision.ts).
-FLOORS = (
-    "An idle floor you set takes the place of where it asks idle sessions from, and a turn-end "
-    "floor you set can only make it start later at turn ends."
-)
-
 # The figures sparkjoy's question uses, by the names of their constants in hooks/decision.ts,
 # each with how the page and the summary name and show it.
 FIGURES = (
@@ -690,18 +683,14 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
             f"**Asking from {tokens(idle)} in idle sessions** costs least in {these} replay, of the "
             f"sizes it tried where compacting can shrink the context, with turn ends asked from {tokens(turn)}, where {these} figures "
             "raise its question's threshold above 0"
-            + (
-                f". sparkjoy asks from both from the next turn end. {FLOORS}"
-                if saved
-                else "."
-            )
+            + (". sparkjoy asks from both from the next turn end." if saved else ".")
         )
     elif fitted and saved:
         turn, idle = fitted["starts"]
         out.append(
             f"From the next turn end, sparkjoy asks from {tokens(turn)} at turn ends, where {these} "
             f"figures raise its question's threshold above 0, and from {tokens(idle)} in idle "
-            f"sessions. {FLOORS}"
+            "sessions."
         )
     if compacted:
         after = follows(S)
@@ -1015,7 +1004,7 @@ def page(
         parts.append(
             "<p>From the next turn end or idle session, sparkjoy asks in idle sessions from where these "
             "figures put it, and its question uses these figures, fitted to these sessions, in place of "
-            f"its defaults, which also set where it starts asking at a turn end. {FLOORS}</p>"
+            "its defaults, which also set where it starts asking at a turn end.</p>"
         )
         parts.append(
             '<div class="narrow">'
