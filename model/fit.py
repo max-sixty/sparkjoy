@@ -66,11 +66,10 @@ MIX_DRAWS = 10  # draws of which turns are of which kind, pooled
 # From below K, where every turn end compacts, to just short of AUTO.
 THRESHOLDS = np.arange(50_000, 960_001, 10_000)
 DRAWS = 200  # bootstrap resamples of sessions
-FLOOR, IDLE_FLOOR = (
-    250_000,
-    175_000,
-)  # sparkjoy's floors, at a turn end and in an idle session (hooks/decision.ts)
-ASKS = (FLOOR, IDLE_FLOOR)  # as the arms that model sparkjoy pass to `replay`
+# Where sparkjoy asks an idle session from unless the report fitted it or the user set it: its
+# estimate of where compacting an idle session can first be worthwhile (IDLE_FLOOR in
+# hooks/decision.ts, and `idle_floor` below). At a turn end it asks from `asks_from`.
+IDLE_FLOOR = 175_000
 IDLE = {
     3600: 55 * 60,
     300: 4 * 60,
@@ -967,9 +966,9 @@ def eta(x, beta):
 def cycle(p, c, X, beta, asks=None):
     """A cycle that compacts at X, as integrals over its context from K to X, so each is g times the sum
     over its (X - K) / g requests: its cost, the requests' c(x) plus g F(X) for the compaction, and its
-    effectiveness, the requests' η(x) with exponent β. With `asks`, sparkjoy's turn-end floor, the cost
-    also counts its questions: one at each turn end from the floor, a turn growing the context by its
-    measured mean growth per turn, and the one that compacts at X short of AUTO."""
+    effectiveness, the requests' η(x) with exponent β. With `asks`, where sparkjoy starts asking at a
+    turn end, the cost also counts its questions: one at each turn end from there, a turn growing the
+    context by its measured mean growth per turn, and the one that compacts at X short of AUTO."""
     h, c0, F0 = terms(p, c)
     K, X = p.K, np.asarray(X, float)
     cost = p.g * (X + F0) + h * (X**2 - K**2) / 2 + c0 * (X - K)
@@ -996,8 +995,8 @@ def per_unit(p, c, X, beta, asks=None):
 
 
 def curve(p, c, beta, step=1_000, asks=None):
-    """J on a grid of X from K, or with `asks`, from sparkjoy's floor, below which it can't compact, to
-    AUTO, every `step` tokens."""
+    """J on a grid of X from K, or with `asks`, from where sparkjoy starts asking at a turn end, below
+    which it can't compact, to AUTO, every `step` tokens."""
     start = p.K + step if asks is None else asks
     X = np.append(np.arange(start, AUTO, float(step)), AUTO)
     return X, per_unit(p, c, X, beta, asks)
@@ -1097,7 +1096,7 @@ def asks_from(p, c, window=WINDOW):
     rounded to a whole percent, is above 0: where compacting pays when the work needs half a percent
     of the context (`pays`), found every 1,000 tokens and then by bisection within the step, as
     `firstAsked` in hooks/decision.ts finds it; None where the threshold is 0 short of `window`.
-    sparkjoy asks at a turn end from there or from its floor, whichever is larger."""
+    sparkjoy asks at a turn end from there."""
     asks = lambda x: pays(p, c, x, 0.005, window=window)
     for x in range(1_000, window, 1_000):
         if asks(x):
@@ -1111,16 +1110,16 @@ def asks_from(p, c, window=WINDOW):
 
 @cache
 def default_start():
-    """Where sparkjoy starts asking at a turn end with its default figures: from FLOOR where the
-    share threshold its question states is above 0 (`asks_from`), with the parameters docs.py fitted
-    to my sessions and their prices (docs/figures.json's `fit`), which `AUTHOR` in hooks/decision.ts
+    """Where sparkjoy starts asking at a turn end with its default figures, where the share threshold
+    its question states first rises above 0 (`asks_from`), with the parameters docs.py fitted to my
+    sessions and their prices (docs/figures.json's `fit`), which `AUTHOR` in hooks/decision.ts
     rounds. tests/test_decision.py checks it against `firstAsked` there, which works it out from
     the rounded figures."""
     fitted = json.loads(DOC_FIGURES.read_text())["fit"]
     values = {name: v["value"] for name, v in fitted["parameters"].items()}
     p = Params(**{f.name: values.get(f.name, 0) for f in fields(Params)})
     c = prices(fitted["prices"]["model"], 60 * fitted["prices"]["cache_minutes"])
-    return max(FLOOR, asks_from(p, c) or np.inf)
+    return asks_from(p, c) or np.inf
 
 
 def idle_returns(S, ttl, floor=IDLE_FLOOR):
@@ -1177,10 +1176,10 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
     context reaches `threshold`, and with `idle`, at any turn end from that size after which
     the session sits idle for IDLE[ttl] seconds, as sparkjoy's timer does. Each of `threshold`
     and `idle` can instead hold one value per request: the threshold at a turn end after that
-    request, and the threshold if the session then sits idle. With `asks`, sparkjoy's floors at a
-    turn end and in an idle session (None for no idle floor), each request's cost also counts the
-    `question` sparkjoy asks after it: at a turn end from the first floor, and once the session has
-    sat idle, from the second, unless the turn end compacted. An idle question that keeps the
+    request, and the threshold if the session then sits idle. With `asks`, where sparkjoy starts
+    asking at a turn end and in an idle session (None for no idle question), each request's cost
+    also counts the `question` sparkjoy asks after it: at a turn end from the first, and once the
+    session has sat idle, from the second, unless the turn end compacted. An idle question that keeps the
     context keeps its cache alive for `ttl` more. Claude Code compacts on its own before sending
     any request whose context reaches `auto`."""
     K, P = p.K, p.P
@@ -1303,17 +1302,13 @@ IDLE_FLOORS = range(100_000, 250_001, 25_000)
 
 
 def pairs(S, p, c, ttl, turns, idles=IDLE_FLOORS, betas=(BASE,)):
-    """Each pair of floors' cost and effectiveness at each β in `betas`, summed over the sessions,
-    compacting wherever sparkjoy asks and paying its questions, keyed (turn-end floor, idle floor):
-    at a turn end from the floor where the share threshold its question states is above 0
-    (`asks_from`), and in an idle session from the idle floor, None compacting none."""
-    start = asks_from(p, c) or np.inf
+    """Each pair of starts' cost and effectiveness at each β in `betas`, summed over the sessions,
+    compacting wherever sparkjoy asks and counting what its questions cost, keyed (turn-end start,
+    idle start): at turn ends from the first, and in an idle session from the second, None
+    compacting none."""
     return {
         (t, i): tuple(
-            v.sum(0)
-            for v in arm(
-                S, p, c, ttl, max(t, start), betas, idle=i, asks=(max(t, start), i)
-            )
+            v.sum(0) for v in arm(S, p, c, ttl, t, betas, idle=i, asks=(t, i))
         )
         for t in turns
         for i in idles
@@ -1322,12 +1317,14 @@ def pairs(S, p, c, ttl, turns, idles=IDLE_FLOORS, betas=(BASE,)):
 
 def idle_floor(S, p, c, ttl):
     """The idle floor that costs least in the replay, compacting wherever sparkjoy asks from it and
-    from its turn-end floor (`pairs`). A floor is where sparkjoy starts asking, and the question
-    decides past it, so it is fitted by cost alone, which puts it at the lowest best point any β
-    gives. At a turn end, the share threshold the question states decides where sparkjoy starts
-    asking, so no turn-end floor is fitted. `/sparkjoy report` fits it to the user's sessions;
-    sparkjoy's IDLE_FLOOR is the default it falls back on."""
-    cost = {i: v[0] for (_, i), v in pairs(S, p, c, ttl, (FLOOR,), betas=()).items()}
+    at turn ends from where the share threshold its question states first rises above 0
+    (`asks_from`, `pairs`). The idle floor is where sparkjoy starts asking in an idle session, and
+    the question decides past it, so it is fitted by cost alone, which puts it at the lowest best
+    point any β gives: an estimate of where compacting an idle session can first be worthwhile.
+    `/sparkjoy report` fits it to the user's sessions; sparkjoy's IDLE_FLOOR is the one fitted to
+    mine."""
+    start = asks_from(p, c) or np.inf
+    cost = {i: v[0] for (_, i), v in pairs(S, p, c, ttl, (start,), betas=()).items()}
     return min(cost, key=cost.get)
 
 
@@ -1524,11 +1521,12 @@ def shared(m, mix=MIX):
     )
 
 
-def judging(S, p, c, ttl, draws, start, mix=MIX, every=True, idle=None):
+def judging(S, p, c, ttl, draws, start, asks, mix=MIX, every=True, idle=None):
     """The thresholds with the least cost per unit of work in `mixed`, one per kind of work the
     judgment names after any request, or with `every` false at a turn end, then one per kind in an
-    idle session (`most_efficient`, from `start`, which holds both); and that cost. With `idle`, the
-    idle thresholds stay at it, and only the others are searched."""
+    idle session (`most_efficient`, from `start`, which holds both); and that cost. sparkjoy asks
+    at a turn end and in an idle session from `asks`, as `replay` takes it, and compacts nothing
+    below. With `idle`, the idle thresholds stay at it, and only the others are searched."""
     seen = {}
     n = len(mix)
 
@@ -1546,24 +1544,25 @@ def judging(S, p, c, ttl, draws, start, mix=MIX, every=True, idle=None):
                     judged=True,
                     every=every,
                     idle=at[n:],
-                    asks=ASKS,
+                    asks=asks,
                 ),
                 mix,
             )
         return seen[at]
 
+    turn, idles = asks
     if idle is None:
-        at = most_efficient(J, start, (FLOOR,) * n + (IDLE_FLOOR,) * n)
+        at = most_efficient(J, start, (turn,) * n + (idles,) * n)
     else:
         idle = tuple(idle)
-        at = (*most_efficient(lambda t: J((*t, *idle)), start[:n], (FLOOR,) * n), *idle)
+        at = (*most_efficient(lambda t: J((*t, *idle)), start[:n], (turn,) * n), *idle)
     return at, J(at)
 
 
 def most_efficient(J, start, floors):
     """The thresholds with the least `J`, found one threshold at a time from `start`, first every
     50k and then on THRESHOLDS within 40k of the one found. Each threshold runs from its own of
-    `floors`, below which sparkjoy doesn't ask, or is never, leaving the context to Claude Code near
+    `floors`, where sparkjoy starts asking, or is never, leaving the context to Claude Code near
     AUTO, the full window. `J` should cache, as it sees thresholds again."""
 
     def search(at, options):

@@ -280,12 +280,13 @@ describe('pi/shared', () => {
       },
     })
     const figs = modelFigures(luna, 20_000, turn(150_000))
-    expect(figs.FLOOR).toBe(68_000)
     expect(figs.IDLE_FLOOR).toBe(47_600)
     expect(figs.INPUT).toBeCloseTo(10)
     expect(figs.WRITE).toBeCloseTo(12.5)
     expect(figs.OUTPUT).toBeCloseTo(50)
-    expect(figs.K).toBeLessThan(figs.FLOOR)
+    // What Pi keeps after a compaction: the recent 20k, the system prompt and
+    // the summary.
+    expect(figs.K).toBe(20_000 + 4_000 + 6_428)
     expect(figs.P).toBeLessThan(figs.K)
 
     // pi-ai's own prices: a one-hour write at twice the input price, and the
@@ -372,12 +373,12 @@ describe('pi/extension', () => {
   test('asks over the cached session projection with sessionId + disableContinuation and compacts', async () => {
     const ctx = await setupPi({
       replies: [
-        // Turn 1: below floor (builds prior history before cut point)
+        // Turn 1: where the question's threshold is 0 (builds prior history before cut point)
         {
           text: 'Initial exploration complete with details about module layout and tests.',
           usage: { input: 5_000, cacheRead: 95_000, cacheWrite: 0 },
         },
-        // Turn 2: crosses floor -> triggers judge
+        // Turn 2: where the threshold is above 0 -> triggers judge
         {
           text: 'Merged the PR and verified all checks are green.',
           usage: {
@@ -520,12 +521,12 @@ describe('pi/extension', () => {
   test('keeps at turn end, then asks again before cache lapses and compacts', async () => {
     const ctx = await setupPi({
       replies: [
-        // Turn 1: below floor
+        // Turn 1: where the question's threshold is 0
         {
           text: 'Initial context gathered.',
           usage: { input: 5_000, cacheRead: 95_000, cacheWrite: 0 },
         },
-        // Turn 2: 1h cache write, above floor
+        // Turn 2: 1h cache write, where the threshold is above 0
         {
           text: 'Working on design.',
           usage: {
@@ -610,9 +611,9 @@ describe('pi/extension', () => {
 
   test('asks at a turn end only where the question’s threshold is above 0, and says where that starts', async () => {
     // With the test model's figures on a 1M window, the threshold first rises
-    // above 0 at 254,646 tokens, past the 250k floor, straight to 25: with a
-    // context after a compaction as small as Pi's, compacting there pays at
-    // shares up to a quarter.
+    // above 0 at 254,646 tokens, straight to 25: with a context after a
+    // compaction as small as Pi's, compacting there costs less than any later
+    // compaction at shares up to a quarter.
     const ctx = await setupPi({
       replies: [
         turnAt(254_000),
@@ -640,7 +641,7 @@ describe('pi/extension', () => {
       ])
 
       expect(await status(ctx)).toContain(
-        'at a turn end from 255k, where an answer could first have it compact, past its floor of 250k (the default),',
+        'at a turn end from 255k, where compacting can first be worthwhile,',
       )
     } finally {
       ctx.cleanup()
@@ -669,7 +670,7 @@ describe('pi/extension', () => {
       expect(ctx.events.map(e => e.idle_minutes)).toEqual([55])
 
       expect(await status(ctx)).toContain(
-        'at no turn end, as no answer could have it compact at any size past its floor of 50k (the default), and in an idle session from 35k (the default)',
+        'at no turn end, as compacting at one is never worthwhile, and in an idle session from 35k, where compacting can first be worthwhile, as sparkjoy estimates it.',
       )
     } finally {
       ctx.cleanup()
@@ -729,7 +730,7 @@ describe('pi/extension', () => {
     // Late wake (machine slept past due + LATE_MS) skips idle judge
     const sleepCtx = await setupPi({
       replies: [
-        // Below 250k turn-end floor, above 175k idle floor, 5m cache
+        // Where the question's threshold is 0, above the 175k idle floor, 5m cache
         {
           text: 'Done.',
           usage: {
@@ -774,6 +775,8 @@ describe('pi/extension', () => {
 
       await cmd!.handler('classify', fakeCmdCtx)
       await cmd!.handler('floor 300000', fakeCmdCtx)
+      await cmd!.handler('idle-floor 150000', fakeCmdCtx)
+      await cmd!.handler('idle-floor clear', fakeCmdCtx)
       await cmd!.handler('lean 1', fakeCmdCtx)
       await cmd!.handler('lean', fakeCmdCtx) // bare `/sparkjoy lean` must not reset to 0
       await cmd!.handler('instructions Keep while PR is open', fakeCmdCtx)
@@ -793,7 +796,7 @@ describe('pi/extension', () => {
   test('/sparkjoy off cancels an already-armed idle timer', async () => {
     const ctx = await setupPi({
       replies: [
-        // Below 250k turn-end floor, above 175k idle floor, 5m cache -> arms idle timer
+        // Where the question's threshold is 0, above the 175k idle floor, 5m cache -> arms idle timer
         {
           text: 'Mid-task reply.',
           usage: {

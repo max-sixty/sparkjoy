@@ -649,7 +649,7 @@ export function createSparkjoyDurableExtension(
         const { threshold, skipped } = turnEnd(
           tokens,
           figures,
-          settings.lean,
+          settings,
           resolved.window,
         )
 

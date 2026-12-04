@@ -150,9 +150,9 @@ def cramped(s):
 
 
 def reached(s):
-    """sparkjoy would have asked in the session with its defaults: a turn end left its context where
-    it starts asking at turn ends or above, or at the idle floor or above before it sat idle as long
-    as sparkjoy waits."""
+    """sparkjoy would have asked in the session with its default figures: a turn end left its context
+    where it starts asking at turn ends or above, or where it starts asking in idle sessions or above
+    before it sat idle as long as sparkjoy waits."""
     context = s.size + s.out
     idle = (
         s.end[:-1] & (context[:-1] >= fit.IDLE_FLOOR) & (s.idle[1:] > fit.IDLE[s.ttl])
@@ -171,20 +171,19 @@ def usual_model(S):
 
 def thresholds(S, p, model, ttl):
     """Where sparkjoy asks with the figures fitted to these sessions, at `model`'s prices: at turn
-    ends from its default floor where the share threshold its question states is above 0
-    (fit.asks_from), and in idle sessions from the idle floor that costs least for these sessions in
-    the replay (fit.idle_floor). Then what the sessions cost in dollars compacting from there, from
-    where sparkjoy asks by default and never, and what the first two save per unit of effectiveness
-    against never compacting, at the base case for β."""
+    ends from where the share threshold its question states first rises above 0 (fit.asks_from),
+    and in idle sessions from the idle floor that costs least for these sessions in the replay
+    (fit.idle_floor). Then what the sessions cost in dollars compacting from there, from where
+    sparkjoy asks with its default figures and never, and what the first two save per unit of
+    effectiveness against never compacting, at the base case for β."""
     c = fit.prices(model, ttl)
-    turn = max(fit.FLOOR, fit.asks_from(p, c) or np.inf)
-    floors = (turn, fit.idle_floor(S, p, c, ttl))
+    starts = (fit.asks_from(p, c) or np.inf, fit.idle_floor(S, p, c, ttl))
     # Cost and effectiveness, summed over the sessions, for each policy.
     arms = {
         name: [v.sum() for v in fit.arm(S, p, c, ttl, threshold, idle=idle)]
         for name, (threshold, idle) in (
             ("never", (np.inf, None)),
-            ("fitted", floors),
+            ("fitted", starts),
             ("author", (fit.default_start(), fit.IDLE_FLOOR)),
         )
     }
@@ -193,7 +192,7 @@ def thresholds(S, p, model, ttl):
         "model": model,
         "ttl": ttl,
         # Where sparkjoy asks with these figures, at turn ends and in idle sessions.
-        "floors": floors,
+        "starts": starts,
         "cost": {name: cost * c.read for name, (cost, _) in arms.items()},
         "saved": 1 - unit["fitted"] / unit["never"],
         "saved_author": 1 - unit["author"] / unit["never"],
@@ -247,7 +246,7 @@ def model_name(model):
 # The figures sparkjoy's question uses, by the names of their constants in hooks/decision.ts,
 # each with how the page and the summary name and show it.
 FIGURES = (
-    ("IDLE_FLOOR", "floor in idle sessions", tokens),
+    ("IDLE_FLOOR", "idle sessions asked from", tokens),
     ("K", "context after a compaction", tokens),
     ("P", "system prompt and tools within it", tokens),
     ("SUMMARY", "output of the request that writes the summary", tokens),
@@ -264,9 +263,9 @@ FIGURES = (
 def figures(p, c, idle_floor=None):
     """The figures sparkjoy's question uses, fitted to these sessions at the prices `c`, by
     the names of their constants in hooks/decision.ts. Any the window couldn't measure is left
-    out, and the question uses the one in `AUTHOR` instead. `idle_floor` is the floor sparkjoy
-    asks from in idle sessions, where the report fitted one. At a turn end the threshold these
-    figures give decides where sparkjoy starts asking, so the report fits no floor there."""
+    out, and the question uses the one in `AUTHOR` instead. `idle_floor` is where sparkjoy asks
+    from in idle sessions, where the report fitted it. At a turn end the threshold these figures
+    give decides where sparkjoy starts asking."""
     fitted = {
         **({} if idle_floor is None else {"IDLE_FLOOR": idle_floor}),
         "K": p.K,
@@ -385,7 +384,7 @@ def sparkline(s, ran, without, w=240, h=44):
     return (
         f'<svg class="spark" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" '
         f'aria-label="Context per request, with and without sparkjoy">'
-        f'<line class="floor" x1="0" x2="{w}" y1="{start}" y2="{start}"/>'
+        f'<line class="start" x1="0" x2="{w}" y1="{start}" y2="{start}"/>'
         f'<polyline class="without" points="{line(without)}"/><polyline class="with" points="{line(ran)}"/>'
         f"{dots}</svg>"
     )
@@ -434,7 +433,7 @@ td.wrap { white-space: normal; min-width: 160px; }
 .spark polyline { fill: none; stroke-width: 1.5; stroke-linejoin: round; }
 .spark .with { stroke: var(--with); }
 .spark .without { stroke: var(--without); }
-.spark .floor { stroke: var(--muted); stroke-opacity: 0.5; stroke-dasharray: 3 3; }
+.spark .start { stroke: var(--muted); stroke-opacity: 0.5; stroke-dasharray: 3 3; }
 .spark .dot { fill: var(--muted); stroke: var(--page); stroke-width: 1.5; }
 .spark .dot.compacted { fill: var(--with); }
 .spark .dot.would-compact { fill: color-mix(in srgb, var(--with) 40%, var(--page)); }
@@ -525,7 +524,7 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
             "to replay what that saved."
         )
     elif fitted:
-        turn, idle = fitted["floors"]
+        turn, idle = fitted["starts"]
         never, cost = fitted["cost"]["never"], fitted["cost"]["fitted"]
         pct = round(100 * (1 - cost / never))
         out.append(
@@ -620,25 +619,25 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
         )
     if not verdicts and S:
         k = sum(map(reached, S))
-        floors = (
+        starts = (
             f"{tokens(fit.default_start())} at a turn end, or {tokens(fit.IDLE_FLOOR)} before the "
             "session sat idle"
         )
         other = "the other" if small else "these"
         out.append(
-            f"No {'other ' if small else ''}session reached where sparkjoy asks by default: {floors}."
+            f"No {'other ' if small else ''}session reached where sparkjoy asks by default: {starts}."
             if not k
             else f"sparkjoy logged no verdict in {'the other' if small else 'this'} session, which "
-            f"reached where it asks by default: {floors}."
+            f"reached where it asks by default: {starts}."
             if n == 1
             else f"sparkjoy logged no verdicts in {other} sessions. {k:,} of {other} {n:,} reached "
-            f"where it asks by default: {floors}."
+            f"where it asks by default: {starts}."
         )
     if fitted and (saving or unpriced or compacted):
-        turn, idle = fitted["floors"]
+        turn, idle = fitted["starts"]
         out.append(
             f"**Asking from {tokens(idle)} in idle sessions** costs least in {these} replay, of the "
-            f"idle floors it tried, with turn ends asked from {tokens(turn)}, where {these} figures "
+            f"sizes it tried, with turn ends asked from {tokens(turn)}, where {these} figures "
             "raise its question's threshold above 0"
             + (
                 ". sparkjoy asks from both from the next turn end, except where you set a floor of "
@@ -648,7 +647,7 @@ def summary(found, S, verdicts, saving, past, unpriced, rows, fitted, saved, pro
             )
         )
     elif fitted and saved:
-        turn, idle = fitted["floors"]
+        turn, idle = fitted["starts"]
         out.append(
             f"From the next turn end, sparkjoy asks from {tokens(turn)} at turn ends, where {these} "
             f"figures raise its question's threshold above 0, and from {tokens(idle)} in idle "
@@ -863,7 +862,7 @@ def page(
         parts.append(h2("Thresholds"))
         if fitted:
             f = fitted
-            turn, idle = f["floors"]
+            turn, idle = f["starts"]
             parts.append(
                 '<div class="narrow">'
                 + table(
@@ -899,17 +898,17 @@ def page(
             parts.append(
                 f"<p>Each column replays these sessions at {model_name(f['model'])} list prices, compacting "
                 f"at every turn end and in every idle session from where sparkjoy asks, as if each question "
-                f"said to. At a turn end it asks from its {tokens(fit.FLOOR)} floor where the threshold its "
-                f"question states is above 0, which the table shows for its default figures and for "
+                f"said to. At a turn end it asks from where the threshold its question states rises above "
+                f"0, which the table shows for its default figures and for "
                 f"these sessions'. Never compacting keeps only Claude "
-                f"Code's compaction when the window fills, and your /compact. Of the idle floors tried, the "
-                f"fitted one costs least. The last row compares each with never compacting by cost per unit "
+                f"Code's compaction when the window fills, and your /compact. Of the sizes tried for idle "
+                f"sessions, the fitted one costs least. The last row compares each with never compacting by cost per unit "
                 f"of work, which also counts how much less a request gets done with a smaller context: it takes a request at "
                 f"250k to get half as much done as one at 1M, the cost model's base case, "
                 f"β = {fit.BASE:g}.</p>"
                 f"<p class=note>Fitted to {len(S):,} sessions and the {f['compactions']:,} compactions in "
-                f"them, with a {'5-minute' if f['ttl'] == 300 else '1-hour'} cache. The idle floor is "
-                f"fitted by cost alone, since sparkjoy only starts asking at it. The "
+                f"them, with a {'5-minute' if f['ttl'] == 300 else '1-hour'} cache. Where idle sessions "
+                f"are asked from is fitted by cost alone, since the question decides past it. The "
                 f'<a href="{DOC}">cost model</a> explains these figures.</p>'
             )
         else:
@@ -918,9 +917,10 @@ def page(
     if saved:
         parts.append(h2("Fitted figures"))
         parts.append(
-            "<p>From the next turn end or idle session, sparkjoy asks in idle sessions from this floor, "
-            "except where you set one of your own, and its question uses these figures, fitted to these "
-            "sessions, in place of its defaults, which also set where it starts asking at a turn end.</p>"
+            "<p>From the next turn end or idle session, sparkjoy asks in idle sessions from where these "
+            "figures put it, except where you set a floor of your own, and its question uses these figures, "
+            "fitted to these sessions, in place of its defaults, which also set where it starts asking at "
+            "a turn end.</p>"
         )
         parts.append(
             '<div class="narrow">'
@@ -1009,8 +1009,8 @@ def main():
     verdicts = sorted(((s, v) for s in S for v in s.verdicts), key=lambda sv: -sv[1].t)
     p = fitted = saved = None
     unfit = (
-        "The idle floor can be fitted once these sessions include a compaction, which shows how "
-        "large the context is after one."
+        "Where to ask idle sessions from can be fitted once these sessions include a compaction, "
+        "which shows how large the context is after one."
     )
     kept = "the window holds no compactions to fit them to"  # why the question keeps the figures it has
     if any(((s.kind == fit.USER) | (s.kind == fit.POLICY)).any() for s in S):
@@ -1026,7 +1026,7 @@ def main():
             fitted = thresholds(S, p, model, ttl)
         unfit = "The window holds too few requests to fit the cost model."
         if a.figures:
-            values = figures(p, c, fitted and fitted["floors"][1])
+            values = figures(p, c, fitted and fitted["starts"][1])
             try:
                 a.figures.parent.mkdir(parents=True, exist_ok=True)
                 a.figures.write_text(json.dumps(values))
@@ -1134,7 +1134,7 @@ def main():
             )
         )
     elif a.figures:
-        print(f"sparkjoy keeps the floors and figures it has: {kept}")
+        print(f"sparkjoy keeps the figures it has: {kept}")
     print(path)
     if not a.no_open:  # with no desktop to open it on, the path above is the way to it
         webbrowser.open(Path(path).as_uri())
