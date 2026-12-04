@@ -465,11 +465,10 @@ async function afterTurn(
     )
     if (skipped !== undefined) return skip(skipped)
     void record($, { ...facts, skipped: null })
-    const { at: compactsAt } = await ownCompaction($, settings)
     const ask: Ask = {
       at: `${thousands(tokens)} tokens`,
       tokens,
-      compactsAt,
+      compactsAt: facts.compacts_at ?? undefined,
       figures,
       shareThreshold: threshold,
     }
