@@ -988,8 +988,9 @@ def page(
             + "</div>"
         )
         parts.append(
-            "<p class=note>A lean counts each compaction at 71% of its cost at 1, half at 2 and "
-            "twice at -2, which moves the share below which the question tells Claude to compact. "
+            "<p class=note>A lean of 2 counts each compaction at half its cost, 4 at a quarter and "
+            "-2 at twice, so every two steps halve or double it. That moves the share below which "
+            "the question tells Claude to compact. "
             "The replay compacts where Claude's estimate is below that share and Claude judged no "
             "mistake likely, as the question tells it to. At the shares the questions stated, this "
             f"rule matches what Claude decided at {leans['matched']:,} of the {n:,} turn ends. The "
