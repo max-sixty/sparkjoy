@@ -13,12 +13,13 @@
 // imports a copy of register.ts that re-exports it, written beside the
 // original so relative imports resolve, and removed once imported. It passes
 // each parameter by name: `reply`, `tokens` (the context's
-// size), `compactsAt`, `idleMinutes`, `figures`, `instructions`, `lean`,
-// `harness`, `window` and `threshold`, so a checkout whose question takes
-// fewer of them is called with just those. `figures`, `lean`, `harness`,
+// size), `compactsAt`, `idleMinutes`, `figures`, `instructions`, `bias`
+// (`lean` in older checkouts), `harness`, `window` and `threshold`, so a
+// checkout whose question takes fewer of them is called with just those.
+// `figures`, `bias`, `harness`,
 // `window` and `threshold` are left out, so the question is Claude Code's on
 // a 1M window and states the figures in `AUTHOR`, which come from my
-// sessions, as the cases do, with no lean, and the threshold they give.
+// sessions, as the cases do, with no bias, and the threshold they give.
 // `compactsAt`, where the question says Claude Code compacts on its own, is
 // 967k unless told otherwise: where it compacts a 1M model while sparkjoy is
 // on, and where it compacted every case's session.
@@ -53,7 +54,7 @@ async function fromRegister(path: string) {
 }
 
 // With --bounds, the sizes from which the checkout asks at all, as JSON, with
-// the figures in `AUTHOR`, no lean and a 1M window: `turnEnd`, the least
+// the figures in `AUTHOR`, no bias and a 1M window: `turnEnd`, the least
 // context at which it asks at a turn end (`firstAsked`, or the window where it
 // asks at none short of it), and `idle`, where it asks an idle session from.
 // evals/run.py asks this only of the checkout it runs from, whose
@@ -78,6 +79,7 @@ const values: Record<string, unknown> = {
   idleMinutes: idle === undefined ? undefined : Number(idle),
   figures: undefined,
   instructions,
+  bias: undefined,
   lean: undefined,
   harness: undefined,
   window: undefined,

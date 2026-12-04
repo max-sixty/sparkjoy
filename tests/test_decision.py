@@ -20,8 +20,8 @@ PICKED = {
     855_000: 40.7,
 }
 
-# Contexts, leans and windows at which the threshold is checked against fit.cycle. On a 600k window,
-# at 500k and a lean of -12, the cheapest later compaction would lie past the window, which raises the
+# Contexts, biases and windows at which the threshold is checked against fit.cycle. On a 600k window,
+# at 500k and a bias of -12, the cheapest later compaction would lie past the window, which raises the
 # threshold from 2 to 6.
 POINTS = [
     (280_000, 0, 1_000_000),
@@ -42,7 +42,7 @@ console.log(JSON.stringify({{
   figures: AUTHOR,
   terms: terms(AUTHOR),
   model: {{ beta: BETA, fade: FADE, mean_share: MEAN_SHARE }},
-  thresholds: {json.dumps(POINTS)}.map(([x, lean, window]) => breakEven(x, AUTHOR, lean, window)),
+  thresholds: {json.dumps(POINTS)}.map(([x, bias, window]) => breakEven(x, AUTHOR, bias, window)),
   picked: picked.map(x => breakEven(x, AUTHOR)),
   stated: picked.map(x => shareThreshold(x, AUTHOR)),
   first_asked: firstAsked(() => AUTHOR),
@@ -62,8 +62,8 @@ d = json.load(sys.stdin)
 p, c = fit.priced(d["figures"])
 _, c0, F0 = fit.terms(p, c)
 cheapest = [
-    [fit.is_cheapest(p, c, x, s, lean, window) for s in np.arange(0, 0.99, 0.01)]
-    for x, lean, window in d["points"]
+    [fit.is_cheapest(p, c, x, s, bias, window) for s in np.arange(0, 0.99, 0.01)]
+    for x, bias, window in d["points"]
 ]
 print(json.dumps({
     "c0": c0,
@@ -105,12 +105,12 @@ def test_the_threshold_restates_the_cost_model():
     assert py["model"] == ts["model"]
     # Compacting now is cheapest at every share below each point's threshold and at none above it, leaving
     # out the shares within half a point of it, where the cycle's coarser grid can't tell.
-    for (x, lean, _), threshold, row in zip(
+    for (x, bias, _), threshold, row in zip(
         POINTS, ts["thresholds"], py["cheapest"], strict=True
     ):
         for i, cheapest in enumerate(row):
             if abs(i - threshold) >= 0.5:
-                assert cheapest == (i < threshold), (x, lean, i, threshold)
+                assert cheapest == (i < threshold), (x, bias, i, threshold)
 
 
 def test_sparkjoy_starts_asking_at_a_turn_end_where_the_cost_model_says():

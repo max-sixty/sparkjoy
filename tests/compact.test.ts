@@ -355,7 +355,7 @@ test('each verdict and compaction is logged outside the transcript, with what it
     figures: expect.objectContaining({ IDLE_FLOOR: 175_000, K: 138_730 }),
     share_threshold: 34,
     window: 1_000_000,
-    lean: 0,
+    compact_bias: 0,
     usage: { ...USAGE, cache_read_input_tokens: 500_000 },
     missed: false,
     answer: {
@@ -408,7 +408,7 @@ test('sparkjoy logs each session start and turn end, with why it asked nothing',
   expect(logged).toEqual([
     expect.objectContaining({
       event: 'session.start',
-      settings: { mode: 'on', lean: 0, instructions: '' },
+      settings: { mode: 'on', bias: 0, instructions: '' },
     }),
     expect.objectContaining({
       event: 'turn.complete',
@@ -630,25 +630,25 @@ test('the question states the threshold the report’s figures give', async ($, 
   expect(forks[0]).toContain(FITTEDS)
 })
 
-// The threshold at 350k at each lean, with the author's figures. A lean counts
-// each compaction at 2^(-lean/2) of its cost, so a positive one compacts on more
+// The threshold at 350k at each bias, with the author's figures. A bias counts
+// each compaction at 2^(-bias/2) of its cost, so a positive one compacts on more
 // of the context, and an unset one (Claude Code's "") counts it at its whole
 // cost. Where the threshold is 0, its rule could only keep, so sparkjoy asks
-// nothing. A lean past 20 either way counts as 20: at -2000 a compaction would
+// nothing. A bias past 20 either way counts as 20: at -2000 a compaction would
 // cost more than a number holds, and compacting would seem cheapest at any share.
-for (const [lean, threshold] of [
+for (const [bias, threshold] of [
   [2, 31],
   [1, 23],
   [-2, 0],
   [-2000, 0],
   ['', 14],
 ] as const) {
-  const name = lean === '' ? 'an unset lean' : `a lean of ${lean}`
+  const name = bias === '' ? 'an unset bias' : `a bias of ${bias}`
   test(
     threshold === 0
       ? `${name} has sparkjoy ask nothing at 350k, where the threshold is 0`
       : `${name} has the question at 350k compact below ${threshold}`,
-    { options: { lean } },
+    { options: { compact_bias: bias } },
     async ($, on) => {
       const { begin, forks, turn, records } = engine(on, {
         verdict: KEEP,
@@ -671,16 +671,20 @@ for (const [lean, threshold] of [
   )
 }
 
-test('a lean is logged with each verdict', { options: { lean: 1 } }, async ($, on) => {
-  const { begin, turn, records } = engine(on, { verdict: KEEP })
-  await begin($)
+test(
+  'a bias is logged with each verdict',
+  { options: { compact_bias: 1 } },
+  async ($, on) => {
+    const { begin, turn, records } = engine(on, { verdict: KEEP })
+    await begin($)
 
-  await turn($, 't1')
+    await turn($, 't1')
 
-  expect(records('1970-01-01').find(r => r.event === 'verdict')).toEqual(
-    expect.objectContaining({ lean: 1 }),
-  )
-})
+    expect(records('1970-01-01').find(r => r.event === 'verdict')).toEqual(
+      expect.objectContaining({ compact_bias: 1 }),
+    )
+  },
+)
 
 test('an idle session’s question states the fitted figures too', async ($, on) => {
   const { begin, clock, forks, turn } = engine(on, { tokens: 200_000, saved: FITTED })
@@ -1946,19 +1950,19 @@ test('/sparkjoy says where each question starts and why', async ($, on) => {
       'sparkjoy has asked nothing in this session yet.\n' +
       'Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 150k, once the session sits idle after a turn.\n' +
       'Its question carries no instructions of yours.\n' +
-      '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the lean and instructions.',
+      '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the compact bias and instructions.',
   )
   expect(authors.text).toContain(`${STARTS}.`)
 })
 
-for (const [lean, share] of [
+for (const [bias, share] of [
   [2, '50%'],
   [1, '71%'],
   [-2, '200%'],
 ] as const) {
   test(
-    `/sparkjoy states a lean of ${lean} as the share of its cost a compaction counts at`,
-    { options: { lean } },
+    `/sparkjoy states a bias of ${bias} as the share of its cost a compaction counts at`,
+    { options: { compact_bias: bias } },
     async ($, on) => {
       const { begin, type } = engine(on)
       await begin($)
@@ -1966,7 +1970,7 @@ for (const [lean, share] of [
       const { text } = await type($, 'sparkjoy')
 
       expect(text?.split('\n')[1]).toBe(
-        `Its question at a turn end counts a compaction at ${share} of its cost, as your lean of ${lean} sets.`,
+        `Its question at a turn end counts a compaction at ${share} of its cost, as your compact bias of ${bias} sets.`,
       )
     },
   )
@@ -2012,7 +2016,7 @@ test(
         'This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.\n' +
         'sparkjoy has asked nothing in this session yet.\n' +
         'Its question carries your instructions: "Keep the context while a pull request awaits review, and…"\n' +
-        '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the lean and instructions.',
+        '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the compact bias and instructions.',
     )
   },
 )
@@ -2100,7 +2104,7 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
     expect(drawn).toContain(
       'idle sessions from 175k (where compacting can first be worthwhile, as sparkjoy estimates it)',
     )
-    expect(drawn).toContain('/config sets the lean and instructions')
+    expect(drawn).toContain('/config sets the compact bias and instructions')
     await ui.unmount()
   }
   // A row whose answer an earlier process gave shows the answer's text.

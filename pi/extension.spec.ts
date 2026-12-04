@@ -756,7 +756,7 @@ describe('pi/extension', () => {
     }
   })
 
-  test('/sparkjoy command persists mode, lean, and instructions', async () => {
+  test('/sparkjoy command persists mode, bias, and instructions', async () => {
     const ctx = await setupPi({ replies: [] })
     try {
       const cmd = ctx.session.extensionRunner?.getCommand('sparkjoy')
@@ -774,14 +774,14 @@ describe('pi/extension', () => {
       } as never
 
       await cmd!.handler('classify', fakeCmdCtx)
-      await cmd!.handler('lean 1', fakeCmdCtx)
-      await cmd!.handler('lean', fakeCmdCtx) // bare `/sparkjoy lean` must not reset to 0
+      await cmd!.handler('compact_bias 1', fakeCmdCtx)
+      await cmd!.handler('compact_bias', fakeCmdCtx) // bare `/sparkjoy compact_bias` must not reset to 0
       await cmd!.handler('instructions Keep while PR is open', fakeCmdCtx)
 
       const saved = JSON.parse(readFileSync(join(ctx.dataDir, 'settings.json'), 'utf8'))
       expect(saved).toEqual({
         mode: 'classify',
-        lean: 1,
+        compact_bias: 1,
         instructions: 'Keep while PR is open',
       })
     } finally {

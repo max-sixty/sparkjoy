@@ -92,7 +92,7 @@ Or try it for one session:
 pi -e git:github.com/max-sixty/sparkjoy
 ```
 
-Use `/sparkjoy` inside Pi to view or change settings (`on`, `classify`, `off`, `lean`, `instructions`). Settings and logs are stored in `~/.pi/agent/sparkjoy/`.
+Use `/sparkjoy` inside Pi to view or change settings (`on`, `classify`, `off`, `compact_bias`, `instructions`). Settings and logs are stored in `~/.pi/agent/sparkjoy/`.
 
 #### Pi Durable (`@earendil-works/pi-durable`)
 
@@ -444,7 +444,7 @@ about 20 output tokens per check.
 | Setting        | Default | What it controls                                                                                                                                                          |
 | -------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `mode`         | `on`    | `on`, `classify`, or `off`, matching the commands above                                                                                                                   |
-| `lean`         | `0`     | Compacts at more turn ends and starts checking earlier when positive, the opposite when negative, from -20 to 20; `/sparkjoy report` shows what each lean would have done |
+| `compact_bias` | `0`     | Compacts at more turn ends and starts checking earlier when positive, the opposite when negative, from -20 to 20; `/sparkjoy report` shows what each bias would have done |
 | `instructions` | none    | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                                                        |
 
 These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
@@ -455,7 +455,7 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
     "sparkjoy@sparkjoy": {
       "options": {
         "mode": "classify",
-        "lean": 1,
+        "compact_bias": 1,
         "instructions": "Keep the context while a pull request awaits review."
       }
     }
@@ -474,7 +474,7 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   which still hold about 139k tokens after a compaction, much of it from my
   instructions and skills. If your sessions hold less after a compaction,
   compacting can be worthwhile earlier. Run `/sparkjoy report` to fit the
-  figures to your own usage, or set a positive `lean` in [Settings](#settings).
+  figures to your own usage, or set a positive `compact_bias` in [Settings](#settings).
 - sparkjoy holds off Claude Code's idle compaction[^idle] in a session it checks
   when idle itself, so the model decides before the cache lapses. On accounts
   where Claude Code compacts a 1M session from 367k, sparkjoy also holds off its
@@ -1283,12 +1283,12 @@ material. Counting reloads twice makes T(x) slightly low: K includes E, the 11k
 tokens of files re-read right after a compaction, which s can count again.
 
 T(x) takes the parameters of my sessions, or those `/sparkjoy report` fits to
-yours. The `lean` setting counts each compaction at 2^(−lean/2) of its cost, so
-every two steps of lean halve it: a lean of 2 counts it at half its cost, 4 at a
-quarter and −2 at twice. That raises T(x) for a positive lean and lowers it for
-a negative one. With my parameters, two steps to a halving keep each step to 4
-to 9 points of the share between 350k and 600k, about as fine as Claude's
-estimates of the share, which mostly come in steps of 5.
+yours. The `compact_bias` setting counts each compaction at 2^(−bias/2) of its
+cost, so every two steps of bias halve it: a bias of 2 counts it at half its
+cost, 4 at a quarter and −2 at twice. That raises T(x) for a positive bias and
+lowers it for a negative one. With my parameters, two steps to a halving keep
+each step to 4 to 9 points of the share between 350k and 600k, about as fine as
+Claude's estimates of the share, which mostly come in steps of 5.
 
 ## A replay of my sessions
 
