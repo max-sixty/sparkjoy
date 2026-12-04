@@ -211,7 +211,11 @@ def recount(verdicts):
     likely. For each lean, where sparkjoy starts asking at a turn end with the latest question's
     figures, and how many of the verdicts would have compacted, with each question's figures and
     window. Also how many verdicts the rule gives as Claude gave them, at the thresholds their
-    questions stated. None where no verdict recorded a share."""
+    questions stated. None where no verdict recorded a share.
+
+    A share is below the threshold rounded to a whole percent, as the question states it, exactly
+    when the threshold is at least the share's whole part plus a half, so one `is_cheapest` call at
+    that share replays a verdict at another lean."""
     asked = [v for _, v in verdicts if v.turn_end and v.kind != "dropped"]
     if not asked:
         return None
@@ -226,7 +230,10 @@ def recount(verdicts):
                 lean,
                 fit.asks_from(p, c, lean, latest.window),
                 sum(
-                    rule(e, fit.share_threshold(q, cq, x, lean, e.window))
+                    not e.mistake
+                    and fit.is_cheapest(
+                        q, cq, x, (e.share // 1 + 0.5) / 100, lean, e.window
+                    )
                     for x, e, (q, cq) in each
                 ),
             )

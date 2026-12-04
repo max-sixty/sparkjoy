@@ -1160,19 +1160,6 @@ def leaned(lean):
     return 2.0 ** (-lean / 2)
 
 
-def share_threshold(p, c, x, lean=0, window=WINDOW):
-    """The share threshold sparkjoy's question states at a turn end with `x` tokens of context, as
-    a whole percent: the share below which compacting now is cheapest (`is_cheapest`), found by
-    bisection, as `shareThreshold` in hooks/decision.ts works it out."""
-    if not is_cheapest(p, c, x, 0, lean, window):
-        return 0
-    lo, hi = 0.0, 1.0
-    for _ in range(20):
-        mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if is_cheapest(p, c, x, mid, lean, window) else (lo, mid)
-    return round(100 * lo)
-
-
 def asks_from(p, c, lean=0, window=WINDOW):
     """The least context at a turn end at which the share threshold sparkjoy's question states,
     rounded to a whole percent, is above 0: where compacting is cheapest when the work needs half a
