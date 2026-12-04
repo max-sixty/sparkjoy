@@ -124,10 +124,12 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
   ```
 
 - **`/sparkjoy report`** opens a local report of your last 14 days of sessions:
-  context kept past Claude Code's 400K default, cost compared with both the 400K
-  default and the full 1M window, and every verdict. It also fits the [cost
-  model](docs/cost-model.md) to your sessions and saves your parameters for
-  future checks. Everything runs locally via [uv](https://docs.astral.sh/uv/);
+  what they cost and the work they got done per dollar with sparkjoy, at Claude
+  Code's 400K default and at the full 1M window, how often they compacted in the
+  middle of a turn, where sparkjoy fell short, and each session with its
+  questions. It also fits the [cost model](docs/cost-model.md) to your sessions,
+  shows each figure beside its default, and saves your parameters for future
+  checks. Everything runs locally via [uv](https://docs.astral.sh/uv/);
   transcripts never leave your machine.
 
 <details>
@@ -398,8 +400,8 @@ tools).
   organization), or a slow final request that ate through the 1-minute (5m cache)
   or 5-minute (1h cache) margin before sparkjoy fired.
 
-`/sparkjoy report` includes a misses table that shows whether multiple sessions
-missed at the same timestamp. For recurring unexplained idle misses, run
+`/sparkjoy report` shows beside each miss how many other sessions lost their
+cache at the same time, which makes an account switch easy to spot. For recurring unexplained idle misses, run
 `/sparkjoy bug idle questions keep missing the cache`.
 
 </details>
