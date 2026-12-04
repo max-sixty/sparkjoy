@@ -17,7 +17,7 @@ the cache lifetime most sessions used. It writes every figure to docs/figures.js
             fit.BASE for β, the steady state's most efficient threshold and how it moves with each
             parameter and with β; the share threshold at a turn end, as hooks/decision.ts states it;
             the replay's most efficient turn-end threshold and pairs of floors; what sparkjoy saved
-            as the sessions ran, against Claude Code's full window and its 400K default;
+            as the sessions ran, against the full window and Claude Code's 400K default;
             compacting mid-turn against at turn ends; work that differs, by how often sparkjoy's
             judgment is right; and each model's prices
   context   what fills the context after a compaction (context.py)
@@ -325,13 +325,13 @@ def pairs_of_floors(S, p, c, ttl, cost, effectiveness):
     }
 
 
-# The README's arms: Claude Code at its full window and at its 400K default, each without sparkjoy,
-# and sparkjoy as the sessions ran.
+# The README's arms: the full window, compacting at its end, and Claude Code's 400K default, each
+# without sparkjoy, and sparkjoy as the sessions ran.
 WINDOWS = ("full_window", "default", "sparkjoy")
 
 
 def windows(S, p, draws):
-    """The README's Work per dollar: what the sessions cost at Claude Code's full window, at its 400K
+    """The README's Work per dollar: what the sessions cost at the full window, at Claude Code's 400K
     default, and with sparkjoy's compactions as they ran, its questions included. Each window's replay
     takes each session as it ran, and then as if every session were in the background or open, which
     changes only whether Claude Code compacts its idle context. Against each window: sparkjoy's
@@ -489,7 +489,7 @@ def spread(d):
 def mixed_work(S, p, c, ttl):
     """Work that differs: MIX's kinds of turns, the judgment naming the kind of the work ahead at
     each request, and the session compacting after any request from that kind's threshold. Each
-    policy is set against Claude Code's full window and its 400K default, the latter compacting after
+    policy is set against the full window and Claude Code's 400K default, the latter compacting after
     any request from DEFAULT; in a session someone has open on the one-hour cache, Claude Code also
     compacts each of its own windows' idle contexts from CC_IDLE, a compaction sparkjoy holds off in
     the sessions it asks about (hooks/register.ts). The judgment also names the kind of the work
@@ -629,7 +629,7 @@ def mixed_work(S, p, c, ttl):
             }
             J = {arm: fit.shared(v, mix) for arm, v in arms.items()}
             cost = {arm: v.cost.sum() for arm, v in arms.items()}
-            # How much more work per dollar each gets than each of Claude Code's windows.
+            # How much more work per dollar each gets than each of the windows.
             entry[where] = {
                 "judgment": {
                     "full_window": J["full_window"] / J["judgment"] - 1,

@@ -5,7 +5,8 @@
 // The row draws the session's context window as a bar. The filled part is the
 // session's context, in the color of what sparkjoy does at that size, and a
 // tick marks each size from which it does more: a question in an idle session,
-// then one at each turn end, then Claude Code's own compaction. A legend under
+// then one at each turn end, then the compaction at the end of the context
+// window. A legend under
 // the bar says when each comes. Then come the latest verdict, where each
 // question starts and why, the settings, and the commands that change them.
 
@@ -35,12 +36,12 @@ export function statusText(status: Status, isWhole = false) {
   return formatStatusLines(status.settings, status, sessionLines(status), isWhole)
 }
 
-// What the text says of the session: its context and where Claude Code
-// compacts it on its own, or that its window leaves sparkjoy nothing to ask,
+// What the text says of the session: its context and where it compacts at the
+// end of its context window, or that its window leaves sparkjoy nothing to ask,
 // then the latest verdict and when sparkjoy asks next. A user whose sessions
 // run on a smaller window would otherwise see the mod on and never see it act.
 function sessionLines(status: Status) {
-  const { tokens, window, compactsAt, threshold, last } = status
+  const { tokens, window, compactsAt, threshold, autoWindow, last } = status
   if (window < WINDOW)
     return [
       `This session's context window is ${size(window)}, and sparkjoy acts only in sessions with a 1M window, so it asks nothing here.`,
@@ -48,11 +49,11 @@ function sessionLines(status: Status) {
   const held =
     compactsAt === threshold
       ? ''
-      : `: sparkjoy holds off the compaction Claude Code would make at ${thousands(threshold!)}`
-  const own =
+      : `; sparkjoy holds off the compaction Claude Code's ${thousands(autoWindow)} auto-compact window would make at ${thousands(threshold!)}`
+  const end =
     compactsAt === undefined
-      ? "Claude Code's automatic compaction is off for it"
-      : `Claude Code compacts it on its own at ${thousands(compactsAt)}${held}`
+      ? ', and with automatic compaction off, nothing compacts it at the end of its context window'
+      : ` and compacts at the end of its context window, ${thousands(compactsAt)}${held}`
   const note = windowNote(status)
   const { idle, turn, isLive, isTurnFirst } = when(status)
   const next = [
@@ -60,7 +61,7 @@ function sessionLines(status: Status) {
     ...(turn === undefined ? [] : [`its turn-end question ${turn}`]),
   ]
   return [
-    `This session holds about ${thousands(tokens)} tokens, and ${own}.`,
+    `This session holds about ${thousands(tokens)} tokens${end}.`,
     ...(note === undefined ? [] : [note]),
     last === undefined
       ? 'sparkjoy has asked nothing in this session yet.'
@@ -133,7 +134,7 @@ function when({
 const ZONES = {
   idle: 'suggestion',
   turn: 'success',
-  own: 'warning',
+  end: 'warning',
 } as const
 
 type Zone = keyof typeof ZONES
@@ -184,10 +185,11 @@ export function drawStatus(
   const look = LOOKS[settings.mode]
   const isActing = window >= WINDOW
   // What sparkjoy does from a context of `x`, and its color: none where it
-  // does nothing there, as while off, but for Claude Code's own compaction.
+  // does nothing there, as while off, but for the compaction at the end of
+  // the context window.
   const zone = (x: number): Zone | undefined =>
     compactsAt !== undefined && x >= compactsAt
-      ? 'own'
+      ? 'end'
       : !isActing
         ? undefined
         : asksFrom !== undefined && x >= asksFrom
@@ -196,7 +198,7 @@ export function drawStatus(
             ? 'idle'
             : undefined
   const tint = (z: Zone | undefined) =>
-    z === undefined || (settings.mode === 'off' && z !== 'own') ? undefined : ZONES[z]
+    z === undefined || (settings.mode === 'off' && z !== 'end') ? undefined : ZONES[z]
 
   const scale = `${thousands(tokens)} of ${size(window)}`
   const columns = e.viewport?.columns ?? 80
@@ -205,7 +207,7 @@ export function drawStatus(
   const ticks = new Map<number, Zone>()
   if (isActing && idle !== undefined) ticks.set(cellOf(idleFrom), 'idle')
   if (isActing && turn !== undefined) ticks.set(cellOf(asksFrom!), 'turn')
-  if (compactsAt !== undefined) ticks.set(cellOf(compactsAt), 'own')
+  if (compactsAt !== undefined) ticks.set(cellOf(compactsAt), 'end')
   const filled = (Math.min(tokens, window) / window) * width
   const full = Math.floor(filled)
   const end = EIGHTHS[Math.round((filled - full) * 8)]!
@@ -262,12 +264,14 @@ export function drawStatus(
         swatch('turn', `turn-end question ${turn}`)
       ),
       compactsAt === undefined ? (
-        <Text dimColor>Claude Code never compacts on its own</Text>
+        <Text dimColor>automatic compaction off</Text>
       ) : (
         swatch(
-          'own',
-          `Claude Code compacts at ${thousands(compactsAt)}`,
-          compactsAt === threshold ? '' : `, not its ${thousands(threshold!)}`,
+          'end',
+          `compaction at the end of the window, ${thousands(compactsAt)}`,
+          compactsAt === threshold
+            ? ''
+            : `, not Claude Code's ${thousands(threshold!)}`,
         )
       ),
     )

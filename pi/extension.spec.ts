@@ -464,7 +464,7 @@ describe('pi/extension', () => {
     }
   })
 
-  test('the verdict’s record states where Pi compacts on its own: the window less what its settings reserve', async () => {
+  test('the verdict’s record states where the session compacts at the end of its context window: the window less what its settings reserve', async () => {
     const ctx = await setupPi({
       sparkjoy: { settings: { mode: 'classify' } },
       reserveTokens: 50_000,

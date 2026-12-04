@@ -19,9 +19,9 @@
 // `window` and `threshold` are left out, so the question is Claude Code's on
 // a 1M window and states the figures in `AUTHOR`, which come from my
 // sessions, as the cases do, with no lean, and the threshold they give.
-// `compactsAt`, where the question says Claude Code compacts on its own, is
-// 967k unless told otherwise: where it compacts a 1M model while sparkjoy is
-// on, and where it compacted every case's session.
+// `compactsAt`, where the question says the session compacts at the end of its
+// context window, is 967k unless told otherwise: the end of a 1M model's
+// window while sparkjoy is on, and where every case's session compacted.
 
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'

@@ -9,9 +9,9 @@ asks the model once at a case and scores its verdict against the label.
 The cases test one claim: the right answer at a natural break depends on how
 much the work ahead would carry. A finished piece of work at 700k should
 compact, the same kind of moment at 200k–300k shouldn't, and a moment in the
-middle of a task should keep, unless the context is so near the 965k where
-Claude Code compacts on its own that keeping would carry the detail through
-little more work.
+middle of a task should keep, unless the context is so near the end of the
+context window, 965k, that keeping would carry the detail through little more
+work.
 
 A second eval, `share.py`, asks the model at the same cases how much of
 its context the work ahead needs, and checks the answer against what the work
@@ -183,13 +183,11 @@ ask holds all the next turn needed.
 From `run.py --report`, on requests rebuilt from the transcripts as the live
 fork sends them, on 25 and 26 November 2026. Each cell counts the runs that
 matched the label, and in brackets those in which the model thought before it
-answered. `summarized` is the question as it stood then: the context's size,
-the requests a compaction takes to pay for itself and that keeping only puts it
-off, then what a summary drops and which work needs it, then "Weigh the saving
-against what losing that detail would cost the next turns." The question as it
-stands also says where Claude Code compacts on its own ([Size](#size)).
-`detail-only` drops the
-costs and asks only whether the next turns will need detail a summary drops.
+answered. `summarized` is the question as it stood then: the context's size, the
+requests a compaction takes to pay for itself and that keeping only puts it off,
+then what a summary drops and which work needs it, then "Weigh the saving
+against what losing that detail would cost the next turns." `detail-only` drops
+the costs and asks only whether the next turns will need detail a summary drops.
 `main@2e1755e` is the question published before this change, which states each
 figure behind the costs and lists what a compaction, keeping the context and
 lost detail each cost.
@@ -308,7 +306,8 @@ Earlier, in one batch on 26 November, five wordings put the size
 to it in different ways, at the mid-task cases as recorded and told the
 context was 900k, and at two moments near the end of leaf-menu-design's
 session, at 853k (leaf-menu-build-wait) and 928k, where the build went on
-until Claude Code compacted it in the middle of a turn at 968k. The last two
+until it compacted at the end of the context window, in the middle of a turn
+at 968k. The last two
 wordings ran at two of the four mid-task cases (tend-eval-rerun-wait and
 leaf-menu-design) and at 853k only:
 
@@ -323,20 +322,21 @@ leaf-menu-design) and at 853k only:
 Where a run answered whether the next turns need the detail, its verdict was
 the opposite in 59 of 60. Asked how many more requests the work under way
 needs the detail for, it answered 6 to 30 at the two moments past 850k,
-though from the first of them the build ran about 90 more requests before
-Claude Code compacted it. So no wording tried makes the model trade the detail
+though from the first of them the build ran about 90 more requests before it
+compacted at the end of the context window. So no wording tried makes the model trade the detail
 for the context's size.
 
 The question before the share-only one stated the `runway` wording's figures:
-where Claude Code compacts on its own, and about how many requests from now. On 2 December,
-asked three times at each of the 13 turn-end cases sparkjoy asks at, for $66,
-it gave the same verdicts as the question without them in 38 of 39 runs. At
-853k it kept in all 3, told the compaction was about 71 requests away. Told
-that Claude Code compacts at 367k, as a 400k window that Claude Code sets for
-some accounts makes it, it compacted at sparkjoy-replay-gap-analysis, mid-task
-at 360k, in 3 of 3 runs, each saying that Claude Code would compact in the
-middle of a turn within about 4 requests anyway. So the size the question
-states moves the verdict only once the room left is a few requests.
+where the session compacts at the end of its context window, and about how many
+requests from now. On 2 December, asked three times at each of the 13 turn-end
+cases sparkjoy asks at, for $66, it gave the same verdicts as the question
+without them in 38 of 39 runs. At 853k it kept in all 3, told the compaction was
+about 71 requests away. Told that Claude Code compacts at 367k, as a 400k window
+that Claude Code sets for some accounts makes it, it compacted at
+sparkjoy-replay-gap-analysis, mid-task at 360k, in 3 of 3 runs, each saying that
+Claude Code would compact in the middle of a turn within about 4 requests
+anyway. So the size the question states moves the verdict only once the room
+left is a few requests.
 
 ### Published requests
 
@@ -390,8 +390,8 @@ live verdicts to compare against, and to grade by what each session did next.
 ## Where this leaves them
 
 The question keeps in the middle of a task and compacts where a piece of work
-is finished, so a long task can keep its context until Claude Code compacts it
-in the middle of a turn. Whether the size should outweigh the detail is the gap
+is finished, so a long task can keep its context until it compacts at the end
+of the context window, in the middle of a turn. Whether the size should outweigh the detail is the gap
 between the labels and the [cost model](../docs/cost-model.md): the mid-task
 keep labels encode a rule, that work in progress keeps, while the cost model
 finds compacting at any turn end from about 250k cheapest when a compaction
