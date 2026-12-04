@@ -32,6 +32,8 @@ import {
 } from '@earendil-works/pi-durable'
 import {
   classifyVerdict,
+  idleDue,
+  idleStart,
   LATE_MS,
   type Miss,
   missing,
@@ -66,9 +68,9 @@ export type SparkjoyVerdictRecord = {
   cacheWrite?: number
   input?: number
   output?: number
-  // Where the conversation compacts at the end of its context window, and at a
-  // turn end the β below which the question said to compact; and the model's
-  // whole answer, with its β there.
+  // Where the conversation compacts at the end of its context window, and the
+  // β below which the question said to compact; and the model's whole answer,
+  // with its β there.
   compactsAt?: number
   betaThreshold?: number
   answer?: Verdict
@@ -122,6 +124,9 @@ type IdleInput = {
   tokens: number
   due: number
   idleMinutes: number
+  // The usage of the turn end's last request, which prices the figures the
+  // idle question takes, as it priced those that set where it starts.
+  usage?: Usage
 }
 
 type IdleCheckpoint = { phase: 'sleep' } | { phase: 'judge' }
@@ -268,8 +273,8 @@ async function resolveFor<I, S extends { phase: string }, R, H extends object>(
 
 // Performs the read-only snapshot and cache-warm judge call without committing,
 // so the caller can persist verdict, usage, compaction/idle scheduling, and
-// task termination in one atomic commit. At a turn end the question states
-// `threshold`, the β the caller asked by (`turnEnd`), and the record keeps it.
+// task termination in one atomic commit. The question states `threshold`,
+// the β the caller asked by, and the record keeps it.
 async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends object>(
   runtime: TaskRuntime<I, S, R, H>,
   context: Context,
@@ -279,7 +284,7 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
   tokens: number,
   idleMinutes: number | undefined,
   miss: Miss,
-  threshold?: number,
+  threshold: number,
 ): Promise<EvaluatedJudge> {
   const { conversationId } = runtime
   const agent = await runtime.agent(context)
@@ -432,7 +437,7 @@ export function createSparkjoyDurableExtension(
       },
       judge: async (task, runtime, context) => {
         const { conversationId } = runtime
-        const { tailEntryId, tokens, due, idleMinutes } = task.input
+        const { tailEntryId, tokens, due, idleMinutes, usage } = task.input
 
         if (runtime.now() > due + LATE_MS) {
           await runtime.commit(
@@ -488,15 +493,38 @@ export function createSparkjoyDurableExtension(
           return
         }
 
+        const resolved = await resolveFor(runtime, context, model, { tokens, usage })
+        // No later compaction comes past where the conversation compacts on its
+        // own, as where the idle question starts (`idleStart`) takes it.
+        const { threshold, skipped } = idleDue(
+          tokens,
+          resolved.figures,
+          settings.compact_bias,
+          resolved.compactsAt ?? resolved.window,
+        )
+        if (skipped !== undefined) {
+          await runtime.commit(
+            () => ({
+              status: 'terminal',
+              outcome: {
+                status: 'completed',
+                result: { kind: `Skipped (${skipped})`, compacted: false },
+              },
+            }),
+            context,
+          )
+          return
+        }
         const evaluated = await evaluateJudgeCall(
           runtime,
           context,
           settings,
           model,
-          await resolveFor(runtime, context, model),
+          resolved,
           tokens,
           idleMinutes,
           'idle',
+          threshold,
         )
 
         let record: SparkjoyVerdictRecord | undefined
@@ -704,14 +732,19 @@ export function createSparkjoyDurableExtension(
           if (
             stillCurrent &&
             !result.compacted &&
-            tokens >= figures.IDLE_FLOOR &&
-            wait !== undefined
+            wait !== undefined &&
+            tokens >=
+              (idleStart(
+                figures,
+                settings.compact_bias,
+                resolved.compactsAt ?? resolved.window,
+              ) ?? Infinity)
           ) {
             const due = runtime.now() + wait
             const idleMinutes = Math.max(1, Math.round(wait / 60_000))
             await tx.createTask(
               SparkjoyIdleTask,
-              { tailEntryId: anchorEntryId, tokens, due, idleMinutes },
+              { tailEntryId: anchorEntryId, tokens, due, idleMinutes, usage },
               {
                 ownership: { kind: 'conversation' },
                 conversationId,

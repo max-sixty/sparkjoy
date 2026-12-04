@@ -86,7 +86,7 @@ the evals ask what the plugin asks a user whose own report hasn't saved
 figures of theirs. The model's reply is parsed as the plugin parses it. A run
 asks every question at every case it runs. `--report` shows the runs below where
 the checkout's plugin asks (at a turn end from about 320k, in an idle session
-from 175k) as "not asked" and counts them in no total.
+from about 165k) as "not asked" and counts them in no total.
 
 The requests are published, so `build.py` takes out of them what shouldn't be:
 each sentence about my work outside open source, all of them in my
@@ -257,28 +257,30 @@ The idle question's line "Compact unless the next turn continues work that
 needs that detail." compacted at the six `-idle` cases in 10 of 18 runs on 30
 November, keeping at the mid-task ones. The line that replaced it, which said
 to compact even in the middle of a task, compacted in 21 of 21,
-leaf-ui-fixes-idle included. The line as it now stands says that answering
-renews the cache, so keeping costs a cache write only if I come back after
-that lapses too, and to compact unless the next turns need detail a summary
-drops. On 3 December it matched the labels in 38 of 39 runs, keeping once at
-tend-eval-rerun-wait-idle, whose next turn opened a PR from the rerun's report.
-Each cell counts the runs that compacted:
+leaf-ui-fixes-idle included. The line that replaced that one said that
+answering renews the cache, so keeping costs a cache write only if I come back
+after that lapses too, and to compact unless the next turns need detail a
+summary drops. On 3 December it matched the labels in 38 of 39 runs, keeping
+once at tend-eval-rerun-wait-idle, whose next turn opened a PR from the rerun's
+report. The idle question now asks for β, as the question at a turn end does,
+and states the β below which the cost model compacts an idle session; no run
+has asked it yet. Each cell counts the runs that compacted:
 
-| case                                | context | expected | 30 November | compact even mid-task | line now |
-| ----------------------------------- | ------- | -------- | ----------- | --------------------- | -------- |
-| sparkjoy-cost-model-comments-idle   | 803k    | compact  |             |                       | 3/3      |
-| leaf-send-hover-fix-idle            | 569k    | keep     | 1/3         | 3/3                   | 0/3      |
-| leaf-menu-design-idle               | 550k    | keep     | 0/3         | 3/3                   | 0/3      |
-| tend-eval-rerun-wait-idle           | 519k    | compact  | 3/3         | 3/3                   | 2/3      |
-| worktrunk-digest-whereami-idle      | 387k    | compact  |             |                       | 3/3      |
-| worktrunk-switch-back-explain-idle  | 386k    | compact  |             |                       | 3/3      |
-| leaf-step-choices-explain-idle      | 366k    | compact  | 3/3         | 3/3                   | 3/3      |
-| leaf-undo-merged-challenged-idle    | 366k    | compact  |             |                       | 3/3      |
-| sparkjoy-replay-gap-analysis-idle   | 360k    | keep     | 0/3         | 3/3                   | 0/3      |
-| leaf-ui-fixes-idle                  | 289k    | compact  |             | 3/3                   | 3/3      |
-| worktrunk-hook-rework-proposed-idle | 288k    | compact  |             |                       | 3/3      |
-| tend-await-ci-review-pushed-idle    | 276k    | compact  |             |                       | 3/3      |
-| worktrunk-repairs-merged-idle       | 210k    | compact  | 3/3         | 3/3                   | 3/3      |
+| case                                | context | expected | 30 November | compact even mid-task | 3 December |
+| ----------------------------------- | ------- | -------- | ----------- | --------------------- | ---------- |
+| sparkjoy-cost-model-comments-idle   | 803k    | compact  |             |                       | 3/3        |
+| leaf-send-hover-fix-idle            | 569k    | keep     | 1/3         | 3/3                   | 0/3        |
+| leaf-menu-design-idle               | 550k    | keep     | 0/3         | 3/3                   | 0/3        |
+| tend-eval-rerun-wait-idle           | 519k    | compact  | 3/3         | 3/3                   | 2/3        |
+| worktrunk-digest-whereami-idle      | 387k    | compact  |             |                       | 3/3        |
+| worktrunk-switch-back-explain-idle  | 386k    | compact  |             |                       | 3/3        |
+| leaf-step-choices-explain-idle      | 366k    | compact  | 3/3         | 3/3                   | 3/3        |
+| leaf-undo-merged-challenged-idle    | 366k    | compact  |             |                       | 3/3        |
+| sparkjoy-replay-gap-analysis-idle   | 360k    | keep     | 0/3         | 3/3                   | 0/3        |
+| leaf-ui-fixes-idle                  | 289k    | compact  |             | 3/3                   | 3/3        |
+| worktrunk-hook-rework-proposed-idle | 288k    | compact  |             |                       | 3/3        |
+| tend-await-ci-review-pushed-idle    | 276k    | compact  |             |                       | 3/3        |
+| worktrunk-repairs-merged-idle       | 210k    | compact  | 3/3         | 3/3                   | 3/3        |
 
 ### Size
 
@@ -383,12 +385,12 @@ runs told another size ran from the prototype of `run.py`, whose requests read t
 
 ### Fields the hook doesn't read
 
-The hook reads only `compact` and `reason`, yet the idle question asks for
-`next` and `needs_detail` first, as the turn-end question did before the
-share-only one. Without them, the earlier wording kept at the
-mid-task cases in 3 of 16 runs against 13 of 16 with them in the same batch
-(Fisher's exact test, p = 0.001), and thought before answering in 13 of those
-16, where the version with the fields thought in 3.
+The hook reads only `compact` and `reason`, yet each question asks for `next`
+and `beta` first. Earlier questions asked for `next` and `needs_detail` first.
+Without them, an earlier wording kept at the mid-task cases in 3 of 16 runs
+against 13 of 16 with them in the same batch (Fisher's exact test, p = 0.001),
+and thought before answering in 13 of those 16, where the version with the
+fields thought in 3.
 
 ## Against the live plugin
 

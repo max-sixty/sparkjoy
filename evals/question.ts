@@ -16,13 +16,14 @@
 // size), `compactsAt`, `idleMinutes`, `figures`, `instructions`, `bias`
 // (`lean` in older checkouts), `harness`, `window` and `threshold`, so a
 // checkout whose question takes fewer of them is called with just those.
-// `figures`, `bias`, `harness`,
-// `window` and `threshold` are left out, so the question is Claude Code's on
-// a 1M window and states the figures in `AUTHOR`, which come from my
+// `figures`, `bias`, `harness` and `threshold` are left out, so the question
+// is Claude Code's and states the figures in `AUTHOR`, which come from my
 // sessions, as the cases do, with no bias, and the threshold they give.
-// `compactsAt`, where the question says the session compacts at the end of its
-// context window, is 967k unless told otherwise: the end of a 1M model's
-// window while sparkjoy is on, and where every case's session compacted.
+// `compactsAt`, where the session compacts at the end of its context window,
+// is 967k unless told otherwise: the end of a 1M model's window while
+// sparkjoy is on, and where every case's session compacted. A turn end's
+// threshold takes the 1M window, and an idle session's takes `compactsAt` as
+// its `window`, as the plugin does.
 
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -54,17 +55,17 @@ async function fromRegister(path: string) {
 }
 
 // With --bounds, the sizes from which the checkout asks at all, as JSON, with
-// the figures in `AUTHOR`, no bias and a 1M window: `turnEnd`, the least
-// context at which it asks at a turn end (`firstAsked`, or the window where it
-// asks at none short of it), and `idle`, where it asks an idle session from.
-// evals/run.py asks this only of the checkout it runs from, whose
-// hooks/decision.ts exports `firstAsked`.
+// the figures in `AUTHOR` and no bias: `turnEnd`, the least context at which
+// it asks at a turn end on a 1M window (`firstAsked`), and `idle`, where it
+// asks an idle session from with the session compacting at `compactsAt`
+// (`idleStart`), each the window where it asks at none short of it. evals/run.py asks this only of the checkout it runs from,
+// whose hooks/decision.ts exports both.
 if (bounds) {
-  const { AUTHOR, WINDOW, firstAsked } = loaded
+  const { AUTHOR, WINDOW, firstAsked, idleStart } = loaded
   process.stdout.write(
     JSON.stringify({
       turnEnd: firstAsked(() => AUTHOR) ?? WINDOW,
-      idle: AUTHOR.IDLE_FLOOR,
+      idle: idleStart(AUTHOR, 0, Number(compactsAt)) ?? WINDOW,
     }),
   )
   process.exit(0)
@@ -82,7 +83,7 @@ const values: Record<string, unknown> = {
   bias: undefined,
   lean: undefined,
   harness: undefined,
-  window: undefined,
+  window: idle === undefined ? undefined : Number(compactsAt),
   threshold: undefined,
 }
 const unknown = names.filter(name => !(name in values))
