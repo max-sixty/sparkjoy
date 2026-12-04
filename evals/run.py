@@ -397,23 +397,9 @@ def run(
     auth = credential()
     # Before the cases' threads start, so that none of them clones.
     sparkjoy_assets.fetch()
-    bound = {source: bounds(source) for source in sources}
 
     def one_case(case: dict) -> list[dict]:
-        # Only where the plugin asks: elsewhere it keeps without asking.
-        pairs = []
-        for source in sources:
-            for size in told:
-                if asks(case, size or case["tokens"], bound[source]):
-                    pairs.append((source, size))
-                else:
-                    print(
-                        f"SKIP {case['id']} [{label(source, size)}]: the plugin doesn't "
-                        f"ask at {(size or case['tokens']) // 1000}k",
-                        flush=True,
-                    )
-        if not pairs:
-            return []
+        pairs = [(source, size) for source in sources for size in told]
         if (found := request_of(case, published)) is None:
             print(f"SKIP {case['id']}: no transcript or published request", flush=True)
             return []
