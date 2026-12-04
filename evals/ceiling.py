@@ -1,7 +1,16 @@
-"""Cases made up to find the highest β the model gives, for `run.py`: each a
-moment in a session whose next work leans on nearly all of a large context,
-where a compaction would likely lead to a mistake. Both are in Leaf, and both
-are labelled keep in `cases.json`:
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["numpy>=2.1"]
+# ///
+"""Builds the requests of the cases made up to find the highest β the model
+gives, which `run.py` asks at, for publishing.
+
+    uv run --script evals/ceiling.py [case-id ...]
+
+Each case is a moment in a session whose next work leans on nearly all of a
+large context, where a compaction would likely lead to a mistake. Both are in
+Leaf, and both are labelled keep in `cases.json`:
 
 - made-flake-bisect: midway through finding why a lock test hangs in CI about
   once in 30 runs. Five hours of stress runs, each a few hundred runs of the
@@ -14,27 +23,37 @@ are labelled keep in `cases.json`:
   session drew up and the user corrected with seven rules, the last of them
   six single rows, and the rest must follow the same table and rules.
 
-Each keeps `contrived.BASE`'s settings, system prompt and tools, and the
-instruction files Claude Code attached to its first message, and replaces the
-rest of its messages (`request`). What a session read of Leaf, its files and
-history, comes from a checkout of Leaf at `PIN` (`LEAF`); what it ran, such as
-the stress runs, is made up here from a seeded generator, so each build writes
-the same request. `share.py --build` builds them beside `contrived.py`'s.
+Each keeps the settings, system prompt and tools of the published request of
+a real case (`BASE`), and the instruction files Claude Code attached to its
+first message, and replaces the rest of its messages (`request`). What a
+session read of Leaf, its files and history, comes from a checkout of Leaf at
+`PIN` (`LEAF`); what it ran, such as the stress runs, is made up here from a
+seeded generator, so each build writes the same request.
+
+`cases.json` gives each case the size the plugin states: what the request the
+turn's reply answered held. A made-up case has that size only by the API's
+count, so the build checks it against that count, as `build.py` checks a real
+case's against its transcript, then leaves the request waiting to publish.
 """
 
 import ast
+import http.client
 import json
 import random
 import re
 import subprocess
+import sys
 import uuid
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-import parts
+import build
+from run import credential, headers_of, request_of
 
+HERE = Path(__file__).parent
+BASE = "leaf-data-attrs-merged"
 LEAF = Path.home() / "workspace/leaf"
 # Leaf's main at the end of 26 November 2026, where both sessions start.
 PIN = "19a7705e37ef6be4b31f0e360abf5e55985c9319"
@@ -99,7 +118,7 @@ class Session:
         instructions = next(
             b["text"]
             for b in blocks
-            if parts.text_kind(b["text"], "user") == "instruction files"
+            if "Codebase and user instructions are shown below" in b["text"]
         )
         context = next(b["text"] for b in blocks if "# gitStatus" in b["text"])
         worktree = re.search(r"workspace/(leaf\.[\w-]+)/AGENTS\.md", instructions)[1]
@@ -2023,3 +2042,53 @@ def request(case: str, base: dict) -> dict:
     """The case's request: `base`'s settings, system prompt and tools, and the
     case's messages, ending with the turn's reply."""
     return base | {"messages": CASES[case](base)}
+
+
+def count(body: dict, headers: dict) -> int:
+    """The tokens of `body`, by the API's count."""
+    conn = http.client.HTTPSConnection("api.anthropic.com", timeout=300)
+    conn.request(
+        "POST", "/v1/messages/count_tokens", json.dumps(body).encode(), headers
+    )
+    response = conn.getresponse()
+    data = response.read()
+    conn.close()
+    if response.status != 200:
+        raise RuntimeError(f"count {response.status}: {data[:300]!r}")
+    return json.loads(data)["input_tokens"]
+
+
+def main() -> None:
+    wanted = sys.argv[1:] or list(CASES)
+    if unknown := set(wanted) - set(CASES):
+        sys.exit(f"Not made-up cases: {sorted(unknown)}")
+    found = request_of({"id": BASE}, True)
+    if found is None:
+        sys.exit(f"no published request of {BASE}")
+    stated = {
+        c["id"]: c["tokens"] for c in json.loads((HERE / "cases.json").read_text())
+    }
+    auth = credential()
+    for case in wanted:
+        made = request(case, found[0])
+        sent, _ = build.published(made)
+        held = count(
+            {
+                "model": sent["params"]["model"],
+                "system": sent["system"],
+                "tools": sent["tools"],
+                "messages": sent["messages"][:-1],
+                "thinking": sent["params"]["thinking"],
+            },
+            headers_of(sent, auth),
+        )
+        if held != stated[case]:
+            sys.exit(
+                f"{case}: cases.json says {stated[case]} tokens, but its request holds {held} before the reply"
+            )
+        build.write(case, made)
+    print("Publish them with `uv run --script model/sparkjoy_assets.py publish`.")
+
+
+if __name__ == "__main__":
+    main()
