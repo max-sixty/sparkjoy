@@ -1,9 +1,13 @@
-// What `/sparkjoy` reports: the settings, where sparkjoy asks from, and the
-// session as the command found it. The settings, sources and where it asks
-// from are hooks/decision.ts's `Settings`, `Source` and `Starts`, spelled out
-// since a contract imports nothing; the command's `satisfies` holds them
-// together.
+// What `/sparkjoy` reports: the settings, where sparkjoy asks from, the
+// figures its cost model takes, and the session as the command found it. The
+// settings, sources, where it asks from and the figures are
+// hooks/decision.ts's `Settings`, `Source`, `Starts` and `Figures` but the
+// idle floor, spelled out since a contract imports nothing; the command's
+// `satisfies` holds them together.
 //
+// `fitted` names the figures `/sparkjoy report` fitted to the user's sessions,
+// and `fitAgoMs` is how long before the command it saved them, absent where
+// there is no file of them to read.
 // `asksFrom` is where it first asks at a turn end (`firstAsked`), where
 // compacting at one can first be worthwhile, absent where it never can.
 // `idleFrom` is where it asks an idle session from, and `idleSource` where
@@ -26,6 +30,9 @@ export type Status = {
   asksFrom?: number
   idleFrom: number
   idleSource: 'report' | 'author' | 'context'
+  figures: Record<Figure, number>
+  fitted: Figure[]
+  fitAgoMs?: number
   tokens: number
   window: number
   compactsAt?: number
@@ -36,16 +43,31 @@ export type Status = {
   idleInMs?: number
 }
 
+export type Figure =
+  | 'INPUT'
+  | 'WRITE'
+  | 'OUTPUT'
+  | 'PRICE'
+  | 'SUMMARY'
+  | 'K'
+  | 'P'
+  | 'READ'
+  | 'G'
+  | 'OUT'
+  | 'IN'
+
 // A verdict as `/sparkjoy` reports it: its kind, past tense once its
-// compaction has settled, the context it was asked at, and how long before
-// the command it came. A verdict reached with no question, such as `Failed`,
-// has no `tokens`.
+// compaction has settled, the context it was asked at, how long before the
+// command it came, and, once it has compacted, what the cost model puts the
+// compaction at in dollars (`compactionCost`). A verdict reached with no
+// question, such as `Failed`, has no `tokens`.
 export type Last = {
   kind: string
   reason: string
   tokens?: number
   idleMinutes?: number
   agoMs: number
+  cost?: number
 }
 
 declare module 'claude-code' {

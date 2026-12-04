@@ -70,6 +70,7 @@ import {
   type Ask,
   askedAt,
   classifyVerdict,
+  compactionCost,
   firstAsked,
   IDLE_MS,
   LATE_MS,
@@ -913,6 +914,16 @@ async function fitted($: EngineInterface) {
   return resolveFigures(saved)
 }
 
+// When `/sparkjoy report` last saved its figures, undefined where there is no
+// file of them to read.
+async function fittedAt($: EngineInterface) {
+  try {
+    return (await $.fs.stat(`${await dataDir($)}/${FIGURES}`)).mtimeMs
+  } catch {
+    return undefined
+  }
+}
+
 // Answers `/sparkjoy`. Bare, it says how the mod stands, in text the model
 // reads, and keeps the status that text reports (STATUSES) for the row the
 // person sees in its place. `on`, `classify` and `off` set the mode, and
@@ -974,10 +985,12 @@ async function command(
 
 // How the mod stands for `/sparkjoy` (`Status`): its settings, where it asks
 // from at a turn end on a 1M window or this session's larger one, and in an
-// idle session, with where that comes from, the session's context and where it
+// idle session, with where that comes from, the figures its cost model takes,
+// which of them the report fitted and when, the session's context and where it
 // compacts on its own, the latest verdict, and when the idle question comes.
 async function status($: EngineInterface, settings: Settings, watch: Watch) {
-  const { figures, idleSource } = await fitted($)
+  const { figures, idleSource, fitted: fit } = await fitted($)
+  const savedAt = await fittedAt($)
   const { tokens, window, at, threshold, autoWindow, holdsBelow } = await ownCompaction(
     $,
     settings,
@@ -991,6 +1004,9 @@ async function status($: EngineInterface, settings: Settings, watch: Watch) {
     asksFrom: firstAsked(() => figures, settings.lean, Math.max(window, WINDOW)),
     idleFrom: figures.IDLE_FLOOR,
     idleSource,
+    figures,
+    fitted: fit,
+    fitAgoMs: savedAt === undefined ? undefined : now - savedAt,
     tokens,
     window,
     compactsAt: at,
@@ -1006,7 +1022,8 @@ async function status($: EngineInterface, settings: Settings, watch: Watch) {
 
 // The latest verdict in the session's log (LOG), named for what came of it:
 // `Compacting` becomes `Compacted`, or `Didn't compact` with the engine's or a
-// hook's reason, once its compaction has ended. The session's days are read
+// hook's reason, once its compaction has ended. A compaction is priced with the
+// figures its question took, which its record keeps. The session's days are read
 // from the latest back until one holds a verdict, so a compaction that ended
 // the day after its verdict counts. The records written so far are waited for
 // first, so a verdict just given counts.
@@ -1032,12 +1049,16 @@ async function lastVerdict($: EngineInterface, now: number): Promise<Last | unde
             .find(record => record.event === 'compaction' && record.phase === 'end')
         : undefined
     const failure = end?.error ?? end?.skip
+    const isCompacted = end !== undefined && !failure
+    const cost = isCompacted ? compactionCost(verdict.tokens, verdict.figures) : NaN
     return {
       kind: end === undefined ? verdict.kind : failure ? "Didn't compact" : 'Compacted',
       reason: failure ?? verdict.reason,
       tokens: verdict.tokens,
       idleMinutes: verdict.idle_minutes,
       agoMs: now - Date.parse(verdict.t),
+      // A record without a price leaves the cost out.
+      cost: Number.isFinite(cost) ? cost : undefined,
     }
   }
 }

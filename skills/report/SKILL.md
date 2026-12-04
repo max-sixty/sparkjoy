@@ -17,8 +17,9 @@ SPARKJOY_DATA="${CLAUDE_PLUGIN_DATA}" uv run --script --locked "${CLAUDE_PLUGIN_
 With `--figures` it also saves where sparkjoy asks idle sessions from, its
 estimate of where compacting one can first be worthwhile, and the figures its
 question's threshold takes, such as the context after a compaction and the
-tokens a request adds, fitted to the same sessions, to `figures.json` in
-sparkjoy's data folder, where it also reads sparkjoy's log. Those figures also
+tokens a request adds, fitted to the same sessions, with the price of a cached
+read, which `/sparkjoy` states costs in, to `figures.json` in sparkjoy's data
+folder, where it also reads sparkjoy's log. Those figures also
 set where sparkjoy starts asking at a turn end: where the threshold rises above
 0, where compacting can first be worthwhile. From the next turn end, the plugin
 uses them in place of its defaults.
