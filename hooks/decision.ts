@@ -178,19 +178,22 @@ export const MISSED = 0.1
 
 export type Verdict = {
   next?: string
-  // At a turn end the model's two estimates (`question`), and in an idle
+  // At a turn end the model's two estimates (`question`), or β where a draft
+  // of the question asks for it (evals/arms/drafts.ts), and in an idle
   // session whether the next turns need the detail a summary drops. The hook
   // acts on `compact` alone, and the log keeps the whole answer.
   mistake_likely?: boolean
   relevant_share?: number
+  beta?: number
   needs_detail?: boolean
   compact: boolean
   reason: string
 }
 
-// What a question is asked at, for its line and its record. `shareThreshold`
-// is the relevant_share a turn end's question says to compact below
-// (`shareThreshold`); an idle question states none.
+// What a question is asked at, for its line and its record. At a turn end,
+// `shareThreshold` is the relevant_share its question says to compact below
+// (`shareThreshold`), and `betaThreshold` the β below which the cost model
+// compacts there (`betaThreshold`); an idle question states neither.
 export type Ask = {
   at: string
   tokens: number
@@ -199,7 +202,33 @@ export type Ask = {
   compactsAt?: number
   idleMinutes?: number
   figures: Figures
+  betaThreshold?: number
   shareThreshold?: number
+}
+
+// A verdict's line: its kind, where it was asked (`Ask.at`), the β its answer
+// gave against the threshold at that size (`betaAgainst`), the clause on a
+// missed cache (`missing`), if any, and after a colon the reason, as
+// model/fit.py's VERDICT parses it: "Kept at 500k tokens, β 0.9 against 0.64:
+// the fix is half done".
+export function verdictLine(
+  kind: string,
+  ask: Ask,
+  missed: string,
+  reason: string,
+  answer?: Verdict,
+) {
+  return `${kind} at ${ask.at}${betaAgainst(answer?.beta, ask.betaThreshold)}${missed}: ${reason}`
+}
+
+// The clause a verdict adds after where it was asked, where the answer gave a
+// numeric β and the question was asked at a turn end: that β, to two
+// decimals, against the β below which the cost model compacts there. "" for
+// any other verdict, as in an idle session.
+export function betaAgainst(beta: unknown, threshold: number | undefined) {
+  return typeof beta === 'number' && Number.isFinite(beta) && threshold !== undefined
+    ? `, β ${Math.round(100 * beta) / 100} against ${threshold}`
+    : ''
 }
 
 // What a question's line makes of a miss of the prompt cache. After a turn

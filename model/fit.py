@@ -74,12 +74,14 @@ IDLE = {
     3600: 55 * 60,
     300: 4 * 60,
 }  # seconds idle before sparkjoy asks, by cache lifetime (IDLE_MS, hooks/decision.ts)
-# The line sparkjoy writes in the transcript for each verdict (`judge` in hooks/register.ts),
-# under its current name and the one it had before it was published. A question that missed the
-# prompt cache (MISSED in hooks/decision.ts) says how much of its input it read from it, then may say more.
+# The line sparkjoy writes in the transcript for each verdict (`verdictLine` in hooks/decision.ts),
+# under its current name and the one it had before it was published. An answer that gave β says it
+# against the threshold at that size. A question that missed the prompt cache (MISSED in
+# hooks/decision.ts) says how much of its input it read from it, then may say more.
 VERDICT = re.compile(
     r"(?P<plugin>sparkjoy|compact-when-done): (?:(?P<kind>Compacting|Would compact|Kept|Unreadable verdict|"
     r"No verdict|Dropped the verdict) at (?P<tokens>\d+)k tokens(?:, idle (?P<idle>\d+) minutes)?"
+    r"(?:, β (?P<beta>-?\d+(?:\.\d+)?) against \d+(?:\.\d+)?)?"
     r"(?:, after missing the prompt cache[^(]* \(read (?P<read>\d+)k of (?P<input>\d+)k(?:;[^)]*)?\))?"
     r"|Failed): (?P<reason>.*)",
     re.S,

@@ -17,6 +17,9 @@ const USAGE = {
 const COMPACT =
   '{"mistake_likely": false, "relevant_share": 10, "compact": true, "reason": "the PR merged"}'
 const KEEP = '{"compact": false, "reason": "mid-debug"}'
+// A verdict to keep that gives β, as the drafts of the question that ask for
+// it have the model answer (evals/arms/drafts.ts).
+const KEEP_BETA = '{"beta": 0.9, "compact": false, "reason": "mid-debug"}'
 const said = (text: string) => ({ role: 'user' as const, text, toolUses: [] })
 const SUMMARY = { messages: [said('summary')] }
 // The announcement of a compaction made while the conversation was the one
@@ -353,6 +356,7 @@ test('each verdict and compaction is logged outside the transcript, with what it
     tokens: 500_000,
     compacts_at: 967_000,
     figures: expect.objectContaining({ IDLE_FLOOR: 175_000, K: 138_730 }),
+    beta_threshold: 0.64,
     share_threshold: 34,
     lean: 0,
     usage: { ...USAGE, cache_read_input_tokens: 500_000 },
@@ -903,15 +907,15 @@ for (const [name, options] of [
   )
 }
 
-test('a verdict to keep leaves the conversation alone and says why', async ($, on) => {
-  const { begin, forks, compactions, logs, turn } = engine(on, { verdict: KEEP })
+test('a verdict to keep leaves the conversation alone and says why, with its β against the threshold', async ($, on) => {
+  const { begin, forks, compactions, logs, turn } = engine(on, { verdict: KEEP_BETA })
   await begin($)
 
   await turn($, 't1')
 
   expect(forks.length).toBe(1)
   expect(compactions).toEqual([])
-  expect(logs).toEqual(['Kept at 500k tokens: mid-debug'])
+  expect(logs).toEqual(['Kept at 500k tokens, β 0.9 against 0.64: mid-debug'])
 })
 
 // With the author's figures the question's threshold first rises above 0, to
@@ -2154,7 +2158,7 @@ const row = ($: Engine, surface: 'terminal' | 'desktop', text: string) =>
   })
 
 test('/sparkjoy says what sparkjoy last decided and when it asks the idle session, and draws it', async ($, on) => {
-  const { begin, clock, turn, type } = engine(on, { verdict: KEEP })
+  const { begin, clock, turn, type } = engine(on, { verdict: KEEP_BETA })
   await begin($)
   await turn($, 't1')
   await clock.advance(5 * 60_000)
@@ -2163,7 +2167,7 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
 
   expect(text?.split('\n').slice(1, 4)).toEqual([
     'This session holds about 500k tokens, and Claude Code compacts it on its own at 967k.',
-    `sparkjoy's latest verdict, 5 min ago: "Kept at 500k tokens: mid-debug"`,
+    `sparkjoy's latest verdict, 5 min ago: "Kept at 500k tokens, β 0.9 against 0.64: mid-debug"`,
     'Next, sparkjoy asks its turn-end question at the next turn end and its idle question in 50 min, if the session sits idle.',
   ])
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -2171,7 +2175,7 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
     const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)
     expect(drawn).toContain('● sparkjoy on')
     expect(drawn).toContain(' 500k of 1M')
-    expect(drawn).toContain('Kept at 500k tokens, 5 min ago')
+    expect(drawn).toContain('Kept at 500k tokens, β 0.9 against 0.64, 5 min ago')
     // The reason, on a line of its own in italics.
     expect(await ui.find({ type: 'Text', text: 'mid-debug' })).toMatchObject({
       props: { italic: true },

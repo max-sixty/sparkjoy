@@ -71,6 +71,7 @@ import {
   type Ask,
   askedAt,
   AUTHOR,
+  betaThreshold,
   classifyVerdict,
   IDLE_MS,
   LATE_MS,
@@ -84,6 +85,7 @@ import {
   thousands,
   turnEnd,
   turnStarts,
+  verdictLine,
   WINDOW,
 } from './decision'
 import { drawStatus, HOW, statusText, WORDS } from './status'
@@ -165,7 +167,9 @@ const FIGURES = 'figures.json'
 //   stated (`share_threshold`), the model's whole answer, with its
 //   mistake_likely and relevant_share there, and what its fork read. Its `kind`
 //   is the line's word for the verdict, and one without `usage` was reached
-//   with no request.
+//   with no request. At a turn end it also has the β below which the cost
+//   model compacts there (`beta_threshold`), which the line sets beside the β
+//   of an answer that gives one.
 // - `compaction`: the start and end of each compaction the mod makes, which
 //   model/fit.py tells from another by the time between them. Its end carries
 //   `error` where the engine refused it, or `skip` where a hook held it off.
@@ -552,6 +556,7 @@ async function afterTurn(
       tokens,
       compactsAt: facts.compacts_at ?? undefined,
       figures,
+      betaThreshold: betaThreshold(tokens, figures, settings.lean, context.window),
       shareThreshold: threshold,
     }
     const prompt = question(
@@ -650,14 +655,13 @@ async function judge(
     answer.isAnswered ? answer.text : '',
     answer.isAnswered ? '' : answer.reason,
   )
-  // Says what came of the question in one line: its kind, then the clause on a
-  // missed cache, if any, and after a colon the reason, which is the model's
-  // alone, as model/fit.py's VERDICT parses it. When the line reports a bug, or
+  // Says what came of the question in one line (`verdictLine`), whose reason
+  // after the colon is the model's alone. When the line reports a bug, or
   // the question's miss is one, the line saying how to report it follows. Each
   // line is also recorded in the log (LOG), with the user's lean and what the
   // question's fork answered and read.
   const line = (kind: string, reason: string, isBug = false) => {
-    const text = `${kind} at ${ask.at}${missed}: ${reason}`
+    const text = verdictLine(kind, ask, missed, reason, outcome.verdict)
     if (isBug || (missed !== '' && miss === 'bug')) sayBug(say, text)
     else say(text)
     void record($, {
@@ -668,6 +672,7 @@ async function judge(
       compacts_at: ask.compactsAt,
       idle_minutes: ask.idleMinutes,
       figures: ask.figures,
+      beta_threshold: ask.betaThreshold,
       share_threshold: ask.shareThreshold,
       lean,
       usage,
@@ -1032,6 +1037,8 @@ async function lastVerdict($: EngineInterface, now: number): Promise<Last | unde
       reason: failure ?? verdict.reason,
       tokens: verdict.tokens,
       idleMinutes: verdict.idle_minutes,
+      beta: verdict.answer?.beta,
+      betaThreshold: verdict.beta_threshold,
       agoMs: now - Date.parse(verdict.t),
     }
   }

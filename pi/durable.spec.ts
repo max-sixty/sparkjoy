@@ -278,6 +278,7 @@ describe('pi/durable', () => {
         mistake_likely: false,
         relevant_share: 10,
       })
+      expect(doc?.verdicts[0]?.betaThreshold).toEqual(expect.any(Number))
       expect(doc?.verdicts[0]?.shareThreshold).toEqual(expect.any(Number))
 
       // Judge usage is recorded in the conversation's UsageDoc (`pi.usage`)

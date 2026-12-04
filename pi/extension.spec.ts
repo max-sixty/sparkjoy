@@ -440,6 +440,7 @@ describe('pi/extension', () => {
 
       const verdict = ctx.events.find(e => e.event === 'verdict')
       expect(verdict?.kind).toBe('Compacting')
+      expect(verdict?.beta_threshold).toEqual(expect.any(Number))
       expect(verdict?.share_threshold).toEqual(expect.any(Number))
       expect(verdict?.missed).toBe(false)
       expect(ctx.events.some(e => e.event === 'compaction' && e.phase === 'end')).toBe(

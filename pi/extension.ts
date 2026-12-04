@@ -31,6 +31,7 @@ import {
 import { Text } from '@earendil-works/pi-tui'
 import {
   type Ask,
+  betaThreshold,
   classifyVerdict,
   type Figures,
   formatStatusLines,
@@ -47,6 +48,7 @@ import {
   turnEnd,
   turnStarts,
   type Verdict,
+  verdictLine,
 } from '../hooks/decision'
 import {
   cacheUsageOf,
@@ -71,9 +73,11 @@ export interface SparkjoyPiVerdict {
   phase?: 'start' | 'end'
   error?: string
   line?: string
-  // Where Pi compacts on its own, and at a turn end the share threshold the
-  // question stated; and the model's whole answer.
+  // Where Pi compacts on its own, and at a turn end the β below which the
+  // cost model compacts there and the share threshold the question stated;
+  // and the model's whole answer.
   compacts_at?: number
+  beta_threshold?: number
   share_threshold?: number
   answer?: Verdict
 }
@@ -377,6 +381,7 @@ export function createSparkjoyExtension(
           tokens: ask.tokens,
           idle_minutes: ask.idleMinutes,
           compacts_at: ask.compactsAt,
+          beta_threshold: ask.betaThreshold,
           share_threshold: ask.shareThreshold,
         })
         return false
@@ -395,7 +400,7 @@ export function createSparkjoyExtension(
       )
 
       const recordVerdict = (kind: string, reason: string) => {
-        const line = `${kind} at ${ask.at}${missed}: ${reason}`
+        const line = verdictLine(kind, ask, missed, reason, outcome.verdict)
         emit(ctx, line, stands(), {
           event: 'verdict',
           kind,
@@ -404,6 +409,7 @@ export function createSparkjoyExtension(
           idle_minutes: ask.idleMinutes,
           compacts_at: ask.compactsAt,
           figures: ask.figures,
+          beta_threshold: ask.betaThreshold,
           share_threshold: ask.shareThreshold,
           lean: settings.lean,
           usage,
@@ -524,6 +530,7 @@ export function createSparkjoyExtension(
           tokens,
           compactsAt,
           figures,
+          betaThreshold: betaThreshold(tokens, figures, settings.lean, window),
           shareThreshold: threshold,
         }
         const prompt = question(
