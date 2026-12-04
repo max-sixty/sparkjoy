@@ -9,9 +9,9 @@
     uv run --script model/report.py --since 2026-11-01 --until 2026-11-08
     uv run --script model/report.py --no-open                        # write it without opening it
 
-The page answers, in this order: what these sessions cost and how much work they got done with
-sparkjoy, against Claude Code's 400K default and against keeping the full 1M window; how often
-they compacted, and who compacted them; where sparkjoy fell short, such as questions that missed
+The page answers, in this order: what these sessions cost with sparkjoy and how often they
+compacted in the middle of a turn, against Claude Code's 400K default and against keeping the full
+1M window; how often they compacted, and who compacted them; where sparkjoy fell short, such as questions that missed
 the prompt cache; each session, which opens into its questions and compactions; and the figures
 fitted to these sessions beside sparkjoy's defaults. Before sparkjoy has compacted it opens on
 what compacting where it would ask, with figures fitted to these sessions, would have saved, or
@@ -1165,7 +1165,7 @@ p { margin: 8px 0; }
 .note { color: var(--muted); margin: 2px 0 14px; }
 .small { font-size: 12.5px; color: var(--muted); }
 .lead { font-size: 22px; line-height: 1.35; margin: 26px 0 18px; letter-spacing: -0.01em; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 0 0 26px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0 0 26px; }
 .tile { background: var(--tile); border-radius: 8px; padding: 12px 16px 14px; display: flex; flex-direction: column; }
 .tile .label { color: var(--muted); font-size: 12.5px; }
 .tile b { font-size: 28px; font-weight: 600; margin: 2px 0; letter-spacing: -0.02em; }
@@ -1541,7 +1541,8 @@ def cost_section(rows, since, until):
         '<p class="small">Work done is what the cost model estimates the requests got done, as a '
         "share of the full window's: a request at 250k does half what one at 1M does "
         f"(β&nbsp;=&nbsp;{fit.BASE:g}). It depends only on how much context each request kept, so it can't "
-        "show whether a compaction dropped something the work needed.</p>"
+        "show whether a compaction dropped something the work needed. No session measures β; the "
+        f'<a href="{DOC}">cost model</a> shows how its conclusions move with it.</p>'
     )
     days = daily(rows, since, until)
     if len(days) > 1:
@@ -2355,11 +2356,6 @@ def main():
             f"Code also compacts an idle context from {tokens(fit.CC_IDLE)} in a session someone "
             "had open. On a subscription the same tokens count against usage limits "
             "rather than a bill."
-        )
-        notes.append(
-            "Work counts what each request gets done as the cost model's base case does: a request "
-            f"at 250k gets half as much done as one at 1M (β = {fit.BASE:g}). No session measures "
-            f'this; the <a href="{DOC}">cost model</a> shows how its conclusions move with β.'
         )
     if (small := len(found) - len(S)) and S:
         notes.append(

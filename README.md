@@ -141,9 +141,9 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
   and uninstalling sparkjoy deletes the data folder along with them.
 
 - **`/sparkjoy report`** opens a local page for your sessions over the last 14
-  days: what they cost and got done with sparkjoy against Claude Code's 400K
-  default and the full window, how often they compacted and who compacted
-  them, where sparkjoy fell short, such as questions that missed the prompt
+  days: what they cost with sparkjoy against Claude Code's 400K default and the
+  full window, how often they compacted, in the middle of a turn and at all,
+  and who compacted them, where sparkjoy fell short, such as questions that missed the prompt
   cache, and each session with its questions. It also fits the [cost
   model](#cost-model) to those sessions, shows each figure beside its default,
   and saves them for future checks. Everything runs locally via

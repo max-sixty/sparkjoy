@@ -265,7 +265,8 @@ def test_counts_questions_compactions_and_misses(tmp_path):
     assert '<tr><td>At turn ends</td><td class="num">5</td>' in page
     assert '<tr><td>In idle sessions</td><td class="num">1</td>' in page
     assert (
-        '<tr><td>Not logged, as the question failed first</td><td class="num">1</td>' in page
+        '<tr><td>Not logged, as the question failed first</td><td class="num">1</td>'
+        in page
     )
     # Both misses are known from their lines alone, so they list but give no rate.
     assert '<td class="num">30k of 227k</td>' in page
@@ -382,6 +383,16 @@ def test_a_compaction_after_the_last_request_ends_its_session_and_costs_its_summ
     assert (
         f'<tr><td>In idle sessions</td><td class="num">1</td><td class="num">{share(1, 1)}</td>'
         in page
+    )
+    # The cost table, the compactions table and the session list count the same compactions, the
+    # one after the last request and the typed /compact among them.
+    assert re.search(
+        r'<tr><td>Compactions<span class="hint">how often[^<]*</span></td><td class="num">4<',
+        page,
+    )
+    assert '<tfoot><tr><td>All</td><td class="num">4</td>' in page
+    assert re.search(
+        r'class="list-foot">.*?<span></span><span class="num">4</span>', page
     )
 
 

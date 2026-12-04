@@ -42,13 +42,16 @@ as on a first run, what compacting where it would ask with figures fitted to
 the same sessions would have saved; or why it had nothing to do. The page then
 shows, each section only where it has something to show:
 
-- **Cost and work**: tiles for the cost, the work per dollar against both
-  baselines, sparkjoy's compactions and the share of its questions that missed
-  the prompt cache, over a table setting sparkjoy, the 400K default and the
-  full window side by side: cost, work done, work per dollar, mean context,
-  compactions, those in the middle of a turn, and requests per compaction.
-  Below it, what the sessions' subagents cost, the same in every column since
-  sparkjoy leaves subagents to Claude Code.
+- **At a glance**: tiles for how often the sessions compacted in the middle of
+  a turn and at all, against the 400K default, what sparkjoy's questions cost,
+  and the share of them that missed the prompt cache beside the share of the
+  sessions' own requests that did.
+- **Cost and effectiveness**: sparkjoy, the 400K default and the full window
+  side by side, each row saying which way is better: cost, cost with the
+  subagents (the same in every column, since sparkjoy leaves subagents to
+  Claude Code), work done as the cost model estimates it from the context each
+  request kept, compactions in the middle of a turn, and all compactions with
+  how many requests each came after. Below it, the cost per day.
 - **Compactions**: every compaction by who made it, sparkjoy's split by whether
   a turn end or an idle session prompted its question; sparkjoy's questions by
   what prompted them and what the model answered; a chart of the questions by
@@ -63,7 +66,7 @@ shows, each section only where it has something to show:
   cost more with it than at the full window. Misses that keep coming with no other session losing its
   cache are worth `/sparkjoy bug`.
 - **Sessions**: every session, sortable and searchable, with its context per
-  request, its compactions and its cost in each column. Opening one shows its
+  request, its compactions, sparkjoy's questions and its cost in each column. Opening one shows its
   context over time, as it ran and replayed, and each question with its reason
   and each of Claude Code's compactions.
 - **Fitted figures**: each figure fitted to these sessions beside sparkjoy's
@@ -82,7 +85,9 @@ session's model, so they are estimates. In the replay as the sessions ran,
 every compaction that wasn't sparkjoy's stays where it ran. Without sparkjoy's,
 the replay compacts each session two ways: at about 965k, the end of the full 1M
 window, and after any request from about 367k, Claude Code's 400K default. Work
-is the cost model's estimate of what the requests got done, at its base case.
+done is the cost model's estimate of what the requests got done at its base
+case, which depends only on how much context each request kept; compactions in
+the middle of a turn are the measured difference between the columns.
 On a subscription the same tokens count against usage limits rather than a
 bill. The page leaves out sessions that compacted before 200k, as a session
 with a 200k context window does, and says so, since sparkjoy acts only in
