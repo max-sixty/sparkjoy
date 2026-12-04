@@ -441,13 +441,13 @@ about 20 output tokens per check.
 /sparkjoy            show the settings, the session's context against them, the latest verdict and what its compaction cost, and the figures fitted to your sessions
 ```
 
-| Setting        | Default                                   | What it controls                                                                                                                                                                            |
-| -------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mode`         | `on`                                      | `on`, `classify`, or `off`, matching the commands above                                                                                                                                     |
-| `floor`        | none                                      | Context (in tokens) below which sparkjoy doesn't check at a turn end. Without one, it checks wherever compacting can be worthwhile, from about 320k                                         |
-| `idle_floor`   | sparkjoy's estimate, fitted by the report | Context (in tokens) from which sparkjoy checks an idle session. Without one, it checks from where it estimates compacting can first be worthwhile, about 175k                               |
-| `lean`         | `0`                                       | Divides the compaction cost behind the turn-end prompt's threshold by 2^lean (so `1` halves it and `-1` doubles it), from -20 to 20, which also moves where it starts checking at turn ends |
-| `instructions` | none                                      | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                                                                          |
+| Setting        | Default                                   | What it controls                                                                                                                                                          |
+| -------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`         | `on`                                      | `on`, `classify`, or `off`, matching the commands above                                                                                                                   |
+| `floor`        | none                                      | Context (in tokens) below which sparkjoy doesn't check at a turn end. Without one, it checks wherever compacting can be worthwhile, from about 320k                       |
+| `idle_floor`   | sparkjoy's estimate, fitted by the report | Context (in tokens) from which sparkjoy checks an idle session. Without one, it checks from where it estimates compacting can first be worthwhile, about 175k             |
+| `lean`         | `0`                                       | Compacts at more turn ends and starts checking earlier when positive, the opposite when negative, from -20 to 20; `/sparkjoy report` shows what each lean would have done |
+| `instructions` | none                                      | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                                                        |
 
 These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 
@@ -1288,8 +1288,8 @@ material. Counting reloads twice makes T(x) slightly low: K includes E, the 11k
 tokens of files re-read right after a compaction, which s can count again.
 
 T(x) takes the parameters of my sessions, or those `/sparkjoy report` fits to
-yours. The `lean` setting counts each compaction at 2^−lean of its cost, which
-raises T(x) for a positive lean and lowers it for a negative one.
+yours. The `lean` setting counts each compaction at 2^(−lean/2) of its cost,
+which raises T(x) for a positive lean and lowers it for a negative one.
 
 ## A replay of my sessions
 

@@ -163,7 +163,8 @@ const FIGURES = 'figures.json'
 // - `idle`: each idle question's wait ending, and why it asked nothing.
 // - `verdict`: each question's answer, with what the transcript's line drops:
 //   the figures the question took, at a turn end the share threshold it
-//   stated (`share_threshold`), the model's whole answer, with its
+//   stated (`share_threshold`) and the context window that threshold took
+//   (`window`), the model's whole answer, with its
 //   mistake_likely and relevant_share there, and what its fork read. Its `kind`
 //   is the line's word for the verdict, and one without `usage` was reached
 //   with no request.
@@ -554,6 +555,7 @@ async function afterTurn(
       compactsAt: facts.compacts_at ?? undefined,
       figures,
       shareThreshold: threshold,
+      window: context.window,
     }
     const prompt = question(
       tokens,
@@ -670,6 +672,7 @@ async function judge(
       idle_minutes: ask.idleMinutes,
       figures: ask.figures,
       share_threshold: ask.shareThreshold,
+      window: ask.window,
       lean,
       usage,
       missed: missed !== '',
