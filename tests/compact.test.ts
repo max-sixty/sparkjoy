@@ -2152,10 +2152,10 @@ test(
   },
 )
 
-// What /sparkjoy says of the figures its question takes where the report has
-// fitted none.
+// What /sparkjoy says of the cost model's figures where the report has fitted
+// none.
 const DEFAULT_FIGURES =
-  "Its cost model takes sparkjoy's default figures, which /sparkjoy report fits to your sessions: after a compaction 139k, 33k of it system prompt and tools; summary 6.4k; per request +1.6k context, 713 output, 2 uncached input; context reads +11% for cache lapses; per 1M $4 input, $20 output, $8 cache write, $0.20 cache read."
+  "Its cost model takes sparkjoy's default figures, which /sparkjoy report fits to your sessions."
 
 // The row a surface draws for `/sparkjoy`'s answer `text`, which Claude Code
 // passes after the plugin's name.
@@ -2225,19 +2225,22 @@ test('/sparkjoy says a compaction sparkjoy made, what it cost, and no idle quest
   // cached reads: reading the context, a 6.4k summary at 100 reads a token,
   // and the next requests writing 105k to the cache at 39 reads more a token.
   expect(text?.split('\n').slice(2, 4)).toEqual([
-    `sparkjoy's latest verdict, just now: "Compacted at 500k tokens: the PR merged" The cost model puts that compaction at $1.05.`,
+    `sparkjoy's latest verdict, just now: "Compacted at 500k tokens: the PR merged" The cost model puts that compaction at $1.05, counting the cache write of the context after it.`,
     'Next, sparkjoy asks its idle question from 175k (175k away) and its turn-end question from 318k (318k away).',
   ])
   const ui = await row($, 'terminal', text!)
   const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)
-  expect(drawn).toContain('Compacted at 500k tokens, just now, about $1.05')
+  expect(drawn).toContain(
+    'Compacted at 500k tokens, just now, about $1.05 with the cache rewrite',
+  )
   await ui.unmount()
 })
 
-test('/sparkjoy states the figures the report fitted, when, and those it left at their defaults', async ($, on) => {
+test('/sparkjoy states what the report measured and when, leaving out what it couldn’t', async ($, on) => {
   const { begin, clock, save, type } = engine(on)
   await begin($)
-  // Fitted to a user on a five-minute cache, before the report saved a price.
+  // Fitted to sessions whose requests' uncached input the report couldn't
+  // measure, so it states nothing else measured with it.
   save(
     JSON.stringify({
       K: 120_000,
@@ -2245,11 +2248,11 @@ test('/sparkjoy states the figures the report fitted, when, and those it left at
       SUMMARY: 8_000,
       G: 2_000,
       OUT: 500,
-      IN: 3,
       READ: 1.24,
       INPUT: 20,
       WRITE: 25,
       OUTPUT: 100,
+      PRICE: 0.2e-6,
     }),
   )
   await clock.advance(2 * 60 * 60_000)
@@ -2257,17 +2260,19 @@ test('/sparkjoy states the figures the report fitted, when, and those it left at
   const { text } = await type($, 'sparkjoy')
 
   expect(text?.split('\n').at(-2)).toBe(
-    'Its cost model takes figures /sparkjoy report fitted to your sessions 2 h ago: after a compaction 120k, 20k of it system prompt and tools; summary 8k; per request +2k context, 500 output, 3 uncached input; context reads +24% for cache lapses; per 1M $4 (default) input, $20 (default) output, $5 (default) cache write, $0.20 (default) cache read.',
+    'Its cost model takes figures /sparkjoy report fitted to your sessions 2 h ago: compactions output 8k and leave 120k, 20k of it system prompt and tools; cache lapses add 24% to the context’s cost.',
   )
   const ui = await row($, 'terminal', text!)
   const drawn = await ui.findAll({ type: 'Text' })
   const texts = drawn.map(found => found.text)
   expect(texts).toContain('fitted')
+  expect(texts).toContain(
+    'compactions output 8k and leave 120k, 20k of it system prompt and tools',
+  )
   expect(texts).toContain('by /sparkjoy report, 2 h ago')
-  // A fitted value in bold, a default one dim.
-  const value = (text: string) => drawn.find(found => found.text === text)?.props
-  expect(value('120k')).toMatchObject({ bold: true, dimColor: false })
-  expect(value('$5')).toMatchObject({ bold: false, dimColor: true })
+  expect(drawn.find(found => found.text === '120k')?.props).toMatchObject({
+    bold: true,
+  })
   await ui.unmount()
 })
 

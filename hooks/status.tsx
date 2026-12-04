@@ -7,8 +7,9 @@
 // tick marks each size from which it does more: a question in an idle session,
 // then one at each turn end, then Claude Code's own compaction. A legend under
 // the bar says when each comes. Then come the latest verdict and what its
-// compaction cost, where each question starts and why, the figures the cost
-// model takes, the settings, and the commands that change them.
+// compaction cost, where each question starts and why, what the report
+// measured in the user's sessions, the settings, and the commands that change
+// them.
 
 import type { Color, EngineInterface, RenderChildren, RenderInput } from 'claude-code'
 import type { Figure, Last, Status } from '../types'
@@ -31,11 +32,11 @@ export const HOW =
   '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the floors, lean and instructions.'
 
 // The status's lines of text, quoting the user's instructions whole where
-// `isWhole`, as formatStatusLines says, then the figures the cost model takes.
+// `isWhole`, as formatStatusLines says, then what the report fitted.
 export function statusText(status: Status, isWhole = false) {
   return [
     ...formatStatusLines(status.settings, status, sessionLines(status), isWhole),
-    figuresLine(status),
+    fittedLine(status),
   ]
 }
 
@@ -68,80 +69,71 @@ function sessionLines(status: Status) {
     ...(note === undefined ? [] : [note]),
     last === undefined
       ? 'sparkjoy has asked nothing in this session yet.'
-      : `sparkjoy's latest verdict, ${ago(last.agoMs)}: "${last.kind}${at(last)}: ${last.reason}"${last.cost === undefined ? '' : ` The cost model puts that compaction at ${dollars(last.cost)}.`}`,
+      : `sparkjoy's latest verdict, ${ago(last.agoMs)}: "${last.kind}${at(last)}: ${last.reason}"${last.cost === undefined ? '' : ` The cost model puts that compaction at ${dollars(last.cost)}, counting the cache write of the context after it.`}`,
     ...(isLive && next.length > 0
       ? [`Next, sparkjoy asks ${(isTurnFirst ? next.reverse() : next).join(' and ')}.`]
       : []),
   ]
 }
 
-// The figures the cost model takes, in the items the text and the row state
-// them in: the words around each value, and whether `/sparkjoy report` fitted
-// every figure the value shows (`isFitted`), or it shows one of sparkjoy's
-// defaults (`AUTHOR` in hooks/decision.ts).
-type Part = string | { value: string; isFitted: boolean }
+// What `/sparkjoy report` measured in the user's sessions and the cost model
+// takes, as the text and the row state it: the words around each value, in
+// groups of the figures one measurement gives, each shown where the report
+// fitted all of it. The prices the report saves are the list prices of the
+// model the sessions used, which neither states.
+type Part = string | { value: string }
 
-function figureItems({ figures: f, fitted }: Status): Part[][] {
-  const v = (value: string, ...names: Figure[]) => ({
-    value,
-    isFitted: names.every(name => fitted.includes(name)),
-  })
-  const usd = (cost: number, ...names: Figure[]) =>
-    v(dollars(cost * f.PRICE * 1e6), 'PRICE', ...names)
-  return [
+function fittedItems({ figures: f, fitted }: Status): Part[][] {
+  const v = (value: string) => ({ value })
+  const groups: [Figure[], Part[]][] = [
     [
-      'after a compaction ',
-      v(count(f.K), 'K'),
-      ', ',
-      v(count(f.P), 'P'),
-      ' of it system prompt and tools',
-    ],
-    ['summary ', v(count(f.SUMMARY), 'SUMMARY')],
-    [
-      'per request ',
-      v(`+${count(f.G)}`, 'G'),
-      ' context, ',
-      v(count(f.OUT), 'OUT'),
-      ' output, ',
-      v(count(f.IN), 'IN'),
-      ' uncached input',
+      ['SUMMARY', 'K', 'P'],
+      [
+        'compactions output ',
+        v(count(f.SUMMARY)),
+        ' and leave ',
+        v(count(f.K)),
+        ', ',
+        v(count(f.P)),
+        ' of it system prompt and tools',
+      ],
     ],
     [
-      'context reads ',
-      v(`+${Math.round(100 * (f.READ - 1))}%`, 'READ'),
-      ' for cache lapses',
+      ['G', 'OUT', 'IN'],
+      [
+        'requests add ',
+        v(count(f.G)),
+        ' to the context, output ',
+        v(count(f.OUT)),
+        ' and read ',
+        v(count(f.IN)),
+        ' uncached',
+      ],
     ],
     [
-      'per 1M ',
-      usd(f.INPUT, 'INPUT'),
-      ' input, ',
-      usd(f.OUTPUT, 'OUTPUT'),
-      ' output, ',
-      usd(f.WRITE, 'WRITE'),
-      ' cache write, ',
-      usd(1),
-      ' cache read',
+      ['READ'],
+      [
+        'cache lapses add ',
+        v(`${Math.round(100 * (f.READ - 1))}%`),
+        ' to the context’s cost',
+      ],
     ],
   ]
+  return groups
+    .filter(([names]) => names.every(name => fitted.includes(name)))
+    .map(([, parts]) => parts)
 }
 
-// The text's line of the figures: those the report fitted and when, marking
-// sparkjoy's defaults among them, or that every one is a default.
-function figuresLine(status: Status) {
-  const isFitted = status.fitted.length > 0
-  const said = figureItems(status)
+// The text's line of what the report measured, and when it saved it.
+function fittedLine(status: Status) {
+  const items = fittedItems(status)
+  if (items.length === 0)
+    return "Its cost model takes sparkjoy's default figures, which /sparkjoy report fits to your sessions."
+  const said = items
     .map(parts =>
-      parts
-        .map(part =>
-          typeof part === 'string'
-            ? part
-            : `${part.value}${isFitted && !part.isFitted ? ' (default)' : ''}`,
-        )
-        .join(''),
+      parts.map(part => (typeof part === 'string' ? part : part.value)).join(''),
     )
     .join('; ')
-  if (!isFitted)
-    return `Its cost model takes sparkjoy's default figures, which /sparkjoy report fits to your sessions: ${said}.`
   const when = status.fitAgoMs === undefined ? '' : ` ${ago(status.fitAgoMs)}`
   return `Its cost model takes figures /sparkjoy report fitted to your sessions${when}: ${said}.`
 }
@@ -252,11 +244,11 @@ export function drawStatus(
 ) {
   const { Box, Text } = $.ui.resolve(e)
   const { settings, idleFrom, asksFrom, tokens, window } = status
-  const { compactsAt, threshold, last, fitted, fitAgoMs } = status
+  const { compactsAt, threshold, last, fitAgoMs } = status
   const note = windowNote(status)
   const { idle, turn } = when(status)
   const start = starts(status, settings)
-  const isFitted = fitted.length > 0
+  const fits = fittedItems(status)
   const look = LOOKS[settings.mode]
   const isActing = window >= WINDOW
   // What sparkjoy does from a context of `x`, and its color: none where it
@@ -414,7 +406,9 @@ export function drawStatus(
                 </Text>
                 {at(last)}
                 <Text dimColor>, {ago(last.agoMs)}</Text>
-                {last.cost !== undefined && <Text>, about {dollars(last.cost)}</Text>}
+                {last.cost !== undefined && (
+                  <Text>, about {dollars(last.cost)} with the cache rewrite</Text>
+                )}
               </Text>,
               <Text italic>{last.reason}</Text>,
             ]
@@ -431,26 +425,24 @@ export function drawStatus(
             ),
           )}
         {row(
-          isFitted ? 'fitted' : 'figures',
-          items(
-            ...figureItems(status).map(parts => (
-              <Text dimColor={!isFitted}>
-                {parts.map(part =>
-                  typeof part === 'string' ? (
-                    part
-                  ) : (
-                    <Text bold={part.isFitted} dimColor={!part.isFitted}>
-                      {part.value}
-                    </Text>
-                  ),
-                )}
-              </Text>
-            )),
+          'fitted',
+          fits.length === 0 ? (
             <Text dimColor>
-              {isFitted
-                ? `by /sparkjoy report${fitAgoMs === undefined ? '' : `, ${ago(fitAgoMs)}`}`
-                : 'the defaults: /sparkjoy report fits them to your sessions'}
-            </Text>,
+              nothing yet: /sparkjoy report fits the cost model to your sessions
+            </Text>
+          ) : (
+            items(
+              ...fits.map(parts => (
+                <Text>
+                  {parts.map(part =>
+                    typeof part === 'string' ? part : <Text bold>{part.value}</Text>,
+                  )}
+                </Text>
+              )),
+              <Text dimColor>
+                by /sparkjoy report{fitAgoMs === undefined ? '' : `, ${ago(fitAgoMs)}`}
+              </Text>,
+            )
           ),
         )}
         {row(
@@ -517,7 +509,7 @@ function count(tokens: number) {
   return `${Math.round(tokens)}`
 }
 
-// Dollars, to the cent where they have any: $4, $0.20, $1.02.
+// Dollars, to the cent where they have any: $1, $0.20, $1.02.
 function dollars(usd: number) {
   const cents = Math.round(usd * 100)
   return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`

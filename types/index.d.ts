@@ -63,8 +63,8 @@ export type Figure =
 
 // A verdict as `/sparkjoy` reports it: its kind, past tense once its
 // compaction has settled, the context it was asked at, how long before the
-// command it came, and, once it has compacted, what the compaction cost in
-// dollars by the cost model (`compactionCost`). A verdict reached with no
+// command it came, and, once it has compacted, what the cost model puts the
+// compaction at in dollars (`compactionCost`). A verdict reached with no
 // question, such as `Failed`, has no `tokens`.
 export type Last = {
   kind: string
