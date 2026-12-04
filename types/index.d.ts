@@ -1,5 +1,53 @@
+// What `/sparkjoy` reports: the settings and the floors sparkjoy asks from,
+// with where each floor comes from, and the session as the command found it.
+// The settings and sources are hooks/decision.ts's `Settings` and `Source`,
+// spelled out since a contract imports nothing; the command's `satisfies`
+// holds the two together.
+// `asksFrom` is where it first asks at a turn end (`firstAsked`), absent where
+// it asks at none. `tokens` is the session's context, absent before Claude
+// Code has measured it, in a model window of `window`. `compactsAt` is where
+// Claude Code compacts the session on its own, absent where its automatic
+// compaction is off, and `heldFrom` its own threshold where sparkjoy holds
+// that off. `last` is the latest verdict in the session, and `idleInMs` how
+// long until its idle question, where one is due.
+export type Status = {
+  settings: {
+    mode: 'on' | 'classify' | 'off'
+    floor?: number
+    idleFloor?: number
+    lean: number
+    instructions: string
+  }
+  floors: { FLOOR: number; IDLE_FLOOR: number }
+  from: Record<'FLOOR' | 'IDLE_FLOOR', 'setting' | 'report' | 'author'>
+  asksFrom?: number
+  tokens?: number
+  window: number
+  compactsAt?: number
+  heldFrom?: number
+  last?: Last
+  idleInMs?: number
+}
+
+// A verdict as `/sparkjoy` reports it: its kind, past tense once its
+// compaction has settled, the context it was asked at, and how long before
+// the command it came. A verdict reached with no question, such as `Failed`,
+// has no `tokens`.
+export type Last = {
+  kind: string
+  reason: string
+  tokens?: number
+  idleMinutes?: number
+  agoMs: number
+}
+
 declare module 'claude-code' {
   interface PluginState {
-    sparkjoy: { compacting: boolean }
+    sparkjoy: {
+      compacting: boolean
+      // The latest `/sparkjoy` answers, each with the status it reports, for
+      // its row to draw (hooks/status.tsx).
+      statuses: Shaped<{ text: string; status: Status }[]>
+    }
   }
 }

@@ -133,7 +133,19 @@ function engine(
       throw new Error(`ENOENT: no such file or directory, open '${e.path}'`)
     return { value: saved }
   })
-  on('fs.exists', (_, e) => ({ value: e.path in files }))
+  // A folder exists once a file is written in it.
+  const within = (folder: string) =>
+    Object.keys(files).filter(path => path.startsWith(`${folder}/`))
+  on('fs.exists', (_, e) => ({ value: e.path in files || within(e.path).length > 0 }))
+  on('fs.list', (_, e) => ({
+    value: within(e.path).map(path => ({
+      name: path.slice(e.path.length + 1),
+      kind: 'file' as const,
+      size: files[path]!.length,
+      mtimeMs: 0,
+      isLink: false,
+    })),
+  }))
   on('fs.write', (_, e) => {
     files[e.path] = e.text
     return { value: undefined }
