@@ -4,9 +4,11 @@ and no messages from another session) builds it: Jx(Yx) + Zx + tA(Yx).
 
     python evals/continuation/compaction_prompt.py
 
-The names are those of Claude Code 2.1.336's minified bundle, so another
-release may need them found again. The prompt is written to
-.tmp/continuation/, out of the repository, since it is Claude Code's own text.
+The names are those of Claude Code 2.1.336's minified bundle. 2.1.337 renamed
+them, and `assemble` fails on it, so a run on a later release first needs
+`assemble` rebuilt against that release's bundle, with the prompt's parts
+checked again. The prompt is written to .tmp/continuation/, out of the
+repository, since it is Claude Code's own text.
 Claude Code sends it as a user message after the messages it summarizes, and
 records neither in the transcript (`skipTranscript`).
 """
