@@ -98,9 +98,9 @@ def session_chart(traces, checks, made, t, path):
             color=t[base],
         )
         charts.axis_name(ax, "Context (tokens)", t)
-    # The line ends sit close together, so a legend names the lines in its first row and the marks
-    # in its second, each beside a swatch; the marks of compactions without sparkjoy take each
-    # line's colour, so theirs is grey. The legend fills column by column, so the two rows interleave.
+    # The line ends sit close together, so a legend names the three lines in its first row and the
+    # two marks in its second: small pink for "asked, kept going" (sparkjoy only) and large neutral
+    # for "compacted" (each line's colour on the plot). The legend fills column by column.
     lines = [
         (plt.Line2D([], [], color=t["with"], lw=2), f"with {PLUGIN}"),
         *(
@@ -110,15 +110,10 @@ def session_chart(traces, checks, made, t, path):
     ]
     marks = [
         (plt.Line2D([], [], ls="", **marker(t["with"], t, False)), "asked, kept going"),
-        (plt.Line2D([], [], ls="", **marker(t["with"], t, True)), "asked, compacted"),
-        (
-            plt.Line2D([], [], ls="", **marker(t["muted"], t, True)),
-            "compacted without sparkjoy",
-        ),
+        (plt.Line2D([], [], ls="", **marker(t["muted"], t, True)), "compacted"),
     ]
-    handles, labels = zip(
-        *(e for pair in zip(lines, marks, strict=True) for e in pair), strict=True
-    )
+    entries = [lines[0], marks[0], lines[1], marks[1], lines[2]]
+    handles, labels = zip(*entries, strict=True)
     axes[1].legend(
         handles,
         labels,
