@@ -264,7 +264,7 @@ def test_counts_questions_compactions_and_misses(tmp_path):
     # The questions by what prompted them: a failure doesn't say.
     assert '<tr><td>At turn ends</td><td class="num">5</td>' in page
     assert '<tr><td>In idle sessions</td><td class="num">1</td>' in page
-    assert '<tr><td>Failed, moment unknown</td><td class="num">1</td>' in page
+    assert '<tr><td>Failed before saying</td><td class="num">1</td>' in page
     # Both misses are known from their lines alone, so they list but give no rate.
     assert '<td class="num">30k of 227k</td>' in page
     assert '<td class="num">30k of 262k</td>' in page
@@ -343,7 +343,7 @@ def test_a_miss_at_a_turn_end_counts_its_own_session_losing_its_cache(tmp_path):
     )
     assert summary[-1] == (
         "1 question: 0 compact, 1 keep, 0 other; 0 compactions by sparkjoy; 1 of 1 missed the "
-        "prompt cache, 1 while sessions lost their cache at the same time."
+        "prompt cache, 0 while other sessions lost their cache too."
     )
     assert (
         '<td>turn end</td><td class="num">30k of 300k</td><td class="num">1</td>'
@@ -369,8 +369,18 @@ def test_a_compaction_after_the_last_request_ends_its_session_and_costs_its_summ
         ],
     )
     assert "92% more than keeping the full 1M window" in summary[0]
-    for n, what in ((1, "lapsed"), (1, "warm"), (1, "none")):
-        assert f'<i class="sw {what}"></i><b>{n}</b>' in page
+    # The turn end's compactions: one the next request found in the cache's lifetime, and one with
+    # no request after it; the idle one's next request came after the cache would have lapsed.
+    share = lambda n, of: f"{n} <span class=small>{n / of:.0%}</span>"
+    assert (
+        f'<tr><td>At turn ends</td><td class="num">2</td><td class="num"></td>'
+        f'<td class="num">{share(1, 2)}</td><td class="num">{share(1, 2)}</td></tr>'
+        in page
+    )
+    assert (
+        f'<tr><td>In idle sessions</td><td class="num">1</td><td class="num">{share(1, 1)}</td>'
+        in page
+    )
 
 
 def test_names_who_made_each_compaction_by_its_mark_wherever_the_log_puts_it(tmp_path):
@@ -739,8 +749,8 @@ def test_saves_the_figures_the_question_uses(tmp_path):
         in page
     )
     assert (
-        '<tr><td>Context after a compaction</td><td class="num">139k</td>'
-        '<td class="num">225k</td>' in page
+        '<tr><td>Context after a compaction <span class="small">K</span></td>'
+        '<td class="num">139k</td><td class="num">225k</td>' in page
     )
     assert "Saved: from the next turn end, sparkjoy asks from these starts" in page
 
@@ -857,7 +867,7 @@ def test_reads_verdicts_and_compactions_from_sparkjoys_log_where_a_session_has_o
     )
     assert summary[-1] == (
         "2 questions: 2 compact, 0 keep, 0 other; 2 compactions by sparkjoy; 1 of 2 missed the "
-        "prompt cache, 0 while sessions lost their cache at the same time."
+        "prompt cache, 0 while other sessions lost their cache too."
     )
     assert '<td class="num">30k of 230k</td>' in page
     assert '<tr><td>sparkjoy, at a turn end</td><td class="num">2</td>' in page
@@ -1184,3 +1194,39 @@ def test_says_nothing_of_compactions_sparkjoy_leaves_to_claude_code(
 ):
     summary, _ = compacted_by_claude_code(tmp_path, *records, marks=marks)
     assert not any("would have held" in p for p in summary)
+
+
+def test_draws_questions_past_800k_in_the_last_bar(tmp_path):
+    """The chart of questions by context puts every question from 800k on in its last bar, so a
+    window whose only question came at 900k still draws."""
+    _, page = report(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "fix the parser"),
+            request("10:00:10Z", 890_000, 10_000),
+            line("10:00:20Z", "sparkjoy: Kept at 900k tokens: the fix is half done"),
+            prompt("10:05:00Z", "go on"),
+            request("10:05:10Z", 900_000, 1_000),
+        ],
+    )
+    assert "800k+" in page
+
+
+def test_saves_what_a_window_too_short_to_fit_measured(tmp_path):
+    """Two requests with Claude Code's compaction between them measure the context after a
+    compaction, but no request grows the context, so the threshold can't be fitted. The figures
+    measured are saved, and the plugin keeps its own for the rest."""
+    figures = tmp_path / "plugin-data" / "figures.json"
+    summary, _ = report(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "fix the parser"),
+            request("10:00:10Z", 390_000, 10_000),
+            boundary("10:01:00Z", trigger="auto", before=400_000),
+            compact_summary("10:01:00Z"),
+            request("10:01:10Z", 30_000, 20_000),
+        ],
+        "--figures",
+    )
+    assert "G" not in json.loads(figures.read_text())
+    assert summary[-1].startswith("Saved the figures these sessions measured;")
