@@ -62,8 +62,8 @@ work right, compacts work that gains little once the context passes 318k, where
 it starts asking, or 220k when the session goes idle, and keeps the context for
 work that gains a lot until near the full window, idle or not. In agent view,
 where most of my sessions ran, that gets 24% more work done per dollar than the
-400K default and 19% more than the full window. In a terminal, where Claude Code also compacts
-idle sessions[^idle], sparkjoy gains less ([Results for my
+400K default and 19% more than the full window. In a terminal, where Claude
+Code also compacts idle sessions[^idle], sparkjoy gains less ([Results for my
 sessions](#results-for-my-sessions)). If every request gains alike from a larger
 context, sparkjoy gets about as much work per dollar as the default, since its
 judgment then has nothing to tell apart.
