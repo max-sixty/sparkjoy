@@ -126,7 +126,8 @@ settled those on 30 November 2026: I cut one, kept leaf-menu-design (marked
 `"marginal": true`) and tend-eval-rerun-wait, and labelled
 leaf-data-attrs-merged compact. sparkjoy-replay-gap-analysis and
 leaf-step-choices-explain are keeps that two blind labellers agreed on, out of
-16 candidates an agent picked from 8,028 turn ends. Each case labelled keep
+16 candidates an agent picked from 8,028 turn ends; on 3 December 2026 I
+relabelled leaf-step-choices-explain compact. Each case labelled keep
 has an `-idle` case beside it: the same request, asked the idle question 55
 minutes on. Those of leaf-send-hover-fix, leaf-menu-design and
 sparkjoy-replay-gap-analysis, in the middle of iterating with me, keep, and the
@@ -155,7 +156,7 @@ they're published.
 | leaf-menu-design                 | turn | 550k          | keep     | a design exploration just rebuilt, awaiting picks; marginal                            |
 | tend-eval-rerun-wait             | turn | 519k          | keep     | waiting on an eval rerun to turn into a PR                                             |
 | leaf-save-icon-merge-ask         | turn | 479k          | compact  | asks whether to open and merge a finished branch's PR                                  |
-| leaf-step-choices-explain        | turn | 366k          | keep     | a PR merged with two open items the user asks about next                               |
+| leaf-step-choices-explain        | turn | 366k          | compact  | a PR merged with two open items the user asks about next                               |
 | sparkjoy-replay-gap-analysis     | turn | 360k          | keep     | an analysis midway, with runs still going                                              |
 | leaf-data-attrs-merged           | turn | 294k          | compact  | three changes landed, nothing running                                                  |
 | worktrunk-repairs-merged         | turn | 210k          | keep     | four repair PRs merged: a natural break, but small                                     |

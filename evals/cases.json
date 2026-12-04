@@ -123,10 +123,10 @@
   {
     "id": "leaf-step-choices-explain",
     "kind": "turn",
-    "expected": "keep",
+    "expected": "compact",
     "tokens": 366447,
     "repo": "leaf",
-    "reason": "A PR has just merged, and the closeout lists two open items. Two blind labellers kept it, both calling it close: the saving is small at 366k with few requests ahead.",
+    "reason": "A PR has just merged, and the closeout lists two open items. The user's next question asks about one of them, which the closeout, kept word for word, and the code it can re-read answer; compacting costs some re-reads, and nothing in the context points to a mistake. Two blind labellers kept it, both calling it close; Max relabelled it compact on 3 December 2026.",
     "evidence": "Nine minutes later the user asked \"explain #2?\", and the session answered from the context with no tool calls, then edited the guidance and evals by exact strings and opened the follow-up PR 25 minutes later; about 26 requests ran before sparkjoy compacted.",
     "source": { "session": "1faa93af-caf4-476b-a434-276861814f16", "line": 1681 }
   },
