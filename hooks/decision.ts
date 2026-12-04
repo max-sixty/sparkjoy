@@ -574,14 +574,16 @@ export function leaned(lean: number) {
 // fitted (`fitted`). Each figure `/sparkjoy report` last saved wins
 // over `defaults`, and the idle floor the user set wins over both. A source
 // whose value the question's threshold can't use gives way to the next: an
-// idle floor outside the window, a cache write no dearer than a read, a
-// context after a compaction no larger than the cached system prompt and
-// tools or no smaller than the window, a token held for less than one read or
-// more than a cache write, a free uncached input token or cached read, a
-// context that doesn't grow, or a negative count of a request's output or
-// uncached input tokens. At turn ends the context after a compaction needs no tighter bound: at one
-// too close to it for a compaction to be worthwhile, the threshold is 0, and
-// `turnEnd` asks nothing. An idle session is asked from K at the least, since
+// idle floor outside the window, a cache write no dearer than a read, a token
+// held for less than one read or more than a cache write, a free uncached
+// input token or cached read, a context that doesn't grow, or a negative
+// count of a request's output or uncached input tokens. The report measures
+// the context after a compaction (K) and the cached system prompt and tools
+// within it (P) from the same requests, so the two give way together, where
+// K is no larger than P or no smaller than the window. At turn ends the
+// context after a compaction needs no tighter bound: at one too close to it
+// for a compaction to be worthwhile, the threshold is 0, and `turnEnd` asks
+// nothing. An idle session is asked from K at the least, since
 // below K a compaction would leave the context larger than it found it.
 export function resolveFigures(
   saved: Record<string, unknown> | undefined,
@@ -596,13 +598,15 @@ export function resolveFigures(
   const figures = { ...defaults }
   let idleSource: Source = 'author'
   const fitted: Exclude<keyof Figures, 'IDLE_FLOOR'>[] = []
+  const isNumber = (v: unknown): v is number =>
+    typeof v === 'number' && Number.isFinite(v)
   const take = (
     name: keyof Figures,
     isValid: (value: number) => boolean,
     source: 'report' | 'setting' = 'report',
   ) => {
     const v = sources[source]?.[name]
-    if (typeof v !== 'number' || !Number.isFinite(v) || !isValid(v)) return
+    if (!isNumber(v) || !isValid(v)) return
     figures[name] = v
     if (name === 'IDLE_FLOOR') idleSource = source
     else fitted.push(name)
@@ -613,9 +617,11 @@ export function resolveFigures(
   take('WRITE', v => v > 1)
   take('OUTPUT', v => v > 0)
   take('SUMMARY', v => v > 0)
-  // K before P, so P is held below it.
-  take('K', inWindow)
-  take('P', v => v >= 0 && v < figures.K)
+  const { K, P } = saved ?? {}
+  if (isNumber(K) && isNumber(P) && inWindow(K) && P >= 0 && P < K) {
+    take('K', () => true)
+    take('P', () => true)
+  }
   take('READ', v => v >= 1 && v <= figures.WRITE)
   take('INPUT', v => v > 0)
   take('G', v => v > 0)

@@ -78,37 +78,29 @@ function sessionLines(status: Status) {
 
 // What `/sparkjoy report` measured in the user's sessions and the cost model
 // takes, as the text and the row state it: the words around each value, in
-// groups of the figures one measurement gives, each shown where the report
-// fitted all of it. The prices the report saves are the list prices of the
+// groups of the figures the report measures together, each shown where the
+// report fitted all of it. The prices the report saves are the list prices of the
 // model the sessions used, which neither states.
 type Part = string | { value: string }
 
 function fittedItems({ figures: f, fitted }: Status): Part[][] {
   const v = (value: string) => ({ value })
   const groups: [Figure[], Part[]][] = [
+    [['SUMMARY'], ['compactions output ', v(count(f.SUMMARY))]],
     [
-      ['SUMMARY', 'K', 'P'],
+      ['K', 'P'],
       [
-        'compactions output ',
-        v(count(f.SUMMARY)),
-        ' and leave ',
+        'compactions leave ',
         v(count(f.K)),
         ', ',
         v(count(f.P)),
         ' of it system prompt and tools',
       ],
     ],
+    [['G'], ['requests add ', v(count(f.G)), ' to the context']],
     [
-      ['G', 'OUT', 'IN'],
-      [
-        'requests add ',
-        v(count(f.G)),
-        ' to the context, output ',
-        v(count(f.OUT)),
-        ' and read ',
-        v(count(f.IN)),
-        ' uncached',
-      ],
+      ['OUT', 'IN'],
+      ['requests output ', v(count(f.OUT)), ' and read ', v(count(f.IN)), ' uncached'],
     ],
     [
       ['READ'],

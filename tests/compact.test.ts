@@ -783,6 +783,10 @@ test('each figure the file lacks, or holds where the threshold can’t use it, s
 for (const [name, options] of [
   ['a figures file that isn’t JSON', { saved: '{"K": 120' }],
   ['a figures file that holds no object', { saved: 'null' }],
+  [
+    'a context after a compaction no larger than the system prompt and tools in it',
+    { saved: JSON.stringify({ K: 10_002, P: 30_000 }) },
+  ],
   ['a data folder Claude Code can’t make', { saved: FITTED, data: null }],
 ] as const) {
   test(`${name} leaves the question the author’s`, async ($, on) => {
@@ -2240,15 +2244,15 @@ test('/sparkjoy says a compaction sparkjoy made, what it cost, and no idle quest
 test('/sparkjoy states what the report measured and when, leaving out what it couldn’t', async ($, on) => {
   const { begin, clock, save, type } = engine(on)
   await begin($)
-  // Fitted to sessions whose requests' uncached input the report couldn't
-  // measure, so it states nothing else measured with it.
+  // Fitted to sessions with no request the report could measure the
+  // context's growth at.
   save(
     JSON.stringify({
       K: 120_000,
       P: 20_000,
       SUMMARY: 8_000,
-      G: 2_000,
       OUT: 500,
+      IN: 3,
       READ: 1.24,
       INPUT: 20,
       WRITE: 25,
@@ -2261,15 +2265,13 @@ test('/sparkjoy states what the report measured and when, leaving out what it co
   const { text } = await type($, 'sparkjoy')
 
   expect(text?.split('\n').at(-2)).toBe(
-    'Its cost model takes figures /sparkjoy report fitted to your sessions 2 h ago: compactions output 8k and leave 120k, 20k of it system prompt and tools; cache lapses add 24% to the context’s cost.',
+    'Its cost model takes figures /sparkjoy report fitted to your sessions 2 h ago: compactions output 8k; compactions leave 120k, 20k of it system prompt and tools; requests output 500 and read 3 uncached; cache lapses add 24% to the context’s cost.',
   )
   const ui = await row($, 'terminal', text!)
   const drawn = await ui.findAll({ type: 'Text' })
   const texts = drawn.map(found => found.text)
   expect(texts).toContain('fitted')
-  expect(texts).toContain(
-    'compactions output 8k and leave 120k, 20k of it system prompt and tools',
-  )
+  expect(texts).toContain('compactions leave 120k, 20k of it system prompt and tools')
   expect(texts).toContain('by /sparkjoy report, 2 h ago')
   expect(drawn.find(found => found.text === '120k')?.props).toMatchObject({
     bold: true,
