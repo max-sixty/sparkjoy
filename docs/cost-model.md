@@ -312,9 +312,6 @@ sessions) get at most 0.2 points more work per dollar than the rule's. So
 sparkjoy states the steady-state threshold, which needs only the fitted
 parameters, not a replay of the user's sessions.
 
-_(The earlier read-back share model, `T(x)`, is archived in
-[`docs/share-model.md`](share-model.md).)_
-
 ### Cost at each threshold
 
 <picture>

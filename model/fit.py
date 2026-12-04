@@ -1184,8 +1184,9 @@ def least(holds, start, stop):
 def stated_above(beta):
     """The least threshold the question can work out at which it says to compact an answer of
     `beta`: it states the threshold to two decimals and compacts where β is below that, which holds
-    exactly where the threshold is at least β's hundredths, rounded down, plus 0.005."""
-    return (np.floor(round(beta * 100, 6)) + 0.5) / 100
+    exactly where the threshold is at least β's hundredths, rounded down, plus 0.005. A negative β
+    compacts wherever sparkjoy asks, which is where the threshold rounds above 0, so from 0.005."""
+    return (max(0, np.floor(round(beta * 100, 6))) + 0.5) / 100
 
 
 def compacts_from(p, c, beta, bias=0, window=WINDOW):
