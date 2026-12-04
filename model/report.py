@@ -1028,14 +1028,13 @@ def work_against_cost(a, e):
     parts.append(
         f'<circle class="goal" cx="{x(cost):.1f}" cy="{y(100):.1f}" r="5"/>'
         f'<text class="tick" x="{x(cost) + 10:.1f}" y="{y(100) + 4:.1f}">'
-        "the 400K default's cost with the full window's work</text>"
+        "the 400K default's cost with the full window's work, "
+        f"{100 * 100 / cost:.1f}% per dollar</text>"
     )
     for name, (c, w, per) in point.items():
-        side = "end" if name != "ran" else "start"
-        dx = -10 if side == "end" else 10
-        dy = (
-            18 if name == "full" else 4
-        )  # below the full window's point, clear of the diagonal
+        # Left of each point, clear of the diagonal below and right of them: sparkjoy's and the
+        # full window's above their points, the default's below its own.
+        side, dx, dy = "end", -10, (14 if name == "default" else -8)
         parts.append(
             f'<circle class="pt {name}" cx="{x(c):.1f}" cy="{y(w):.1f}" r="5">'
             f"<title>{ARMS[name]}: cost {c:.1f}%, work done {w:.1f}%, work per dollar "
@@ -1727,7 +1726,7 @@ def cost_section(rows, since, until):
         ),
         row(
             "Work per dollar",
-            "higher is better; work done ÷ cost, relative to the full window",
+            "higher is better; work done ÷ the Cost row, relative to the full window",
             [f"{per:.1f}%" for _, per in e.values()],
         ),
         row(
@@ -1767,7 +1766,7 @@ def cost_section(rows, since, until):
         "a request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what one at 1M does, "
         "where β says how much the work gains from context. A turn after Claude said keep counts "
         f"at β&nbsp;=&nbsp;{hi:g} and one after it said compact at {lo:g}, the two kinds of work "
-        f"in the cost model's base case, so that Claude's answers count as right, and every "
+        f"in the cost model's base case, as if Claude's answers were always right, and every "
         f"other turn at {fit.BASE:g}.</p>"
         + "<h3>Work done against cost</h3>"
         + work_against_cost(a, e)
@@ -1881,7 +1880,8 @@ def against_default(rows, a, e):
     breakeven = (
         f" sparkjoy would match the 400K default's work per dollar if each of the default's "
         f"{d.mid_turn:,} compactions in the middle of a turn cost the work of about "
-        f"{plural(round(lost / (after_cut / after_cuts)), 'request')} like the one after it."
+        f"{plural(round(lost / (after_cut / after_cuts)), 'request')} like the request after a "
+        "compaction."
         if after_cuts and d.mid_turn > r.mid_turn * ratio and lost > 0
         else ""
     )
@@ -1892,7 +1892,7 @@ def against_default(rows, a, e):
                 "",
                 "Requests",
                 "Mean context with sparkjoy",
-                "At the 400K default",
+                "Mean context at the 400K default",
                 "Cost",
                 "Work done, points",
             ],
@@ -1900,8 +1900,10 @@ def against_default(rows, a, e):
             numeric=(1, 2, 3, 4, 5),
             foot=foot,
         )
-        + '<p class="small">Work done is in points of the full window\'s. sparkjoy keeps more '
-        "context than the default in the turns after Claude said keep, and in long turns that "
+        + '<p class="small">Work done is in points of the full window\'s. With sparkjoy the '
+        f"requests carry {tokens(total[1] / total[0])} on average, against "
+        f"{tokens(total[2] / total[0])} at the default, which is why they cost more. sparkjoy "
+        "keeps more context than the default in the turns after Claude said keep, and in long turns that "
         "start below where it asks, which the default cuts in the middle and sparkjoy leaves to "
         "end. Work done counts only the context those turns kept, and nothing for a turn going "
         "uncut, which no session measures." + breakeven + "</p>"
