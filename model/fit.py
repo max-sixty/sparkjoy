@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import time
 from collections import Counter
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime, timedelta
@@ -67,10 +68,6 @@ MIX_DRAWS = 10  # draws of which turns are of which kind, pooled
 # From below K, where every turn end compacts, to just short of AUTO.
 THRESHOLDS = np.arange(50_000, 960_001, 10_000)
 DRAWS = 200  # bootstrap resamples of sessions
-# Where sparkjoy asks an idle session from unless the report fitted it or the user set it: its
-# estimate of where compacting an idle session can first be worthwhile (IDLE_FLOOR in
-# hooks/decision.ts, and `idle_floor` below). At a turn end it asks from `asks_from`.
-IDLE_FLOOR = 175_000
 IDLE = {
     3600: 55 * 60,
     300: 4 * 60,
@@ -191,16 +188,19 @@ class Session:
     size: np.ndarray  # prompt tokens: uncached input + cache read + cache write
     read: np.ndarray  # cache-read tokens
     write: np.ndarray  # cache-write tokens
+    write5: np.ndarray  # cache-write tokens at the five-minute lifetime
+    write1h: np.ndarray  # cache-write tokens at the one-hour lifetime
     inp: np.ndarray  # uncached input tokens
     out: np.ndarray  # output tokens
     grew: np.ndarray  # tokens the context gained since the request before
     recent: np.ndarray  # among the SPAN requests after a compaction
     gap: np.ndarray  # seconds since the request before
-    idle: (
-        np.ndarray
-    )  # seconds from the reply before to what started this request's turn, or 0
+    # Seconds sparkjoy's idle timer could run after the turn end before this request: from that
+    # reply to what started this request's turn, or to the session's end (`exited`) if sooner; or 0.
+    idle: np.ndarray
     rewrote: np.ndarray  # the log shows the whole context written again
     end: np.ndarray  # the request ended a turn (stop_reason end_turn)
+    begins: np.ndarray  # the first request after a prompt or a turn end
     ttl: int  # the cache lifetime the session's writes used, in seconds
     durations: list  # seconds each logged compaction took
     reads: list  # the files each request read with the Read tool
@@ -214,6 +214,13 @@ class Session:
     resumed: (
         float | None
     )  # when its first request after the window was logged, or None if none was
+    # When the session's next turn started after the window's last request, in the window or after
+    # it: the first prompt or request after that request's reply; None where neither came.
+    returned: float | None
+    # When sparkjoy logged the session's end (session.end) after that request, which stops its idle
+    # timer; None where it logged none.
+    exited: float | None
+    until: float  # the end of the window it was read in, in seconds since the epoch
 
 
 @dataclass
@@ -409,15 +416,21 @@ def request_messages(lines):
 
 
 def load(root, since, until):
-    """The main thread of each interactive session in [since, until)."""
+    """The main thread of each interactive session in [since, until). A transcript deleted between
+    the listing and its reading, as a session in a temporary folder deletes its own when it ends,
+    is left out."""
+
+    def session(path):
+        try:
+            return path.stat().st_mtime >= since.timestamp() and transcript(
+                path, since, until
+            )
+        except FileNotFoundError:
+            return None
+
     # A subagent's transcript sits a level deeper. Sorted, so the resampling draws the same sessions
     # whatever order the filesystem lists them in.
-    return [
-        s
-        for path in sorted(root.glob("*/*.jsonl"))
-        if path.stat().st_mtime >= since.timestamp()
-        and (s := transcript(path, since, until))
-    ]
+    return [s for path in sorted(root.glob("*/*.jsonl")) if (s := session(path))]
 
 
 def is_request(e):
@@ -445,7 +458,7 @@ def transcript(path, since=None, until=None):
     # When each mark of a compaction's origin was logged, and each compaction's boundary.
     marks, bounds = {"sparkjoy": [], "typed": [], "idle": []}, []
     titles, first, models, said, failed, summaries = {}, None, Counter(), [], {}, []
-    resumed = None
+    resumed = prompted = None
     for raw in path.open(errors="replace"):
         summary = '"isCompactSummary":true' in raw  # its text may quote a tool result
         # A message that starts a turn. A compaction's summary is a user line too, which Claude Code
@@ -469,6 +482,8 @@ def transcript(path, since=None, until=None):
             e = json.loads(raw)
         except json.JSONDecodeError:
             continue
+        # A skill's body is a user line Claude Code logs within the turn that loaded it.
+        prompt = prompt and not e.get("turnCompanion")
         # A session's name and first prompt carry no time, or come before the window.
         if title:
             titles[e["type"]] = e.get(TITLES[e["type"]])
@@ -478,8 +493,13 @@ def transcript(path, since=None, until=None):
         if e.get("isSidechain"):
             continue
         if e.get("timestamp", "") >= hi:
-            if resumed is None and is_request(e):
+            if is_request(e) and e["message"]["id"] in reqs:
+                # The rest of a reply the window started, which finishes it.
+                reqs[e["message"]["id"]][4] = epoch(e["timestamp"])
+            elif resumed is None and is_request(e):
                 resumed = epoch(e["timestamp"])
+            if prompted is None and prompt and e.get("type") == "user":
+                prompted = epoch(e["timestamp"])
             continue
         if e.get("timestamp", "") < lo:
             continue
@@ -534,12 +554,13 @@ def transcript(path, since=None, until=None):
                 u.get("cache_creation_input_tokens") or 0,
                 (u.get("cache_creation") or {}).get("ephemeral_5m_input_tokens") or 0,
                 u.get("output_tokens") or 0,
+                (u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0,
             )
             # Claude Code logs each content block as an entry of its own,
             # each repeating the usage, which streaming grows.
             if m["id"] not in reqs:
                 models[m.get("model")] += 1
-            q = reqs.setdefault(m["id"], [t, (0,) * 5, False, set(), t, {}])
+            q = reqs.setdefault(m["id"], [t, (0,) * 6, False, set(), t, {}])
             q[4] = t  # when its last block was logged
             q[1] = tuple(map(max, q[1], v))
             q[2] = q[2] or m.get("stop_reason") == "end_turn"
@@ -592,7 +613,10 @@ def transcript(path, since=None, until=None):
     name = (
         next((titles[k] for k in TITLES if titles.get(k)), None) or first or "untitled"
     )
-    records = logged(path, lo, hi)
+    records = logged(path, lo)
+    # sparkjoy's idle timer stops where it logs the session's end.
+    exits = [epoch(r["t"]) for r in records if r["event"] == "session.end"]
+    records = [r for r in records if r["t"] < hi]
     if records:
         # A verdict's record stands for its line, timed within a second of it. A line whose record
         # was never written, as when the process exited with the write still queued, still counts.
@@ -622,6 +646,9 @@ def transcript(path, since=None, until=None):
         said=sorted(said),
         summaries=summaries,
         resumed=resumed,
+        prompted=prompted,
+        exits=exits,
+        until=until.timestamp() if until else np.inf,
     )
 
 
@@ -720,21 +747,29 @@ def origin(start, end, trigger, marks, made=()):
     return "other"
 
 
-def session(reqs, comps, prompts, failed, **meta):
+def session(reqs, comps, prompts, failed, prompted=None, exits=(), **meta):
     n = len(reqs)
     t = np.array([q[0] for q in reqs])
+    k = np.searchsorted(prompts, reqs[-1][4], side="right")
+    later = [x for x in (prompted, meta.get("resumed")) if x is not None]
+    returned = prompts[k] if k < len(prompts) else min(later, default=None)
+
+    def exit_after(done):
+        k = np.searchsorted(exits, done)
+        return exits[k] if k < len(exits) else None
+
     # After a turn ends, the session sits idle until the next message arrives (the user's,
-    # or a notification's), and sparkjoy's timer runs from the reply to that message.
+    # or a notification's), and sparkjoy's timer runs from the reply to that message, or until
+    # the session ends.
     idle = np.zeros(n)
     for j in range(1, n):
         if reqs[j - 1][2]:
             done = reqs[j - 1][4]
             k = np.searchsorted(prompts, done, side="right")
-            idle[j] = (
-                prompts[k] if k < len(prompts) and prompts[k] <= t[j] else t[j]
-            ) - done
-    inp, read, write, write5, out = (
-        np.array([q[1][k] for q in reqs]) for k in range(5)
+            stop = prompts[k] if k < len(prompts) and prompts[k] <= t[j] else t[j]
+            idle[j] = min(stop, exit_after(done) or stop) - done
+    inp, read, write, write5, out, write1h = (
+        np.array([q[1][k] for q in reqs]) for k in range(6)
     )
     size = inp + read + write
     kind = np.full(n, NORMAL)
@@ -745,6 +780,10 @@ def session(reqs, comps, prompts, failed, **meta):
         if 0 < j < n:
             kind[j] = POLICY if by in DECIDED else USER
             made[j] = by
+    end = np.array([q[2] for q in reqs])
+    # A turn starts at the first request after a prompt, or after the turn before it ended.
+    begins = np.diff(np.searchsorted(prompts, t, side="right"), prepend=0) > 0
+    begins[1:] |= end[:-1]
     grew = np.maximum(np.diff(size, prepend=0), 0)
     grew[kind != NORMAL] = 0
     grew[kind == POLICY] = np.minimum(write[kind == POLICY], NEW_MESSAGE)
@@ -761,6 +800,8 @@ def session(reqs, comps, prompts, failed, **meta):
         size=size,
         read=read,
         write=write,
+        write5=write5,
+        write1h=write1h,
         inp=inp,
         out=out,
         grew=grew,
@@ -768,13 +809,16 @@ def session(reqs, comps, prompts, failed, **meta):
         gap=np.diff(t, prepend=t[0]),
         idle=idle,
         rewrote=(kind == NORMAL) & (write > 0.5 * size) & (size > 50_000),
-        end=np.array([q[2] for q in reqs]),
+        end=end,
+        begins=begins,
         ttl=300 if 2 * write5.sum() >= write.sum() else 3600,
         durations=[took for _, took, _, _ in comps if took],
         reads=[q[3] for q in reqs],
         calls=[list(q[5].values()) for q in reqs],
         failed=[[failed[i] for i in q[5] if i in failed] for q in reqs],
         compactions=[(ct, by, before) for ct, _, by, before in comps],
+        returned=returned,
+        exited=exit_after(reqs[-1][4]),
     )
 
 
@@ -809,6 +853,11 @@ class Params:
     idle_turns: (
         float  # share of turn ends followed by a gap longer than the cache lives
     )
+    # Of the turn ends from K after which the session sat idle long enough for sparkjoy's idle
+    # question, the share where the next request came after the cache the question renewed had
+    # lapsed, ℓ in docs/cost-model.md, and the share where none came, e (`idle_returns`).
+    idle_lapsed: float
+    idle_ended: float
     compactions: int
     duration: float  # median seconds a compaction took
 
@@ -821,8 +870,10 @@ class Params:
 def priced(figures):
     """The parameters and prices that the figures sparkjoy's question uses stand for, by the names
     of their constants in hooks/decision.ts, which `report.figures` gives them: what
-    `beta_is_cheapest` reads to work out the question's threshold. The rest are left at no effect,
-    and the prices are in cached reads alone, so no dollar figure comes from them."""
+    `beta_is_cheapest` reads to work out the question's threshold, and `idle_start` where sparkjoy
+    asks an idle session from. A verdict logged before sparkjoy took LAPSED leaves it undefined
+    (nan). The rest are left at no effect, and the prices are in cached reads alone, so no dollar
+    figure comes from them."""
     f = figures
     p = Params(
         K=f["K"],
@@ -839,6 +890,8 @@ def priced(figures):
         turn_median=1,
         turn_growth=1,
         idle_turns=0,
+        idle_lapsed=f.get("LAPSED", np.nan),
+        idle_ended=f.get("ENDED", np.nan),
         compactions=0,
         duration=0,
     )
@@ -867,8 +920,10 @@ def measure(S, ttl, c):
     # likelier below 250k (0.35% of requests) than from it (0.21%).
     lapses = cat(lambda s: lapsed(s, ttl) & (s.kind == NORMAL))
     requests = cat(lambda s: s.kind != FIRST)
+    K = float(np.median([a for a, _ in first])) + E
+    returns = idle_returns(S, ttl, K)
     return Params(
-        K=float(np.median([a for a, _ in first])) + E,
+        K=K,
         E=E,
         P=float(np.median([b for _, b in first])),
         N=summary_output(S)[0],
@@ -883,6 +938,8 @@ def measure(S, ttl, c):
         turn_median=float(np.median(m)),
         turn_growth=float(np.mean([sum(t[1]) for t in turns])),
         idle_turns=float((gaps > ttl).mean()),
+        idle_lapsed=returns["after"],
+        idle_ended=returns["never"],
         compactions=len(first),
         duration=float(np.median([d for s in S for d in s.durations])),
     )
@@ -978,7 +1035,7 @@ def eta(x, beta):
     return (np.asarray(x, float) / WINDOW) ** beta
 
 
-def cycle(p, c, X, beta, asks=None):
+def cycle(p, c, X, beta, asks=None, scale=WINDOW):
     """A cycle that compacts at X, as integrals over its context from K to X, so each is g times the sum
     over its (X - K) / g requests: its cost, the requests' c(x) plus g F(X) for the compaction, and its
     effectiveness, the requests' η(x) with exponent β. With `asks`, where sparkjoy starts asking at a
@@ -995,9 +1052,11 @@ def cycle(p, c, X, beta, asks=None):
             + p.g * ((X**2 - a**2) / 2 + q0 * (X - a)) / p.turn_growth
             + np.where(X < AUTO, p.g * (X + q0), 0)
         )
-    # The integral of (x / WINDOW)^β from K to X, which is X - K at β = 0.
+    # The integral of (x / WINDOW)^β from K to X, which is X - K at β = 0. `scale` in place of WINDOW
+    # only scales it, and keeps a large β's powers of the context from underflowing on a smaller
+    # window.
     effectiveness = (
-        WINDOW * ((X / WINDOW) ** (beta + 1) - (K / WINDOW) ** (beta + 1)) / (beta + 1)
+        scale * ((X / scale) ** (beta + 1) - (K / scale) ** (beta + 1)) / (beta + 1)
     )
     return cost, effectiveness
 
@@ -1087,13 +1146,13 @@ def biased(bias):
 
 def beta_is_cheapest(p, c, x, beta, bias=0, window=WINDOW):
     """Whether compacting at a turn end with `x` tokens of context costs no more per unit of work than
-    the cheapest later compaction up to `window`, every 100 tokens, for work of `beta` with nothing read
+    the cheapest later compaction, every 100 tokens and at `window`, for work of `beta` with nothing read
     back beyond K: `cycle` at `beta`, each compaction's g F(X) counted at `biased(bias)`. The β threshold
     `betaBreakEven` in hooks/decision.ts restates this rule, which tests/test_decision.py checks."""
     F0 = terms(p, c)[2]
 
     def J(X):
-        cost, effectiveness = cycle(p, c, X, beta)
+        cost, effectiveness = cycle(p, c, X, beta, scale=window)
         with np.errstate(divide="ignore", invalid="ignore"):
             return np.where(
                 X > p.K,
@@ -1101,23 +1160,34 @@ def beta_is_cheapest(p, c, x, beta, bias=0, window=WINDOW):
                 np.inf,
             )
 
-    return bool(J(x) <= J(np.arange(x + 100, window + 1, 100.0)).min())
+    return bool(J(x) <= J(np.append(np.arange(x + 100, window, 100.0), window)).min())
+
+
+def least(holds, start, stop):
+    """The least whole number from `start` short of `stop` at which `holds`, for a `holds` that is
+    false below some number and true from it: the first of every 1,000 from `start`, and `stop` - 1,
+    at which it holds, then a bisection within the step below; inf where it holds at none, or where
+    `start` is past `stop`. `least` in hooks/decision.ts searches the same way."""
+    if start >= stop:
+        return np.inf
+    lo = start
+    for x in [*range(start, stop, 1_000), stop - 1]:
+        if holds(x):
+            hi = x
+            while hi - lo > 1:
+                mid = (lo + hi) // 2
+                lo, hi = (lo, mid) if holds(mid) else (mid, hi)
+            return hi
+        lo = x
+    return np.inf
 
 
 def compacts_from(p, c, beta, bias=0, window=WINDOW):
     """The least context at a turn end from which the question's rule compacts work of `beta`: where
-    compacting is cheapest for it (`beta_is_cheapest`), which is X*(β) of the steady state, found
-    every 1,000 tokens and then by bisection within the step, as `firstAsked` in hooks/decision.ts
-    finds where sparkjoy starts asking; inf where the rule keeps it short of `window`."""
-    compacts = lambda x: beta_is_cheapest(p, c, x, beta, bias, window)
-    for x in range(1_000, window, 1_000):
-        if compacts(x):
-            lo, hi = x - 1_000, x
-            while hi - lo > 1:
-                mid = (lo + hi) // 2
-                lo, hi = (lo, mid) if compacts(mid) else (mid, hi)
-            return hi
-    return np.inf
+    compacting is cheapest for it (`beta_is_cheapest`), X*(β) of the steady state, searched as
+    `firstAsked` in hooks/decision.ts finds where sparkjoy starts asking (`least`); inf where the
+    rule keeps it short of `window`."""
+    return least(lambda x: beta_is_cheapest(p, c, x, beta, bias, window), 1_000, window)
 
 
 def asks_from(p, c, bias=0, window=WINDOW):
@@ -1127,49 +1197,184 @@ def asks_from(p, c, bias=0, window=WINDOW):
     return compacts_from(p, c, 0.005, bias, window)
 
 
+def keep_worth(p, c, x, beta, bias=0, window=WINDOW):
+    """V(x) in docs/cost-model.md ("Idle sessions"): what keeping the context at `x` tokens is worth
+    over compacting there, in cached reads, for work at `beta`. J(X*), the least cost per unit of
+    work of a cycle that compacts at any X up to `window` (`cycle`), prices the work each later
+    request gets done. V is the most that the requests up to a later compaction get done at that
+    price, less what they cost, their reads of the growing context and the g tokens each adds to
+    the compaction's read; 0 where compacting now is cheapest. Over a cycle from K that is
+    E(X) (J(X*) - J(X)), J and E its cost per unit of work and its effectiveness, at its most from
+    x on, less its value at x. Each compaction counts at `biased(bias)` of its cost."""
+    _, _, F0 = terms(p, c)
+
+    def cost_and_work(X):
+        cost, effectiveness = cycle(p, c, X, beta, scale=window)
+        return cost - (1 - biased(bias)) * p.g * (X + F0), effectiveness
+
+    X = np.append(np.arange(p.K + 100, window, 100.0), window)
+    cost, effectiveness = cost_and_work(X)
+    best = (cost / effectiveness).min()
+    cost_x, work_x = cost_and_work(x)
+    at = best * work_x - cost_x
+    later = (best * effectiveness - cost)[X > x]
+    return (later.max(initial=at) - at) / p.g
+
+
+def gives_up(p, c, x, beta, bias=0, window=WINDOW):
+    """What compacting an idle session with `x` tokens of context gives up, in cached reads, for work
+    at `beta`: what keeping is worth (`keep_worth`) where the session goes on, and where it ends,
+    after the share `p.idle_ended` of idle questions, the compaction's read of the context and its
+    summary, which nothing uses."""
+    return (1 - p.idle_ended) * keep_worth(
+        p, c, x, beta, bias, window
+    ) + p.idle_ended * biased(bias) * (x + c.output * p.N)
+
+
+def idle_compacts(p, c, x, beta, bias=0, window=WINDOW):
+    """Whether compacting an idle session with `x` tokens of context costs less than keeping it,
+    for work at `beta`: where the cache write that keeping risks, the context but P written again
+    after the share `p.idle_lapsed` of idle questions, comes to at least what compacting gives up
+    (`gives_up`). At a turn end, where keeping risks no cache write and the session goes on, the
+    same rule compacts only from the most efficient threshold."""
+    return x > p.K and p.idle_lapsed * (c.write - 1) * (x - p.P) >= gives_up(
+        p, c, x, beta, bias, window
+    )
+
+
+def idle_start(p, c, bias=0, window=WINDOW):
+    """Where sparkjoy starts asking in an idle session: the least context from K at which the β
+    threshold its question states there (`idle_beta`), rounded to two decimals, is above 0, where
+    compacting is cheapest for work of β 0.005 (`idle_compacts`), since a larger β only moves it
+    later; inf where it is cheapest at none short of `window`. `idleStart` in hooks/decision.ts
+    finds the same, which tests/test_decision.py checks."""
+    return least(
+        lambda x: idle_compacts(p, c, x, 0.005, bias, window), int(np.ceil(p.K)), window
+    )
+
+
+def idle_beta(p, c, x, window=WINDOW):
+    """The β below which compacting an idle session with `x` tokens of context costs less than
+    keeping it to a later compaction up to `window` (`idle_compacts`), to within a thousandth: by
+    bisection from 0 to 3, doubled while compacting still costs less there until past 1,000, as
+    `betaBelow` in hooks/decision.ts searches; 0 where it costs more at every β. sparkjoy's idle
+    question states it, to two decimals (`idleThreshold` in hooks/decision.ts)."""
+    compacts = lambda beta: idle_compacts(p, c, x, beta, window=window)
+    if not compacts(0):
+        return 0.0
+    lo, hi = 0.0, 3.0
+    while hi < 1_000 and compacts(hi):
+        lo, hi = hi, 2 * hi
+    while hi - lo > 1e-3:
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if compacts(mid) else (lo, mid)
+    return lo
+
+
 @cache
-def default_start():
-    """Where sparkjoy starts asking at a turn end with its default figures, where the β threshold its
-    question states first rises above 0 (`asks_from`), with the parameters docs.py fitted to my
-    sessions and their prices (docs/figures.json's `fit`), which `AUTHOR` in hooks/decision.ts
-    rounds. tests/test_decision.py checks it against `firstAsked` there, which works it out from
-    the rounded figures."""
+def defaults():
+    """The parameters docs.py fitted to my sessions and their prices (docs/figures.json's `fit`),
+    which `AUTHOR` in hooks/decision.ts rounds."""
     fitted = json.loads(DOC_FIGURES.read_text())["fit"]
     values = {name: v["value"] for name, v in fitted["parameters"].items()}
     p = Params(**{f.name: values.get(f.name, 0) for f in fields(Params)})
     c = prices(fitted["prices"]["model"], 60 * fitted["prices"]["cache_minutes"])
-    return asks_from(p, c)
+    return p, c
 
 
-def idle_returns(S, ttl, floor=IDLE_FLOOR):
-    """Of the turn ends from `floor` after which a session sat idle long enough for sparkjoy's idle
-    question (IDLE[ttl]), the shares where the next request came within `ttl` of the question,
-    while the cache it renewed still held, after that, and never. The question renews the cache by
-    reading it, so keeping the context costs a cache write only in the second share. After
-    a session's last turn end in the window, the next request is its first after the window
-    (`Session.resumed`)."""
+@cache
+def default_start():
+    """Where sparkjoy starts asking at a turn end with its default figures (`defaults`, `asks_from`).
+    tests/test_decision.py checks it against `firstAsked` in hooks/decision.ts, which works it out
+    from the rounded figures."""
+    return asks_from(*defaults())
+
+
+@cache
+def default_idle_start():
+    """Where sparkjoy starts asking in an idle session with its default figures (`defaults`,
+    `idle_start`). tests/test_decision.py checks it against `idleStart` in hooks/decision.ts."""
+    return idle_start(*defaults())
+
+
+# How long after a session's last turn end, with no request since, it counts as ended, in seconds.
+# Before then, `idle_returns` can't tell whether the user will return, and leaves the turn end out.
+SETTLED = 24 * 3600
+
+
+def idle_turn_ends(s, floor):
+    """The turn ends after which sparkjoy sets its idle question's timer from `floor`, as
+    hooks/register.ts decides, each with the cache lifetime its wait is for: where the turn's last
+    request read `floor` or more, and the turn's requests (from `Session.begins`) wrote to the cache
+    at one lifetime, an hour or five minutes, and not both. A turn that began before the window
+    is left out, since its writes before the window are unknown."""
+    begun = np.flatnonzero(s.begins)
+    ends = []
+    for j in np.flatnonzero(s.end):
+        k = np.searchsorted(begun, j, side="right") - 1
+        if k < 0:
+            continue
+        i = begun[k]
+        hour, five = s.write1h[i : j + 1].any(), s.write5[i : j + 1].any()
+        if s.size[j] >= floor and hour != five:
+            ends.append((j, 3600 if hour else 300))
+    return ends
+
+
+def idle_after(s, j):
+    """How long sparkjoy's idle timer could run after the turn end at request `j`: `Session.idle`,
+    or after the window's last request, until the next turn started (`Session.returned`), the
+    session ended (`Session.exited`) or now, whichever came first."""
+    if j < len(s.size) - 1:
+        return s.idle[j + 1]
+    stop = time.time() if s.returned is None else s.returned
+    return min(stop, s.exited or stop) - s.done[j]
+
+
+def idle_asked(s, j, ttl):
+    """sparkjoy's idle question came after the turn end at request `j`, within the window: the
+    session sat idle (`idle_after`) past the wait for a cache that lives `ttl`, and the wait ended
+    before the window did."""
+    return idle_after(s, j) > IDLE[ttl] and s.done[j] + IDLE[ttl] < s.until
+
+
+def idle_returns(S, ttl, floor):
+    """Of the turn ends at which sparkjoy would set its idle question's timer (`idle_turn_ends`),
+    after which a session sat idle long enough for that question (IDLE[ttl]), the shares where the
+    next request came within `ttl` of the question, while the cache it renewed still held, after
+    that, and never. The question renews the cache by reading
+    it, so keeping the context costs a cache write only in the second share. After a session's
+    last turn end in the window, the next turn starts at `Session.returned` and the next request
+    comes at `Session.resumed`; a last turn end with neither less than SETTLED before now is left out. Every
+    session's turn ends count at `ttl`, whatever lifetime its own cache writes had, as `measure`
+    counts each of its figures: how long a user stays away doesn't depend on the cache's lifetime."""
     within = after = never = 0
+    now = time.time()
     for s in S:
-        for j in np.flatnonzero(s.end & (s.size >= floor)):
-            if j < len(s.size) - 1:
-                idle, back = s.idle[j + 1], s.t[j + 1] - s.done[j]
-            elif s.resumed is None:
-                never += 1
-                continue
-            else:
-                idle = back = s.resumed - s.done[j]
+        for j, _ in idle_turn_ends(s, floor):
             # The question comes IDLE[ttl] after the turn end, and the cache it renews lives `ttl`.
-            if idle > IDLE[ttl]:
-                if back <= IDLE[ttl] + ttl:
-                    within += 1
-                else:
-                    after += 1
+            if idle_after(s, j) <= IDLE[ttl]:
+                continue
+            if j < len(s.size) - 1:
+                back = s.t[j + 1] - s.done[j]
+            elif s.returned is None:
+                never += now - s.done[j] > SETTLED
+                continue
+            elif s.resumed is None:
+                continue  # the user has typed, and no request has come yet
+            else:
+                back = s.resumed - s.done[j]
+            if back <= IDLE[ttl] + ttl:
+                within += 1
+            else:
+                after += 1
     n = within + after + never
+    share = lambda k: k / n if n else np.nan
     return {
         "turn_ends": n,
-        "within": within / n,
-        "after": after / n,
-        "never": never / n,
+        "within": share(within),
+        "after": share(after),
+        "never": share(never),
     }
 
 
@@ -1230,7 +1435,7 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
             ctx = s.size[j]
             cost += s.read[j] + c.write * s.write[j] + c.input * inp + c.output * out
         else:
-            idled = s.idle[j] > IDLE[ttl]
+            idled = idle_asked(s, j - 1, ttl)
             asked = (
                 asks is not None
                 and asks[1] is not None
@@ -1269,23 +1474,27 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
                 + c.input * inp
                 + c.output * out
             )
-        ended = bool(s.end[j])
+        # A reply that finished after the window's end leaves what follows it out of the window.
+        inside = s.done[j] < s.until
+        ended = bool(s.end[j]) and inside
         if asks is not None and ended and ctx + out >= asks[0]:
             cost += question(ctx + out, c)
         trace[j], paid[j] = ctx, cost - before
-        pending = (every or ended) and ctx + out >= threshold[j]
+        pending = (every or ended) and inside and ctx + out >= threshold[j]
     # A compaction after the session's last turn still runs its summary, and so does an idle
-    # one, with its question: the policy can't know the session is over, and takes it to have sat idle.
+    # one within the window, with its question: the policy can't know the session is over.
     after = 0.0
+    idled = idle_asked(s, len(s.size) - 1, ttl)
     if (
         asks is not None
         and asks[1] is not None
         and ended
+        and idled
         and not pending
         and ctx >= asks[1]
     ):
         after += question(ctx, c)
-    if pending or (idle is not None and ended and ctx >= idle[-1]):
+    if pending or (idle is not None and ended and idled and ctx >= idle[-1]):
         after += ctx + c.output * p.N
     cost += after
     paid[-1] += after
@@ -1317,11 +1526,7 @@ def best(cost, effectiveness, rows=slice(None)):
     return np.append(THRESHOLDS, np.inf)[t], J[t, np.arange(J.shape[1])] / J[-1]
 
 
-# The idle floors sparkjoy can ask from.
-IDLE_FLOORS = range(100_000, 250_001, 25_000)
-
-
-def pairs(S, p, c, ttl, turns, idles=IDLE_FLOORS, betas=(BASE,)):
+def pairs(S, p, c, ttl, turns, idles, betas=(BASE,)):
     """Each pair of starts' cost and effectiveness at each β in `betas`, summed over the sessions,
     compacting wherever sparkjoy asks and counting what its questions cost, keyed (turn-end start,
     idle start): at turn ends from the first, and in an idle session from the second, None
@@ -1335,27 +1540,9 @@ def pairs(S, p, c, ttl, turns, idles=IDLE_FLOORS, betas=(BASE,)):
     }
 
 
-def idle_floor(S, p, c, ttl):
-    """The idle floor that costs least in the replay, compacting wherever sparkjoy asks from it and
-    at turn ends from where the share threshold its question states first rises above 0
-    (`asks_from`, `pairs`). The idle floor is where sparkjoy starts asking in an idle session, and
-    the question decides past it, so it is fitted by cost alone, which puts it at the lowest best
-    point any β gives: an estimate of where compacting an idle session can first be worthwhile.
-    It is fitted only over starts from K, as sparkjoy asks from K at the least (`resolveFigures` in
-    hooks/decision.ts), since below K a compaction leaves the context larger; where none of the grid
-    reaches K, it is K. `/sparkjoy report` fits it to the user's sessions; sparkjoy's IDLE_FLOOR is
-    the one fitted to mine."""
-    start = asks_from(p, c)
-    idles = [i for i in IDLE_FLOORS if i >= p.K] or [round(p.K)]
-    cost = {
-        i: v[0] for (_, i), v in pairs(S, p, c, ttl, (start,), idles, betas=()).items()
-    }
-    return min(cost, key=cost.get)
-
-
 # Where Claude Code compacts an idle session on its own: from 200k, just before a one-hour cache
 # lapses, and only in a session someone is attending, not a background one (hooks/register.ts,
-# IDLE_FLOOR's comment).
+# `idleStart`'s comment).
 CC_IDLE = 200_000
 
 
@@ -1446,16 +1633,15 @@ def moments(S, p, c, ttl, betas, policies=MOMENTS):
     """For each policy, keyed (turn-end threshold, any-request threshold): the cost summed over the
     sessions, the compactions made in the middle of a turn, those at the end of the context window
     included, and the effectiveness at each β in `betas`, all also compacting idle sessions from
-    IDLE_FLOOR."""
+    where sparkjoy asks them (`idle_start`)."""
+    idle = idle_start(p, c)
     out = {}
     for turn, anywhere in policies:
         cost = mid = 0.0
         effectiveness = np.zeros(len(betas))
         for s in S:
             threshold = np.where(s.end, min(turn, anywhere), anywhere)
-            spent, trace, _, at = replay(
-                s, p, c, threshold, ttl, every=True, idle=IDLE_FLOOR
-            )
+            spent, trace, _, at = replay(s, p, c, threshold, ttl, every=True, idle=idle)
             cost, mid = cost + spent, mid + mid_turn(s, at > 0).sum()
             effectiveness += [eta(trace, b).sum() for b in betas]
         out[turn, anywhere] = cost, mid, effectiveness
@@ -1522,7 +1708,7 @@ def mixed(
     mix=MIX,
     judged=False,
     every=False,
-    idle=IDLE_FLOOR,
+    idle=None,
     asks=None,
 ):
     """Each kind of work's cost and effectiveness, summed over the sessions and `draws` of `kinds`,
@@ -1564,36 +1750,38 @@ def shared(m, mix=MIX):
     )
 
 
-def judging(S, p, c, ttl, draws, turn, start, asks, mix=MIX, every=True):
-    """The thresholds in an idle session, one per kind of work the judgment names, with the least
-    cost per unit of work in `mixed` (`most_efficient`, from `start`), where a turn end, or with
-    `every` any request, compacts from turn[k] where the judgment names kind k; all the thresholds,
-    the turn ends' first, and that cost. sparkjoy asks at a turn end and in an idle session from
-    `asks`, as `replay` takes it, and compacts nothing below."""
+def judging(S, p, c, ttl, draws, start, asks, mix=MIX, every=True):
+    """The thresholds with the least cost per unit of work in `mixed`, one per kind of work the
+    judgment names after any request, or with `every` false at a turn end, then one per kind in an
+    idle session (`most_efficient`, from `start`, which holds both); and that cost. sparkjoy asks
+    at a turn end and in an idle session from `asks`, as `replay` takes it, and compacts nothing
+    below."""
     seen = {}
+    n = len(mix)
 
-    def J(idle):
-        if idle not in seen:
-            seen[idle] = shared(
+    def J(at):
+        if at not in seen:
+            seen[at] = shared(
                 mixed(
                     S,
                     p,
                     c,
                     ttl,
                     draws,
-                    turn,
+                    at[:n],
                     mix,
                     judged=True,
                     every=every,
-                    idle=idle,
+                    idle=at[n:],
                     asks=asks,
                 ),
                 mix,
             )
-        return seen[idle]
+        return seen[at]
 
-    idle = most_efficient(J, start, (asks[1],) * len(mix))
-    return (*turn, *idle), J(idle)
+    turn, idle = asks
+    at = most_efficient(J, start, (turn,) * n + (idle,) * n)
+    return at, J(at)
 
 
 def most_efficient(J, start, floors):

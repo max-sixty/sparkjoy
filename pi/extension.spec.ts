@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type {
@@ -280,7 +280,6 @@ describe('pi/shared', () => {
       },
     })
     const figs = modelFigures(luna, 20_000, turn(150_000))
-    expect(figs.IDLE_FLOOR).toBe(47_600)
     expect(figs.INPUT).toBeCloseTo(10)
     expect(figs.WRITE).toBeCloseTo(12.5)
     expect(figs.OUTPUT).toBeCloseTo(50)
@@ -520,6 +519,48 @@ describe('pi/extension', () => {
     }
   })
 
+  test('asks nothing once idle where a report saved during the wait moves the idle question past the context', async () => {
+    const ctx = await setupPi({
+      replies: [
+        {
+          text: 'Working on design.',
+          usage: {
+            input: 5_000,
+            cacheRead: 295_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 3_000,
+          },
+        },
+        // Turn-end judge: keep
+        {
+          text: '{"compact":false,"reason":"mid-design"}',
+          usage: { input: 200, cacheRead: 300_000 },
+        },
+        // Idle judge, which nothing should ask
+        {
+          text: '{"compact":true,"reason":"cache expiring"}',
+          usage: { input: 200, cacheRead: 300_000 },
+        },
+      ],
+    })
+    try {
+      await ctx.session.prompt('Design discussion. '.repeat(15))
+      await ctx.clock.flush()
+      expect(ctx.events.map(e => e.kind)).toEqual(['Kept'])
+
+      // A compaction leaves more than the context holds in these figures.
+      writeFileSync(
+        join(ctx.dataDir, 'figures.json'),
+        JSON.stringify({ K: 320_000, P: 30_000 }),
+      )
+      await ctx.clock.advance(55 * 60_000)
+      expect(ctx.events.map(e => e.kind)).toEqual(['Kept'])
+      expect(ctx.calls.length).toBe(2)
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
   test('keeps at turn end, then asks again before cache lapses and compacts', async () => {
     const ctx = await setupPi({
       replies: [
@@ -672,7 +713,7 @@ describe('pi/extension', () => {
       expect(ctx.events.map(e => e.idle_minutes)).toEqual([55])
 
       expect(await status(ctx)).toContain(
-        'at no turn end, as its cost model finds compacting at one never worthwhile, and in an idle session from 11k, where compacting can first shrink the context.',
+        'at no turn end, as its cost model finds compacting at one never worthwhile, and in an idle session from 25k, where compacting can first be worthwhile.',
       )
     } finally {
       ctx.cleanup()
@@ -733,7 +774,7 @@ describe('pi/extension', () => {
     const sleepCtx = await setupPi({
       contextWindow: 200_000,
       replies: [
-        // Where the question's threshold is 0, above the window's 35k idle floor, 5m cache
+        // Where the question's threshold is 0, above where it starts asking in an idle session, 5m cache
         {
           text: 'Done.',
           usage: {
@@ -796,7 +837,7 @@ describe('pi/extension', () => {
     const ctx = await setupPi({
       contextWindow: 200_000,
       replies: [
-        // Where the question's threshold is 0, above the window's 35k idle floor, 5m cache -> arms idle timer
+        // Where the question's threshold is 0, above where it starts asking in an idle session, 5m cache -> arms idle timer
         {
           text: 'Mid-task reply.',
           usage: {
