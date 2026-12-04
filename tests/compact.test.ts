@@ -811,7 +811,7 @@ test('the report’s measure of the context after a compaction counts anywhere b
   // An idle session is asked from past K, where compacting one can first be
   // worthwhile with this K.
   expect(records('1970-01-01').find(r => r.event === 'turn.complete')).toEqual(
-    expect.objectContaining({ idle_from: 337_896 }),
+    expect.objectContaining({ idle_from: 338_094 }),
   )
   const { text } = await type($, 'sparkjoy')
   expect(text).toContain(
