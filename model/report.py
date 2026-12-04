@@ -578,21 +578,6 @@ def pct(share, sign=True):
     return ("−" if share < 0 else "+") + text
 
 
-def apportion(values, total, step=1):
-    """`values` rounded to multiples of `step` so that they add up to `total`, a multiple of `step`
-    within a few steps of their sum: each rounds down, and then those nearest the step above round
-    up, or where the rounded total is below their sum, those nearest the step below round down."""
-    units = np.asarray(values, float) / step
-    out = np.floor(units)
-    need = round(float(total / step - out.sum()))
-    order = np.argsort(out - units, kind="stable")  # the largest remainders first
-    if need >= 0:
-        out[order[:need]] += 1
-    else:
-        out[order[::-1][:-need]] -= 1
-    return out * step
-
-
 def efficiency(a):
     """Each of `arms`' work done and work per dollar as the page shows them, in percent of the full
     window's: work done to a tenth, and work per dollar from that and the costs as `usd` shows
@@ -607,14 +592,12 @@ def efficiency(a):
 
 def tallies(counts):
     """A cell for each of `counts`: the count, then its share of their sum in parentheses, to a
-    tenth and rounded so that the shares add to 100.0 (the largest remainders round up, so none is
-    more than a tenth from its value); "" for none. The parentheses keep a count and its share
-    from reading as one number, as "97 5.7%" reads as 975.7%."""
+    tenth; "" for none. The parentheses keep a count and its share from reading as one number, as
+    "97 5.7%" reads as 975.7%."""
     total = sum(counts)
-    tenths = apportion([1000 * k / total for k in counts], 1000)
     return [
-        f'{k:,}<span class="share">({x / 10:.1f}%)</span>' if k else ""
-        for k, x in zip(counts, tenths, strict=True)
+        f'{k:,}<span class="share">({k / total:.1%})</span>' if k else ""
+        for k in counts
     ]
 
 
@@ -1832,8 +1815,8 @@ def against_default(rows, a, e):
     """Where the sessions with sparkjoy cost more or less than at the 400K default, and got more or
     less done, by the turns the difference came in: those a verdict judged, by its answer; those
     the default cuts in the middle; the rest; the request after each compaction in either; and
-    sparkjoy's questions. Each column rounds so that it adds up to the difference the cost table
-    shows, and "" where the sessions have no price."""
+    sparkjoy's questions. Each column's All row is the difference the cost table shows, and "" where
+    the sessions have no price."""
     labels = {
         "keep": "Turns after Claude said keep",
         "compact": "Turns after Claude said compact",
@@ -1888,16 +1871,8 @@ def against_default(rows, a, e):
     keys = [key for key in labels if acc[key][0] or acc[key][3]]
     # To the cent where the cost table shows cents, as it does below $100.
     cents = in_cents(a["ran"].usd) or in_cents(a["default"].usd)
-    dollars_ = apportion(
-        [acc[k][3] for k in keys],
-        round(as_shown(a["ran"].usd) - as_shown(a["default"].usd), 2),
-        0.01 if cents else 1,
-    )
-    points = apportion(
-        [100 * acc[k][4] / full_work for k in keys],
-        round(e["ran"][0] - e["default"][0], 1),
-        0.1,
-    )
+    dollars_ = [round(acc[k][3], 2 if cents else 0) for k in keys]
+    points = [round(100 * acc[k][4] / full_work, 1) for k in keys]
     signed = lambda x, text: ("+" if x > 0 else "−" if x < 0 else "") + text
     cells = lambda n, mine, theirs, d, w: [
         f"{int(n):,}" if n else "",
@@ -1911,7 +1886,14 @@ def against_default(rows, a, e):
         for k, d, w in zip(keys, dollars_, points, strict=True)
     ]
     total = sum(acc.values())
-    foot = ["All", *cells(*total[:3], dollars_.sum(), points.sum())]
+    foot = [
+        "All",
+        *cells(
+            *total[:3],
+            round(as_shown(a["ran"].usd) - as_shown(a["default"].usd), 2),
+            round(e["ran"][0] - e["default"][0], 1),
+        ),
+    ]
     # The work L each compaction in the middle of a turn would have to cost for sparkjoy's work per
     # dollar to match the default's: (W - m L) / U alike for both, in requests like the ones after
     # the default's.
