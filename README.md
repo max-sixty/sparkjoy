@@ -23,13 +23,12 @@ near-1M effectiveness at roughly the cost of a 400K window: [23% more work per
 dollar](#work-per-dollar) than the 400K default in the cost model (67% vs. 65%
 of a 1M window's cost).
 
-|                     | When it compacts                                                                                    |
-| ------------------- | --------------------------------------------------------------------------------------------------- |
-| `/compact`          | when you run it                                                                                     |
-| Claude Code         | at ~367k tokens, or at the end of the context window (~967k) while sparkjoy is on, usually mid-turn |
-| Claude Code (idle)  | from 200k, just before the 1-hour cache expires[^idle]                                              |
-| **sparkjoy**        | at a turn end from ~259k, if the model says to                                                      |
-| **sparkjoy** (idle) | from ~165k, just before the prompt cache expires, if the model says to                              |
+|                    | When it compacts                                                                    |
+| ------------------ | ----------------------------------------------------------------------------------- |
+| `/compact`         | when you run it                                                                     |
+| Claude Code        | at ~367k tokens, almost always mid-turn                                             |
+| Claude Code (idle) | from 200k, just before the 1-hour cache expires[^idle]                              |
+| **sparkjoy**       | when Claude decides to, at turn ends or just before an idle session's cache expires |
 
 Context size over a session with sparkjoy, compared with replaying the same
 requests under Claude Code's 400K default and its full 1M window:
@@ -45,8 +44,9 @@ times and sparkjoy never did, keeping context past 367k while the work still
 needed it.
 
 [^window]:
-    Claude Code 2.1.334 set the default auto-compact window to about 400K
-    tokens (compacting at ~367k). `/config` shows it as Auto-compact window.
+    Claude Code 2.1.334 (December 1, 2026) set the default auto-compact window
+    to about 400K tokens, compacting at ~367k. `/config` shows it as
+    Auto-compact window.
 
 ## Install
 
@@ -103,12 +103,13 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
 
 ## What it does
 
-- **Asks the session's model [whether to compact](#how-it-decides)**, and
-  compacts if the model says yes. It checks at turn ends (from ~259k tokens) and
-  when a session sits idle just before its prompt cache expires (after 55
-  minutes on the 1-hour cache, or 4 minutes on the 5-minute cache, from ~165k
-  tokens). Claude Code keeps the session marked `Working` until compaction
-  finishes, so it is ready for the next prompt.
+- **Asks Claude [whether to compact](#how-it-decides)**, and compacts when Claude
+  decides to. sparkjoy puts the question at turn ends and when a session sits
+  idle just before its prompt cache expires (after 55 minutes on the 1-hour
+  cache, or 4 minutes on the 5-minute cache). It asks only where compacting
+  could cost less than keeping the context (by default from ~260k tokens at a
+  turn end and ~165k in an idle session). Claude Code keeps the session marked
+  `Working` until compaction finishes, so it is ready for the next prompt.
 - **Prints each verdict** in the transcript as a dim line with its reason. In
   the session plotted above, sparkjoy kept the context while a README move was
   half done:
@@ -124,12 +125,13 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
   ```
 
 - **Samples the middle of turns.** sparkjoy can't compact inside a turn, so
-  there it only asks. About once for every 1M tokens the context grows inside
-  turns from ~259k, it puts the same question to the model and logs the answer,
-  acting on none and showing nothing. The answers give Claude's estimate of β
-  inside long turns, which no turn-end question sees. Across my sessions they
-  would read about \$0.50 a day from the cache, which `/sparkjoy report`
-  counts. `samples_per_million` in [Settings](#settings) sets how often.
+  there it only asks. Above the size where sparkjoy asks at turn ends (~260k
+  tokens by default), it puts the same question to Claude about once for every
+  1M tokens the context grows inside turns. It logs the answer without acting on
+  it or showing anything. The answers give Claude's estimate of β inside long
+  turns, which no turn-end question sees. Across my sessions they would read
+  about \$0.50 a day from the cache, which `/sparkjoy report` counts.
+  `samples_per_million` in [Settings](#settings) sets how often.
 - **`/sparkjoy report`** opens a local report of your last 14 days of sessions:
   what they cost and the work they got done per dollar with sparkjoy, at Claude
   Code's 400K default and at the full 1M window, how often they compacted in the
@@ -212,15 +214,15 @@ sessions.
 ## How it decides
 
 To check whether to compact, sparkjoy forks the conversation for a single
-request at turn boundaries (where earlier context is most likely no longer
-needed) or just before an idle session's prompt cache expires. Because the
-conversation is already in the prompt cache, the fork reads it cheaply and
-returns a verdict and one-line reason in about 100 output tokens. The fork runs
-on the same model as the session, so the conversation never goes to another
-model or external service.
+request at turn ends (where earlier context is most likely no longer needed) or
+just before an idle session's prompt cache expires. Because the conversation is
+already in the prompt cache, the fork reads it cheaply and returns a verdict and
+one-line reason in about 100 output tokens. The fork runs on the same model as
+the session, so the conversation never goes to another model or external
+service.
 
-At both turn ends and idle checks, the prompt asks the model how much the
-upcoming work benefits from a larger context (`β`) and gives the [cost
+At turn ends and in idle sessions, the prompt asks Claude how much the upcoming
+work benefits from a larger context (`β`) and gives the [cost
 model](docs/cost-model.md#the-β-threshold-at-a-turn-end)'s threshold for the
 current context size. The threshold is higher in an [idle
 session](docs/cost-model.md#idle-sessions), where keeping risks rewriting the
@@ -362,24 +364,24 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 
 - **Interactive 1M sessions only.** sparkjoy stays inactive on smaller context
   windows, in `-p` runs, and in SDK hosts.
-- **Defaults are fitted to my sessions.** My sessions still hold ~139k tokens
-  after a compaction (mostly instructions and skills), putting sparkjoy's
-  default turn-end start at ~259k and idle start at ~165k. If your sessions hold
-  less after a compaction, run `/sparkjoy report` to fit your own parameters or
-  set a positive `compact_bias` in [Settings](#settings).
+- **Defaults are fitted to my sessions.** My sessions still hold ~140k tokens
+  after a compaction (mostly instructions and skills), so by default sparkjoy
+  starts asking from ~260k tokens at a turn end and ~165k in an idle session. If
+  your sessions hold less after a compaction, run `/sparkjoy report` to fit your
+  own parameters or set a positive `compact_bias` in [Settings](#settings).
 - **Auto-compact window override.** Where Claude Code's 400K auto-compact cap is
   active, sparkjoy sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to the full 1M window
-  in Claude Code's process environment without modifying any settings file.
-  Subagents on the same model then compact at 967k too, and `/context` and a
-  status line show percentages of the full window. Child processes inherit the
-  variable (a nested Claude Code session with sparkjoy installed resets its own
-  window; a nested `claude -p` without sparkjoy keeps the full window). Any
-  window set via `/autocompact`, `/config`, a settings file, or
-  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` takes precedence.
+  in Claude Code's process environment without modifying any settings file. The
+  main session and subagents on the same model then compact at 967k, the end of
+  the full window, and `/context` and a status line show percentages of that
+  window. Child processes inherit the variable (a nested Claude Code session
+  with sparkjoy installed resets its own window; a nested `claude -p` without
+  sparkjoy keeps the full window). Any window set via `/autocompact`, `/config`,
+  a settings file, or `CLAUDE_CODE_AUTO_COMPACT_WINDOW` takes precedence.
 - **Managed accounts.** On Team/Enterprise accounts and some machines with
   managed settings, Claude Code prevents plugins from suppressing its built-in
-  idle compaction, so Claude Code's idle compaction still runs even when
-  sparkjoy decides to keep.
+  idle compaction, so Claude Code's idle compaction still runs even when Claude
+  decides to keep the context.
 
 ## FAQ
 
@@ -388,7 +390,7 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 
 Not really! Because the context is already cached, appending a short prompt is cheap. On
 Opus 5.5, reading a full 1M-token window from the cache costs \$0.20, and
-reading 259k costs \$0.05. Across my sessions from November 18 to 22, sparkjoy's
+reading 250k costs \$0.05. Across my sessions from November 18 to 22, sparkjoy's
 checks cost \$43 (under 1% of total session cost).
 
 </details>
@@ -399,10 +401,11 @@ checks cost \$43 (under 1% of total session cost).
 Claude's turn ends each time it stops to wait, whether for you or for a
 background command, subagent or monitor it started. When that work finishes,
 Claude Code starts a new turn with its result. A session waiting on long runs
-therefore ends many short turns, and sparkjoy asks at each one from ~259k. The
-model usually keeps the context while the work is mid-task. It compacts once the
-work is finished, even while CI or another background run continues, since no
-one waits for that compaction.
+therefore ends many short turns, and sparkjoy asks at each one where compacting
+could cost less than keeping the context (by default from ~260k tokens). Claude
+usually decides to keep the context while the work is mid-task, and to compact
+once the work is finished, even while CI or another background run continues,
+since no one waits for that compaction.
 
 </details>
 
@@ -464,7 +467,7 @@ To stop sparkjoy from compacting in similar situations, add a rule to
 <summary>Does sparkjoy work in subagents?</summary>
 
 No. sparkjoy only manages compaction in the main conversation; subagents keep
-Claude Code's built-in compaction (at ~965k on a 1M model while sparkjoy is on).
+Claude Code's built-in compaction (at 967k on a 1M model while sparkjoy is on).
 Claude Code's plugin APIs for reading usage, forking a conversation, and
 triggering compaction currently target only the main thread. Until subagents
 are exposed, you can set `autoCompactWindow` in a custom subagent
