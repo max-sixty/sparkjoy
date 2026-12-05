@@ -1752,7 +1752,10 @@ def cost_section(rows, since, until):
     is better, and their cost per day."""
     a = arms(rows)
     e = efficiency(a)
-    subs = [r.subagents for r in rows if r.subagents is not None]
+    # Only the sessions whose own cost the Cost row adds.
+    subs = [
+        r.subagents for r in rows if r.subagents is not None and r.ran.usd is not None
+    ]
     sub = sum(subs)
     covers = (
         ""
@@ -1975,7 +1978,8 @@ def against_default(rows, a, e):
     # dollar to match the default's: (W - m L) / U alike for both, in requests like the ones after
     # the default's, each worth the price of its work at the default, in the default's level.
     spent = d.usd / r.usd
-    lost = (d.work - r.work * spent) / (cuts["default"] - cuts["ran"] * spent)
+    fewer = cuts["default"] - cuts["ran"] * spent
+    lost = (d.work - r.work * spent) / fewer if fewer > 0 else 0
     after_cut = (
         d.work * price["default"][mid].mean() / price["default"].sum()
         if mid.any()
@@ -1986,7 +1990,7 @@ def against_default(rows, a, e):
         f"middle of a turn, the default's {cuts['default']:,} and sparkjoy's {cuts['ran']:,}, "
         f"cost the work of about {plural(round(lost / after_cut), 'request')} like the request "
         "after a compaction."
-        if after_cut and cuts["default"] > cuts["ran"] * spent and lost > 0
+        if after_cut and lost > 0
         else ""
     )
     return (

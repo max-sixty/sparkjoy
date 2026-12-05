@@ -174,6 +174,8 @@ def report(tmp_path, entries, *args, others=(), data=None):
         ),
         check=True,
     )
+    # numpy warns rather than raises on a division by zero, so a page can look right over one.
+    assert "Warning" not in run.stderr, run.stderr
     *summary, page = run.stdout.splitlines()
     return summary, Path(page).read_text()
 
@@ -786,6 +788,35 @@ def test_puts_what_each_sessions_subagents_cost_beside_it(tmp_path):
     # A read at $0.20, a one-hour cache write at $8 and output at $20 a million tokens.
     assert "their $10.20 is the same in each" in page
     assert '<span class="num">$10</span></summary>' in page
+
+
+def test_adds_subagents_only_of_the_sessions_whose_cost_it_adds(tmp_path):
+    """A session on a model with no price here is left out of the Cost row, so its subagents,
+    priced though their model is, stay out of the With subagents row built on it."""
+    usage = {
+        "input_tokens": 0,
+        "cache_read_input_tokens": 1_000_000,
+        "output_tokens": 0,
+    }
+    block = {
+        "type": "assistant",
+        "timestamp": DAY + "10:00:30Z",
+        "isSidechain": True,
+        "message": {"model": "claude-opus-5-5", "id": "msg_sub", "usage": usage},
+    }
+    agent = (
+        tmp_path / "projects" / "project" / "other-0" / "subagents" / "agent-a.jsonl"
+    )
+    agent.parent.mkdir(parents=True)
+    agent.write_text(json.dumps(block) + "\n")
+    unpriced = [
+        prompt("10:00:00Z", "hello"),
+        request("10:00:10Z", 290_000, 10_000, model="claude-unpriced-9"),
+        prompt("10:01:00Z", "and again"),
+        request("10:01:10Z", 300_000, 10_000, model="claude-unpriced-9"),
+    ]
+    _, page = report(tmp_path, session_with_compactions(), others=[unpriced])
+    assert "With subagents" not in page
 
 
 def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path):
