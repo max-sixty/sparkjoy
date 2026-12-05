@@ -21,6 +21,7 @@ export type Status = {
   settings: {
     mode: 'on' | 'classify' | 'off'
     compact_bias: number
+    samples_per_million: number
     instructions: string
   }
   asksFrom?: number

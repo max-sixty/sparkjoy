@@ -1280,7 +1280,7 @@ def sessions_list(rows, replayed):
             + (
                 events(s)
                 if s.verdicts or s.compactions
-                else '<p class="note">sparkjoy asked nothing in this session.</p>'
+                else '<p class="note">sparkjoy decided nothing in this session.</p>'
             )
             + "</div>"
         )
@@ -1678,8 +1678,13 @@ def glance(S, rows, misses_, verdicts, saving):
         tile(
             usd(saving[3]),
             "Questions' cost",
-            f"{plural(len(verdicts), 'question')}, {pct(saving[3] / ran.usd, False)} of the "
-            "main conversations' cost",
+            f"{plural(len(verdicts), 'question')}"
+            + (
+                f" and {plural(samples, 'sample')} mid-turn"
+                if (samples := sum(len(s.samples) for s in S))
+                else ""
+            )
+            + f", {pct(saving[3] / ran.usd, False)} of the main conversations' cost",
         ),
     ]
     measured = sum(v.measured for _, v in verdicts)
@@ -2336,11 +2341,13 @@ def problems_section(S, verdicts, missed, rows, returned, floor):
                 ),
             )
         )
-    # Sessions sparkjoy asked in, since only there did it change what they cost.
+    # Sessions sparkjoy asked or sampled in, since only there did it change what they cost.
     worse = [
         r
         for r in rows
-        if r.s.verdicts and r.ran.usd is not None and r.ran.usd > r.full.usd
+        if (r.s.verdicts or r.s.samples)
+        and r.ran.usd is not None
+        and r.ran.usd > r.full.usd
     ]
     if worse:
         shown = sorted(worse, key=lambda r: r.full.usd - r.ran.usd)[:12]

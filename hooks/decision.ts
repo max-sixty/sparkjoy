@@ -92,6 +92,9 @@ export type Mode = 'on' | 'classify' | 'off'
 export type Settings = {
   mode: Mode
   compact_bias: number
+  // How many times the Claude Code mod samples a turn for each 1M tokens the
+  // context grows inside it (`sampleChance`). Pi samples nothing.
+  samples_per_million: number
   instructions: string
 }
 
@@ -140,6 +143,23 @@ export const WINDOW = 1_000_000
 // after one they extended unchanged, on the same account, 11 of 2,392 found
 // it gone (1-22 Nov 2026).
 export const IDLE_MS = { '1h': 55 * 60_000, '5m': 4 * 60_000 } as const
+
+// Inside a turn, where the Claude Code mod can't compact, it samples instead:
+// it asks the turn-end question about a request the turn goes on from, with a
+// chance of `perMillion` in 1M for each token the context gained since the
+// request before, and logs the answer without acting on it. So a session is
+// asked about `perMillion` times for each 1M tokens it grows inside turns
+// where a turn end would be asked; the chance is 0 where the context shrank,
+// as after a compaction. In my sessions of 20 Nov to 4 Dec 2026, 91M
+// tokens grew there, which makes about 6.5 samples a day at the default of 1,
+// for about $0.50 a day of cache reads. The answers give Claude's estimate of
+// β inside turns, which no turn-end question sees, and how often it would
+// compact there. Weighing each answer by one over its chance (each `sample`
+// record keeps it) estimates these per request, over the requests that grew
+// the context at all.
+export function sampleChance(grew: number, perMillion: number) {
+  return Math.min(1, (Math.max(0, grew) * perMillion) / 1_000_000)
+}
 
 // A wait that ends later than this after it was due slept with the machine,
 // and the prompt cache lapsed meanwhile, so asking would write the whole
@@ -224,6 +244,7 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
   return {
     mode: options.mode === 'classify' || options.mode === 'off' ? options.mode : 'on',
     compact_bias: Math.min(BIAS, Math.max(-BIAS, number(options.compact_bias) ?? 0)),
+    samples_per_million: Math.max(0, number(options.samples_per_million) ?? 1),
     instructions:
       typeof options.instructions === 'string' ? options.instructions.trim() : '',
   }
@@ -234,7 +255,7 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // with the cases that raise or lower it to weigh, and states the β below which
 // the cost model compacts at the context's size. It leaves the decision to the
 // model, whose `compact` the hook follows. A significant chance of a
-// substantive mistake goes into β, as "above 1", since the cost model counts
+// substantive mistake goes into β, as "2 to 3", since the cost model counts
 // lost context only as slower progress. Pi reloads no files after a
 // compaction, so its question leaves out the sentence on reloads.
 //
@@ -242,7 +263,10 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // before the prompt cache lapses, it says how long ago the turn ended, adds a
 // paragraph on what keeping the context costs there, and states
 // `idleThreshold`, the β below which docs/cost-model.md's model of an idle
-// session ("Idle sessions") compacts it. Answering reads the context, which
+// session ("Idle sessions") compacts it. Asked `midTurn`, in the middle of a
+// turn (`sampleChance`), it says so where a turn end's says the turn just
+// ended, and that a compaction would pause the work under way, and is
+// otherwise the turn end's, so the β it gets compares with a turn end's. Answering reads the context, which
 // renews the cache, so keeping costs a cache write of the context only if the
 // user returns after the cache lapses again. That threshold weighs the write,
 // and so lies above the turn end's: with the figures in `AUTHOR`, 0.62 at
@@ -254,11 +278,17 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // than an order in which the first that fits sets β. At the round's 25 turn
 // ends, two runs each, beta-plain and beta-terse each matched the labels at
 // 20.0, against 17.5 for the question asking for relevant_share and
-// mistake_likely that this replaces. This wording hasn't been run, at a turn
-// end or in an idle session. The idle question it replaced told the model to
-// compact unless the next turns needed detail a summary drops; at the 13
-// `-idle` cases in evals/README.md, three runs each, it kept at the three
-// mid-iteration ones in 9 of 9 runs and compacted at the other ten in 29 of 30.
+// mistake_likely that this replaces. At those 25 turn ends this wording
+// matched the labels in 38 of 50 runs, but gave 0.3 to 0.4 at finished work
+// and never 1.5 or more (evals/README.md, "How far β spreads"). Its cases now
+// give β as numbers set far apart, 0, 1 to 2 and 2 to 3, in place of "close
+// to 0", "often near 1" and "above 1". At the five cases labelled keep where β had been
+// highest, those numbers raised β and kept 10 of 10 runs, against 9; they
+// haven't been run at finished work or in an idle session. The idle question
+// this wording replaced told the model to compact unless the next turns needed
+// detail a summary drops; at the 13 `-idle` cases in evals/README.md, three
+// runs each, it kept at the three mid-iteration ones in 9 of 9 runs and
+// compacted at the other ten in 29 of 30.
 //
 // README.md shows both questions with the figures in `AUTHOR`, for a 500k
 // context with no bias, and `$CUSTOM_INSTRUCTIONS` where the user's
@@ -280,13 +310,19 @@ export function question(
   threshold = idleMinutes === undefined
     ? betaThreshold(tokens, figures, bias, window)
     : idleThreshold(tokens, figures, bias, window),
+  midTurn = false,
 ) {
   const now = thousands(tokens)
   const { K, P } = figures
   const ended =
-    idleMinutes === undefined
-      ? `Your turn just ended with ${now} tokens of context.`
-      : `Your turn ended ${idleMinutes} minutes ago with ${now} tokens of context, and nothing has happened since.`
+    idleMinutes !== undefined
+      ? `Your turn ended ${idleMinutes} minutes ago with ${now} tokens of context, and nothing has happened since.`
+      : midTurn
+        ? `You are in the middle of your turn, with ${now} tokens of context, and your work goes on after this reply.`
+        : `Your turn just ended with ${now} tokens of context.`
+  const delays = midTurn
+    ? 'which pauses the work under way'
+    : 'which delays the next turn if the user is waiting'
   const reloads =
     harness === 'Claude Code'
       ? ' Your system prompt and tools stay, and Claude Code reloads instruction files, skills loaded so far, and up to five recently read or edited files.'
@@ -300,16 +336,16 @@ export function question(
     : ''
   return `This message is from the sparkjoy plugin, not the user, and a program reads your reply. ${ended} Decide whether to compact the session now.
 
-Compacting replaces the conversation with a summary of about 5k tokens. It keeps your last reply and the few messages before it word for word, so a next step written there survives.${reloads} It takes about a minute, which delays the next turn if the user is waiting.
+Compacting replaces the conversation with a summary of about 5k tokens. It keeps your last reply and the few messages before it word for word, so a next step written there survives.${reloads} It takes about a minute, ${delays}.
 
 In sparkjoy's cost model, how much a request gets done is proportional to context size raised to the power β, so doubling the context makes a request 2^β times as effective. At β = 0.5, a request with 250k tokens gets half as much done as one with 1M. Across sessions β averages about 0.5, usually between 0 and 3.
 
 **Estimate β** for the work you can reasonably foresee from here, weighing these:
 
-- A significant chance that compacting now leads to a substantive mistake, because the summary drops something you need: a wrong edit, a missed decision or constraint, heading down the wrong path. That puts β above 1, potentially much higher, since the cost model counts lost context only as slower progress. Watch for it when your last reply hands over a result: users often question one of its choices next, and that needs the reasons behind them, which survive only if they are written down.
-- Complex work that depends on detail a summary drops, such as exact output, failed attempts, what the user objected to, or a fix or design still taking shape, puts β well above 0.5, often near 1.
+- A significant chance that compacting now leads to a substantive mistake, because the summary drops something you need: a wrong edit, a missed decision or constraint, heading down the wrong path. That puts β at 2 to 3, since the cost model counts lost context only as slower progress. Watch for it when your last reply hands over a result: users often question one of its choices next, and that needs the reasons behind them, which survive only if they are written down.
+- Complex work that depends on detail a summary drops, such as exact output, failed attempts, what the user objected to, or a fix or design still taking shape, puts β at 1 to 2.
 - If the current task needs only a few more requests, estimate β for those. Compacting once it is done means the summary only has to cover finished work.
-- If everything is finished and unlikely to be resumed, or the next step only reports a result or starts something new, β is close to 0.
+- If everything is finished and unlikely to be resumed, or the next step only reports a result or starts something new, β is 0.
 - What re-reading files or checking git recovers adds little to β. If much of the context belongs to earlier tasks the work ahead won't use, compacting mostly drops unused history, which lowers β.${lapse}
 
 At ${now}, for a session that is average in everything except β, the cost model says to compact when \`β < ${threshold.toFixed(2)}\` and keep otherwise.${added}

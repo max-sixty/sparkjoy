@@ -15,6 +15,15 @@
 // the cache lapses again. Each decision shows in the transcript as a
 // dim line the model never reads, so a session that stays large says why.
 //
+// Inside a turn the engine refuses a compaction, so the mod only samples
+// there: a request the turn goes on from, where a turn end would be asked, is
+// asked the same question as one in the middle of a turn, with a chance that
+// grows with the tokens the context gained since the request before, at the
+// user's `samples_per_million` (`sampleChance` in hooks/decision.ts). The fork
+// goes out before the turn's next request, so it repeats the sampled one and
+// reads it from the cache, and the turn doesn't wait for its answer, which
+// goes to the log alone. The mod acts on none.
+//
 // While on, the mod sets Claude Code's auto-compact window to the model's whole
 // window where an account or experiment shrank it, as 2.1.334's 400k window for
 // 1M models does (`setWindow`), so a 1M session compacts at the end of its
@@ -59,11 +68,13 @@
 import type {
   CommandRunResult,
   EngineInterface,
+  ModelForkResult,
   ModelUsage,
   Register,
   SessionCompactInput,
   SessionMessage,
   TurnCompleteInput,
+  TurnStepInput,
 } from 'claude-code'
 import type { Last, Status } from '../types'
 import {
@@ -71,6 +82,7 @@ import {
   askedAt,
   classifyVerdict,
   compactionCost,
+  type Figures,
   firstAsked,
   IDLE_MS,
   idleDue,
@@ -80,6 +92,7 @@ import {
   MODES,
   question,
   resolveFigures,
+  sampleChance,
   type Settings,
   settingsOf,
   thousands,
@@ -130,6 +143,11 @@ const FIGURES = 'figures.json'
 //   context window (`window`), the model's whole answer, and what its fork
 //   read. Its `kind` is the line's word for the verdict, and one without
 //   `usage` was reached with no request.
+// - `sample`: each answer to a question in the middle of a turn, with what a
+//   verdict's record carries, its `kind` as in the mode `classify`, the turn
+//   (`turn_id`) and its request (`step`, from 0), the tokens the context
+//   gained since the request before (`grew`) and the chance that drew it
+//   (`chance`).
 // - `compaction`: the start and end of each compaction the mod makes, which
 //   model/fit.py tells from another by the time between them. Its end carries
 //   `error` where the engine refused it, or `skip` where a hook held it off.
@@ -142,7 +160,7 @@ const FIGURES = 'figures.json'
 //
 // `$.fs` writes only whole files, so each record reads its file and writes it
 // back a line longer, one record at a time; a day's records stay under the 4
-// MiB a read returns.
+// MiB `$.fs` returns from one file.
 const LOG = 'log'
 
 // sparkjoy's data folder, ${CLAUDE_PLUGIN_DATA}, which Claude Code keeps across
@@ -161,12 +179,10 @@ type Facts = Record<string, unknown>
 // The records waiting to be written, in order, since each rewrites the file.
 let logging = Promise.resolve()
 
-// Appends a record of `facts` to the session's log, with what held when it was
-// asked for rather than when its turn to be written came, such as the session
-// a `session.end` record ends. A failure goes to the debug log, since the
-// transcript's line already says what happened.
-function record($: EngineInterface, facts: Facts) {
-  // A read that fails, as one can while a session ends, leaves its field null.
+// What a record says beside its facts (`Facts`), as it holds now. Where reading
+// one fails, as it can while a session ends, its field is null; the promise
+// rejects when the record is written, not before.
+function stamp($: EngineInterface) {
   const optional = <T>(read: Promise<T>) => read.catch(() => undefined)
   const asked = Promise.all([
     $.clock.now(),
@@ -175,8 +191,16 @@ function record($: EngineInterface, facts: Facts) {
     optional($.session.version()),
     optional(autoCompaction($)),
   ])
-  // Rejects when written, not before.
   asked.catch(() => undefined)
+  return asked
+}
+
+// Appends a record of `facts` to the session's log, with what held when it was
+// asked for (`asked`, by default now) rather than when its turn to be written
+// came, such as the session a `session.end` record ends, or the moment a
+// sample was asked about. A failure goes to the debug log, since the
+// transcript's line already says what happened.
+function record($: EngineInterface, facts: Facts, asked = stamp($)) {
   logging = logging
     .then(async () => {
       const [now, session, info, version, auto] = await asked
@@ -228,6 +252,10 @@ type Watch = {
   // The idle question the mod set last: while its count of changes stands,
   // the idle session is the mod's to compact.
   idle?: Idle
+  // The context the main loop's latest request read, as Claude Code measures
+  // it, which the next one's growth counts from (`sample`); undefined where
+  // it had no measure, as after a compaction or a /clear.
+  size?: number
 }
 
 // An idle question: the count of changes and the context's size at the turn
@@ -291,6 +319,14 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // Each request of the main loop, just before it goes out, when the one
+  // before it is the latest a fork repeats (`sample`).
+  on('turn.step', async function* ($, e, next) {
+    if (watch.isActive && e.agentId === undefined && settings.samples_per_million > 0)
+      await sample($, settings, watch, e)
+    return yield* next(e)
+  })
+
   // A `/compact` typed while the judge runs. An auto-compaction runs inside a
   // turn, which `turn.start` has counted. `session.compact` would name each
   // compaction itself, but it never reaches the mod where
@@ -339,7 +375,8 @@ export const register: Register = (on, options) => {
   // seated, so there Claude Code's idle compaction goes ahead.
   on('session.compact', async ($, e, next) => {
     if (!watch.isInteractive) return next(e)
-    // A read that fails holds nothing off, and leaves the record's sizes null.
+    // Where reading the context's usage fails, nothing holds the compaction off,
+    // and the record's sizes are null.
     const auto = await autoCompaction($).catch(() => undefined)
     const held = auto && holds(e, watch, settings, auto)
     const isMain = e.agentId === undefined
@@ -578,32 +615,15 @@ async function afterTurn(
         () => void idle($, settings, watch, pending, say, wait / 60_000),
       )
     }
-    const { threshold, skipped } = turnEnd(
+    const { skipped, ask, prompt } = atTurnEnd(
       tokens,
       figures,
-      settings.compact_bias,
+      settings,
       context.window,
+      compactsAt,
     )
     if (skipped !== undefined) return skip(skipped)
     void record($, { ...facts, skipped: null })
-    const ask: Ask = {
-      at: askedAt(tokens),
-      tokens,
-      compactsAt,
-      figures,
-      betaThreshold: threshold,
-      window: context.window,
-    }
-    const prompt = question(
-      tokens,
-      undefined,
-      figures,
-      settings.instructions,
-      settings.compact_bias,
-      'Claude Code',
-      context.window,
-      ask.betaThreshold,
-    )
     await judge($, settings, say, async () => isCurrent(), ask, prompt)
   } catch (error) {
     // At a turn end the mod asks nothing about, it only logs, so a failure
@@ -685,19 +705,116 @@ async function idle(
   }
 }
 
-// Asks the session's model whether to compact at `ask`, and compacts if it
-// says to and the mod is on. The verdict stands only while `stands` holds once
-// the model has answered. `miss` says what the question's line makes of a miss
-// of the prompt cache.
-async function judge(
-  $: EngineInterface,
-  { mode, compact_bias: bias }: Settings,
-  say: (text: string) => void,
-  stands: () => Promise<boolean>,
-  ask: Ask,
-  prompt: string,
+// The question at a turn end with `tokens` of context on a model window of
+// `window`, said as in the middle of a turn where `midTurn`, with where it is
+// asked (`Ask`), and why it is asked nowhere (`skipped`, from `turnEnd`).
+function atTurnEnd(
+  tokens: number,
+  figures: Figures,
+  settings: Settings,
+  window: number,
+  compactsAt?: number,
+  midTurn = false,
 ) {
-  const answer = await $.model.fork({ prompt })
+  const bias = settings.compact_bias
+  const { threshold, skipped } = turnEnd(tokens, figures, bias, window)
+  const ask: Ask = {
+    at: askedAt(tokens),
+    tokens,
+    compactsAt,
+    figures,
+    betaThreshold: threshold,
+    window,
+  }
+  const prompt = question(
+    tokens,
+    undefined,
+    figures,
+    settings.instructions,
+    bias,
+    'Claude Code',
+    window,
+    threshold,
+    midTurn,
+  )
+  return { skipped, ask, prompt }
+}
+
+// Notes the context the main loop's latest request read, as Claude Code
+// measures it, and samples that request with the chance its growth over the
+// one before gives (`sampleChance`) where the turn went on from it, so where
+// `step`, about to go out, is no turn's first, and where a turn end would be
+// asked with that context on a 1M window. Where reading the context fails, no
+// baseline is noted, so the next request's growth isn't counted from a stale
+// one. The
+// fork, asked before `step` goes out, repeats that request. Its answer comes
+// later, as a record (LOG) of the session and moment it was asked about,
+// whatever followed meanwhile, and shows nowhere in the transcript. A sample
+// compacts nothing, in any mode.
+async function sample(
+  $: EngineInterface,
+  settings: Settings,
+  watch: Watch,
+  step: TurnStepInput,
+) {
+  let context
+  try {
+    context = (await $.session.usage()).context
+  } catch (error) {
+    watch.size = undefined
+    return $.ui.log(`Couldn't read the context to sample: ${error}`, { to: 'debug' })
+  }
+  const { tokens, window } = context
+  const grew =
+    tokens === undefined || watch.size === undefined ? 0 : tokens - watch.size
+  watch.size = tokens
+  const chance = sampleChance(grew, settings.samples_per_million)
+  if (tokens === undefined || step.index === 0 || window < WINDOW) return
+  if (!(Math.random() < chance)) return
+  const asked = stamp($)
+  const facts = { turn_id: step.turnId, step: step.index - 1, grew, chance }
+  const fail = (error: unknown) => {
+    $.ui.log(`Failed to sample mid-turn: ${error}`, { to: 'debug' })
+    void record(
+      $,
+      { event: 'sample', kind: 'Failed', reason: `${error}`, ...facts },
+      asked,
+    )
+  }
+  try {
+    const { figures } = await fitted($)
+    const { skipped, ask, prompt } = atTurnEnd(
+      tokens,
+      figures,
+      settings,
+      window,
+      undefined,
+      true,
+    )
+    if (skipped !== undefined) return
+    void $.model
+      .fork({ prompt })
+      .then(answer => {
+        const { outcome, facts: read } = reading(answer, 'classify', settings, ask)
+        const kind = { event: 'sample', kind: outcome.kind, reason: outcome.reason }
+        void record($, { ...kind, ...facts, ...read }, asked)
+      })
+      .catch(fail)
+  } catch (error) {
+    fail(error)
+  }
+}
+
+// Reads the fork's `answer` to a question at `ask`: what it comes to in `mode`
+// (`classifyVerdict`), the clause its line adds on a miss of the prompt cache,
+// and what its record carries beside its kind and reason, the user's bias and
+// what the fork answered and read among them.
+function reading(
+  answer: ModelForkResult,
+  mode: Settings['mode'],
+  { compact_bias: bias }: Settings,
+  ask: Ask,
+) {
   // A fork that made no request reports no usage.
   const usage = 'usage' in answer ? answer.usage : undefined
   const missed = usage ? missing(usage, ask.tokens) : ''
@@ -707,30 +824,43 @@ async function judge(
     answer.isAnswered ? answer.text : '',
     answer.isAnswered ? '' : answer.reason,
   )
+  const facts = {
+    tokens: ask.tokens,
+    compacts_at: ask.compactsAt,
+    idle_minutes: ask.idleMinutes,
+    figures: ask.figures,
+    beta_threshold: ask.betaThreshold,
+    window: ask.window,
+    compact_bias: bias,
+    usage,
+    missed: missed !== '',
+    // The whole answer: its β, with `next` and what the mod reads.
+    answer: outcome.verdict,
+  }
+  return { outcome, missed, facts }
+}
+
+// Asks the session's model whether to compact at `ask`, and compacts if it
+// says to and the mod is on. The verdict stands only while `stands` holds once
+// the model has answered.
+async function judge(
+  $: EngineInterface,
+  settings: Settings,
+  say: (text: string) => void,
+  stands: () => Promise<boolean>,
+  ask: Ask,
+  prompt: string,
+) {
+  const answer = await $.model.fork({ prompt })
+  const { outcome, missed, facts } = reading(answer, settings.mode, settings, ask)
   // Says what came of the question in one line (`verdictLine`). When the line
   // reports a bug, the line saying how to report it follows. Each line is also
-  // recorded in the log (LOG), with the user's bias and what the question's
-  // fork answered and read.
+  // recorded in the log (LOG).
   const line = (kind: string, reason: string, isBug = false) => {
     const text = verdictLine(kind, ask, missed, reason, outcome.verdict)
     if (isBug) sayBug(say, text)
     else say(text)
-    void record($, {
-      event: 'verdict',
-      kind,
-      reason,
-      tokens: ask.tokens,
-      compacts_at: ask.compactsAt,
-      idle_minutes: ask.idleMinutes,
-      figures: ask.figures,
-      beta_threshold: ask.betaThreshold,
-      window: ask.window,
-      compact_bias: bias,
-      usage,
-      missed: missed !== '',
-      // The whole answer: its β, with `next` and what the mod reads.
-      answer: outcome.verdict,
-    })
+    void record($, { event: 'verdict', kind, reason, ...facts })
   }
   if (!(await stands())) return line('Dropped the verdict', 'the conversation moved on')
   line(outcome.kind, outcome.reason, outcome.isBug)
@@ -859,8 +989,8 @@ async function messageKeys($: EngineInterface) {
 // match earlier ones in role and text, such as a second "ok" answered word for
 // word as the first was, leaves the announcement standing, and the next
 // process finishes the compaction.
-// TODO: key by the id a read naming `last` gives, once every release CI tests
-// takes `last`.
+// TODO: key by the id that `$.session.messages` gives when called with `last`,
+// once every release CI tests takes `last`.
 export function messageKey(message: SessionMessage) {
   const calls = [...message.toolUses, ...(message.toolResults ?? [])].map(
     call => call.tool_use_id,
