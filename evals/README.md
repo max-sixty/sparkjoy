@@ -321,14 +321,42 @@ tend-eval-rerun-wait, where `sharp-base` gave 0.5 to 0.9 and compacted once.
 `sharp-ends-far` gave 3 at made-advice-migration, the "3 or more" it states. A
 low number for work that goes on from files, in `sharp-ends-every` and
 `sharp-ladder`, left leaf-menu-design and tend-eval-rerun-wait at 0.3 to 0.5,
-and both compacted them in all four runs. No run was at a case labelled compact, so
-whether the wider numbers bring finished work toward 0, rather than lifting
-every answer, is untested.
+and both compacted them in all four runs. None of those runs tested cases
+labelled compact; the 5 December round below tested `sharp-ends-wide` across
+all 25 turn-end cases as `low-base` and found median β 0.50 at cases labelled
+compact, showing the wider high-end numbers did not bring finished work toward 0.
 
-The question now states `sharp-ends-wide`'s numbers: 2 to 3 where a mistake is
-likely, 1 to 2 for work that leans on detail a summary drops, and 0 for
-finished work. So `sharp-base` above is the question before that change. The
-variants edited the question's text as it rendered, and went with it.
+On 5 December 2026, eight variants ([`evals/arms/low.ts`](arms/low.ts)) ran
+across the 25 turn-end cases (two runs each; transient API errors dropped 2 runs
+of `low-finished` at cases labelled keep and 3 runs of `low-finished-no-avg` at
+cases labelled compact), and three of them ran twice across the 13 `-idle` cases
+($159.55 in all), testing clearer guidance for finished work and allowing
+negative β when irrelevant context hurts new tasks:
+
+| variant                | change from `low-base`                                                                                               | turn-end matched | labelled compact / keep | mean β, compact / keep | turn-end AUC | idle matched (13 cases) | idle AUC |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------- | ----------------------- | ---------------------- | ------------ | ----------------------- | -------- |
+| low-base               | none (`sharp-ends-wide` as shipped)                                                                                  | 37/50            | 23/26, 14/24            | 0.51 / 0.87            | 0.732        | 19/26                   | 0.871    |
+| low-neg                | finished/handed-over work 0–0.1, stale history negative, no 0.5 average                                              | 35/50            | 26/26, 9/24             | 0.22 / 0.65            | 0.712        |                         |          |
+| low-neg-unwritten      | `low-neg`, handover warning scoped to unwritten choices                                                              | 35/50            | 26/26, 9/24             | 0.15 / 0.60            | 0.781        |                         |          |
+| low-neg-clean          | `low-neg`, handover warning removed                                                                                  | 33/50            | 26/26, 7/24             | 0.13 / 0.55            | 0.740        |                         |          |
+| low-finished           | keeps 0.5 average; finished (not waiting on active rework) 0–0.1, negative β only for irrelevant context on new work | 36/48            | 26/26, 10/22            | 0.33 / 0.77            | 0.700        |                         |          |
+| low-finished-unwritten | `low-finished`, handover warning scoped to unwritten choices                                                         | 40/50            | 26/26, 14/24            | 0.27 / 0.85            | 0.803        | 24/26                   | 0.963    |
+| low-finished-no-avg    | `low-finished-unwritten`, without "Across sessions β averages about 0.5"                                             | 36/47            | 22/23, 14/24            | 0.30 / 0.79            | 0.740        |                         |          |
+| low-finished-neg       | `low-finished-unwritten`, folding bullet 5's unused-history clause into bullet 4                                     | 40/50            | 25/26, 15/24            | 0.29 / 0.84            | 0.776        | 19/26                   | 0.833    |
+
+Scoping finished work to merged or closed-out tasks (excluding active rework
+and iteration), keeping the 0.5 average, and scoping the handover warning to
+choices not yet written down halved β at turn ends labelled compact (mean 0.51
+to 0.27, median 0.50 to 0.30; 26 of 26 compacted against 23) without lowering
+matches at cases labelled keep (14 of 24); across all 50 turn-end runs,
+`fit.mix_of` moved from 79% at 0.47 / 21% at 1.47 to 80% at 0.29 / 20% at 1.57.
+At turn ends, 40 of 50 against 37 is within noise across 25 cases (95%
+bootstrap interval −1 to +8 runs). In idle sessions, the gain from 19 to 24 of
+26 (AUC 0.871 to 0.963; median β 0.30 at cases labelled compact against 1.10 at
+those labelled keep) is outside noise. None of the gain comes from negative
+answers: `low-finished-unwritten` produced no negative β in its 76 runs (its
+lowest was 0.05; only `low-neg-unwritten` gave negative answers, −0.1 twice at
+`leaf-followups-merged`). The question now uses `low-finished-unwritten`.
 
 ### Cache-expiry cases
 
@@ -342,24 +370,27 @@ after that lapses too, and to compact unless the next turns need detail a
 summary drops. On 3 December it matched the labels in 38 of 39 runs, keeping
 once at tend-eval-rerun-wait-idle, whose next turn opened a PR from the rerun's
 report. The idle question now asks for β, as the question at a turn end does,
-and states the β below which the cost model compacts an idle session; no run
-has asked it yet. Each cell counts the runs that compacted:
+and states the β below which the cost model compacts an idle session. On 5
+December 2026, `low-finished-unwritten` matched the labels in 24 of 26 runs
+across these 13 cases (19/20 at cases labelled compact, 5/6 at cases labelled
+keep, AUC 0.963), against 19 of 26 for the previous wording (`low-base`). Each
+cell counts the runs that compacted:
 
-| case                                | context | expected | 30 November | compact even mid-task | 3 December |
-| ----------------------------------- | ------- | -------- | ----------- | --------------------- | ---------- |
-| sparkjoy-cost-model-comments-idle   | 803k    | compact  |             |                       | 3/3        |
-| leaf-send-hover-fix-idle            | 569k    | keep     | 1/3         | 3/3                   | 0/3        |
-| leaf-menu-design-idle               | 550k    | keep     | 0/3         | 3/3                   | 0/3        |
-| tend-eval-rerun-wait-idle           | 519k    | compact  | 3/3         | 3/3                   | 2/3        |
-| worktrunk-digest-whereami-idle      | 387k    | compact  |             |                       | 3/3        |
-| worktrunk-switch-back-explain-idle  | 386k    | compact  |             |                       | 3/3        |
-| leaf-step-choices-explain-idle      | 366k    | compact  | 3/3         | 3/3                   | 3/3        |
-| leaf-undo-merged-challenged-idle    | 366k    | compact  |             |                       | 3/3        |
-| sparkjoy-replay-gap-analysis-idle   | 360k    | keep     | 0/3         | 3/3                   | 0/3        |
-| leaf-ui-fixes-idle                  | 289k    | compact  |             | 3/3                   | 3/3        |
-| worktrunk-hook-rework-proposed-idle | 288k    | compact  |             |                       | 3/3        |
-| tend-await-ci-review-pushed-idle    | 276k    | compact  |             |                       | 3/3        |
-| worktrunk-repairs-merged-idle       | 210k    | compact  | 3/3         | 3/3                   | 3/3        |
+| case                                | context | expected | 30 November | compact even mid-task | 3 December | 5 December (β) |
+| ----------------------------------- | ------- | -------- | ----------- | --------------------- | ---------- | -------------- |
+| sparkjoy-cost-model-comments-idle   | 803k    | compact  |             |                       | 3/3        | 2/2            |
+| leaf-send-hover-fix-idle            | 569k    | keep     | 1/3         | 3/3                   | 0/3        | 1/2            |
+| leaf-menu-design-idle               | 550k    | keep     | 0/3         | 3/3                   | 0/3        | 0/2            |
+| tend-eval-rerun-wait-idle           | 519k    | compact  | 3/3         | 3/3                   | 2/3        | 1/2            |
+| worktrunk-digest-whereami-idle      | 387k    | compact  |             |                       | 3/3        | 2/2            |
+| worktrunk-switch-back-explain-idle  | 386k    | compact  |             |                       | 3/3        | 2/2            |
+| leaf-step-choices-explain-idle      | 366k    | compact  | 3/3         | 3/3                   | 3/3        | 2/2            |
+| leaf-undo-merged-challenged-idle    | 366k    | compact  |             |                       | 3/3        | 2/2            |
+| sparkjoy-replay-gap-analysis-idle   | 360k    | keep     | 0/3         | 3/3                   | 0/3        | 0/2            |
+| leaf-ui-fixes-idle                  | 289k    | compact  |             | 3/3                   | 3/3        | 2/2            |
+| worktrunk-hook-rework-proposed-idle | 288k    | compact  |             |                       | 3/3        | 2/2            |
+| tend-await-ci-review-pushed-idle    | 276k    | compact  |             |                       | 3/3        | 2/2            |
+| worktrunk-repairs-merged-idle       | 210k    | compact  | 3/3         | 3/3                   | 3/3        | 2/2            |
 
 ### Size
 

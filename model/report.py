@@ -2658,17 +2658,26 @@ def bias_chart(biases):
     p, c, window = biases["priced"]
     mine = biases["bias"]
     answers = biases["answers"]
-    W, H, left, right, top, bottom = 900, 250, 44, 96, 10, 36
+    W, H, left, right, top, bottom = 900, 250, 52, 96, 10, 36
     x0, x1 = 100_000, window
     top_beta = max([1.0, *(np.ceil(b * 4) / 4 for _, _, b, _ in answers)])
     top_beta = min(top_beta, fit.BETA_TOP)
+    bot_beta = min([0.0, *(np.floor(b * 4) / 4 for _, _, b, _ in answers)])
+    bot_beta = max(bot_beta, -fit.BETA_TOP)
+    step = 0.25
+    if top_beta - bot_beta > 3:
+        step = 0.5
+        top_beta = min(fit.BETA_TOP, float(np.ceil(top_beta * 2) / 2))
+        bot_beta = max(-fit.BETA_TOP, float(np.floor(bot_beta * 2) / 2))
     x = lambda v: left + (v - x0) / (x1 - x0) * (W - left - right)
-    y = lambda b: top + (1 - b / top_beta) * (H - top - bottom)
+    y = lambda b: top + (top_beta - b) / (top_beta - bot_beta) * (H - top - bottom)
     parts = []
-    for b in np.arange(0, top_beta + 1e-9, 0.25):
+    for b in np.arange(bot_beta, top_beta + 1e-9, step):
+        tick = f"{b:g}".replace("-", "−")
+        cls = "ref" if b == 0 and bot_beta < 0 else "grid"
         parts.append(
-            f'<line class="grid" x1="{left}" x2="{W - right}" y1="{y(b):.1f}" y2="{y(b):.1f}"/>'
-            f'<text class="tick" x="{left - 6}" y="{y(b) + 4:.1f}" text-anchor="end">{b:g}</text>'
+            f'<line class="{cls}" x1="{left}" x2="{W - right}" y1="{y(b):.1f}" y2="{y(b):.1f}"/>'
+            f'<text class="tick" x="{left - 6}" y="{y(b) + 4:.1f}" text-anchor="end">{tick}</text>'
         )
     for v in range(x0, x1 + 1, 100_000):
         parts.append(
@@ -2716,9 +2725,10 @@ def bias_chart(biases):
         )
     for t, at, b, kind in answers:
         code = "k" if kind == "kept" else "c"
+        beta_text = f"{b:g}".replace("-", "−")
         parts.append(
-            f'<circle class="d {code}" cx="{x(min(at, x1)):.1f}" cy="{y(min(b, top_beta)):.1f}" '
-            f'r="4"><title>{when(t)} · {tokens(at)} · β {b:g} · {ANSWER[kind]}</title></circle>'
+            f'<circle class="d {code}" cx="{x(min(at, x1)):.1f}" cy="{y(max(bot_beta, min(b, top_beta))):.1f}" '
+            f'r="4"><title>{when(t)} · {tokens(at)} · β {beta_text} · {ANSWER[kind]}</title></circle>'
         )
     return (
         f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="The β below which '
