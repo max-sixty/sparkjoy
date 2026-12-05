@@ -3,7 +3,7 @@
 # requires-python = ">=3.12"
 # ///
 """Fetches and publishes what sparkjoy keeps in max-sixty/sparkjoy-assets, so
-that neither its history nor an install of the plugin carries it: the evals'
+that neither its history nor an installation of the plugin carries it: the evals'
 requests and results, and the images the README and docs show.
 
     uv run --script model/sparkjoy_assets.py publish

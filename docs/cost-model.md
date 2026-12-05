@@ -712,6 +712,39 @@ even then compacting at 700k gets only 0.8% more work per dollar than the full
 
 </details>
 
+<details>
+<summary>Why ask at every turn end, even minutes after a decision to keep the context?</summary>
+
+A session waiting on background commands, subagents or monitors ends a turn each
+time one of them reports, so sparkjoy can check several times in a few minutes,
+and the model keeps the context at most of those checks. Skipping a check saves
+the cost of reading the cached context. Where the model would have compacted,
+skipping also leaves the turns that follow on the larger context until sparkjoy
+next asks, or until the idle check compacts during a pause.
+
+I replayed the 221 turn-end checks of my 50 sessions of 3–4 December 2026, whose
+turns cost \$1,300, skipping the checks each rule picks out:
+
+| Skip a check when                                            | Skipped | Compactions put off | Saves   | Costs    | Net       |
+| ------------------------------------------------------------ | ------- | ------------------- | ------- | -------- | --------- |
+| a background task the session started is still running       | 126     | 29                  | \$12.34 | \$162.67 | −\$150.33 |
+| it comes under 5 minutes after a decision to keep            | 49      | 8                   | \$4.75  | \$5.15   | −\$0.40   |
+| the context grew under 10k since a decision to keep          | 54      | 11                  | \$5.24  | \$14.61  | −\$9.37   |
+| it follows a decision to keep and a turn of under 4 requests | 44      | 3                   | \$4.07  | \$1.44   | +\$2.63   |
+
+A background task is running at 192 of the 221 turn ends, so a rule that skips
+while one runs puts most compactions off until a pause. Time and context growth
+don't show whether the work has moved on. The turn that merges a change or reads
+a passing CI run is short and adds a few thousand tokens, and the model often
+compacts after it. Only the size of the turn picks out checks after which the
+model seldom compacts: those after a turn that only reports the session is still
+waiting. The best rule saves 0.2% of total session cost, assuming the model
+compacts at the first check the rule lets through. That is too little for a
+cutoff that drifts as sessions change, so sparkjoy asks at every turn end from
+where it starts asking.
+
+</details>
+
 [^sessions]:
     My 163 sessions from November 18 to 22, 2026, all on the 1-hour cache.
     Measured parameters carry 90% intervals from resampling sessions.

@@ -78,7 +78,7 @@ shows, each section only where it has something to show:
   thresholds its questions state at a few sizes, and the measured figures, and
   whether they were saved. A window without compactions has nothing to fit them
   to, and the plugin keeps the ones it had.
-- **Compact bias**: a chart of the β below which Claude compacts at a turn end
+- **Bias toward compacting**: a chart of the β below which Claude compacts at a turn end
   against the context, a line for biases -2, 0 and 2 and the one last used,
   with a dot for each turn-end answer; then, at each bias from -2
   to 2 and the one last used, where sparkjoy starts asking at a turn end and

@@ -282,7 +282,7 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // matched the labels in 38 of 50 runs, but gave 0.3 to 0.4 at finished work
 // and never 1.5 or more (evals/README.md, "How far β spreads"). Its cases now
 // give β as numbers set far apart, 0, 1 to 2 and 2 to 3, in place of "close
-// to 0", "often near 1" and "above 1". At the five keep cases where β had been
+// to 0", "often near 1" and "above 1". At the five cases labelled keep where β had been
 // highest, those numbers raised β and kept 10 of 10 runs, against 9; they
 // haven't been run at finished work or in an idle session. The idle question
 // this wording replaced told the model to compact unless the next turns needed
@@ -865,7 +865,7 @@ export function formatStatusLines(
     bias === 0
       ? []
       : [
-          `Its question at a turn end counts a compaction at ${biasShare(bias)} of its cost, as your compact bias of ${bias} sets.`,
+          `Its question at a turn end counts a compaction at ${biasShare(bias)} of its cost, as your bias toward compacting, ${bias}, sets.`,
         ]
   return [
     MODES[mode].status(asks),

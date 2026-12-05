@@ -168,9 +168,9 @@ costs[^prices]:
   caching only reuses the prefix before the first change, so removing an old
   tool result forces the next request to rewrite everything after it. Once that
   tail passes ~130k tokens, rewriting it costs as much as a full compaction.
-- **Checking with the full context costs under 1% of spend.** Across my
-  sessions, checks cost \$43. Net of them, sparkjoy saved \$2,892 against the
-  full 1M window and cost \$467 more than the 400K default.
+- **Checking with the full context costs under 1% of total session cost.**
+  Across my sessions, checks cost \$43. Net of them, sparkjoy saved \$2,892
+  against the full 1M window and cost \$467 more than the 400K default.
 - **Recent cache-read price cuts widened the gap between reads and writes.**
   Fable 5.2 cut cache-read prices by 80% and Opus 5.5 by 60%, making cache
   writes an even larger share of compaction cost.
@@ -389,7 +389,20 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 Not really! Because the context is already cached, appending a short prompt is cheap. On
 Opus 5.5, reading a full 1M-token window from the cache costs \$0.20, and
 reading 259k costs \$0.05. Across my sessions from November 18 to 22, sparkjoy's
-checks cost \$43 (under 1% of total session spend).
+checks cost \$43 (under 1% of total session cost).
+
+</details>
+
+<details>
+<summary>Why does a session waiting on background work show a verdict every few minutes?</summary>
+
+Claude's turn ends each time it stops to wait, whether for you or for a
+background command, subagent or monitor it started. When that work finishes,
+Claude Code starts a new turn with its result. A session waiting on long runs
+therefore ends many short turns, and sparkjoy asks at each one from ~259k. The
+model usually keeps the context while the work is mid-task. It compacts once the
+work is finished, even while CI or another background run continues, since no
+one waits for that compaction.
 
 </details>
 
@@ -1192,6 +1205,39 @@ breaks even on its \$1.09 cost within 9 requests, fewer than a median turn's
 where a post-compaction request gets only 23% as much done as one at 1M, and
 even then compacting at 700k gets only 0.8% more work per dollar than the full
 1M window.
+
+</details>
+
+<details>
+<summary>Why ask at every turn end, even minutes after a decision to keep the context?</summary>
+
+A session waiting on background commands, subagents or monitors ends a turn each
+time one of them reports, so sparkjoy can check several times in a few minutes,
+and the model keeps the context at most of those checks. Skipping a check saves
+the cost of reading the cached context. Where the model would have compacted,
+skipping also leaves the turns that follow on the larger context until sparkjoy
+next asks, or until the idle check compacts during a pause.
+
+I replayed the 221 turn-end checks of my 50 sessions of 3–4 December 2026, whose
+turns cost \$1,300, skipping the checks each rule picks out:
+
+| Skip a check when                                            | Skipped | Compactions put off | Saves   | Costs    | Net       |
+| ------------------------------------------------------------ | ------- | ------------------- | ------- | -------- | --------- |
+| a background task the session started is still running       | 126     | 29                  | \$12.34 | \$162.67 | −\$150.33 |
+| it comes under 5 minutes after a decision to keep            | 49      | 8                   | \$4.75  | \$5.15   | −\$0.40   |
+| the context grew under 10k since a decision to keep          | 54      | 11                  | \$5.24  | \$14.61  | −\$9.37   |
+| it follows a decision to keep and a turn of under 4 requests | 44      | 3                   | \$4.07  | \$1.44   | +\$2.63   |
+
+A background task is running at 192 of the 221 turn ends, so a rule that skips
+while one runs puts most compactions off until a pause. Time and context growth
+don't show whether the work has moved on. The turn that merges a change or reads
+a passing CI run is short and adds a few thousand tokens, and the model often
+compacts after it. Only the size of the turn picks out checks after which the
+model seldom compacts: those after a turn that only reports the session is still
+waiting. The best rule saves 0.2% of total session cost, assuming the model
+compacts at the first check the rule lets through. That is too little for a
+cutoff that drifts as sessions change, so sparkjoy asks at every turn end from
+where it starts asking.
 
 </details>
 

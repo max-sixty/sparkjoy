@@ -101,7 +101,7 @@ import {
   WINDOW,
 } from './decision'
 import { drawStatus, HOW, statusText, WORDS } from './status'
-import { checkForUpdate, installOf } from './update'
+import { checkForUpdate, installationOf } from './update'
 
 // Set while this process compacts. `$.state` outlives a reload of the mod but
 // not the process, so a reload that finds a compaction announced leaves it to
@@ -160,7 +160,7 @@ const FIGURES = 'figures.json'
 //
 // `$.fs` writes only whole files, so each record reads its file and writes it
 // back a line longer, one record at a time; a day's records stay under the 4
-// MiB a read returns.
+// MiB `$.fs` returns from one file.
 const LOG = 'log'
 
 // sparkjoy's data folder, ${CLAUDE_PLUGIN_DATA}, which Claude Code keeps across
@@ -179,8 +179,8 @@ type Facts = Record<string, unknown>
 // The records waiting to be written, in order, since each rewrites the file.
 let logging = Promise.resolve()
 
-// What a record says beside its facts (`Facts`), as it holds now. A read that
-// fails, as one can while a session ends, leaves its field null; the promise
+// What a record says beside its facts (`Facts`), as it holds now. Where reading
+// one fails, as it can while a session ends, its field is null; the promise
 // rejects when the record is written, not before.
 function stamp($: EngineInterface) {
   const optional = <T>(read: Promise<T>) => read.catch(() => undefined)
@@ -211,7 +211,7 @@ function record($: EngineInterface, facts: Facts, asked = stamp($)) {
         t,
         session,
         transcript: info?.transcriptPath ?? null,
-        version: installOf($.plugin.root)?.commit ?? null,
+        version: installationOf($.plugin.root)?.commit ?? null,
         claude_code: version?.version ?? null,
         auto_compact_threshold: auto?.threshold ?? null,
         auto_compact_window: auto?.autoWindow ?? null,
@@ -375,7 +375,8 @@ export const register: Register = (on, options) => {
   // seated, so there Claude Code's idle compaction goes ahead.
   on('session.compact', async ($, e, next) => {
     if (!watch.isInteractive) return next(e)
-    // A read that fails holds nothing off, and leaves the record's sizes null.
+    // Where reading the context's usage fails, nothing holds the compaction off,
+    // and the record's sizes are null.
     const auto = await autoCompaction($).catch(() => undefined)
     const held = auto && holds(e, watch, settings, auto)
     const isMain = e.agentId === undefined
@@ -743,8 +744,9 @@ function atTurnEnd(
 // measures it, and samples that request with the chance its growth over the
 // one before gives (`sampleChance`) where the turn went on from it, so where
 // `step`, about to go out, is no turn's first, and where a turn end would be
-// asked with that context on a 1M window. A read that fails leaves no
-// baseline, so the next request's growth isn't counted from a stale one. The
+// asked with that context on a 1M window. Where reading the context fails, no
+// baseline is noted, so the next request's growth isn't counted from a stale
+// one. The
 // fork, asked before `step` goes out, repeats that request. Its answer comes
 // later, as a record (LOG) of the session and moment it was asked about,
 // whatever followed meanwhile, and shows nowhere in the transcript. A sample
@@ -987,8 +989,8 @@ async function messageKeys($: EngineInterface) {
 // match earlier ones in role and text, such as a second "ok" answered word for
 // word as the first was, leaves the announcement standing, and the next
 // process finishes the compaction.
-// TODO: key by the id a read naming `last` gives, once every release CI tests
-// takes `last`.
+// TODO: key by the id that `$.session.messages` gives when called with `last`,
+// once every release CI tests takes `last`.
 export function messageKey(message: SessionMessage) {
   const calls = [...message.toolUses, ...(message.toolResults ?? [])].map(
     call => call.tool_use_id,
