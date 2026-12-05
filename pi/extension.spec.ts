@@ -252,7 +252,7 @@ async function setupPi({
 }
 
 describe('pi/shared', () => {
-  test('modelFigures scales defaults for smaller windows and derives model cost ratios', () => {
+  test("modelFigures caps K by what Pi keeps and derives the model's prices", () => {
     const luna: Model<Api> = {
       id: 'gpt-6-luna',
       name: 'GPT-6 Luna',
