@@ -1202,6 +1202,37 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
     assert "from contexts of 300k to 301k" in mix
 
 
+def test_prices_claude_codes_compaction_after_a_last_request_that_ended_no_turn(
+    tmp_path,
+):
+    """Claude Code compacted at 370k mid-turn, after the session's last request, and nothing came
+    after. The replay as the session ran prices that compaction's summary, as it does sparkjoy's
+    after a last turn end, so the session costs more as it ran than the same session without it."""
+
+    mid_turn = request("10:03:10Z", 230_000, 140_000, text="")
+    mid_turn["message"]["stop_reason"] = "tool_use"
+
+    def cost(*after):
+        tmp = tmp_path / str(len(after))
+        tmp.mkdir()
+        summary, _ = report(
+            tmp,
+            compacted_then(
+                prompt("10:02:00Z", "next, the lexer"),
+                request("10:02:10Z", 30_000, 200_000),
+                prompt("10:03:00Z", "and the printer"),
+                mid_turn,
+                *after,
+            ),
+        )
+        return float(ran(summary).lstrip("$").replace(",", ""))
+
+    assert (
+        cost(boundary("10:04:00Z", "auto", 370_000), compact_summary("10:04:00Z"))
+        > cost()
+    )
+
+
 def test_draws_questions_past_800k_in_the_last_bar(tmp_path):
     """The chart of questions by context puts every question from 800k on in its last bar, so a
     window whose only question came at 900k still draws."""
