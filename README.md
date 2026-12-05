@@ -103,13 +103,13 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
 
 ## What it does
 
-- **Lets Claude decide [whether to compact](#how-it-decides).** sparkjoy asks at
-  turn ends and when a session sits idle just before its prompt cache expires
-  (after 55 minutes on the 1-hour cache, or 4 minutes on the 5-minute cache). It
-  asks only where compacting could cost less than keeping the context (by
-  default from ~260k tokens at a turn end and ~165k in an idle session). Claude
-  Code keeps the session marked `Working` until compaction finishes, so it is
-  ready for the next prompt.
+- **Asks Claude [whether to compact](#how-it-decides)**, and compacts when Claude
+  decides to. sparkjoy puts the question at turn ends and when a session sits
+  idle just before its prompt cache expires (after 55 minutes on the 1-hour
+  cache, or 4 minutes on the 5-minute cache). It asks only where compacting
+  could cost less than keeping the context (by default from ~260k tokens at a
+  turn end and ~165k in an idle session). Claude Code keeps the session marked
+  `Working` until compaction finishes, so it is ready for the next prompt.
 - **Prints each verdict** in the transcript as a dim line with its reason. In
   the session plotted above, sparkjoy kept the context while a README move was
   half done:
