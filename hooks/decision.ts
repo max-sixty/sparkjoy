@@ -251,7 +251,7 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 }
 
 // The question asks the model for β, the exponent of the cost model's power
-// law (docs/cost-model.md, "Cost and context"), for the work it can foresee,
+// law (docs/cost-model.md, "Cost and effectiveness"), for the work it can foresee,
 // with the cases that raise or lower it to weigh, and states the β below which
 // the cost model compacts at the context's size. It leaves the decision to the
 // model, whose `compact` the hook follows. A significant chance of a
@@ -490,7 +490,7 @@ function idleCompacts(figures: Figures, bias: number, beta: number, window: numb
 
 // The β below which compacting at a turn end with `tokens` of context costs
 // less per unit of work than any later compaction up to `window`, for work of
-// that β, in the cycle model of docs/cost-model.md ("Cost and context"): it
+// that β, in the cycle model of docs/cost-model.md ("Cost and effectiveness"): it
 // inverts that model's most efficient threshold X*(β). With the figures in
 // `AUTHOR` it is 0 up to X*(0), 259k, 0.5 at 380k and 0.81 at 965k. Compacting
 // now is cheapest where J at `tokens` is no more than the lowest J at a later

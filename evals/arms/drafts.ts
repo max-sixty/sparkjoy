@@ -1,5 +1,5 @@
 // Drafts of the turn-end question that ask for beta, the exponent of the cost
-// model's power law (docs/cost-model.md, "Cost and context"), in place of
+// model's power law (docs/cost-model.md, "Cost and effectiveness"), in place of
 // relevant_share, for a round of the evals that compares them with the
 // question in hooks/decision.ts. Each file beside this one renders one draft
 // for `evals/run.py --question-from`, which labels its runs with the file's
