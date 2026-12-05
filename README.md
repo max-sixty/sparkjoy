@@ -161,9 +161,9 @@ costs[^prices]:
   caching only reuses the prefix before the first change, so removing an old
   tool result forces the next request to rewrite everything after it. Once that
   tail passes ~130k tokens, rewriting it costs as much as a full compaction.
-- **Checking with the full context costs under 1% of spend.** Across my
-  sessions, checks cost \$43. Net of them, sparkjoy saved \$2,892 against the
-  full 1M window and cost \$467 more than the 400K default.
+- **Checking with the full context costs under 1% of total session cost.**
+  Across my sessions, checks cost \$43. Net of them, sparkjoy saved \$2,892
+  against the full 1M window and cost \$467 more than the 400K default.
 - **Recent cache-read price cuts widened the gap between reads and writes.**
   Fable 5.2 cut cache-read prices by 80% and Opus 5.5 by 60%, making cache
   writes an even larger share of compaction cost.
@@ -381,7 +381,7 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 Not really! Because the context is already cached, appending a short prompt is cheap. On
 Opus 5.5, reading a full 1M-token window from the cache costs \$0.20, and
 reading 259k costs \$0.05. Across my sessions from November 18 to 22, sparkjoy's
-checks cost \$43 (under 1% of total session spend).
+checks cost \$43 (under 1% of total session cost).
 
 </details>
 
@@ -1226,10 +1226,10 @@ don't show whether the work has moved on. The turn that merges a change or reads
 a passing CI run is short and adds a few thousand tokens, and the model often
 compacts after it. Only the size of the turn picks out checks after which the
 model seldom compacts: those after a turn that only reports the session is still
-waiting. The best rule saves 0.2% of spend, assuming the model compacts at the
-first check the rule lets through. That is too little for a cutoff that drifts
-as sessions change, so sparkjoy asks at every turn end from where it starts
-asking.
+waiting. The best rule saves 0.2% of total session cost, assuming the model
+compacts at the first check the rule lets through. That is too little for a
+cutoff that drifts as sessions change, so sparkjoy asks at every turn end from
+where it starts asking.
 
 </details>
 

@@ -738,10 +738,10 @@ don't show whether the work has moved on. The turn that merges a change or reads
 a passing CI run is short and adds a few thousand tokens, and the model often
 compacts after it. Only the size of the turn picks out checks after which the
 model seldom compacts: those after a turn that only reports the session is still
-waiting. The best rule saves 0.2% of spend, assuming the model compacts at the
-first check the rule lets through. That is too little for a cutoff that drifts
-as sessions change, so sparkjoy asks at every turn end from where it starts
-asking.
+waiting. The best rule saves 0.2% of total session cost, assuming the model
+compacts at the first check the rule lets through. That is too little for a
+cutoff that drifts as sessions change, so sparkjoy asks at every turn end from
+where it starts asking.
 
 </details>
 
