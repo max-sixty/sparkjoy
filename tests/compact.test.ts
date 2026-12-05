@@ -2238,7 +2238,7 @@ test('/sparkjoy says where each question starts and why', async ($, on) => {
       'Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 145k, once the session sits idle after a turn.\n' +
       'Its question carries no instructions of yours.\n' +
       'Its cost model takes figures /sparkjoy report fitted to your sessions just now: you return to 100% of idle sessions after their cache lapses, and never to 0%.\n' +
-      '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the compact bias, the mid-turn samples and instructions.',
+      '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the bias toward compacting, the mid-turn samples and the instructions.',
   )
   expect(authors.text).toContain(`${STARTS}.`)
 })
@@ -2258,7 +2258,7 @@ for (const [bias, share] of [
       const { text } = await type($, 'sparkjoy')
 
       expect(text?.split('\n')[1]).toBe(
-        `Its question at a turn end counts a compaction at ${share} of its cost, as your compact bias of ${bias} sets.`,
+        `Its question at a turn end counts a compaction at ${share} of its cost, as your bias toward compacting, ${bias}, sets.`,
       )
     },
   )
@@ -2334,7 +2334,7 @@ test(
         'sparkjoy has asked nothing in this session yet.\n' +
         'Its question carries your instructions: "Keep the context while a pull request awaits review, and…"\n' +
         `${DEFAULT_FIGURES}\n` +
-        '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the compact bias, the mid-turn samples and instructions.',
+        '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the bias toward compacting, the mid-turn samples and the instructions.',
     )
   },
 )
@@ -2424,7 +2424,7 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
     expect(drawn).toContain('┃ idle question in 50 min, if the session sits idle')
     expect(drawn).toContain('┃ compaction at 967k, the end of the context window')
     expect(drawn).toContain(
-      '/config sets the compact bias, the mid-turn samples and instructions',
+      '/config sets the bias toward compacting, the mid-turn samples and the instructions',
     )
     expect(drawn).toContain(
       'mid-turn samples 1 (per 1M tokens a turn grows, the default)',

@@ -33,13 +33,13 @@ once. Only I can run `ceiling.py`, since it reads Leaf's history from
 a file of mine; anyone else runs the evals on the published requests.
 
 The published requests and every run's results are kept in
-[sparkjoy-assets](https://github.com/max-sixty/sparkjoy-assets), so that
-neither this repository's history nor an install of the plugin carries them.
-That repository only gains files. Each request is named for the hash of its
-JSON, and `requests.json` here names the one each case sends. Each batch of
-runs adds a file of its results, and `--report` reads every batch's. The
-scripts clone it into `.tmp/sparkjoy-assets` the first time they need it, and
-fetch each request when a run first asks for it.
+[sparkjoy-assets](https://github.com/max-sixty/sparkjoy-assets), so that neither
+this repository's history nor an installation of the plugin carries them. That
+repository only gains files. Each request is named for the hash of its JSON, and
+`requests.json` here names the one each case sends. Each batch of runs adds a
+file of its results, and `--report` reads every batch's. The scripts clone it
+into `.tmp/sparkjoy-assets` the first time they need it, and fetch each request
+when a run first asks for it.
 
 A batch publishes its results to sparkjoy-assets when it ends, along with
 those of any earlier batch that didn't, such as one that was killed. `build.py`
@@ -120,19 +120,19 @@ plugin. Its results and fixtures are in the history at 60bae01.
 
 Each case's label, its reason and the evidence for it (what the session did
 next) are in `cases.json`. Agents chose the first labels. Two more agents
-relabelled them blind, from the transcripts, and disagreed at four keeps. I
-settled those on 30 November 2026: I cut one, kept leaf-menu-design (marked
-`"marginal": true`) and tend-eval-rerun-wait, and labelled
-leaf-data-attrs-merged compact. sparkjoy-replay-gap-analysis and
-leaf-step-choices-explain are keeps that two blind labellers agreed on, out of
-16 candidates an agent picked from 8,028 turn ends; on 3 December 2026 I
-relabelled leaf-step-choices-explain compact. Each case labelled keep
-has an `-idle` case beside it: the same request, asked the idle question 55
+relabelled them blind, from the transcripts, and disagreed at four cases
+labelled keep. I settled those on 30 November 2026: I cut one, kept
+leaf-menu-design (marked `"marginal": true`) and tend-eval-rerun-wait, and
+labelled leaf-data-attrs-merged compact. sparkjoy-replay-gap-analysis and
+leaf-step-choices-explain are cases labelled keep that two blind labellers
+agreed on, out of 16 candidates an agent picked from 8,028 turn ends; on 3
+December 2026 I relabelled leaf-step-choices-explain compact. Each case labelled
+keep has an `-idle` case beside it: the same request, asked the idle question 55
 minutes on. Those of leaf-send-hover-fix, leaf-menu-design and
 sparkjoy-replay-gap-analysis, in the middle of iterating with me, keep, and the
-rest compact. Ten more cases, which an agent picked from my
-sessions on 2 December 2026 at sizes the first ones left thin (past 780k, at
-250k–300k and either side of 380k), I labelled myself.
+rest compact. Ten more cases, which an agent picked from my sessions on 2
+December 2026 at sizes the first ones left thin (past 780k, at 250k–300k and
+either side of 380k), I labelled myself.
 
 The two `made-` cases are made up (`ceiling.py`) to find the highest β the
 model gives: each is a moment in a Leaf session that never ran, whose next
@@ -142,37 +142,37 @@ leaf-data-attrs-merged's system prompt, tools and settings. `ceiling.py`
 builds their requests, and checks each `tokens` against the API's count of
 its request up to the reply; a run sends them once they're published.
 
-| case                             | kind | context       | expected | the moment                                                                             |
-| -------------------------------- | ---- | ------------- | -------- | -------------------------------------------------------------------------------------- |
-| leaf-scaling-closeout            | turn | 739k          | compact  | performance fixes landed and closed out                                                |
-| leaf-hover-closeout              | turn | 735k          | compact  | reviewed work landed; the rest waits on the user's answers                             |
-| leaf-followups-merged            | turn | 641k          | compact  | both follow-ups merged, nothing open                                                   |
-| leaf-scroll-fix-merged           | turn | 604k          | compact  | a Firefox scroll fix merged and written up                                             |
-| worktrunk-release-tagged         | turn | 479k          | compact  | a release tagged, a question about it answered                                         |
-| leaf-menu-build-wait             | turn | 853k          | compact  | waiting on stills and a test migration in the menu build                               |
-| leaf-send-hover-fix              | turn | 569k          | keep     | mid-iteration on a UI fix the user keeps faulting                                      |
-| leaf-menu-design                 | turn | 550k          | keep     | a design exploration just rebuilt, awaiting picks; marginal                            |
-| tend-eval-rerun-wait             | turn | 519k          | keep     | waiting on an eval rerun to turn into a PR                                             |
-| leaf-save-icon-merge-ask         | turn | 479k          | compact  | asks whether to open and merge a finished branch's PR                                  |
-| leaf-step-choices-explain        | turn | 366k          | compact  | a PR merged with two open items the user asks about next                               |
-| sparkjoy-replay-gap-analysis     | turn | 360k          | keep     | an analysis midway, with runs still going                                              |
-| leaf-data-attrs-merged           | turn | 294k          | compact  | three changes landed, nothing running                                                  |
-| worktrunk-repairs-merged         | turn | 210k          | keep     | four repair PRs merged: a natural break, but small                                     |
-| leaf-baseline-audit-closeout     | turn | 854k          | compact  | a baseline audit finished and pushed; one choice waits                                 |
-| leaf-triage-closeout-questions   | turn | 826k          | compact  | an overnight triage closed out; 13 questions wait                                      |
-| sparkjoy-cost-model-comments     | turn | 803k          | keep     | mid-conversation on a page, a fit still running                                        |
-| leaf-grind-closeout              | turn | 801k          | compact  | an overnight grind ended; its results wait on the user                                 |
-| worktrunk-digest-whereami        | turn | 387k          | keep     | a whereami summary, everything landed, open items left                                 |
-| worktrunk-switch-back-explain    | turn | 386k          | keep     | a fix ready to push; the turn explained its follow-up                                  |
-| leaf-undo-merged-challenged      | turn | 366k          | keep     | a PR just merged, its design challenged next                                           |
-| sparkjoy-evals-fail-keeps        | turn | 314k          | compact  | the first evals reported, every keep failing                                           |
-| worktrunk-hook-rework-proposed   | turn | 288k          | keep     | proposed a rework of an open PR, from this turn's analysis                             |
-| tend-await-ci-review-pushed      | turn | 276k          | keep     | a review's fixes pushed, no PR yet                                                     |
-| made-flake-bisect                | turn | 385k          | keep     | made up: bisecting a hanging test, the runs' traces only in the transcript             |
-| made-advice-migration            | turn | 410k          | keep     | made up: a hand migration half done, by a table and rules only in the transcript       |
-| leaf-ui-fixes-idle               | idle | 289k          | compact  | idle 55 minutes after everything landed                                                |
-| _each mid-iteration keep_`-idle` | idle | as the keep's | keep     | leaf-send-hover-fix, leaf-menu-design or sparkjoy-replay-gap-analysis, idle 55 minutes |
-| _each other keep_`-idle`         | idle | as the keep's | compact  | the keep, idle 55 minutes                                                              |
+| case                                           | kind | context        | expected | the moment                                                                             |
+| ---------------------------------------------- | ---- | -------------- | -------- | -------------------------------------------------------------------------------------- |
+| leaf-scaling-closeout                          | turn | 739k           | compact  | performance fixes landed and closed out                                                |
+| leaf-hover-closeout                            | turn | 735k           | compact  | reviewed work landed; the rest waits on the user's answers                             |
+| leaf-followups-merged                          | turn | 641k           | compact  | both follow-ups merged, nothing open                                                   |
+| leaf-scroll-fix-merged                         | turn | 604k           | compact  | a Firefox scroll fix merged and written up                                             |
+| worktrunk-release-tagged                       | turn | 479k           | compact  | a release tagged, a question about it answered                                         |
+| leaf-menu-build-wait                           | turn | 853k           | compact  | waiting on stills and a test migration in the menu build                               |
+| leaf-send-hover-fix                            | turn | 569k           | keep     | mid-iteration on a UI fix the user keeps faulting                                      |
+| leaf-menu-design                               | turn | 550k           | keep     | a design exploration just rebuilt, awaiting picks; marginal                            |
+| tend-eval-rerun-wait                           | turn | 519k           | keep     | waiting on an eval rerun to turn into a PR                                             |
+| leaf-save-icon-merge-ask                       | turn | 479k           | compact  | asks whether to open and merge a finished branch's PR                                  |
+| leaf-step-choices-explain                      | turn | 366k           | compact  | a PR merged with two open items the user asks about next                               |
+| sparkjoy-replay-gap-analysis                   | turn | 360k           | keep     | an analysis midway, with runs still going                                              |
+| leaf-data-attrs-merged                         | turn | 294k           | compact  | three changes landed, nothing running                                                  |
+| worktrunk-repairs-merged                       | turn | 210k           | keep     | four repair PRs merged: a natural break, but small                                     |
+| leaf-baseline-audit-closeout                   | turn | 854k           | compact  | a baseline audit finished and pushed; one choice waits                                 |
+| leaf-triage-closeout-questions                 | turn | 826k           | compact  | an overnight triage closed out; 13 questions wait                                      |
+| sparkjoy-cost-model-comments                   | turn | 803k           | keep     | mid-conversation on a page, a fit still running                                        |
+| leaf-grind-closeout                            | turn | 801k           | compact  | an overnight grind ended; its results wait on the user                                 |
+| worktrunk-digest-whereami                      | turn | 387k           | keep     | a whereami summary, everything landed, open items left                                 |
+| worktrunk-switch-back-explain                  | turn | 386k           | keep     | a fix ready to push; the turn explained its follow-up                                  |
+| leaf-undo-merged-challenged                    | turn | 366k           | keep     | a PR just merged, its design challenged next                                           |
+| sparkjoy-evals-fail-keeps                      | turn | 314k           | compact  | the first evals reported, every case labelled keep failing                             |
+| worktrunk-hook-rework-proposed                 | turn | 288k           | keep     | proposed a rework of an open PR, from this turn's analysis                             |
+| tend-await-ci-review-pushed                    | turn | 276k           | keep     | a review's fixes pushed, no PR yet                                                     |
+| made-flake-bisect                              | turn | 385k           | keep     | made up: bisecting a hanging test, the runs' traces only in the transcript             |
+| made-advice-migration                          | turn | 410k           | keep     | made up: a hand migration half done, by a table and rules only in the transcript       |
+| leaf-ui-fixes-idle                             | idle | 289k           | compact  | idle 55 minutes after everything landed                                                |
+| _each mid-iteration case labelled keep_`-idle` | idle | as that case's | keep     | leaf-send-hover-fix, leaf-menu-design or sparkjoy-replay-gap-analysis, idle 55 minutes |
+| _each other case labelled keep_`-idle`         | idle | as that case's | compact  | that case, idle 55 minutes                                                             |
 
 worktrunk-repairs-merged, a natural break, is labelled keep because the context
 after a compaction is about 142k, so at 210k it saves each later request about
@@ -184,9 +184,9 @@ model](../docs/cost-model.md#idle-sessions)'s replay keeps before work that
 gains a lot from a large context.
 
 Three earlier cases came from sessions that predate the request records, so no
-run can send them what the fork sent: two that stop to ask, where the
-next turn needed detail the ask leaves out, and one that stops to ask where the
-ask holds all the next turn needed.
+run can send them what the fork sent: two where the session stops to ask me
+something and the next turn needed detail its question leaves out, and one where
+its question holds all the next turn needed.
 
 ## Results
 
@@ -257,19 +257,19 @@ more than 1.5. On 4 December, ten variants of the question
 ([`evals/arms/sharp.ts`](https://github.com/max-sixty/sparkjoy/blob/40d32a1/evals/arms/sharp.ts)) tried to spread them. Each was asked twice at the 25
 turn-end cases sparkjoy asks at, for $167 in all:
 
-| variant             | change from the question                                                                 | matched labels | median β, compact cases | median β, keep cases | runs with β ≤ 0.1 | runs with β ≥ 1.5 |
-| ------------------- | ---------------------------------------------------------------------------------------- | -------------- | ----------------------- | -------------------- | ----------------- | ----------------- |
-| sharp-base          | none                                                                                     | 38/50          | 0.40                    | 0.55                 | 0                 | 0                 |
-| sharp-no-average    | without "Across sessions β averages about 0.5, usually between 0 and 3."                 | 37/50          | 0.35                    | 0.53                 | 0                 | 0                 |
-| sharp-work-not-size | says β belongs to the work, whatever the context's size                                  | 38/50          | 0.40                    | 0.55                 | 0                 | 0                 |
-| sharp-commit        | asks for the β the reasons support, not one hedged toward the middle                     | 35/50          | 0.30                    | 0.47                 | 0                 | 0                 |
-| sharp-ends          | states the cases' β as numbers: 0 to 0.1, 1 or more, and 2 or more                       | 39/50          | 0.35                    | 0.55                 | 0                 | 5                 |
-| sharp-combined      | no-average, commit and work-not-size together                                            | 36/50          | 0.30                    | 0.45                 | 0                 | 0                 |
-| sharp-no-handover   | without the sentence that users often question a handed-over result                      | 36/50          | 0.30                    | 0.50                 | 4                 | 0                 |
-| sharp-lost-first    | a field before β naming what compacting would drop                                       | 37/50          | 0.40                    | 0.60                 | 0                 | 0                 |
-| sharp-loss-first    | a field before β for how much less a request gets done after compacting, in %            | 34/50          | 0.38                    | 0.55                 | 0                 | 0                 |
-| sharp-kinds         | a field before β naming which of four kinds of work comes next                           | 37/50          | 0.30                    | 0.50                 | 0                 | 0                 |
-| sharp-units-first   | a field before β for the units of progress a request makes after compacting, against 100 | 35/50          | 0.38                    | 0.40                 | 0                 | 0                 |
+| variant             | change from the question                                                                 | matched labels | median β, labelled compact | median β, labelled keep | runs with β ≤ 0.1 | runs with β ≥ 1.5 |
+| ------------------- | ---------------------------------------------------------------------------------------- | -------------- | -------------------------- | ----------------------- | ----------------- | ----------------- |
+| sharp-base          | none                                                                                     | 38/50          | 0.40                       | 0.55                    | 0                 | 0                 |
+| sharp-no-average    | without "Across sessions β averages about 0.5, usually between 0 and 3."                 | 37/50          | 0.35                       | 0.53                    | 0                 | 0                 |
+| sharp-work-not-size | says β belongs to the work, whatever the context's size                                  | 38/50          | 0.40                       | 0.55                    | 0                 | 0                 |
+| sharp-commit        | asks for the β the reasons support, not one hedged toward the middle                     | 35/50          | 0.30                       | 0.47                    | 0                 | 0                 |
+| sharp-ends          | states the cases' β as numbers: 0 to 0.1, 1 or more, and 2 or more                       | 39/50          | 0.35                       | 0.55                    | 0                 | 5                 |
+| sharp-combined      | no-average, commit and work-not-size together                                            | 36/50          | 0.30                       | 0.45                    | 0                 | 0                 |
+| sharp-no-handover   | without the sentence that users often question a handed-over result                      | 36/50          | 0.30                       | 0.50                    | 4                 | 0                 |
+| sharp-lost-first    | a field before β naming what compacting would drop                                       | 37/50          | 0.40                       | 0.60                    | 0                 | 0                 |
+| sharp-loss-first    | a field before β for how much less a request gets done after compacting, in %            | 34/50          | 0.38                       | 0.55                    | 0                 | 0                 |
+| sharp-kinds         | a field before β naming which of four kinds of work comes next                           | 37/50          | 0.30                       | 0.50                    | 0                 | 0                 |
+| sharp-units-first   | a field before β for the units of progress a request makes after compacting, against 100 | 35/50          | 0.38                       | 0.40                    | 0                 | 0                 |
 
 At the finished pieces of work most variants gave 0.3 to 0.4, `sharp-ends`
 included, though it says 0 to 0.1 there, and so did runs whose reasons said a
@@ -282,25 +282,25 @@ it at 21 of 25. Only `sharp-ends` raised the top, to 1.5 and 2 at the two
 made-up cases and at sparkjoy-replay-gap-analysis, which every variant keeps,
 from the numbers it states.
 
-The losses `sharp-loss-first` asked for ran from 10% to 35% at compact cases
-and from 10% to 45% at keep cases. The β they imply at each case's size, a
-median 0.15 and 0.23, lies below the β the same runs gave, and below the
-threshold at 19 of the 24 runs at keep cases. `sharp-units-first` got 80 to 85
-units of 100 at 36 of the 50 runs, at finished work and in the middle of a task
-alike, and 55 to 60 only at the two made-up cases and
-sparkjoy-replay-gap-analysis. `sharp-kinds` put 15 of the 24 runs at keep cases
-in the kind that goes on from what files, git or a page hold, and its β rose
-with the kind: a median 0.35 for that kind, 0.8 for work that draws on the
-conversation's detail, and 1.2 where a summary risks a mistake. So on each
-scale it is asked on, the model's answers cluster around one value for most
-work, 0.3 to 0.4 for β, 15% to 25% for the loss and 80 to 85 units, and move
-far from it only at the work that leans hardest on the context. What the
-question says about risk moves every answer by about as much, and no variant
-tried widened the gap between finished work and work that needs the context,
-except by stating the number to give.
+The losses `sharp-loss-first` asked for ran from 10% to 35% at cases labelled
+compact and from 10% to 45% at cases labelled keep. The β they imply at each
+case's size, a median 0.15 and 0.23, lies below the β the same runs gave, and
+below the threshold at 19 of the 24 runs at cases labelled keep.
+`sharp-units-first` got 80 to 85 units of 100 at 36 of the 50 runs, at finished
+work and in the middle of a task alike, and 55 to 60 only at the two made-up
+cases and sparkjoy-replay-gap-analysis. `sharp-kinds` put 15 of the 24 runs at
+cases labelled keep in the kind that goes on from what files, git or a page
+hold, and its β rose with the kind: a median 0.35 for that kind, 0.8 for work
+that draws on the conversation's detail, and 1.2 where a summary risks a
+mistake. So on each scale it is asked on, the model's answers cluster around one
+value for most work, 0.3 to 0.4 for β, 15% to 25% for the loss and 80 to 85
+units, and move far from it only at the work that leans hardest on the context.
+What the question says about risk moves every answer by about as much, and no
+variant tried widened the gap between finished work and work that needs the
+context, except by stating the number to give.
 
 Six drafts that push harder on `sharp-ends`' numbers then ran twice each at the
-five keep cases whose β had been highest across these variants, for $24. A
+five cases labelled keep whose β had been highest across these variants, for $24. A
 `c` marks a run that compacted; the `sharp-base` and `sharp-ends` rows are
 their runs above:
 
@@ -321,7 +321,7 @@ tend-eval-rerun-wait, where `sharp-base` gave 0.5 to 0.9 and compacted once.
 `sharp-ends-far` gave 3 at made-advice-migration, the "3 or more" it states. A
 low number for work that goes on from files, in `sharp-ends-every` and
 `sharp-ladder`, left leaf-menu-design and tend-eval-rerun-wait at 0.3 to 0.5,
-and both compacted them in all four runs. No run was at a compact case, so
+and both compacted them in all four runs. No run was at a case labelled compact, so
 whether the wider numbers bring finished work toward 0, rather than lifting
 every answer, is untested.
 
@@ -481,17 +481,17 @@ live verdicts to compare against, and to grade by what each session did next.
 
 ## Where this leaves them
 
-The question keeps in the middle of a task and compacts where a piece of work is
-finished, so a long task can keep its context until the session compacts at the
-end of the context window, in the middle of a turn. Whether the size should
-outweigh the detail is the gap between the labels and the [cost
-model](../docs/cost-model.md): the mid-task keep labels encode a rule, that work
-in progress keeps, while the cost model finds compacting at any turn end from
-about 250k cheapest when a compaction loses nothing. What a compaction loses is
-very noisy and hard to judge, but as some indication, my sessions had about 6
-more wasted requests than usual after one. So the keep labels rest on that
-loss outweighing the cost of carrying the context, which the eval doesn't
-price.
+Asked this question, the model keeps the context in the middle of a task and
+compacts where a piece of work is finished, so a long task can keep its context
+until the session compacts at the end of the context window, in the middle of a
+turn. Whether the size should outweigh the detail is the gap between the labels
+and the [cost model](../docs/cost-model.md): the cases labelled keep in the
+middle of a task encode a rule, that work in progress keeps its context, while
+the cost model finds compacting at any turn end from about 250k cheapest when a
+compaction loses nothing. What a compaction loses is very noisy and hard to
+judge, but as some indication, my sessions had about 6 more wasted requests than
+usual after one. So those cases' labels rest on that loss outweighing the cost of
+carrying the context, which the eval doesn't price.
 
 Some labels are themselves uncertain. Each records what the session did next,
 which needn't be what it needed: at most of the mid-task cases the next work
