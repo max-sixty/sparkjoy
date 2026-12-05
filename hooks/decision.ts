@@ -263,14 +263,16 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // before the prompt cache lapses, it says how long ago the turn ended, adds a
 // paragraph on what keeping the context costs there, and states
 // `idleThreshold`, the β below which docs/cost-model.md's model of an idle
-// session ("Idle sessions") compacts it. Asked `midTurn`, in the middle of a
-// turn (`sampleChance`), it says so where a turn end's says the turn just
-// ended, and that a compaction would pause the work under way, and is
-// otherwise the turn end's, so the β it gets compares with a turn end's. Answering reads the context, which
+// session ("Idle sessions") compacts it. Answering reads the context, which
 // renews the cache, so keeping costs a cache write of the context only if the
 // user returns after the cache lapses again. That threshold weighs the write,
 // and so lies above the turn end's: with the figures in `AUTHOR`, 0.62 at
 // 200k, where a turn end compacts no work, and 0.86 at 400k, against 0.53.
+//
+// Asked `midTurn`, in the middle of a turn (`sampleChance`), it says so where
+// a turn end's says the turn just ended, and that a compaction would pause
+// the work under way, and is otherwise the turn end's, so the β it gets
+// compares with a turn end's.
 //
 // The wording joins two drafts of the 4 Dec 2026 round of the evals: the plain
 // words of beta-plain, which Neon (Gemini) rewrote from its goals, cut toward
@@ -865,7 +867,7 @@ export function formatStatusLines(
     bias === 0
       ? []
       : [
-          `Its question at a turn end counts a compaction at ${biasShare(bias)} of its cost, as your bias toward compacting, ${bias}, sets.`,
+          `Its questions count a compaction at ${biasShare(bias)} of its cost, as your bias toward compacting, ${bias}, sets.`,
         ]
   return [
     MODES[mode].status(asks),

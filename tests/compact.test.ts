@@ -2256,7 +2256,7 @@ for (const [bias, share] of [
       const { text } = await type($, 'sparkjoy')
 
       expect(text?.split('\n')[1]).toBe(
-        `Its question at a turn end counts a compaction at ${share} of its cost, as your bias toward compacting, ${bias}, sets.`,
+        `Its questions count a compaction at ${share} of its cost, as your bias toward compacting, ${bias}, sets.`,
       )
     },
   )
