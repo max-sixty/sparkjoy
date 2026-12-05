@@ -272,3 +272,68 @@ def test_the_idle_rule_is_where_a_session_with_rare_idle_questions_costs_least()
     py = model(decision())
     for beta, (cheapest, rule) in py["renewals"].items():
         assert abs(cheapest - rule) < 2 * 1_627, beta
+
+
+# Figures saved by the report that sparkjoy can and can't use: none saved, all usable, then each kind
+# of figure it falls back for, alone or with the figure it pairs with.
+SAVED = [
+    {},
+    {"K": 150_000, "P": 30_000, "G": 2_000, "READ": 1.2, "LAPSED": 0.4, "ENDED": 0.1},
+    {"WRITE": 1, "READ": 30},
+    {"WRITE": 20, "READ": 30},
+    {"K": 1_000_000, "P": 30_000},
+    {"K": 150_000, "P": 150_000},
+    {"K": 150_000, "P": -1},
+    {"K": 150_000},
+    {"G": 0, "OUT": -1, "IN": -1, "SUMMARY": 0},
+    {"INPUT": 0, "OUTPUT": 0, "PRICE": 0},
+    {"LAPSED": 0.7, "ENDED": 0.4},
+    {"LAPSED": -0.1, "ENDED": 0.1},
+    {"G": "2000", "K": None, "P": 30_000},
+]
+
+
+def test_the_report_uses_the_figures_sparkjoy_would():
+    """fit.resolved takes each saved figure that `resolveFigures` in hooks/decision.ts takes, and
+    keeps the default for the rest."""
+    ts = json.loads(
+        subprocess.run(
+            [
+                "bun",
+                "-e",
+                "import { AUTHOR, resolveFigures } from './hooks/decision'\n"
+                f"console.log(JSON.stringify({{ figures: AUTHOR, resolved: {json.dumps(SAVED)}"
+                ".map(saved => resolveFigures(saved)) }))",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    )
+    py = json.loads(
+        subprocess.run(
+            [
+                "uv",
+                "run",
+                "-q",
+                "--with",
+                "numpy",
+                "python",
+                "-c",
+                "import json, sys\nsys.path.insert(0, 'model')\nimport fit\n"
+                "d = json.load(sys.stdin)\n"
+                "print(json.dumps([dict(zip(('figures', 'fitted'), fit.resolved(saved, d['figures']))) "
+                "for saved in d['saved']]))",
+            ],
+            cwd=ROOT,
+            input=json.dumps({"figures": ts["figures"], "saved": SAVED}),
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    )
+    assert py == ts["resolved"]
+    # A cached read is checked against the cache write sparkjoy uses, its default where it can't
+    # use the saved one.
+    assert [r["fitted"] for r in py[2:4]] == [["READ"], ["WRITE"]]
