@@ -28,14 +28,27 @@ export const WORDS = ['on', 'classify', 'off', 'report', 'bug'] as const
 
 // How to change the settings, the last line of the text.
 export const HOW =
-  '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the compact bias and instructions.'
+  '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the compact bias, the mid-turn samples and instructions.'
 
 // The status's lines of text, quoting the user's instructions whole where
-// `isWhole`, as formatStatusLines says, then what the report fitted.
+// `isWhole`, as formatStatusLines says, then the mid-turn samples where they
+// aren't the default (`samplesLines`), then what the report fitted.
 export function statusText(status: Status, isWhole = false) {
   return [
     ...formatStatusLines(status.settings, status, sessionLines(status), isWhole),
+    ...samplesLines(status.settings),
     fittedLine(status),
+  ]
+}
+
+// What the user's `samples_per_million` sets, said only where it isn't the
+// default of 1. Pi samples nothing, so this is the Claude Code status's alone.
+function samplesLines({ mode, samples_per_million: n }: Status['settings']) {
+  if (n === 1) return []
+  return [
+    n === 0
+      ? 'It samples nothing inside turns, as your mid-turn samples of 0 set.'
+      : `${mode === 'off' ? 'When on, inside' : 'Inside'} turns it asks about ${n} times for each 1M tokens the context grows, and logs the answer without acting on it, as your mid-turn samples of ${n} set.`,
   ]
 }
 
@@ -421,6 +434,14 @@ export function drawStatus(
             ) : (
               <Text dimColor>no custom instructions</Text>
             ),
+            <Text>
+              mid-turn samples <Text bold>{settings.samples_per_million}</Text>
+              <Text dimColor>
+                {' '}
+                (per 1M tokens a turn grows
+                {settings.samples_per_million === 1 ? ', the default' : ''})
+              </Text>
+            </Text>,
           ),
         )}
         {row(
@@ -435,7 +456,9 @@ export function drawStatus(
                 </Text>
               ))}
             </Text>,
-            <Text dimColor>/config sets the compact bias and instructions</Text>,
+            <Text dimColor>
+              /config sets the compact bias, the mid-turn samples and instructions
+            </Text>,
           ),
         )}
       </Box>
