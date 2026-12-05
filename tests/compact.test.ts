@@ -2238,7 +2238,7 @@ test('/sparkjoy says where each question starts and why', async ($, on) => {
       'Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 145k, once the session sits idle after a turn.\n' +
       'Its question carries no instructions of yours.\n' +
       'Its cost model takes figures /sparkjoy report fitted to your sessions just now: you return to 100% of idle sessions after their cache lapses, and never to 0%.\n' +
-      '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the compact bias and instructions.',
+      '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the compact bias, the mid-turn samples and instructions.',
   )
   expect(authors.text).toContain(`${STARTS}.`)
 })
@@ -2260,6 +2260,29 @@ for (const [bias, share] of [
       expect(text?.split('\n')[1]).toBe(
         `Its question at a turn end counts a compaction at ${share} of its cost, as your compact bias of ${bias} sets.`,
       )
+    },
+  )
+}
+
+for (const [perMillion, line] of [
+  [
+    10,
+    'Inside turns it asks about 10 times for each 1M tokens the context grows, and logs the answer without acting on it, as your mid-turn samples of 10 set.',
+  ],
+  [0, 'It samples nothing inside turns, as your mid-turn samples of 0 set.'],
+] as const) {
+  test(
+    `/sparkjoy states mid-turn samples of ${perMillion} after the instructions`,
+    { options: { samples_per_million: perMillion } },
+    async ($, on) => {
+      const { begin, type } = engine(on)
+      await begin($)
+
+      const { text } = await type($, 'sparkjoy')
+
+      const lines = text?.split('\n') ?? []
+      const at = lines.indexOf('Its question carries no instructions of yours.')
+      expect(lines[at + 1]).toBe(line)
     },
   )
 }
@@ -2305,7 +2328,7 @@ test(
         'sparkjoy has asked nothing in this session yet.\n' +
         'Its question carries your instructions: "Keep the context while a pull request awaits review, and…"\n' +
         `${DEFAULT_FIGURES}\n` +
-        '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the compact bias and instructions.',
+        '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the compact bias, the mid-turn samples and instructions.',
     )
   },
 )
@@ -2394,7 +2417,12 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
     expect(drawn).toContain('┃ turn-end question at the next turn end')
     expect(drawn).toContain('┃ idle question in 50 min, if the session sits idle')
     expect(drawn).toContain('┃ compaction at 967k, the end of the context window')
-    expect(drawn).toContain('/config sets the compact bias and instructions')
+    expect(drawn).toContain(
+      '/config sets the compact bias, the mid-turn samples and instructions',
+    )
+    expect(drawn).toContain(
+      'mid-turn samples 1 (per 1M tokens a turn grows, the default)',
+    )
     await ui.unmount()
   }
   // A row whose answer an earlier process gave shows the answer's text.
