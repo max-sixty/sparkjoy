@@ -242,10 +242,10 @@ In sparkjoy's cost model, how much a request gets done is proportional to contex
 
 **Estimate β** for the work you can reasonably foresee from here, weighing these:
 
-- A significant chance that compacting now leads to a substantive mistake, because the summary drops something you need: a wrong edit, a missed decision or constraint, heading down the wrong path. That puts β above 1, potentially much higher, since the cost model counts lost context only as slower progress. Watch for it when your last reply hands over a result: users often question one of its choices next, and that needs the reasons behind them, which survive only if they are written down.
-- Complex work that depends on detail a summary drops, such as exact output, failed attempts, what the user objected to, or a fix or design still taking shape, puts β well above 0.5, often near 1.
+- A significant chance that compacting now leads to a substantive mistake, because the summary drops something you need: a wrong edit, a missed decision or constraint, heading down the wrong path. That puts β at 2 to 3, since the cost model counts lost context only as slower progress. Watch for it when your last reply hands over a result: users often question one of its choices next, and that needs the reasons behind them, which survive only if they are written down.
+- Complex work that depends on detail a summary drops, such as exact output, failed attempts, what the user objected to, or a fix or design still taking shape, puts β at 1 to 2.
 - If the current task needs only a few more requests, estimate β for those. Compacting once it is done means the summary only has to cover finished work.
-- If everything is finished and unlikely to be resumed, or the next step only reports a result or starts something new, β is close to 0.
+- If everything is finished and unlikely to be resumed, or the next step only reports a result or starts something new, β is 0.
 - What re-reading files or checking git recovers adds little to β. If much of the context belongs to earlier tasks the work ahead won't use, compacting mostly drops unused history, which lowers β.
 
 At 500k, for a session that is average in everything except β, the cost model says to compact when `β < 0.64` and keep otherwise.
@@ -288,10 +288,10 @@ In sparkjoy's cost model, how much a request gets done is proportional to contex
 
 **Estimate β** for the work you can reasonably foresee from here, weighing these:
 
-- A significant chance that compacting now leads to a substantive mistake, because the summary drops something you need: a wrong edit, a missed decision or constraint, heading down the wrong path. That puts β above 1, potentially much higher, since the cost model counts lost context only as slower progress. Watch for it when your last reply hands over a result: users often question one of its choices next, and that needs the reasons behind them, which survive only if they are written down.
-- Complex work that depends on detail a summary drops, such as exact output, failed attempts, what the user objected to, or a fix or design still taking shape, puts β well above 0.5, often near 1.
+- A significant chance that compacting now leads to a substantive mistake, because the summary drops something you need: a wrong edit, a missed decision or constraint, heading down the wrong path. That puts β at 2 to 3, since the cost model counts lost context only as slower progress. Watch for it when your last reply hands over a result: users often question one of its choices next, and that needs the reasons behind them, which survive only if they are written down.
+- Complex work that depends on detail a summary drops, such as exact output, failed attempts, what the user objected to, or a fix or design still taking shape, puts β at 1 to 2.
 - If the current task needs only a few more requests, estimate β for those. Compacting once it is done means the summary only has to cover finished work.
-- If everything is finished and unlikely to be resumed, or the next step only reports a result or starts something new, β is close to 0.
+- If everything is finished and unlikely to be resumed, or the next step only reports a result or starts something new, β is 0.
 - What re-reading files or checking git recovers adds little to β. If much of the context belongs to earlier tasks the work ahead won't use, compacting mostly drops unused history, which lowers β.
 
 The session's prompt cache is about to lapse. Answering this reads the context from the cache, which renews it, so keeping costs nothing more if the user returns before it lapses again. If they return after that, the next request writes all but 33k of the context to the cache again, against about 105k after a compaction. The threshold below weighs that write by how often a user returns after the cache lapses.

@@ -254,7 +254,7 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // with the cases that raise or lower it to weigh, and states the β below which
 // the cost model compacts at the context's size. It leaves the decision to the
 // model, whose `compact` the hook follows. A significant chance of a
-// substantive mistake goes into β, as "above 1", since the cost model counts
+// substantive mistake goes into β, as "2 to 3", since the cost model counts
 // lost context only as slower progress. Pi reloads no files after a
 // compaction, so its question leaves out the sentence on reloads.
 //
@@ -277,11 +277,17 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // than an order in which the first that fits sets β. At the round's 25 turn
 // ends, two runs each, beta-plain and beta-terse each matched the labels at
 // 20.0, against 17.5 for the question asking for relevant_share and
-// mistake_likely that this replaces. This wording hasn't been run, at a turn
-// end or in an idle session. The idle question it replaced told the model to
-// compact unless the next turns needed detail a summary drops; at the 13
-// `-idle` cases in evals/README.md, three runs each, it kept at the three
-// mid-iteration ones in 9 of 9 runs and compacted at the other ten in 29 of 30.
+// mistake_likely that this replaces. At those 25 turn ends this wording
+// matched the labels in 38 of 50 runs, but gave 0.3 to 0.4 at finished work
+// and never 1.5 or more (evals/README.md, "How far β spreads"). Its cases now
+// give β as numbers set far apart, 0, 1 to 2 and 2 to 3, in place of "close
+// to 0", "often near 1" and "above 1". At the five keep cases where β had been
+// highest, those numbers raised β and kept 10 of 10 runs, against 9; they
+// haven't been run at finished work or in an idle session. The idle question
+// this wording replaced told the model to compact unless the next turns needed
+// detail a summary drops; at the 13 `-idle` cases in evals/README.md, three
+// runs each, it kept at the three mid-iteration ones in 9 of 9 runs and
+// compacted at the other ten in 29 of 30.
 //
 // README.md shows both questions with the figures in `AUTHOR`, for a 500k
 // context with no bias, and `$CUSTOM_INSTRUCTIONS` where the user's
@@ -335,10 +341,10 @@ In sparkjoy's cost model, how much a request gets done is proportional to contex
 
 **Estimate β** for the work you can reasonably foresee from here, weighing these:
 
-- A significant chance that compacting now leads to a substantive mistake, because the summary drops something you need: a wrong edit, a missed decision or constraint, heading down the wrong path. That puts β above 1, potentially much higher, since the cost model counts lost context only as slower progress. Watch for it when your last reply hands over a result: users often question one of its choices next, and that needs the reasons behind them, which survive only if they are written down.
-- Complex work that depends on detail a summary drops, such as exact output, failed attempts, what the user objected to, or a fix or design still taking shape, puts β well above 0.5, often near 1.
+- A significant chance that compacting now leads to a substantive mistake, because the summary drops something you need: a wrong edit, a missed decision or constraint, heading down the wrong path. That puts β at 2 to 3, since the cost model counts lost context only as slower progress. Watch for it when your last reply hands over a result: users often question one of its choices next, and that needs the reasons behind them, which survive only if they are written down.
+- Complex work that depends on detail a summary drops, such as exact output, failed attempts, what the user objected to, or a fix or design still taking shape, puts β at 1 to 2.
 - If the current task needs only a few more requests, estimate β for those. Compacting once it is done means the summary only has to cover finished work.
-- If everything is finished and unlikely to be resumed, or the next step only reports a result or starts something new, β is close to 0.
+- If everything is finished and unlikely to be resumed, or the next step only reports a result or starts something new, β is 0.
 - What re-reading files or checking git recovers adds little to β. If much of the context belongs to earlier tasks the work ahead won't use, compacting mostly drops unused history, which lowers β.${lapse}
 
 At ${now}, for a session that is average in everything except β, the cost model says to compact when \`β < ${threshold.toFixed(2)}\` and keep otherwise.${added}
