@@ -1985,9 +1985,10 @@ def against_default(rows, a, e):
         else 0
     )
     breakeven = (
-        f" sparkjoy would match the 400K default's work per dollar if each of the default's "
-        f"{cuts['default']:,} compactions in the middle of a turn cost the work of about "
-        f"{plural(round(lost / after_cut), 'request')} like the request after a compaction."
+        f" sparkjoy would match the 400K default's work per dollar if each compaction in the "
+        f"middle of a turn, the default's {cuts['default']:,} and sparkjoy's {cuts['ran']:,}, "
+        f"cost the work of about {plural(round(lost / after_cut), 'request')} like the request "
+        "after a compaction."
         if after_cut and cuts["default"] > cuts["ran"] * spent and lost > 0
         else ""
     )
