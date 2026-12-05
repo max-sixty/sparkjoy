@@ -191,64 +191,6 @@
         }
       }
     },
-    "beta_threshold": {
-      "300k": {
-        "0": 0.27,
-        "1": 0.38,
-        "2": 0.46,
-        "-2": 0,
-        "-1": 0.13
-      },
-      "350k": {
-        "0": 0.44,
-        "1": 0.51,
-        "2": 0.56,
-        "-2": 0.22,
-        "-1": 0.34
-      },
-      "400k": {
-        "0": 0.53,
-        "1": 0.58,
-        "2": 0.62,
-        "-2": 0.37,
-        "-1": 0.46
-      },
-      "500k": {
-        "0": 0.64,
-        "1": 0.67,
-        "2": 0.69,
-        "-2": 0.54,
-        "-1": 0.6
-      },
-      "600k": {
-        "0": 0.7,
-        "1": 0.72,
-        "2": 0.74,
-        "-2": 0.63,
-        "-1": 0.67
-      },
-      "700k": {
-        "0": 0.74,
-        "1": 0.76,
-        "2": 0.77,
-        "-2": 0.69,
-        "-1": 0.72
-      },
-      "850k": {
-        "0": 0.78,
-        "1": 0.79,
-        "2": 0.8,
-        "-2": 0.75,
-        "-1": 0.77
-      },
-      "965k": {
-        "0": 0.81,
-        "1": 0.81,
-        "2": 0.82,
-        "-2": 0.78,
-        "-1": 0.79
-      }
-    },
     "replay": {
       "threshold_after_any_request": 380000.0,
       "threshold": {
@@ -463,8 +405,8 @@
     "as_ran": {
       "as_ran": {
         "with_usd": 6611.730096599999,
-        "questions_usd": 42.6006,
-        "questions_share": 0.00644318497240334,
+        "questions_usd": 42.60059999999999,
+        "questions_share": 0.006443184972403339,
         "compactions": {
           "full_window": 80,
           "default": 404,
@@ -517,8 +459,8 @@
       },
       "background": {
         "with_usd": 6611.730096599999,
-        "questions_usd": 42.6006,
-        "questions_share": 0.00644318497240334,
+        "questions_usd": 42.60059999999999,
+        "questions_share": 0.006443184972403339,
         "compactions": {
           "full_window": 71,
           "default": 398,
@@ -571,8 +513,8 @@
       },
       "open": {
         "with_usd": 6611.730096599999,
-        "questions_usd": 42.6006,
-        "questions_share": 0.00644318497240334,
+        "questions_usd": 42.60059999999999,
+        "questions_share": 0.006443184972403339,
         "compactions": {
           "full_window": 191,
           "default": 473,
@@ -897,59 +839,11 @@
       },
       "closed_form_threshold": 258583.1575418628,
       "by_size": {
-        "175k": {
-          "beta": 0.355224609375,
-          "beta_at_turn_end": 0.0,
-          "cache_write_usd": 0.6245225212121212,
-          "gives_up_usd": 0.4549132810683705
-        },
         "200k": {
           "beta": 0.61962890625,
           "beta_at_turn_end": 0.0,
           "cache_write_usd": 0.7348255515151514,
           "gives_up_usd": 0.22927057955113692
-        },
-        "250k": {
-          "beta": 0.756591796875,
-          "beta_at_turn_end": 0.0,
-          "cache_write_usd": 0.9554316121212121,
-          "gives_up_usd": 0.016407640954562017
-        },
-        "300k": {
-          "beta": 0.80712890625,
-          "beta_at_turn_end": 0.2724609375,
-          "cache_write_usd": 1.1760376727272726,
-          "gives_up_usd": 0.012380412121212124
-        },
-        "400k": {
-          "beta": 0.864990234375,
-          "beta_at_turn_end": 0.533203125,
-          "cache_write_usd": 1.6172497939393937,
-          "gives_up_usd": 0.013693543434343437
-        },
-        "500k": {
-          "beta": 0.911865234375,
-          "beta_at_turn_end": 0.64013671875,
-          "cache_write_usd": 2.058461915151515,
-          "gives_up_usd": 0.015006674747474746
-        },
-        "600k": {
-          "beta": 0.9638671875,
-          "beta_at_turn_end": 0.700927734375,
-          "cache_write_usd": 2.4996740363636363,
-          "gives_up_usd": 0.01631980606060606
-        },
-        "700k": {
-          "beta": 1.039306640625,
-          "beta_at_turn_end": 0.7412109375,
-          "cache_write_usd": 2.940886157575757,
-          "gives_up_usd": 0.017632937373737376
-        },
-        "853k": {
-          "beta": 1.360107421875,
-          "beta_at_turn_end": 0.78369140625,
-          "cache_write_usd": 3.615940703030302,
-          "gives_up_usd": 0.019642028282828284
         }
       },
       "replay": {
@@ -973,13 +867,6 @@
       "stretch": 5,
       "right": 1.0,
       "draws": 10,
-      "steady": {
-        "best_single_threshold": 642730.4609217765,
-        "saved_best_single": 0.03252541503075712,
-        "judgment_saved": 0.18051998782241663,
-        "judgment_saved_nine_in_ten": 0.12983714511900912,
-        "judgment_beats_single_from": 0.7100000000000002
-      },
       "replay": {
         "base": {
           "stretch": 5,
@@ -994,10 +881,6 @@
             "judgment": {
               "full_window": 0.17953931892278274,
               "default": 0.23148132739137472
-            },
-            "at_starts": {
-              "full_window": -0.14803326329565192,
-              "default": -0.11051618968654986
             },
             "default_against_full_window": -0.04217847831978094,
             "arms": {
@@ -1027,18 +910,6 @@
               "best": {
                 "full_window": 0.1844430136527393,
                 "default": 0.23660096045344514
-              },
-              "every": {
-                "full_window": 0.1490092139824417,
-                "default": 0.1996068035377192
-              },
-              "gains_little": {
-                "full_window": 0.17917314441928833,
-                "default": 0.23109902808486926
-              },
-              "never": {
-                "full_window": 0.17265109188308303,
-                "default": 0.22428977146599105
               }
             }
           },
@@ -1046,10 +917,6 @@
             "judgment": {
               "full_window": 0.10238611059828795,
               "default": 0.20605478522941723
-            },
-            "at_starts": {
-              "full_window": -0.20376007635561866,
-              "default": -0.12888146823545155
             },
             "default_against_full_window": -0.08595685361955518,
             "arms": {
@@ -1079,18 +946,6 @@
               "best": {
                 "full_window": 0.10696905656218769,
                 "default": 0.21106871261572047
-              },
-              "every": {
-                "full_window": 0.07385296795402563,
-                "default": 0.17483837847963524
-              },
-              "gains_little": {
-                "full_window": 0.1020438874267231,
-                "default": 0.20568037930238825
-              },
-              "never": {
-                "full_window": 0.09594843981157175,
-                "default": 0.19901171421881014
               }
             }
           }
@@ -1108,10 +963,6 @@
             "judgment": {
               "full_window": 0.13859714378988652,
               "default": 0.18873622905502208
-            },
-            "at_starts": {
-              "full_window": 0.004352798220385257,
-              "default": 0.048580320536691035
             },
             "default_against_full_window": -0.04217847831978094,
             "arms": {
@@ -1142,18 +993,6 @@
               "best": {
                 "full_window": 0.1404415429700061,
                 "default": 0.1906618479081923
-              },
-              "every": {
-                "full_window": 0.10977110727517458,
-                "default": 0.15864081371694816
-              },
-              "gains_little": {
-                "full_window": 0.13813305778998286,
-                "default": 0.18825170663680613
-              },
-              "never": {
-                "full_window": 0.13355732342342552,
-                "default": 0.1834744759492659
               }
             }
           },
@@ -1161,10 +1000,6 @@
             "judgment": {
               "full_window": 0.06412194722524678,
               "default": 0.16419225004760984
-            },
-            "at_starts": {
-              "full_window": -0.061341527885804714,
-              "default": 0.02693015732487658
             },
             "default_against_full_window": -0.08595685361955518,
             "arms": {
@@ -1195,92 +1030,6 @@
               "best": {
                 "full_window": 0.06584570497197406,
                 "default": 0.166078110418155
-              },
-              "every": {
-                "full_window": 0.037181410553321026,
-                "default": 0.13471821834723685
-              },
-              "gains_little": {
-                "full_window": 0.06368821691019111,
-                "default": 0.16371773162167647
-              },
-              "never": {
-                "full_window": 0.05941177954980992,
-                "default": 0.15903913698715
-              }
-            }
-          }
-        },
-        "long_stretches": {
-          "stretch": 20,
-          "right": 1.0,
-          "pair": [296229, null],
-          "idle": [170826, 825728],
-          "background": {
-            "judgment": {
-              "full_window": 0.20454492168685068,
-              "default": 0.2588856170355469
-            },
-            "at_starts": {
-              "full_window": -0.14670401409768052,
-              "default": -0.1082092295717133
-            },
-            "default_against_full_window": -0.0431657130825428,
-            "arms": {
-              "full_window": {
-                "cost": 1.0,
-                "work": 1.0,
-                "requests_per_compaction": 949.1267605633802,
-                "context": 471803.9400641619,
-                "context_by_kind": [473871.15083796333, 465342.60916874994]
-              },
-              "default": {
-                "cost": 0.6457338460179382,
-                "work": 0.6178602840930408,
-                "requests_per_compaction": 169.31658291457288,
-                "context": 244481.81728733602,
-                "context_by_kind": [244716.70352135831, 243747.65040893672]
-              },
-              "judgment": {
-                "cost": 0.682432576083452,
-                "work": 0.8220206939149973,
-                "requests_per_compaction": 124.58495100757996,
-                "context": 267612.80604628334,
-                "context_by_kind": [210017.1495365015, 447635.3753771517]
-              }
-            }
-          },
-          "open": {
-            "judgment": {
-              "full_window": 0.1275896641852159,
-              "default": 0.23340507462599858
-            },
-            "at_starts": {
-              "full_window": -0.2012188861775578,
-              "default": -0.12625956888677448
-            },
-            "default_against_full_window": -0.08579128837528804,
-            "arms": {
-              "full_window": {
-                "cost": 1.0,
-                "work": 1.0,
-                "requests_per_compaction": 352.81675392670155,
-                "context": 404850.45762870717,
-                "context_by_kind": [407384.5480645918, 396929.83481043536]
-              },
-              "default": {
-                "cost": 0.7365922479045686,
-                "work": 0.673399049949586,
-                "requests_per_compaction": 142.46934460887948,
-                "context": 239708.6696281859,
-                "context_by_kind": [240131.52158576864, 238386.991910393]
-              },
-              "judgment": {
-                "cost": 0.8084663501711687,
-                "work": 0.9116183002945553,
-                "requests_per_compaction": 124.58495100757996,
-                "context": 267612.80604628334,
-                "context_by_kind": [210017.1495365015, 447635.3753771517]
               }
             }
           }
@@ -1295,10 +1044,6 @@
               "judgment": {
                 "full_window": 0.0031619337170452066,
                 "default": 0.04733701531083745
-              },
-              "at_starts": {
-                "full_window": -0.14803326329565192,
-                "default": -0.11051618968654986
               },
               "default_against_full_window": -0.04217847831978094,
               "arms": {
@@ -1329,10 +1074,6 @@
               "judgment": {
                 "full_window": -0.06245449840491002,
                 "default": 0.02571252277062963
-              },
-              "at_starts": {
-                "full_window": -0.20376007635561866,
-                "default": -0.12888146823545155
               },
               "default_against_full_window": -0.08595685361955518,
               "arms": {
@@ -1370,10 +1111,6 @@
                 "full_window": 0.03859300477580363,
                 "default": 0.08432832345831454
               },
-              "at_starts": {
-                "full_window": -0.14803326329565192,
-                "default": -0.11051618968654986
-              },
               "default_against_full_window": -0.04217847831978094,
               "arms": {
                 "full_window": {
@@ -1403,10 +1140,6 @@
               "judgment": {
                 "full_window": -0.029340959930866828,
                 "default": 0.06194006695732468
-              },
-              "at_starts": {
-                "full_window": -0.20376007635561866,
-                "default": -0.12888146823545155
               },
               "default_against_full_window": -0.08595685361955518,
               "arms": {
@@ -1444,10 +1177,6 @@
                 "full_window": 0.07143209015238616,
                 "default": 0.11861350564859974
               },
-              "at_starts": {
-                "full_window": -0.14803326329565192,
-                "default": -0.11051618968654986
-              },
               "default_against_full_window": -0.04217847831978094,
               "arms": {
                 "full_window": {
@@ -1477,10 +1206,6 @@
               "judgment": {
                 "full_window": 0.0013501336368804129,
                 "default": 0.09551735889292101
-              },
-              "at_starts": {
-                "full_window": -0.20376007635561866,
-                "default": -0.12888146823545155
               },
               "default_against_full_window": -0.08595685361955518,
               "arms": {
@@ -1518,10 +1243,6 @@
                 "full_window": 0.1069182673164435,
                 "default": 0.15566234654518674
               },
-              "at_starts": {
-                "full_window": -0.14803326329565192,
-                "default": -0.11051618968654986
-              },
               "default_against_full_window": -0.04217847831978094,
               "arms": {
                 "full_window": {
@@ -1551,10 +1272,6 @@
               "judgment": {
                 "full_window": 0.0345151737472964,
                 "default": 0.13180124794317805
-              },
-              "at_starts": {
-                "full_window": -0.20376007635561866,
-                "default": -0.12888146823545155
               },
               "default_against_full_window": -0.08595685361955518,
               "arms": {
@@ -1592,10 +1309,6 @@
                 "full_window": 0.14733807787187736,
                 "default": 0.1978620775394635
               },
-              "at_starts": {
-                "full_window": -0.14803326329565192,
-                "default": -0.11051618968654986
-              },
               "default_against_full_window": -0.04217847831978094,
               "arms": {
                 "full_window": {
@@ -1625,10 +1338,6 @@
               "judgment": {
                 "full_window": 0.07229114020682692,
                 "default": 0.17312967604760732
-              },
-              "at_starts": {
-                "full_window": -0.20376007635561866,
-                "default": -0.12888146823545155
               },
               "default_against_full_window": -0.08595685361955518,
               "arms": {
@@ -1670,10 +1379,6 @@
                 "full_window": 0.17953931892278274,
                 "default": 0.23148132739137472
               },
-              "at_starts": {
-                "full_window": -0.14803326329565192,
-                "default": -0.11051618968654986
-              },
               "default_against_full_window": -0.04217847831978094,
               "arms": {
                 "full_window": {
@@ -1702,18 +1407,6 @@
                 "best": {
                   "full_window": 0.1844430136527393,
                   "default": 0.23660096045344514
-                },
-                "every": {
-                  "full_window": 0.1490092139824417,
-                  "default": 0.1996068035377192
-                },
-                "gains_little": {
-                  "full_window": 0.17917314441928833,
-                  "default": 0.23109902808486926
-                },
-                "never": {
-                  "full_window": 0.17265109188308303,
-                  "default": 0.22428977146599105
                 }
               }
             },
@@ -1721,10 +1414,6 @@
               "judgment": {
                 "full_window": 0.10238611059828795,
                 "default": 0.20605478522941723
-              },
-              "at_starts": {
-                "full_window": -0.20376007635561866,
-                "default": -0.12888146823545155
               },
               "default_against_full_window": -0.08595685361955518,
               "arms": {
@@ -1754,18 +1443,6 @@
                 "best": {
                   "full_window": 0.10696905656218769,
                   "default": 0.21106871261572047
-                },
-                "every": {
-                  "full_window": 0.07385296795402563,
-                  "default": 0.17483837847963524
-                },
-                "gains_little": {
-                  "full_window": 0.1020438874267231,
-                  "default": 0.20568037930238825
-                },
-                "never": {
-                  "full_window": 0.09594843981157175,
-                  "default": 0.19901171421881014
                 }
               }
             }
@@ -1785,10 +1462,6 @@
               "judgment": {
                 "full_window": 0.16621382268863072,
                 "default": 0.022267988509553138
-              },
-              "at_starts": {
-                "full_window": 0.11154817225431923,
-                "default": -0.025650277783342945
               },
               "default_against_full_window": 0.1408102726457745,
               "arms": {
@@ -1819,10 +1492,6 @@
               "judgment": {
                 "full_window": 0.06213647484824314,
                 "default": -0.005855045962216754
-              },
-              "at_starts": {
-                "full_window": 0.01234939453931072,
-                "default": -0.052455060025824674
               },
               "default_against_full_window": 0.0683919588731079,
               "arms": {
@@ -1864,10 +1533,6 @@
                 "full_window": 0.17040828274078623,
                 "default": 0.03498516088309023
               },
-              "at_starts": {
-                "full_window": 0.09627950270147534,
-                "default": -0.030566483330662475
-              },
               "default_against_full_window": 0.13084547197000163,
               "arms": {
                 "full_window": {
@@ -1897,10 +1562,6 @@
               "judgment": {
                 "full_window": 0.06760196747324532,
                 "default": 0.007055222180894605
-              },
-              "at_starts": {
-                "full_window": -1.5489258208045698e-05,
-                "default": -0.05672745618299402
               },
               "default_against_full_window": 0.06012256722251008,
               "arms": {
@@ -1942,10 +1603,6 @@
                 "full_window": 0.17477963722652778,
                 "default": 0.07130805412605667
               },
-              "at_starts": {
-                "full_window": 0.04589303104326281,
-                "default": -0.04622654972448681
-              },
               "default_against_full_window": 0.0965843416391381,
               "arms": {
                 "full_window": {
@@ -1975,10 +1632,6 @@
               "judgment": {
                 "full_window": 0.07676458841538714,
                 "default": 0.04379395900894023
-              },
-              "at_starts": {
-                "full_window": -0.04136865892861574,
-                "default": -0.07072203758158901
               },
               "default_against_full_window": 0.031587296632519246,
               "arms": {
@@ -2020,10 +1673,6 @@
                 "full_window": 0.1820351550898196,
                 "default": 0.1389588237302879
               },
-              "at_starts": {
-                "full_window": -0.03824006395820467,
-                "default": -0.07328901281126166
-              },
               "default_against_full_window": 0.037820797786568994,
               "arms": {
                 "full_window": {
@@ -2053,10 +1702,6 @@
               "judgment": {
                 "full_window": 0.09226074901384584,
                 "default": 0.11213299791398312
-              },
-              "at_starts": {
-                "full_window": -0.11128478405306319,
-                "default": -0.09511577863143483
               },
               "default_against_full_window": -0.017868590301170384,
               "arms": {
@@ -2098,10 +1743,6 @@
                 "full_window": 0.17953931892278274,
                 "default": 0.23148132739137472
               },
-              "at_starts": {
-                "full_window": -0.14803326329565192,
-                "default": -0.11051618968654986
-              },
               "default_against_full_window": -0.04217847831978094,
               "arms": {
                 "full_window": {
@@ -2131,10 +1772,6 @@
               "judgment": {
                 "full_window": 0.10238611059828795,
                 "default": 0.20605478522941723
-              },
-              "at_starts": {
-                "full_window": -0.20376007635561866,
-                "default": -0.12888146823545155
               },
               "default_against_full_window": -0.08595685361955518,
               "arms": {
@@ -2176,10 +1813,6 @@
                 "full_window": 0.17264214340418294,
                 "default": 0.3591947775465474
               },
-              "at_starts": {
-                "full_window": -0.2710572696806658,
-                "default": -0.15509163835410367
-              },
               "default_against_full_window": -0.13725231822852246,
               "arms": {
                 "full_window": {
@@ -2209,10 +1842,6 @@
               "judgment": {
                 "full_window": 0.11174688198863691,
                 "default": 0.335940350290721
-              },
-              "at_starts": {
-                "full_window": -0.30891123763622286,
-                "default": -0.1695471530149235
               },
               "default_against_full_window": -0.1678169749519851,
               "arms": {
@@ -2254,10 +1883,6 @@
                 "full_window": 0.1549456797082962,
                 "default": 0.5193666374036745
               },
-              "at_starts": {
-                "full_window": -0.3945974447794821,
-                "default": -0.20357427993209942
-              },
               "default_against_full_window": -0.23985057241885244,
               "arms": {
                 "full_window": {
@@ -2287,10 +1912,6 @@
               "judgment": {
                 "full_window": 0.1137096949239429,
                 "default": 0.4994018248969303
-              },
-              "at_starts": {
-                "full_window": -0.41621263499499683,
-                "default": -0.21403948943799944
               },
               "default_against_full_window": -0.2572306659687439,
               "arms": {
@@ -2332,10 +1953,6 @@
                 "full_window": 0.13288555328888707,
                 "default": 0.7236976551432499
               },
-              "at_starts": {
-                "full_window": -0.508963053787566,
-                "default": -0.252881961184969
-              },
               "default_against_full_window": -0.3427585459036102,
               "arms": {
                 "full_window": {
@@ -2365,10 +1982,6 @@
               "judgment": {
                 "full_window": 0.11364261570274814,
                 "default": 0.7082652873226458
-              },
-              "at_starts": {
-                "full_window": -0.5173036962125865,
-                "default": -0.2595709535067945
               },
               "default_against_full_window": -0.348085672660273,
               "arms": {
@@ -2410,10 +2023,6 @@
                 "full_window": 0.10632938348184529,
                 "default": 0.9767707889377248
               },
-              "at_starts": {
-                "full_window": -0.6086999504676679,
-                "default": -0.3008316337120118
-              },
               "default_against_full_window": -0.44033502029015537,
               "arms": {
                 "full_window": {
@@ -2443,10 +2052,6 @@
               "judgment": {
                 "full_window": 0.1106741274141052,
                 "default": 0.9674190030672181
-              },
-              "at_starts": {
-                "full_window": -0.6071632485222237,
-                "default": -0.3041392872273043
               },
               "default_against_full_window": -0.4354664025901155,
               "arms": {
@@ -3039,8 +2644,13 @@
       "beta_0": 164207,
       "beta_0.25": 170651,
       "beta_0.5": 184560,
-      "beta_1": 653455,
-      "beta_1.25": 824119
+      "beta_1": 653455
+    },
+    "beta_threshold": {
+      "259k": 0.0,
+      "380k": 0.5,
+      "500k": 0.64,
+      "965k": 0.81
     },
     "cost": {
       "cost_least": {
@@ -3075,89 +2685,6 @@
         "effectiveness_at_K": 0.25229069206896626,
         "cost_below_from": null,
         "least": null
-      }
-    },
-    "voi": {
-      "0.5_at_beta_1": {
-        "single_threshold": 667430.4609217765,
-        "single_saved": 0.023939434864353237,
-        "by_accuracy": {
-          "0.5": {
-            "saved": -0.10951666537912885,
-            "information": 0.0
-          },
-          "0.8": {
-            "saved": 0.04347582358511748,
-            "information": 0.2780719051126377
-          },
-          "0.9": {
-            "saved": 0.09447331990653274,
-            "information": 0.5310044064107189
-          },
-          "0.99": {
-            "saved": 0.14037106659580667,
-            "information": 0.9192068641040888
-          },
-          "1": {
-            "saved": 0.14547081622794822,
-            "information": 0.999999999958695
-          }
-        },
-        "beats_single_from": 0.7625
-      },
-      "0.25_at_beta_2": {
-        "single_threshold": 965000.0,
-        "single_saved": 0.0,
-        "by_accuracy": {
-          "0.5": {
-            "saved": -0.8473374505520537,
-            "information": 0.0
-          },
-          "0.8": {
-            "saved": -0.20665941911027597,
-            "information": 0.2614885747468653
-          },
-          "0.9": {
-            "saved": 0.006899924703649751,
-            "information": 0.5082046381027256
-          },
-          "0.99": {
-            "saved": 0.1991033341361832,
-            "information": 0.9100628029678415
-          },
-          "1": {
-            "saved": 0.22045926851757558,
-            "information": 0.9999999999490866
-          }
-        },
-        "beats_single_from": 0.8975
-      },
-      "0.1_at_beta_5": {
-        "single_threshold": 965000.0,
-        "single_saved": 0.0,
-        "by_accuracy": {
-          "0.5": {
-            "saved": -44.99377301498255,
-            "information": 0.0
-          },
-          "0.8": {
-            "saved": -17.84494009228678,
-            "information": 0.22349522903417557
-          },
-          "0.9": {
-            "saved": -8.795329118054866,
-            "information": 0.4500712906992712
-          },
-          "0.99": {
-            "saved": -0.6506792412461442,
-            "information": 0.8807344748005107
-          },
-          "1": {
-            "saved": 0.2542818561770487,
-            "information": 0.9999999999119289
-          }
-        },
-        "beats_single_from": 0.997322
       }
     },
     "accuracy": {
