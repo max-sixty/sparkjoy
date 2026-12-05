@@ -7,6 +7,8 @@ import subprocess
 from itertools import count
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).parents[1]
 DAY = "2026-11-02T"
 ids = count()
@@ -595,6 +597,20 @@ def test_counts_each_turn_at_the_beta_of_the_work_its_answer_named(tmp_path):
         0.25,
         0.5,
     ]
+
+
+def test_adds_up_requests_by_the_price_of_their_work_whatever_its_unit(tmp_path):
+    """Two requests that cost the same count the same, so scaling one request's work in every arm,
+    as a turn at another β does, leaves the comparison as it was."""
+    transcript(
+        tmp_path,
+        [prompt("10:00:00Z", "fix the parser"), request("10:00:10Z", 290_000, 10_000)],
+    )
+    price = "{'a': fit.np.ones(2), 'b': fit.np.ones(2)}"
+    work = "{'a': fit.np.array([1.5, 0.75]), 'b': fit.np.ones(2)}"
+    scaled = "{'a': fit.np.array([15, 0.75]), 'b': fit.np.array([10, 1.0])}"
+    expr = f"[report.fisher(w, {price}, 'a', 'b') for w in ({work}, {scaled})]"
+    assert loaded(tmp_path, expr) == [pytest.approx(1.125**0.5)] * 2
 
 
 def test_prices_a_mid_turn_sample_as_a_question_that_decides_nothing(tmp_path):

@@ -124,35 +124,79 @@ class Arm:
     """One way of running the sessions, summed over them."""
 
     usd: float  # over the sessions with a price
-    # Over the same sessions, the requests' effectiveness at the β of their turns' work
-    # (fit.judged_betas).
+    # Over the same sessions, the work the requests got done (`work_levels`), in a unit common to
+    # ARMS.
     work: float
     requests: int
     compactions: int  # every compaction (fit.Run.compactions)
     mid_turn: int  # of them, those in the middle of a turn
 
 
+def priced_work(r):
+    """A session's requests in each of ARMS, as `work_levels` counts them: each request's work at
+    its turn's β (fit.judged_betas, fit.eta), and the price of that work, what an ordinary request
+    at its context costs in dollars, its context read from the cache plus its input and output. A
+    compaction's summary and the cache write after it are cost, not work, so they stay out of the
+    price. Over the requests that carry context in every arm; returns which those are too."""
+    beta = fit.judged_betas(r.s)
+    c = fit.prices(r.s.model, r.s.ttl)
+    runs = {name: getattr(r, name) for name in ARMS}
+    ok = np.all([run.trace > 0 for run in runs.values()], axis=0)
+    inp, extra = r.s.inp[ok], c.input * r.s.inp[ok] + c.output * r.s.out[ok]
+    work = {name: fit.eta(run.trace[ok], beta[ok]) for name, run in runs.items()}
+    price = {
+        name: (np.maximum(run.trace[ok] - inp, 0) + extra) * c.read
+        for name, run in runs.items()
+    }
+    return ok, work, price
+
+
+def fisher(work, price, a, b):
+    """The Fisher index of arm a's work over arm b's: the geometric mean of the two comparisons at
+    each arm's prices, each request counting by what its work costs in that arm. The ratio of a
+    request's work in two arms needs no unit; the prices weigh the requests against each other."""
+    r = work[a] / work[b]
+    at_b = (price[b] * r).sum() / price[b].sum()
+    at_a = price[a].sum() / (price[a] / r).sum()
+    return float(np.sqrt(at_b * at_a))
+
+
+def work_levels(rows):
+    """Each of ARMS' work done over the sessions with a price, in a unit common to them, from the
+    Fisher index of each pair (`fisher`). Pairwise Fisher indexes don't chain, so each arm's level
+    is the geometric mean of its index against every arm (the GEKS index), and any two arms compare
+    as their levels do."""
+    parts = [priced_work(r) for r in rows if r.ran.usd is not None]
+    if not parts:
+        return dict.fromkeys(ARMS, 0.0)
+    work = {name: np.concatenate([w[name] for _, w, _ in parts]) for name in ARMS}
+    price = {name: np.concatenate([q[name] for _, _, q in parts]) for name in ARMS}
+    return {
+        a: float(np.prod([fisher(work, price, a, b) for b in ARMS]) ** (1 / len(ARMS)))
+        for a in ARMS
+    }
+
+
 def arms(rows):
     """Each of ARMS, summed over the sessions, its cost and work done over those with a price. In
     the middle of a turn, as they ran, are compactions sparkjoy and Claude Code made
     (fit.DECIDED); replayed, Claude Code's own. A /compact comes at a turn's start."""
+    levels = work_levels(rows)
     out = {}
-    betas = [fit.judged_betas(r.s) if r.ran.usd is not None else None for r in rows]
     for name in ARMS:
-        usd = work = 0.0
+        usd = 0.0
         requests = made = mid = 0
-        for r, beta in zip(rows, betas, strict=True):
+        for r in rows:
             run = getattr(r, name)
             mask = (
                 np.isin(r.s.made, fit.DECIDED) if name == "ran" else run.compacted > 0
             )
-            if beta is not None:
+            if r.ran.usd is not None:
                 usd += run.usd
-                work += fit.eta(run.trace, beta).sum()
             requests += len(run.trace)
             made += run.compactions
             mid += int(fit.mid_turn(r.s, mask).sum())
-        out[name] = Arm(usd, work, requests, made, mid)
+        out[name] = Arm(usd, levels[name], requests, made, mid)
     return out
 
 
@@ -1792,11 +1836,15 @@ def cost_section(rows, since, until):
         + '<p class="small">Work done is what the <a href="'
         + DOC
         + "\">cost model</a> estimates the requests got done, as a share of the full window's: "
-        "a request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what one at 1M does, "
+        "a request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what it would with 1M, "
         "where β says how much the work gains from context. A turn after a verdict counts at the β "
         "Claude gave for the work ahead, as if its answers were always right, or, where the "
         f"verdict gave none, at β&nbsp;=&nbsp;{hi:g} after keep and {lo:g} after compact, the two "
-        f"kinds of work in the cost model's base case. Every other turn counts at {fit.BASE:g}.</p>"
+        f"kinds of work in the cost model's base case. Every other turn counts at {fit.BASE:g}. "
+        "Requests add up by what an ordinary request at their context costs, the context read from "
+        "the cache plus input and output, so a compaction's summary and the cache write after it "
+        "count as cost but not as work. Each pair of columns compares by the Fisher index of those "
+        "prices, made consistent across the three columns as the GEKS index does.</p>"
         + "<h3>Work done against cost</h3>"
         + work_against_cost(a, e)
         + against_default(rows, a, e)
@@ -1830,25 +1878,24 @@ def against_default(rows, a, e):
         "compaction": "The request after each compaction",
         "questions": "sparkjoy's questions",
     }
-    # Requests, the context they carried with sparkjoy and at the default, dollars and work.
-    acc = {key: np.zeros(5) for key in labels}
-    full_work = 0.0
-    # The work of the requests just after the default's compactions in the middle of a turn.
-    after_cut = after_cuts = 0.0
+    # Requests, the context they carried with sparkjoy and at the default, and dollars.
+    acc = {key: np.zeros(4) for key in labels}
+    # Each request's row, its work and the price of its work in each arm (`priced_work`), and
+    # whether it came just after one of the default's compactions in the middle of a turn; and
+    # over the same sessions, the compactions in the middle of a turn with sparkjoy and at the
+    # default.
+    parts = []
+    cuts = {"ran": 0, "default": 0}
     for r in rows:
         if r.ran.usd is None:
             continue
         s, ran, default = r.s, r.ran, r.default
-        beta = fit.judged_betas(s)
-        full_work += fit.eta(r.full.trace, beta).sum()
         c = fit.prices(s.model, s.ttl)
         asked = fit.asked(s, c) * c.read
         turn = fit.turn_of(s)
         mid = fit.mid_turn(s, default.compacted > 0)
         cut = np.zeros(turn[-1] + 1, bool)
         cut[turn[mid]] = True
-        after_cut += fit.eta(default.trace, beta)[mid].sum()
-        after_cuts += mid.sum()
         label = np.where(cut[turn], "cut", "other").astype(object)
         for j, v in enumerate(fit.judged(s)):
             if v is not None:
@@ -1860,7 +1907,6 @@ def against_default(rows, a, e):
         )
         label[after] = "compaction"
         cost = ran.paid - asked - default.paid
-        work = fit.eta(ran.trace, beta) - fit.eta(default.trace, beta)
         for key in labels:
             m = label == key
             acc[key] += (
@@ -1868,16 +1914,37 @@ def against_default(rows, a, e):
                 ran.trace[m].sum(),
                 default.trace[m].sum(),
                 cost[m].sum(),
-                work[m].sum(),
             )
         acc["questions"][3] += asked.sum()
-    if not full_work:
+        ok, work, price = priced_work(r)
+        parts.append((label[ok], mid[ok], work, price))
+        cuts["ran"] += int(fit.mid_turn(s, np.isin(s.made, fit.DECIDED)).sum())
+        cuts["default"] += int(mid.sum())
+    r, d, full = a["ran"], a["default"], a["full"]
+    if not full.work:
         return ""
+    label = np.concatenate([x for x, _, _, _ in parts])
+    mid = np.concatenate([x for _, x, _, _ in parts])
+    work = {name: np.concatenate([w[name] for _, _, w, _ in parts]) for name in ARMS}
+    price = {name: np.concatenate([q[name] for _, _, _, q in parts]) for name in ARMS}
+    # Each row's part of the difference in work: its requests' terms in the exact additive split of
+    # the Fisher index of sparkjoy's work over the default's, F - 1 = sum of v (ratio - 1) (Diewert,
+    # 2002), in points of the full window's at the default's level. What the GEKS index adds to make
+    # the three columns agree, the rest of the difference the cost table shows, is a row of its own.
+    ratio = work["ran"] / work["default"]
+    F = fisher(work, price, "ran", "default")
+    v = (
+        price["default"] / price["default"].sum()
+        + F**2 * price["ran"] / price["ran"].sum() / ratio
+    ) / (1 + F)
+    split = 100 * d.work / full.work * v * (ratio - 1)
+    worked = {key: split[label == key].sum() for key in labels}
+    agree = 100 * (r.work - d.work) / full.work - split.sum()
     keys = [key for key in labels if acc[key][0] or acc[key][3]]
     # To the cent where the cost table shows cents, as it does below $100.
-    cents = in_cents(a["ran"].usd) or in_cents(a["default"].usd)
+    cents = in_cents(r.usd) or in_cents(d.usd)
     dollars_ = [round(acc[k][3], 2 if cents else 0) for k in keys]
-    points = [round(100 * acc[k][4] / full_work, 1) for k in keys]
+    points = [round(worked[k], 1) for k in keys]
     signed = lambda x, text: ("+" if x > 0 else "−" if x < 0 else "") + text
     cells = lambda n, mine, theirs, d, w: [
         f"{int(n):,}" if n else "",
@@ -1890,27 +1957,38 @@ def against_default(rows, a, e):
         [labels[k], *cells(*acc[k][:3], d, w)]
         for k, d, w in zip(keys, dollars_, points, strict=True)
     ]
+    if round(agree, 1):
+        body.append(
+            [
+                "Making the three columns agree (the GEKS index)",
+                *[""] * 4,
+                signed(agree, f"{abs(agree):.1f}"),
+            ]
+        )
     total = sum(acc.values())
     foot = [
         "All",
         *cells(
             *total[:3],
-            round(as_shown(a["ran"].usd) - as_shown(a["default"].usd), 2),
+            round(as_shown(r.usd) - as_shown(d.usd), 2),
             round(e["ran"][0] - e["default"][0], 1),
         ),
     ]
     # The work L each compaction in the middle of a turn would have to cost for sparkjoy's work per
     # dollar to match the default's: (W - m L) / U alike for both, in requests like the ones after
-    # the default's.
-    r, d = a["ran"], a["default"]
-    ratio = d.usd / r.usd
-    lost = (d.work - r.work * ratio) / (d.mid_turn - r.mid_turn * ratio)
+    # the default's, each worth the price of its work at the default, in the default's level.
+    spent = d.usd / r.usd
+    lost = (d.work - r.work * spent) / (cuts["default"] - cuts["ran"] * spent)
+    after_cut = (
+        d.work * price["default"][mid].mean() / price["default"].sum()
+        if mid.any()
+        else 0
+    )
     breakeven = (
         f" sparkjoy would match the 400K default's work per dollar if each of the default's "
-        f"{d.mid_turn:,} compactions in the middle of a turn cost the work of about "
-        f"{plural(round(lost / (after_cut / after_cuts)), 'request')} like the request after a "
-        "compaction."
-        if after_cuts and d.mid_turn > r.mid_turn * ratio and lost > 0
+        f"{cuts['default']:,} compactions in the middle of a turn cost the work of about "
+        f"{plural(round(lost / after_cut), 'request')} like the request after a compaction."
+        if after_cut and cuts["default"] > cuts["ran"] * spent and lost > 0
         else ""
     )
     return (
@@ -1928,7 +2006,8 @@ def against_default(rows, a, e):
             numeric=(1, 2, 3, 4, 5),
             foot=foot,
         )
-        + '<p class="small">Work done is in points of the full window\'s. With sparkjoy the '
+        + "<p class=\"small\">Work done is in points of the full window's, each row's its "
+        "requests' part of the Fisher index of sparkjoy's work over the default's. With sparkjoy the "
         f"requests carry {tokens(total[1] / total[0])} on average, against "
         f"{tokens(total[2] / total[0])} at the default, which is why they cost more. sparkjoy "
         "keeps more context than the default in the turns after Claude said keep, and in long turns that "
