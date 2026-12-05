@@ -2264,16 +2264,22 @@ for (const [bias, share] of [
   )
 }
 
-for (const [perMillion, line] of [
+for (const [mode, perMillion, line] of [
   [
+    'on',
     10,
     'Inside turns it asks about 10 times for each 1M tokens the context grows, and logs the answer without acting on it, as your mid-turn samples of 10 set.',
   ],
-  [0, 'It samples nothing inside turns, as your mid-turn samples of 0 set.'],
+  [
+    'off',
+    10,
+    'When on, inside turns it asks about 10 times for each 1M tokens the context grows, and logs the answer without acting on it, as your mid-turn samples of 10 set.',
+  ],
+  ['on', 0, 'It samples nothing inside turns, as your mid-turn samples of 0 set.'],
 ] as const) {
   test(
-    `/sparkjoy states mid-turn samples of ${perMillion} after the instructions`,
-    { options: { samples_per_million: perMillion } },
+    `/sparkjoy ${mode} states mid-turn samples of ${perMillion} after the instructions`,
+    { options: { mode, samples_per_million: perMillion } },
     async ($, on) => {
       const { begin, type } = engine(on)
       await begin($)

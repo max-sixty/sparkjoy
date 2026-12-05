@@ -43,12 +43,12 @@ export function statusText(status: Status, isWhole = false) {
 
 // What the user's `samples_per_million` sets, said only where it isn't the
 // default of 1. Pi samples nothing, so this is the Claude Code status's alone.
-function samplesLines({ samples_per_million: n }: Status['settings']) {
+function samplesLines({ mode, samples_per_million: n }: Status['settings']) {
   if (n === 1) return []
   return [
     n === 0
       ? 'It samples nothing inside turns, as your mid-turn samples of 0 set.'
-      : `Inside turns it asks about ${n} times for each 1M tokens the context grows, and logs the answer without acting on it, as your mid-turn samples of ${n} set.`,
+      : `${mode === 'off' ? 'When on, inside' : 'Inside'} turns it asks about ${n} times for each 1M tokens the context grows, and logs the answer without acting on it, as your mid-turn samples of ${n} set.`,
   ]
 }
 
