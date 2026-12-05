@@ -987,6 +987,38 @@ def priced(figures):
     return p, Prices(f["INPUT"], f["OUTPUT"], f["WRITE"], np.nan)
 
 
+def resolved(saved, defaults, window=WINDOW):
+    """The figures sparkjoy's question uses where `/sparkjoy report` saved `saved`, by the names of
+    their constants in hooks/decision.ts: each saved figure it can use, and the one in `defaults`
+    for the rest; and the names of those it takes from `saved`. It falls back figure by figure, and
+    K with P and LAPSED with ENDED in pairs, as `resolveFigures` in hooks/decision.ts says, which
+    tests/test_decision.py checks this against."""
+    used, taken = dict(defaults), []
+    rules = (
+        (("WRITE",), lambda w: w > 1),
+        (("OUTPUT",), lambda o: o > 0),
+        (("SUMMARY",), lambda n: n > 0),
+        (("K", "P"), lambda K, P: 0 < K < window and 0 <= P < K),
+        (("READ",), lambda h: 1 <= h <= used["WRITE"]),
+        (("INPUT",), lambda i: i > 0),
+        (("G",), lambda g: g > 0),
+        (("OUT",), lambda o: o >= 0),
+        (("IN",), lambda i: i >= 0),
+        (("PRICE",), lambda d: d > 0),
+        (
+            ("LAPSED", "ENDED"),
+            lambda lapsed, e: lapsed >= 0 and e >= 0 and lapsed + e <= 1,
+        ),
+    )
+    number = lambda v: isinstance(v, (int, float)) and np.isfinite(v)
+    for names, valid in rules:
+        values = [saved.get(name) for name in names]
+        if all(map(number, values)) and valid(*values):
+            used.update(zip(names, values, strict=True))
+            taken += names
+    return used, taken
+
+
 def measure(S, ttl, c):
     """The parameters, for a cache that lives `ttl` seconds and the prices `c` at that lifetime."""
     first = [

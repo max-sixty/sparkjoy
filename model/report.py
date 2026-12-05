@@ -33,7 +33,7 @@ import tempfile
 import warnings
 import webbrowser
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -420,15 +420,6 @@ def reached(s):
     return bool(turn_end.any() or idle)
 
 
-def idle_kept(p):
-    """`p`, with sparkjoy's default LAPSED and ENDED where the window holds no idle question to
-    measure them by, as the question keeps its own then (`resolveFigures` in hooks/decision.ts)."""
-    if np.isfinite(p.idle_lapsed):
-        return p
-    mine = fit.defaults()[0]
-    return replace(p, idle_lapsed=mine.idle_lapsed, idle_ended=mine.idle_ended)
-
-
 def usual_model(S):
     """The model most of the sessions' requests used, of those with a price here, or Opus 5.5."""
     use = Counter()
@@ -439,7 +430,8 @@ def usual_model(S):
 
 
 def thresholds(S, p, model, ttl):
-    """Where sparkjoy asks with the figures fitted to these sessions, at `model`'s prices: at turn
+    """Where sparkjoy asks with the figures fitted to these sessions, at `model`'s prices, as it
+    would use them: each it can use, and its default for the rest (`fit.resolved`). It asks at turn
     ends from where the β threshold its question states first rises above 0 (fit.asks_from),
     and in idle sessions from where compacting one first costs less than keeping it
     (fit.idle_start). Then what the sessions cost in dollars compacting wherever sparkjoy asks,
@@ -447,8 +439,9 @@ def thresholds(S, p, model, ttl):
     what the first two save per unit of effectiveness against never compacting, at the base case
     for β."""
     c = fit.prices(model, ttl)
-    p = idle_kept(p)
-    starts = (fit.asks_from(p, c), fit.idle_start(p, c))
+    used, taken = fit.resolved(figures(p, c), figures(*fit.defaults()))
+    q, cq = fit.priced(used)
+    starts = (fit.asks_from(q, cq), fit.idle_start(q, cq))
     # Cost and effectiveness, summed over the sessions, for each policy.
     arms = {
         name: [v.sum() for v in fit.arm(S, p, c, ttl, threshold, idle=idle, asks=asks)]
@@ -469,7 +462,10 @@ def thresholds(S, p, model, ttl):
     return {
         "model": model,
         "ttl": ttl,
-        # Where sparkjoy asks with these figures, at turn ends and in idle sessions.
+        # The figures sparkjoy would use, and the names of those it takes from these sessions.
+        "figures": used,
+        "taken": taken,
+        # Where sparkjoy asks with them, at turn ends and in idle sessions.
         "starts": starts,
         "cost": {name: cost * c.read for name, (cost, _) in arms.items()},
         "saved": 1 - unit["fitted"] / unit["never"],
@@ -2488,9 +2484,12 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
     """The figures fitted to these sessions beside sparkjoy's defaults, and whether they were
     saved for the question to use."""
     dp, dc = fit.defaults()
+    q, cq = fit.priced(fitted["figures"])
     turn, idle = fitted["starts"]
     default_figures = figures(dp, dc)
     mine = figures(p, c)
+    # Measured here, but not a figure sparkjoy can use, so it keeps its default.
+    unused = {name for name in mine if name not in fitted["taken"]}
 
     def show(kind, v):
         return {
@@ -2550,7 +2549,7 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
     rows.insert(0, "Where sparkjoy asks")
     rows.append("At a turn end, compact when Claude puts the work ahead's β below this")
     for x in BETA_AT:
-        a, b = fit.beta_threshold(dp, dc, x), fit.beta_threshold(p, c, x)
+        a, b = fit.beta_threshold(dp, dc, x), fit.beta_threshold(q, cq, x)
         rows.append(
             [
                 f"at {tokens(x)}",
@@ -2563,7 +2562,8 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
         "In an idle session, compact when Claude puts the work ahead's β below this"
     )
     for x in BETA_AT:
-        a, b = fit.idle_beta(dp, dc, x), fit.idle_beta(idle_kept(p), c, x)
+        # As the idle question states it, to two decimals.
+        a, b = round(fit.idle_beta(dp, dc, x), 2), round(fit.idle_beta(q, cq, x), 2)
         rows.append(
             [
                 f"at {tokens(x)}",
@@ -2573,7 +2573,7 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
             ]
         )
     rows.append("Measured in the sessions")
-    for _, field, label, kind in FIGURES:
+    for name, field, label, kind in FIGURES:
         if field is None:
             continue
         a, b = getattr(dp, field), getattr(p, field)
@@ -2584,7 +2584,7 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
                 else label,
                 show(kind, a),
                 show(kind, b) if np.isfinite(b) else "not measured",
-                change(kind, a, b),
+                "default used" if name in unused else change(kind, a, b),
             ]
         )
     body = table(
@@ -2621,7 +2621,12 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
     )
     status = (
         "Saved: from the next turn end, sparkjoy asks from these starts and its question uses "
-        "these figures in place of its defaults."
+        "these figures in place of its defaults"
+        + (
+            ", but for those marked “default used”, which it can't use."
+            if unused
+            else "."
+        )
         if saved and saved_to == fit.DATA / "figures.json"
         else f"Saved to {esc(saved_to)}, which sparkjoy doesn't read."
         if saved
