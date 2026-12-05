@@ -29,20 +29,20 @@ import sparkjoy_assets
 
 def turn_requests(c: dict) -> int:
     """Requests from the next turn's start to the next message the user typed.
-    Claude Code writes a line per block of a reply, each with its usage, so
-    lines are counted by their message's id."""
-    requests, started = set(), False
+    The turn can start with that message or with one they didn't type, such as
+    a task notification. Claude Code writes a line per block of a reply, each
+    with its usage, so lines are counted by their message's id."""
+    requests = set()
     for e in c["entries"][c["line"] + 1 :]:
         if e.get("isSidechain"):
             continue
         if (
-            e.get("type") == "user"
+            requests
+            and e.get("type") == "user"
             and (fit.typed(e) or "").strip()
             and not fit.typed(e).startswith("/")
         ):
-            if started:
-                break
-            started = True
+            break
         if fit.is_request(e):
             requests.add(e["message"]["id"])
     return max(len(requests), 1)
