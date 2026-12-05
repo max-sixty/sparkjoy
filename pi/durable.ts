@@ -1,0 +1,788 @@
+// Pi Durable (`@earendil-works/pi-durable`) extension for sparkjoy.
+//
+// Hooks `GenerationTask.afterRun` to run a durable `SparkjoyJudgeTask` over the
+// conversation's warm prompt cache (replaying `runtime.context().messages` with
+// `ProviderDoc`'s `sessionId` and `disableContinuation: true`). Verdict
+// recording, `UsageDoc` accounting, compaction/idle scheduling, and task
+// termination happen in a single atomic `runtime.commit()` so a crash/restart
+// can never duplicate verdicts or compactions.
+
+import type { Context } from '@earendil-works/chord/context'
+import { copyJson, type JsonRepresentation } from '@earendil-works/chord/json'
+import type { Api, AssistantMessage, Model, Usage } from '@earendil-works/pi-ai'
+import {
+  AssistantEntry,
+  CompactionTask,
+  type ConversationId,
+  defineDoc,
+  defineExtension,
+  defineTask,
+  type EntryId,
+  type Extension,
+  GenerationTask,
+  hook,
+  hookTask,
+  InboxDoc,
+  LiveDoc,
+  ProviderDoc,
+  type TaskId,
+  type TaskRuntime,
+  type Tx,
+  UsageDoc,
+} from '@earendil-works/pi-durable'
+import {
+  classifyVerdict,
+  idleDue,
+  idleStart,
+  LATE_MS,
+  missing,
+  question,
+  resolveFigures,
+  type Settings,
+  settingsOf,
+  turnEnd,
+  type Verdict,
+} from '../hooks/decision'
+import {
+  cacheUsageOf,
+  contextTokensOf,
+  effectiveWindow,
+  extractText,
+  idleWaitMs,
+  judgeStreamOptions,
+  modelFigures,
+  type TurnEnd,
+} from './shared'
+
+export type SparkjoyVerdictRecord = {
+  t: number
+  kind: string
+  reason: string
+  tokens: number
+  idleMinutes?: number
+  missed: boolean
+  compacted: boolean
+  compactionTaskId?: TaskId
+  cacheRead?: number
+  cacheWrite?: number
+  input?: number
+  output?: number
+  // Where the conversation compacts at the end of its context window, and the
+  // β below which the question said to compact; and the model's whole answer,
+  // with its β there.
+  compactsAt?: number
+  betaThreshold?: number
+  answer?: Verdict
+}
+
+export type SparkjoyDocState = {
+  verdicts: SparkjoyVerdictRecord[]
+  mode?: 'on' | 'classify' | 'off'
+  compact_bias?: number
+  instructions?: string
+}
+
+// Per-conversation durable state: stores recent verdicts and optional
+// per-conversation settings overrides alongside the transcript.
+export const SparkjoyDoc = defineDoc<SparkjoyDocState>({
+  kind: 'sparkjoy.state',
+  version: 1,
+  scope: 'conversation',
+  history: 'latest',
+  fork: 'initial',
+  initial: () => ({ verdicts: [] }),
+  checkpointWhen: () => true,
+})
+
+const MAX_STORED_VERDICTS = 100
+
+export interface SparkjoyDurableOptions {
+  mode?: 'on' | 'classify' | 'off'
+  compact_bias?: number
+  instructions?: string
+  /** Optional observer invoked whenever a verdict is recorded. */
+  onVerdict?: (record: SparkjoyVerdictRecord) => void
+}
+
+type JudgeInput = {
+  answerEntryId: EntryId
+}
+
+type JudgeCheckpoint = {
+  phase: 'judge'
+}
+
+type JudgeResult = {
+  kind: string
+  compacted: boolean
+  compactionTaskId?: TaskId
+}
+
+type IdleInput = {
+  tailEntryId: EntryId
+  tokens: number
+  due: number
+  idleMinutes: number
+  // The usage of the turn end's last request, which prices the figures the
+  // idle question takes, as it priced those that set where it starts.
+  usage?: Usage
+}
+
+type IdleCheckpoint = { phase: 'sleep' } | { phase: 'judge' }
+
+type IdleResult = {
+  kind: string
+  compacted: boolean
+  compactionTaskId?: TaskId
+}
+
+type EvaluatedJudge = {
+  kind: string
+  reason: string
+  shouldCompact: boolean
+  missed: boolean
+  usage?: Usage
+  modelKey?: string
+  compactsAt?: number
+  betaThreshold?: number
+  answer?: Verdict
+}
+
+async function scheduleCompaction(
+  tx: Tx,
+  conversationId: ConversationId,
+): Promise<TaskId> {
+  const taskId = await tx.createTask(
+    CompactionTask,
+    { reason: 'manual' },
+    { ownership: { kind: 'conversation' }, conversationId, background: false },
+  )
+  const live = await tx.doc(LiveDoc, conversationId)
+  live.compactions ??= []
+  live.compactions.push({
+    taskId,
+    trigger: 'manual',
+    blocking: false,
+    attempt: 1,
+  })
+  return taskId
+}
+
+async function recordModelUsage(
+  tx: Tx,
+  conversationId: ConversationId,
+  key: string,
+  usage: Usage,
+) {
+  const totals = (await tx.doc(UsageDoc, conversationId)).models
+  const total = Object.hasOwn(totals, key) ? totals[key] : undefined
+  if (total === undefined) {
+    totals[key] = copyJson(usage, {
+      omitUndefinedProperties: true,
+    }) as JsonRepresentation<Usage>
+    return
+  }
+  total.input += usage.input
+  total.output += usage.output
+  total.cacheRead += usage.cacheRead
+  total.cacheWrite += usage.cacheWrite
+  total.totalTokens += usage.totalTokens
+  if (usage.cacheWrite1h !== undefined) {
+    total.cacheWrite1h = (total.cacheWrite1h ?? 0) + usage.cacheWrite1h
+  }
+  if (usage.reasoning !== undefined) {
+    total.reasoning = (total.reasoning ?? 0) + usage.reasoning
+  }
+  if (usage.imageOutput !== undefined) {
+    total.imageOutput = (total.imageOutput ?? 0) + usage.imageOutput
+  }
+  total.cost.input += usage.cost.input
+  total.cost.output += usage.cost.output
+  total.cost.cacheRead += usage.cost.cacheRead
+  total.cost.cacheWrite += usage.cost.cacheWrite
+  total.cost.total += usage.cost.total
+}
+
+function appendVerdict(doc: SparkjoyDocState, record: SparkjoyVerdictRecord) {
+  doc.verdicts.push(record)
+  if (doc.verdicts.length > MAX_STORED_VERDICTS) {
+    doc.verdicts.splice(0, doc.verdicts.length - MAX_STORED_VERDICTS)
+  }
+}
+
+function effectiveSettings(
+  defaults: Settings,
+  doc: SparkjoyDocState | undefined,
+): Settings {
+  if (!doc) return defaults
+  return settingsOf({
+    mode: doc.mode ?? defaults.mode,
+    compact_bias: doc.compact_bias ?? defaults.compact_bias,
+    instructions: doc.instructions ?? defaults.instructions,
+  })
+}
+
+// The conversation's compaction policy, as pi-durable resolves it field by
+// field: the conversation's override for its model, the harness's, the
+// conversation's own field, then the harness's. A conversation that turns
+// compaction off has it off whatever the harness's override for the model says.
+async function resolveCompactionPolicy<
+  I,
+  S extends { phase: string },
+  R,
+  H extends object,
+>(runtime: TaskRuntime<I, S, R, H>, context: Context) {
+  const agent = await runtime.agent(context)
+  const ref = agent.model
+  const key = ref ? `${ref.provider}/${ref.modelId}` : undefined
+  const conv = agent.compaction
+  const { modelOverrides, ...harness } = runtime.settings.compaction
+  const convModel = key ? conv?.modelOverrides?.[key] : undefined
+  const layers = [convModel, key ? modelOverrides?.[key] : undefined, conv]
+  const field = <F extends keyof typeof harness>(name: F) =>
+    layers.find(layer => layer?.[name] !== undefined)?.[name] ?? harness[name]
+  return {
+    enabled: convModel?.enabled ?? (conv?.enabled === false ? false : field('enabled')),
+    reserveTokens: field('reserveTokens'),
+    keepRecentTokens: field('keepRecentTokens'),
+    backgroundTokens: field('backgroundTokens'),
+  }
+}
+
+// The figures for `model`, priced at turn end `at` where there is one, its
+// window, and where the conversation compacts at the end of its context window:
+// where its background compaction starts, `backgroundTokens` below where
+// generation blocks to compact (the window less what the policy reserves), and
+// nowhere with compaction off.
+async function resolveFor<I, S extends { phase: string }, R, H extends object>(
+  runtime: TaskRuntime<I, S, R, H>,
+  context: Context,
+  model: Model<Api>,
+  at?: TurnEnd,
+) {
+  const policy = await resolveCompactionPolicy(runtime, context)
+  const defaults = modelFigures(model, policy.keepRecentTokens, at)
+  const window = effectiveWindow(model)
+  const { figures } = resolveFigures(undefined, defaults, window)
+  const compactsAt = policy.enabled
+    ? window - policy.reserveTokens - policy.backgroundTokens
+    : undefined
+  return { figures, window, compactsAt }
+}
+
+// Performs the read-only snapshot and cache-warm judge call without committing,
+// so the caller can persist verdict, usage, compaction/idle scheduling, and
+// task termination in one atomic commit. The question states `threshold`,
+// the β the caller asked by, and the record keeps it.
+async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends object>(
+  runtime: TaskRuntime<I, S, R, H>,
+  context: Context,
+  settings: Settings,
+  model: Model<Api>,
+  { figures, window, compactsAt }: Awaited<ReturnType<typeof resolveFor>>,
+  tokens: number,
+  idleMinutes: number | undefined,
+  threshold: number,
+): Promise<EvaluatedJudge> {
+  const { conversationId } = runtime
+  const agent = await runtime.agent(context)
+
+  const prompt = question(
+    tokens,
+    idleMinutes,
+    figures,
+    settings.instructions,
+    settings.compact_bias,
+    'Pi',
+    window,
+    threshold,
+  )
+
+  const view = await runtime.context(conversationId, context)
+  const provider = await runtime.snapshot(ProviderDoc, conversationId, context)
+
+  let answer: AssistantMessage
+  try {
+    const { deferred: _deferred, ...streamBase } = runtime.settings.stream
+    answer = await runtime.models.completeSimple(
+      model,
+      {
+        messages: [
+          ...view.messages,
+          {
+            role: 'user',
+            content: [{ type: 'text', text: prompt }],
+            timestamp: runtime.now(),
+          },
+        ],
+      },
+      judgeStreamOptions(
+        streamBase,
+        provider?.sessionId,
+        agent.thinkingLevel,
+        runtime.signal,
+      ),
+    )
+  } catch (error) {
+    // Let cancellation/abort propagate to the task's abort handler instead of
+    // recording a bogus failure verdict.
+    runtime.signal.throwIfAborted()
+    context.abortSignal?.throwIfAborted()
+    const reason = error instanceof Error ? error.message : String(error)
+    return {
+      kind: 'Failed',
+      reason,
+      shouldCompact: false,
+      missed: false,
+      compactsAt,
+      betaThreshold: threshold,
+    }
+  }
+
+  runtime.signal.throwIfAborted()
+  context.abortSignal?.throwIfAborted()
+
+  const usage = answer.usage
+  const missedClause = missing(cacheUsageOf(usage), tokens, '')
+  const isAnswered = answer.stopReason !== 'error' && answer.stopReason !== 'aborted'
+  const text = isAnswered ? extractText(answer) : ''
+  const outcome = classifyVerdict(
+    settings.mode,
+    isAnswered,
+    text,
+    answer.errorMessage || answer.stopReason,
+  )
+
+  return {
+    kind: outcome.kind,
+    reason: outcome.reason,
+    shouldCompact: outcome.shouldCompact,
+    missed: missedClause !== '',
+    usage,
+    modelKey: `${answer.provider}/${answer.model}`,
+    compactsAt,
+    betaThreshold: threshold,
+    answer: outcome.verdict,
+  }
+}
+
+function buildVerdictRecord(
+  nowMs: number,
+  evaluated: EvaluatedJudge,
+  tokens: number,
+  idleMinutes: number | undefined,
+  opts: {
+    dropped?: boolean
+    compacted?: boolean
+    compactionTaskId?: TaskId
+  } = {},
+): SparkjoyVerdictRecord {
+  const usage = evaluated.usage
+  return {
+    t: nowMs,
+    kind: opts.dropped ? 'Dropped the verdict' : evaluated.kind,
+    reason: opts.dropped ? 'the conversation moved on' : evaluated.reason,
+    tokens,
+    ...(idleMinutes !== undefined ? { idleMinutes } : {}),
+    missed: evaluated.missed,
+    compacted: opts.compacted ?? false,
+    ...(opts.compactionTaskId !== undefined
+      ? { compactionTaskId: opts.compactionTaskId }
+      : {}),
+    ...(usage
+      ? {
+          cacheRead: usage.cacheRead,
+          cacheWrite: usage.cacheWrite,
+          input: usage.input,
+          output: usage.output,
+        }
+      : {}),
+    ...(evaluated.compactsAt !== undefined ? { compactsAt: evaluated.compactsAt } : {}),
+    ...(evaluated.betaThreshold !== undefined
+      ? { betaThreshold: evaluated.betaThreshold }
+      : {}),
+    ...(evaluated.answer ? { answer: evaluated.answer } : {}),
+  }
+}
+
+export function createSparkjoyDurableExtension(
+  options: SparkjoyDurableOptions = {},
+): Extension {
+  const defaultSettings = settingsOf(options as Record<string, unknown>)
+
+  const SparkjoyIdleTask = defineTask<IdleInput, IdleCheckpoint, IdleResult>({
+    name: 'sparkjoy.idle',
+    version: 1,
+    initial: () => ({ phase: 'sleep' }),
+    phases: {
+      sleep: async (task, runtime, context) => {
+        const { due } = task.input
+        if (runtime.now() < due) {
+          await runtime.commit(
+            () => ({
+              status: 'sleeping',
+              until: due,
+              checkpoint: { phase: 'judge' },
+            }),
+            context,
+          )
+          return
+        }
+        await runtime.commit(
+          () => ({ status: 'running', checkpoint: { phase: 'judge' } }),
+          context,
+        )
+      },
+      judge: async (task, runtime, context) => {
+        const { conversationId } = runtime
+        const { tailEntryId, tokens, due, idleMinutes, usage } = task.input
+
+        if (runtime.now() > due + LATE_MS) {
+          await runtime.commit(
+            () => ({
+              status: 'terminal',
+              outcome: {
+                status: 'completed',
+                result: { kind: 'Skipped (late)', compacted: false },
+              },
+            }),
+            context,
+          )
+          return
+        }
+
+        const doc = await runtime.snapshot(SparkjoyDoc, conversationId, context)
+        const settings = effectiveSettings(defaultSettings, doc)
+        const agent = await runtime.agent(context)
+        const ref = agent.model
+        const model = ref
+          ? runtime.models.getModel(ref.provider, ref.modelId)
+          : undefined
+
+        const isUntouched = async (tx: Tx) => {
+          const latest = await tx.latestEntryId(conversationId)
+          const live = await tx.doc(LiveDoc, conversationId)
+          const inbox = await tx.doc(InboxDoc, conversationId)
+          return (
+            latest === tailEntryId &&
+            live.run === undefined &&
+            inbox.items.length === 0 &&
+            (live.compactions?.length ?? 0) === 0
+          )
+        }
+
+        let untouched = false
+        await runtime.commit(async tx => {
+          untouched = await isUntouched(tx)
+          return undefined
+        }, context)
+
+        if (!untouched || settings.mode === 'off' || !model) {
+          await runtime.commit(
+            () => ({
+              status: 'terminal',
+              outcome: {
+                status: 'completed',
+                result: { kind: 'Skipped', compacted: false },
+              },
+            }),
+            context,
+          )
+          return
+        }
+
+        const resolved = await resolveFor(runtime, context, model, { tokens, usage })
+        // No later compaction comes past where the conversation compacts on its
+        // own, as where the idle question starts (`idleStart`) takes it.
+        const { threshold, skipped } = idleDue(
+          tokens,
+          resolved.figures,
+          settings.compact_bias,
+          resolved.compactsAt ?? resolved.window,
+        )
+        if (skipped !== undefined) {
+          await runtime.commit(
+            () => ({
+              status: 'terminal',
+              outcome: {
+                status: 'completed',
+                result: { kind: `Skipped (${skipped})`, compacted: false },
+              },
+            }),
+            context,
+          )
+          return
+        }
+        const evaluated = await evaluateJudgeCall(
+          runtime,
+          context,
+          settings,
+          model,
+          resolved,
+          tokens,
+          idleMinutes,
+          threshold,
+        )
+
+        let record: SparkjoyVerdictRecord | undefined
+        await runtime.commit(async tx => {
+          if (evaluated.usage && evaluated.modelKey) {
+            await recordModelUsage(
+              tx,
+              conversationId,
+              evaluated.modelKey,
+              evaluated.usage,
+            )
+          }
+
+          const stillUntouched = await isUntouched(tx)
+          let compactionTaskId: TaskId | undefined
+          if (stillUntouched && evaluated.shouldCompact) {
+            compactionTaskId = await scheduleCompaction(tx, conversationId)
+          }
+
+          record = buildVerdictRecord(runtime.now(), evaluated, tokens, idleMinutes, {
+            dropped: !stillUntouched,
+            compacted: stillUntouched && evaluated.shouldCompact,
+            compactionTaskId,
+          })
+          appendVerdict(await tx.doc(SparkjoyDoc, conversationId), record)
+
+          return {
+            status: 'terminal',
+            outcome: {
+              status: 'completed',
+              result: {
+                kind: record.kind,
+                compacted: record.compacted,
+                ...(compactionTaskId !== undefined ? { compactionTaskId } : {}),
+              },
+            },
+          }
+        }, context)
+
+        if (record) options.onVerdict?.(record)
+      },
+    },
+    abort: (_task, runtime, context) =>
+      runtime.commit(
+        () => ({ status: 'terminal', outcome: { status: 'aborted' } }),
+        context,
+      ),
+  })
+
+  const SparkjoyJudgeTask = defineTask<JudgeInput, JudgeCheckpoint, JudgeResult>({
+    name: 'sparkjoy.judge',
+    version: 1,
+    initial: () => ({ phase: 'judge' }),
+    phases: {
+      judge: async (task, runtime, context) => {
+        const { conversationId } = runtime
+        const { answerEntryId } = task.input
+        const doc = await runtime.snapshot(SparkjoyDoc, conversationId, context)
+        const settings = effectiveSettings(defaultSettings, doc)
+
+        if (settings.mode === 'off') {
+          await runtime.commit(
+            () => ({
+              status: 'terminal',
+              outcome: {
+                status: 'completed',
+                result: { kind: 'Off', compacted: false },
+              },
+            }),
+            context,
+          )
+          return
+        }
+
+        const agent = await runtime.agent(context)
+        const ref = agent.model
+        const model = ref
+          ? runtime.models.getModel(ref.provider, ref.modelId)
+          : undefined
+        if (!model) {
+          await runtime.commit(
+            () => ({
+              status: 'terminal',
+              outcome: {
+                status: 'completed',
+                result: { kind: 'No model', compacted: false },
+              },
+            }),
+            context,
+          )
+          return
+        }
+
+        let usage: Usage | undefined
+        let tailEntryId: EntryId | undefined
+        let hasQueuedInput = false
+        let hasRunningCompaction = false
+        await runtime.commit(async tx => {
+          const entry = await tx.entry(AssistantEntry, answerEntryId)
+          const msg = entry?.model?.[0]
+          if (msg?.role === 'assistant') usage = msg.usage
+          tailEntryId = await tx.latestEntryId(conversationId)
+          hasQueuedInput = (await tx.doc(InboxDoc, conversationId)).items.length > 0
+          hasRunningCompaction =
+            ((await tx.doc(LiveDoc, conversationId)).compactions?.length ?? 0) > 0
+          return undefined
+        }, context)
+
+        const tokens = contextTokensOf(usage)
+        if (
+          tokens === undefined ||
+          tailEntryId === undefined ||
+          hasQueuedInput ||
+          hasRunningCompaction
+        ) {
+          await runtime.commit(
+            () => ({
+              status: 'terminal',
+              outcome: {
+                status: 'completed',
+                result: {
+                  kind: hasQueuedInput
+                    ? 'Skipped (queued input)'
+                    : hasRunningCompaction
+                      ? 'Skipped (compacting)'
+                      : 'No usage',
+                  compacted: false,
+                },
+              },
+            }),
+            context,
+          )
+          return
+        }
+
+        const anchorEntryId = tailEntryId
+        const resolved = await resolveFor(runtime, context, model, { tokens, usage })
+        const { figures } = resolved
+        const wait = idleWaitMs(usage, model, runtime.settings.stream)
+        const { threshold, skipped } = turnEnd(
+          tokens,
+          figures,
+          settings.compact_bias,
+          resolved.window,
+        )
+
+        let evaluated: EvaluatedJudge | undefined
+        if (skipped === undefined) {
+          evaluated = await evaluateJudgeCall(
+            runtime,
+            context,
+            settings,
+            model,
+            resolved,
+            tokens,
+            undefined,
+            threshold,
+          )
+        }
+
+        let record: SparkjoyVerdictRecord | undefined
+        await runtime.commit(async tx => {
+          if (evaluated?.usage && evaluated.modelKey) {
+            await recordModelUsage(
+              tx,
+              conversationId,
+              evaluated.modelKey,
+              evaluated.usage,
+            )
+          }
+
+          const latest = await tx.latestEntryId(conversationId)
+          const inbox = await tx.doc(InboxDoc, conversationId)
+          const live = await tx.doc(LiveDoc, conversationId)
+          const stillCurrent =
+            latest === anchorEntryId &&
+            inbox.items.length === 0 &&
+            (live.compactions?.length ?? 0) === 0
+
+          // A turn end asked nothing ends the task saying why (`turnEnd`).
+          let result: JudgeResult = { kind: `Skipped (${skipped})`, compacted: false }
+          if (evaluated) {
+            let compactionTaskId: TaskId | undefined
+            if (stillCurrent && evaluated.shouldCompact) {
+              compactionTaskId = await scheduleCompaction(tx, conversationId)
+            }
+            record = buildVerdictRecord(runtime.now(), evaluated, tokens, undefined, {
+              dropped: !stillCurrent,
+              compacted: stillCurrent && evaluated.shouldCompact,
+              compactionTaskId,
+            })
+            appendVerdict(await tx.doc(SparkjoyDoc, conversationId), record)
+            result = {
+              kind: record.kind,
+              compacted: record.compacted,
+              ...(compactionTaskId !== undefined ? { compactionTaskId } : {}),
+            }
+          }
+
+          // Schedule a background idle task if we didn't compact and the model
+          // has a known prompt-cache TTL. `background: true` keeps `waitForIdle()`
+          // unblocked while surviving restarts via durable sleep.
+          if (
+            stillCurrent &&
+            !result.compacted &&
+            wait !== undefined &&
+            tokens >=
+              (idleStart(
+                figures,
+                settings.compact_bias,
+                resolved.compactsAt ?? resolved.window,
+              ) ?? Infinity)
+          ) {
+            const due = runtime.now() + wait
+            const idleMinutes = Math.max(1, Math.round(wait / 60_000))
+            await tx.createTask(
+              SparkjoyIdleTask,
+              { tailEntryId: anchorEntryId, tokens, due, idleMinutes, usage },
+              {
+                ownership: { kind: 'conversation' },
+                conversationId,
+                background: true,
+              },
+            )
+          }
+
+          return {
+            status: 'terminal',
+            outcome: { status: 'completed', result },
+          }
+        }, context)
+
+        if (record) options.onVerdict?.(record)
+      },
+    },
+    abort: (_task, runtime, context) =>
+      runtime.commit(
+        () => ({ status: 'terminal', outcome: { status: 'aborted' } }),
+        context,
+      ),
+  })
+
+  return defineExtension({
+    name: 'sparkjoy',
+    tasks: [SparkjoyJudgeTask, SparkjoyIdleTask],
+    hooks: [
+      hook(GenerationTask, {
+        afterRun: async (run, api, context) => {
+          if (run.reason !== 'answer') return undefined
+          const doc = await api.snapshot(SparkjoyDoc, api.conversationId, context)
+          const effective = effectiveSettings(defaultSettings, doc)
+          if (effective.mode === 'off') return undefined
+          const inbox = await api.snapshot(InboxDoc, api.conversationId, context)
+          if ((inbox?.items.length ?? 0) > 0) return undefined
+          const live = await api.snapshot(LiveDoc, api.conversationId, context)
+          if ((live?.compactions?.length ?? 0) > 0) return undefined
+          return {
+            tasks: [hookTask(SparkjoyJudgeTask, { answerEntryId: run.answer })],
+          }
+        },
+      }),
+    ],
+  })
+}

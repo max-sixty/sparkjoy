@@ -5,7 +5,7 @@
 // plugin's marketplace: when the user asks, or, for a marketplace with auto-update
 // on, in the background after a session's first message. Auto-update is off by
 // default for a marketplace added from GitHub, and a marketplace can't turn it on.
-// Otherwise Claude Code doesn't look for a newer version, so an install with
+// Otherwise Claude Code doesn't look for a newer version, so an installation with
 // auto-update off stays at the commit it was installed at
 // (https://code.claude.com/docs/en/plugins/loading.md, "When auto-update runs").
 //
@@ -31,49 +31,64 @@ const DAY = 24 * 60 * 60_000
 
 export async function checkForUpdate($: EngineInterface) {
   try {
-    const install = installOf($.plugin.root)
-    if (install === null || (await isQuiet($))) return
-    if (!(await isUpdatedByHand($, install))) return
+    const installation = installationOf($.plugin.root)
+    if (installation === null || (await isQuiet($))) return
+    if (!(await isUpdatedByHand($, installation))) return
     const now = await $.clock.now()
     const asked = await $.store.get(ASKED)
     if (typeof asked === 'number' && now - asked < DAY) return
     await $.store.set(ASKED, now)
-    const since = await firstNewerCommit($, install.commit)
+    const since = await firstNewerCommit($, installation.commit)
     if (since === null) return
     const days = Math.floor((now - since) / DAY)
     if (days === 0) return
     $.ui.log(
-      `This version is ${days === 1 ? '1 day' : `${days} days`} out of date. /plugin marketplace update ${install.marketplace} updates it. To keep it up to date, ask Claude to turn on auto-update for sparkjoy.`,
+      `This version is ${days === 1 ? '1 day' : `${days} days`} out of date. /plugin marketplace update ${installation.marketplace} updates it. To keep it up to date, ask Claude to turn on auto-update for sparkjoy.`,
     )
   } catch (error) {
     $.ui.log(`Checking for a newer version failed: ${error}`, { to: 'debug' })
   }
 }
 
-// Where Claude Code installed the copy at `root`, from the path it gives an
-// install: <plugins>/cache/<marketplace>/<plugin>/<version>. sparkjoy's manifest
-// sets no version, so the version is the first 12 characters of the commit
-// installed (https://code.claude.com/docs/en/plugins/loading.md, "Find plugins
-// on disk" and "How Claude Code computes the version"). Null for a copy that
-// Claude Code reads from a folder, as with `--plugin-dir`, which no update moves,
-// and for an install named by a version the manifest sets: setting one turns the
-// check off until it compares versions.
-const INSTALL = /^(.*)[\\/]cache[\\/]([^\\/]+)[\\/][^\\/]+[\\/]([0-9a-f]{12})$/
+// Where Claude Code installs a plugin from a marketplace:
+// <plugins>/cache/<marketplace>/<plugin>/<version>
+// (https://code.claude.com/docs/en/plugins/loading.md, "Find plugins on disk").
+// Null for a copy loaded from a folder, as with `--plugin-dir`.
+const CACHED = /^(.*)[\\/]cache[\\/]([^\\/]+)[\\/]([^\\/]+)[\\/]([^\\/]+)$/
 
-export function installOf(root: string) {
-  const match = INSTALL.exec(root)
+export function cachedPluginOf(root: string) {
+  const match = CACHED.exec(root.replace(/[\\/]+$/, ''))
   if (match === null) return null
   // Every group takes part in every match.
-  const [, plugins, marketplace, commit] = match as unknown as [
+  const [, plugins, marketplace, plugin, version] = match as unknown as [
+    string,
     string,
     string,
     string,
     string,
   ]
-  return { plugins, marketplace, commit }
+  return { plugins, marketplace, plugin, version }
 }
 
-type Install = NonNullable<ReturnType<typeof installOf>>
+const COMMIT = /^[0-9a-f]{12}$/
+
+// Where Claude Code installed the copy at `root`, when its version is the
+// first 12 characters of a commit (sparkjoy's manifest sets no version, so
+// Claude Code uses the commit;
+// https://code.claude.com/docs/en/plugins/loading.md, "How Claude Code
+// computes the version"). Null for a folder load or an installation named by a
+// manifest version: setting one turns the check off until it compares versions.
+export function installationOf(root: string) {
+  const entry = cachedPluginOf(root)
+  if (entry === null || !COMMIT.test(entry.version)) return null
+  return {
+    plugins: entry.plugins,
+    marketplace: entry.marketplace,
+    commit: entry.version,
+  }
+}
+
+type Installation = NonNullable<ReturnType<typeof installationOf>>
 
 // Whether the user has told Claude Code not to look for updates
 // (DISABLE_UPDATES, DISABLE_AUTOUPDATER) or not to make requests it doesn't need
@@ -92,7 +107,7 @@ async function isQuiet($: EngineInterface) {
 // fetched.
 type Entry = { source?: unknown; autoUpdate?: unknown } | undefined
 
-// Whether the install comes from sparkjoy's own marketplace on its default
+// Whether the installation comes from sparkjoy's own marketplace on its default
 // branch, with auto-update off where the user can turn it on. Claude Code takes
 // `autoUpdate` from the marketplace's entry in the settings, then from its entry
 // in known_marketplaces.json, which the item in /plugin writes, and otherwise
@@ -102,7 +117,10 @@ type Entry = { source?: unknown; autoUpdate?: unknown } | undefined
 // repository, such as a fork or a mirror, or one that names a branch or tag. It
 // is false too where managed settings or `--settings` set `autoUpdate`, which
 // /plugin can't change.
-async function isUpdatedByHand($: EngineInterface, { plugins, marketplace }: Install) {
+async function isUpdatedByHand(
+  $: EngineInterface,
+  { plugins, marketplace }: Installation,
+) {
   const entry = (marketplaces: unknown) =>
     (marketplaces as Record<string, Entry> | undefined)?.[marketplace]
   const autoUpdate = (e: Entry) =>

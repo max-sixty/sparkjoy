@@ -14,19 +14,27 @@ permissions:
 
 jobs:
   mod:
-    name: mod (Claude Code ${{ matrix.channel }})
+    name: mod (Claude Code ${{ matrix.release }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        # The latest channel's release, and the stable channel's, the oldest
-        # that auto-updating users run, which refuses a call only newer
-        # releases take.
-        channel: [latest, stable]
+        # The latest and stable channels' releases, and 2.1.321, the oldest
+        # release sparkjoy supports, where a call only newer releases take
+        # fails.
+        release: [latest, stable, '2.1.321']
     steps:
       - uses: actions/checkout@v7
-      - run: npm install --global @anthropic-ai/claude-code@${{ matrix.channel }}
+      - run: npm install --global @anthropic-ai/claude-code@${{ matrix.release }}
       - run: claude --version && claude plugin validate . && claude plugin test
+
+  pi:
+    name: pi (Pi & Pi Durable)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install && bun test pi/
 
   lint:
     runs-on: ubuntu-latest

@@ -1,6 +1,6 @@
 {
   "name": "sparkjoy",
-  "description": "Delegates when to compact to the model. At each turn end, and before an idle session's prompt cache lapses, it asks the session's own model whether to compact.",
+  "description": "Lets Claude decide when to compact. At each turn end, and before an idle session's prompt cache lapses, it asks the session's own model whether to compact.",
   "author": { "name": "Maximilian Roos" },
   "homepage": "https://github.com/max-sixty/sparkjoy",
   "icon": "./assets/icon.png",
@@ -12,19 +12,21 @@
     "mode": {
       "type": "string",
       "title": "Mode",
-      "description": "on asks the session's model whether to compact at turn ends and in idle sessions, and compacts when it says to; classify asks and shows each verdict but never compacts; off asks nothing.",
+      "description": "on lets Claude decide when to compact, asking at turn ends and in idle sessions; classify asks and shows Claude's verdicts but never compacts; off asks nothing.",
       "options": ["on", "classify", "off"],
       "default": "on"
     },
-    "floor": {
+    "compact_bias": {
       "type": "number",
-      "title": "Floor at turn ends",
-      "description": "The context, in tokens, from which sparkjoy asks at a turn end: above the context after a compaction and below 1000000. Unset, it is the floor /sparkjoy report fitted, or 250000."
+      "title": "Bias toward compacting",
+      "description": "A positive bias compacts at more turn ends and starts asking earlier, and a negative one the opposite. A bias of 2 counts a compaction at half its cost, 4 at a quarter and -2 at twice. /sparkjoy report shows what each bias would have done at your turn ends. From -20 to 20.",
+      "default": 0
     },
-    "idle_floor": {
+    "samples_per_million": {
       "type": "number",
-      "title": "Floor in idle sessions",
-      "description": "The context, in tokens, from which sparkjoy asks before an idle session's prompt cache lapses: below 1000000. Unset, it is the floor /sparkjoy report fitted, or 175000."
+      "title": "Mid-turn samples per 1M tokens",
+      "description": "sparkjoy can't compact inside a turn, so there it only asks, and logs the answer without acting on it. It asks about this many times for each 1M tokens the context grows inside turns where a turn end would be asked, and each question reads the context from the prompt cache. /sparkjoy report counts their cost. 0 asks none.",
+      "default": 1
     },
     "instructions": {
       "type": "string",

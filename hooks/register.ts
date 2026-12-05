@@ -1,34 +1,61 @@
 // Compacts the conversation where the work ahead stops needing most of it,
 // rather than only where the context fills.
 //
-// After each main-loop turn that answered with the context at FLOOR or more,
-// the session's own model judges, over its prompt-cached transcript
-// (`$.model.fork`), whether to compact, weighing what a compaction costs
-// against the parts of the transcript the work ahead no longer needs, and
-// the mod compacts if it says to. A session left idle at IDLE_FLOOR or more is
-// asked again just before its prompt cache lapses, whether the cache lives an
-// hour or five minutes, told that the next request would otherwise write the
-// whole context to the cache again. Each decision shows in the transcript as a
+// After each main-loop turn that answered with the context where the cost
+// model's threshold on β is above 0, where compacting can first be
+// worthwhile (`turnEnd`), so from 259k with sparkjoy's own figures, the
+// session's own model judges, over its prompt-cached
+// transcript (`$.model.fork`), whether to compact, weighing what a compaction
+// costs against the parts of the transcript the work ahead no longer needs, and
+// the mod compacts if it says to. A session left idle where compacting one can
+// first be worthwhile or past it (`idleStart`), so from 164k with sparkjoy's
+// own figures, is asked again just before its prompt cache lapses, whether the
+// cache lives an hour or five minutes, told that keeping the context costs a
+// cache write of all but its system prompt and tools if the user returns after
+// the cache lapses again. Each decision shows in the transcript as a
 // dim line the model never reads, so a session that stays large says why.
-// Claude Code's own auto-compaction still runs at its threshold, so a context
-// the judge keeps, or one that fills within a turn, compacts there as before.
+//
+// Inside a turn the engine refuses a compaction, so the mod only samples
+// there: a request the turn goes on from, where a turn end would be asked, is
+// asked the same question as one in the middle of a turn, with a chance that
+// grows with the tokens the context gained since the request before, at the
+// user's `samples_per_million` (`sampleChance` in hooks/decision.ts). The fork
+// goes out before the turn's next request, so it repeats the sampled one and
+// reads it from the cache, and the turn doesn't wait for its answer, which
+// goes to the log alone. The mod acts on none.
+//
+// While on, the mod sets Claude Code's auto-compact window to the model's whole
+// window where an account or experiment shrank it, as 2.1.334's 400k window for
+// 1M models does (`setWindow`), so a 1M session compacts at the end of its
+// context window, 967k, rather than at 367k. It sets the window in the
+// environment of Claude Code's process, which no file holds, so it lasts as
+// long as the process and applies as `/autocompact 1M` would: to subagents,
+// whose compactions the mod can't judge, and to the context percentage in
+// /context and a status line. A window the user set stands. A context the
+// judge keeps, or one that fills within a turn, still compacts at the end of
+// the context window. The mod also holds off Claude Code's idle compaction in
+// an idle session it asks about itself, through a `session.compact` hook.
+// `/sparkjoy` states where the session compacts at the end of its context
+// window, and each record in the log carries it.
 //
 // The judge is the session's model over the whole transcript rather than a
 // small model over the last reply: which parts the work ahead still needs
-// depends on the work, and the fork reads it from cache. The question gives
-// the judge what a compaction would save at the context it holds and what a
-// summary drops, and never names the floor. Its figures are the user's own
-// once `/sparkjoy report` has fitted them. The mod runs only where a person is
-// at the prompt: a `-p` run or an SDK host keeps the engine's own compaction, so
-// no script pays for a judge or finds its conversation changed.
+// depends on the work, and the fork reads it from cache. The question asks the
+// judge for β, how much the work ahead gains from a larger context, and states
+// the β below which the cost model compacts at the context it holds. Its figures
+// are the user's own once `/sparkjoy report` has fitted them. The mod runs
+// only where a person is at the prompt: a `-p` run or an SDK host keeps the
+// engine's own compaction, so sparkjoy never adds a judge's request to a
+// script's cost or changes its conversation.
 //
-// The user's settings (`userConfig` in .claude-plugin/plugin.json) set the mod's
-// mode, the floors it asks from, and instructions of their own for the
-// question. In the mode `classify` the mod asks as it does when on and shows
-// each verdict, but compacts nothing, so a user can watch what it would do
-// before letting it act. `/sparkjoy` shows the settings, sets the mode, runs
-// the report, and drafts a bug report, which the line after any bug the mod
-// logs suggests.
+// The user's settings (`userConfig` in .claude-plugin/plugin.json) set the
+// mod's mode, its bias toward compacting, and instructions of their own
+// for the question. In the mode `classify` the mod asks as it does when on and
+// shows each verdict, but compacts nothing, so a user can watch what it would
+// do before letting it act. `/sparkjoy` shows the settings with the session's
+// context and latest verdict (hooks/status.tsx), sets the mode, runs the
+// report, and drafts a bug report, which the line after any bug the mod logs
+// suggests.
 //
 // A compaction the mod announces still happens if the process ends before it
 // finishes. Claude Code's background daemon restarts a session's process when
@@ -41,143 +68,219 @@
 import type {
   CommandRunResult,
   EngineInterface,
+  ModelForkResult,
   ModelUsage,
-  PluginOptions,
   Register,
+  SessionCompactInput,
   SessionMessage,
-  TurnUsage,
+  TurnCompleteInput,
+  TurnStepInput,
 } from 'claude-code'
-import { checkForUpdate, installOf } from './update'
+import type { Last, Status } from '../types'
+import {
+  type Ask,
+  askedAt,
+  classifyVerdict,
+  compactionCost,
+  type Figures,
+  firstAsked,
+  IDLE_MS,
+  idleDue,
+  idleStart,
+  LATE_MS,
+  missing as missingCache,
+  MODES,
+  question,
+  resolveFigures,
+  sampleChance,
+  type Settings,
+  settingsOf,
+  thousands,
+  turnEnd,
+  verdictLine,
+  WINDOW,
+} from './decision'
+import { drawStatus, HOW, statusText, WORDS } from './status'
+import { cachedPluginOf, checkForUpdate, installationOf } from './update'
 
 // Set while this process compacts. `$.state` outlives a reload of the mod but
 // not the process, so a reload that finds a compaction announced leaves it to
 // the copy already making it.
 const COMPACTING = { plugin: 'sparkjoy', key: 'compacting' } as const
 
-// The floors sparkjoy asks from and the figures the question's sums use, as my
-// sessions of 7-15 Nov 2026 measured them (docs/cost-model.md); FLOOR's
-// comment gives what my sessions of 18-22 Nov 2026 say of the floors.
-// `/sparkjoy report` fits the same figures to the user's own sessions and
-// saves them (`FIGURES`), and sparkjoy uses those instead (`fitted`), falling
-// back to these figure by figure. A floor the user set in their settings wins
-// over both. The costs follow that page's model and its table of
-// symbols ("Costs"), which are those of `terms()` in
-// model/fit.py, and each key is the name model/report.py saves its figure
-// under: a figure whose meaning changes takes a new name, so a file an older
-// report saved falls back for it.
-const AUTHOR = {
-  // The judge is asked at a turn end only from FLOOR context tokens, and in
-  // an idle session from IDLE_FLOOR. In docs/cost-model.md's replay of my
-  // sessions of 18-22 Nov 2026 ("Floors"), the pair that costs least counting cost alone is
-  // 250k and 150k; this one saves as much at the model's base case for β,
-  // 0.4 points short of the most efficient pair. The pair is fitted by cost
-  // alone, since the question decides above it. The report finds the pair
-  // that minimizes the cost of the user's sessions (`floors` in
-  // model/fit.py). Compacting just before the cache lapses pays from about
-  // 155k on a one-hour cache and 166k on a five-minute one, counting only the
-  // next request, whose cache write it
-  // shrinks. Claude Code's own idle compaction acts only from 200k, only on a
-  // one-hour cache, and only in a session someone is attending (a terminal, VS
-  // Code, the desktop app), so a five-minute cache or a background session
-  // (`claude --bg`, agent view) is left to this.
-  FLOOR: 250_000,
-  IDLE_FLOOR: 175_000,
-  // What a token costs, in cached reads: on Opus and Sonnet 5.5 a read is
-  // 0.05x the input price, a one-hour cache write 2x (w) and an output token
-  // 5x (o). The report prices the model most of the user's requests used, at
-  // the cache lifetime most of their sessions did.
-  WRITE: 40,
-  OUTPUT: 100,
-  // The output tokens of the compaction request (N): the summary's text plus
-  // its thinking. Transcripts log the summary's text, a median 3.5k tokens at
-  // 4 characters each, but not the request that wrote it. The main-thread
-  // requests whose visible output (text, and tool input as JSON) is half to
-  // 1.5 times that log a median 1.61 times as many output tokens as they
-  // show, thinking included, which makes about 5.6k.
-  SUMMARY: 5_600,
-  // The context after a compaction (K): the first request after it, plus the
-  // files the next few requests read again. Across 141 compactions in my
-  // sessions (7-16 Nov 2026) the first request carried a median 122k
-  // tokens (quartiles 111k-128k): the opening prompt (system prompt, tools,
-  // instructions; 85k), the summary, and the recent messages and files
-  // re-attached (34k). The next few requests read about 20k more again than
-  // after another turn end. Every later request reads K, and the requests
-  // after the compaction make a cache write of all of it but P.
-  //
-  // Most of K beyond P is the user's own instructions and skills, so K varies
-  // more between users than across these sessions, and the report fits it.
-  // Published sizes of the first request after a compaction:
-  // - 37k with little memory and few skills, on a 200k window
-  //   (https://github.com/anthropics/claude-code/issues/87602);
-  // - 99k with five skills attached again in full, on 200k
-  //   (https://github.com/anthropics/claude-code/issues/82851);
-  // - about 320k with a 248 KB rules directory, on 1M
-  //   (https://github.com/anthropics/claude-code/issues/85489).
-  // Of what Claude Code attaches again, only the skill listing scales with the
-  // window, at 1% of it (https://code.claude.com/docs/en/skills), so a figure
-  // from a 200k window carries over to 1M with about 8k more. Before Claude
-  // Code 2.1.304 a compaction dropped the listing
-  // (https://github.com/anthropics/claude-code/issues/82017), and my first
-  // request after one carried a median 92k.
-  K: 142_000,
-  // The system prompt and tools (P), which Claude Code keeps in a cache
-  // shared across sessions, so no request after a compaction makes a cache
-  // write of them.
-  P: 30_000,
-  // The share of requests that find the prompt cache lapsed and make a cache
-  // write of the whole context but P (ℓ), mostly after a gap of over an hour.
-  LAPSE: 0.0056,
-  // The median requests in a turn.
-  TURN_MEDIAN: 9,
-}
+// The latest of `/sparkjoy`'s answers, each with the status it reports, which
+// its row draws (`drawStatus`). A row whose answer isn't among them, as after
+// Claude Code restarts, shows the answer's text.
+const STATUSES = { plugin: 'sparkjoy', key: 'statuses' } as const
 
-type Figures = typeof AUTHOR
-
-// The file `/sparkjoy report` saves the user's figures to, in sparkjoy's data
-// folder (`dataDir`), as model/report.py names it.
+// Where sparkjoy asks an idle session from and the figures the question's
+// threshold takes live in `AUTHOR` (hooks/decision.ts), which says where each
+// comes from. `/sparkjoy report` fits the same figures to the user's own
+// sessions and saves them (`FIGURES`), and sparkjoy uses those instead
+// (`fitted`), falling back figure by figure. Each key is the name
+// model/report.py saves its figure under: a figure whose meaning changes takes
+// a new name, so a file an older report saved falls back for it.
 const FIGURES = 'figures.json'
 
-// sparkjoy's log, beside FIGURES: a JSON line for each verdict and for each
-// compaction the mod starts and ends, in a file a session and a day,
-// `<LOG>/<session>/<day>.jsonl`, the day in UTC. The transcript's line says
-// what a person reads; the record keeps what model/fit.py and the report read
-// back, which that line drops: the context in tokens, the figures the question
-// stated, the model's whole answer and what its fork read. A record's `kind`
-// is the line's word for the verdict, and a verdict without `usage` was
-// reached with no request. `$.fs` writes only whole files, so each record
-// reads its file and writes it back a line longer, one record at a time; a
-// day's records stay far under the 4 MiB a read returns.
+// sparkjoy's log, beside FIGURES: a JSON line for each event the mod sees and
+// each decision it makes in a session a person is at, whether or not it acts,
+// in a file a session and a day, `<LOG>/<session>/<day>.jsonl`, the day in
+// UTC. A record's `event` says what it reports:
+//
+// - `session.start`: the settings the mod runs with, at each start or reload.
+//   Its `auto_compact_*` fields can predate the window an account sets, which
+//   Claude Code applies once the session is under way.
+// - `turn.complete`: each main-loop turn's end, with its usage, the context's
+//   size (null before Claude Code has measured it, as right after a
+//   compaction), where the mod asks an idle session from (`idle_from`, null
+//   where it asks none), the wait the mod set before its idle question
+//   (`idle_wait_minutes`, null for none), and why it asked nothing
+//   (`skipped`, null where it asked).
+// - `idle`: each idle question's wait ending, and why it asked nothing.
+// - `verdict`: each question's answer, with what the transcript's line drops:
+//   the figures the question took, the β threshold it stated
+//   (`beta_threshold`), which the line sets beside the answer's β, the
+//   context window (`window`), the model's whole answer, and what its fork
+//   read. Its `kind` is the line's word for the verdict, and one without
+//   `usage` was reached with no request.
+// - `sample`: each answer to a question in the middle of a turn, with what a
+//   verdict's record carries, its `kind` as in the mode `classify`, the turn
+//   (`turn_id`) and its request (`step`, from 0), the tokens the context
+//   gained since the request before (`grew`) and the chance that drew it
+//   (`chance`).
+// - `compaction`: the start and end of each compaction the mod makes, which
+//   model/fit.py tells from another by the time between them. Its end carries
+//   `error` where the engine refused it, or `skip` where a hook held it off.
+// - `session.compact`: each compaction that reaches the mod's hook, Claude
+//   Code's automatic one, a subagent's, a typed `/compact` or a plugin's,
+//   whether it came between turns (`between_turns`), as Claude Code's idle
+//   compaction does, whether the mod held it off (`held`), and what it came to,
+//   or the error it failed with.
+// - `session.end`: each end, with its reason.
+//
+// `$.fs` writes only whole files, so each record reads its file and writes it
+// back a line longer, one record at a time; a day's records stay under the 4
+// MiB `$.fs` returns from one file.
 const LOG = 'log'
 
-// sparkjoy's data folder, ${CLAUDE_PLUGIN_DATA}, which Claude Code keeps across
-// updates and deletes with the plugin. Rejects where it can't be made.
-async function dataDir($: EngineInterface) {
-  return (await $.process.hookEnv()).CLAUDE_PLUGIN_DATA
+const trimSlash = (path: string | undefined) =>
+  path?.replace(/[\\/]+$/, '') || undefined
+
+// sparkjoy's data folder, ${CLAUDE_PLUGIN_DATA}, which Claude Code keeps
+// across updates and deletes with the plugin. Derived from `root` and the
+// process environment as Claude Code computes it (<plugins>/data/<id>), since
+// Claude Code before 2.1.326 refuses at load a hooks module that calls
+// `$.process.hookEnv()`. For a marketplace install, the plugins folder is the
+// one in `root`, as Claude Code resolved it, except where `root` is in a
+// folder `CLAUDE_CODE_PLUGIN_SEED_DIR` names: a seeded plugin keeps its data
+// in the user's own plugins folder. Null for a plugin loaded from a folder
+// where no home, configuration or cache directory is set.
+// TODO: read `(await $.process.hookEnv()).CLAUDE_PLUGIN_DATA` once every
+// release CI tests has `process.hookEnv`.
+export function dataDirOf(
+  root: string,
+  env: {
+    cacheDir?: string
+    configDir?: string
+    home?: string
+    userProfile?: string
+    seedDir?: string
+  },
+) {
+  const isWindows = root.includes('\\')
+  const home = trimSlash(
+    isWindows ? env.userProfile || env.home : env.home || env.userProfile,
+  )
+  const expand = (path: string | undefined) =>
+    trimSlash(
+      path && home !== undefined && path.startsWith('~/')
+        ? `${home}${path.slice(1)}`
+        : path,
+    )
+  const config =
+    trimSlash(env.configDir) ?? (home !== undefined ? `${home}/.claude` : undefined)
+  const fromEnv =
+    expand(env.cacheDir) ?? (config !== undefined ? `${config}/plugins` : undefined)
+  const cached = cachedPluginOf(root)
+  if (cached !== null) {
+    const seeds = (env.seedDir ?? '')
+      .split(isWindows ? ';' : ':')
+      .map(expand)
+      .filter((dir): dir is string => dir !== undefined)
+    const plugins = seeds.includes(trimSlash(cached.plugins) ?? '')
+      ? (fromEnv ?? cached.plugins)
+      : cached.plugins
+    const id = `${cached.plugin}@${cached.marketplace}`.replace(/[^a-zA-Z0-9\-_]/g, '-')
+    return `${plugins}/data/${id}`
+  }
+  return fromEnv !== undefined ? `${fromEnv}/data/sparkjoy-inline` : null
 }
 
-// What a record says beside when, which session and which release.
+// Rejects for a plugin loaded from a folder where no home, configuration or
+// cache directory is set.
+async function dataDir($: EngineInterface) {
+  const [cacheDir, configDir, home, userProfile, seedDir] = await Promise.all([
+    $.env.get('CLAUDE_CODE_PLUGIN_CACHE_DIR'),
+    $.env.get('CLAUDE_CONFIG_DIR'),
+    $.env.get('HOME'),
+    $.env.get('USERPROFILE'),
+    $.env.get('CLAUDE_CODE_PLUGIN_SEED_DIR'),
+  ])
+  const dir = dataDirOf($.plugin.root, {
+    cacheDir,
+    configDir,
+    home,
+    userProfile,
+    seedDir,
+  })
+  if (dir === null) throw new Error('no home or configuration directory')
+  return dir
+}
+
+// What a record says beside when, which session, which release, where the
+// main conversation compacts at the end of its context window
+// (`auto_compact_threshold`, null where Claude Code's automatic compaction is
+// off or can't be read), and the auto-compact window that lies in
+// (`auto_compact_window`).
 type Facts = Record<string, unknown>
 
 // The records waiting to be written, in order, since each rewrites the file.
 let logging = Promise.resolve()
 
-// Appends a record of `facts` to the session's log, timed when it was asked
-// for rather than when its turn to be written came. A failure goes to the
-// debug log, since the transcript's line already says what happened.
-function record($: EngineInterface, facts: Facts) {
-  const now = $.clock.now()
+// What a record says beside its facts (`Facts`), as it holds now. Where reading
+// one fails, as it can while a session ends, its field is null; the promise
+// rejects when the record is written, not before.
+function stamp($: EngineInterface) {
+  const optional = <T>(read: Promise<T>) => read.catch(() => undefined)
+  const asked = Promise.all([
+    $.clock.now(),
+    $.session.id(),
+    optional($.session.version()),
+    optional(autoCompaction($)),
+  ])
+  asked.catch(() => undefined)
+  return asked
+}
+
+// Appends a record of `facts` to the session's log, with what held when it was
+// asked for (`asked`, by default now) rather than when its turn to be written
+// came, such as the session a `session.end` record ends, or the moment a
+// sample was asked about. A failure goes to the debug log, since the
+// transcript's line already says what happened.
+function record($: EngineInterface, facts: Facts, asked = stamp($)) {
   logging = logging
     .then(async () => {
+      const [now, session, version, auto] = await asked
       const data = await dataDir($)
-      const t = new Date(await now).toISOString()
-      const session = await $.session.id()
+      const t = new Date(now).toISOString()
       const path = `${data}/${LOG}/${session}/${t.slice(0, 10)}.jsonl`
       const line = JSON.stringify({
         t,
         session,
-        transcript: (await $.session.info()).transcriptPath,
-        version: installOf($.plugin.root)?.commit ?? null,
-        claude_code: (await $.session.version()).version,
+        version: installationOf($.plugin.root)?.commit ?? null,
+        claude_code: version?.version ?? null,
+        auto_compact_threshold: auto?.threshold ?? null,
+        auto_compact_window: auto?.autoWindow ?? null,
         ...facts,
       })
       const before = (await $.fs.exists(path)) ? await $.fs.read(path) : ''
@@ -187,117 +290,21 @@ function record($: EngineInterface, facts: Facts) {
   return logging
 }
 
-// The user's settings, from the fields `userConfig` declares in
-// .claude-plugin/plugin.json. Off, the mod asks nothing and compacts nothing,
-// and `/sparkjoy` still answers, so it can turn the mod back on. Claude Code
-// passes a number or text field left unset as "", which reads here as no floor
-// and no instructions, and a mode outside the field's options as unset, which
-// reads here as on.
-type Mode = 'on' | 'classify' | 'off'
-type Settings = { mode: Mode; floor?: number; idleFloor?: number; instructions: string }
-
-function settingsOf(options: PluginOptions): Settings {
-  const number = (value: unknown) => (typeof value === 'number' ? value : undefined)
-  return {
-    mode: options.mode === 'classify' || options.mode === 'off' ? options.mode : 'on',
-    floor: number(options.floor),
-    idleFloor: number(options.idle_floor),
-    instructions:
-      typeof options.instructions === 'string' ? options.instructions.trim() : '',
-  }
-}
-
-// Where each floor comes from, in the words `/sparkjoy` uses.
-const SOURCES = {
-  setting: 'your setting',
-  report: "the report's fit",
-  author: 'the default',
-}
-
-type Source = keyof typeof SOURCES
-
 // `/sparkjoy`, registered at each session's start whether the mod is on or off.
 const COMMAND = {
   name: 'sparkjoy',
   description:
     "Show sparkjoy's settings, set its mode (on, classify or off), open its report, or draft a bug report",
-  argumentHint: '[on|classify|off|report|bug]',
+  argumentHint: `[${WORDS.join('|')}]`,
 }
-
-// What `/sparkjoy` says of each mode: on setting it, as the word for it when a
-// setting is refused, and in its status, given the floors it asks from.
-const MODES: Record<
-  Mode,
-  { set: string; state: string; status: (floors: string) => string }
-> = {
-  on: {
-    set: 'On from the next turn end.',
-    state: 'on',
-    status: floors => `On. It asks whether to compact ${floors}.`,
-  },
-  classify: {
-    set: 'Classifying from the next turn end: it shows each verdict and compacts nothing until /sparkjoy on.',
-    state: 'classifying',
-    status: floors =>
-      `Classifying. It asks whether to compact ${floors}, and shows each verdict without compacting.`,
-  },
-  off: {
-    set: 'Off. It asks nothing and compacts nothing until /sparkjoy on.',
-    state: 'off',
-    status: floors =>
-      `Off, so it asks nothing and compacts nothing. When on, it asks ${floors}.`,
-  },
-}
-
-// The mod acts only in a session whose model has a context window of at least
-// this many tokens. The floors and figures in `AUTHOR` come from sessions
-// with a 1M window, and on a 200k one Claude Code compacts before the context
-// reaches FLOOR.
-const WINDOW = 1_000_000
-
-// How long a session sits idle before it is asked, by the lifetime of the
-// prompt cache its last turn wrote to: inside that lifetime, so the question
-// reads the context from the cache, and its read keeps the cache alive for the
-// summary after it. On a five-minute cache that leaves a minute of margin, the
-// lateness LATE_MS allows. Of my turn ends followed by more than 4 minutes
-// idle, 95% ran past 5, so the question seldom comes just before the user
-// returns to a warm cache.
-//
-// The cache belongs to the account's organization, so once Claude Code signs
-// in to another account the question finds it gone and pays to write the
-// context to it again, as the user's next request would have. All 15 of my
-// idle questions that missed it (21-27 Nov 2026) followed such a switch.
-// Otherwise the API keeps it for the hour: of my requests 5 to 60 minutes
-// after one they extended unchanged, on the same account, 11 of 2,392 found
-// it gone (1-22 Nov 2026).
-const IDLE_MS = { '1h': 55 * 60_000, '5m': 4 * 60_000 }
-
-// A wait that ends later than this after it was due slept with the machine,
-// and the prompt cache lapsed meanwhile, so asking would pay to write the
-// whole context to the cache again. Claude Code's own idle compaction gives up
-// at the same point. A mock clock can't hold a wait while its time moves on, so
-// no test reaches this.
-const LATE_MS = 60_000
-
-// The share of the turn's last request that the question didn't read from the
-// prompt cache, past which it missed the cache. The fork sends that request
-// again, which the request itself left cached, so a hit reads all of it and a
-// miss only the system prompt and tools, and any share between separates them.
-// The turn's reply and the question come after it, and are never cached.
-const MISSED = 0.1
 
 // What the line after one reporting a bug, in sparkjoy or in the Claude Code
 // it runs on, says.
 const BUG = 'That looks like a bug: /sparkjoy bug drafts a report of it.'
 
-type Verdict = { compact: boolean; reason: string }
-
-// A moment the mod decides at: `at` names it in the transcript's lines,
-// `tokens` is the context then, `idleMinutes` how long the session had sat
-// idle when it was asked for that, and `figures` those its question states.
-type Ask = { at: string; tokens: number; idleMinutes?: number; figures: Figures }
-
 type Watch = {
+  // Whether a person is at the prompt, which the log (LOG) needs.
+  isInteractive: boolean
   // Whether the mod asks in this session: it is on or classifying, and a
   // person is at the prompt.
   isActive: boolean
@@ -305,40 +312,174 @@ type Watch = {
   // `/compact`, a /clear or resume. A verdict stands only while the count is
   // the one its turn ended at.
   changes: number
+  // The main-loop turn running, by its id, cleared when that turn completes,
+  // so a completion that lands after the next turn's start leaves it set.
+  turn?: string
+  // The idle question the mod set last: while its count of changes stands,
+  // the idle session is the mod's to compact.
+  idle?: Idle
+  // The context the main loop's latest request read, as Claude Code measures
+  // it, which the next one's growth counts from (`sample`); undefined where
+  // it had no measure, as after a compaction or a /clear.
+  size?: number
 }
+
+// An idle question: the count of changes and the context's size at the turn
+// end that set it, and when it is due.
+type Idle = { changes: number; tokens: number; due: number }
 
 export const register: Register = (on, options) => {
   const settings = settingsOf(options)
-  const watch: Watch = { isActive: false, changes: 0 }
+  const watch: Watch = {
+    isInteractive: false,
+    isActive: false,
+    changes: 0,
+  }
+  // Whether the mod sets the auto-compact window (`setWindow`): while on, with
+  // a person at the prompt.
+  const isSetting = () => watch.isActive && settings.mode === 'on'
 
   on('session.start', async ($, e, next) => {
+    watch.isInteractive = e.isInteractive
     watch.isActive = settings.mode !== 'off' && e.isInteractive
     const result = await next(e)
+    // A window a sparkjoy set, this one before a reload or one in the process
+    // that started this one, is decided anew (`setWindow`). Taking it away is
+    // awaited, so a `claude -p` run started from a session where sparkjoy is on
+    // sends its first request on its own window.
+    await setWindow($, false)
+    if (e.isInteractive) {
+      void record($, { event: 'session.start', settings })
+      $.clock.after(0, () => void setWindow($, isSetting()))
+    }
     if (watch.isActive && settings.mode === 'on') $.clock.after(0, () => void resume($))
     if (e.isInteractive) $.clock.after(0, () => void checkForUpdate($))
     await $.command.register(COMMAND)
     return result
   })
 
-  on('command.run', { command: 'sparkjoy' }, ($, e) => command($, e.args, settings))
+  on('command.run', { command: 'sparkjoy' }, ($, e) =>
+    command($, e.args, settings, watch),
+  )
 
-  on('turn.start', ($, e, next) => {
-    if (e.agentId === undefined) watch.changes++
+  on(
+    'ui.render',
+    { component: 'CommandOutput', props: { command: 'sparkjoy' } },
+    async ($, e, next) => {
+      // The row's text is the answer's after the plugin's name.
+      const { value = [] } = await $.state.get(STATUSES)
+      const shown = value.filter(one => e.props.text.endsWith(one.text))
+      const status = shown.at(-1)?.status
+      return status === undefined ? next(e) : drawStatus($, e, status)
+    },
+  )
+
+  // Each main-loop turn starts with the window as the mod's mode and the
+  // session's model now call for (`setWindow`).
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      watch.changes++
+      watch.turn = e.turnId
+      if (watch.isInteractive) await setWindow($, isSetting())
+    }
     return next(e)
+  })
+
+  // Each request of the main loop, just before it goes out, when the one
+  // before it is the latest a fork repeats (`sample`).
+  on('turn.step', async function* ($, e, next) {
+    if (watch.isActive && e.agentId === undefined && settings.samples_per_million > 0)
+      await sample($, settings, watch, e)
+    return yield* next(e)
   })
 
   // A `/compact` typed while the judge runs. An auto-compaction runs inside a
   // turn, which `turn.start` has counted. `session.compact` would name each
-  // compaction itself, but on a machine with managed settings
-  // cc-plugin-sec-default@builtin sends that event past every user plugin, so a
-  // hook on it never runs there and Claude Code tells the user it was skipped.
+  // compaction itself, but it never reaches the mod where
+  // cc-plugin-sec-default@builtin is seated, for organization accounts such as
+  // Team and Enterprise plans and on machines whose managed settings seat it.
   on('command.run', { command: 'compact' }, ($, e, next) => {
     watch.changes++
     return next(e)
   })
 
-  on('session.end', ($, e, next) => {
+  // Claude Code refuses `/autocompact`, and locks /config's Auto-compact window
+  // row, while CLAUDE_CODE_AUTO_COMPACT_WINDOW is set, so between turns the mod
+  // takes away the window it set while either runs, which lasts until its
+  // picker closes. Then it leaves a window the person set there, and sets its
+  // own again where they set none. Either opened during a turn leaves the
+  // window as it is, since the turn's requests would otherwise compact on
+  // Claude Code's own window while the picker stays open: Claude Code then
+  // refuses `/autocompact` and keeps the row locked until the turn ends.
+  on('command.run', { command: 'autocompact' }, async ($, e, next) => {
+    if (watch.turn !== undefined) return next(e)
+    await setWindow($, false)
+    try {
+      return await next(e)
+    } finally {
+      await setWindow($, isSetting())
+    }
+  })
+
+  on('command.run', { command: 'config' }, async ($, e, next) => {
+    if (watch.turn !== undefined) return next(e)
+    await setWindow($, false)
+    try {
+      return await next(e)
+    } finally {
+      await setWindow($, isSetting())
+    }
+  })
+
+  // Claude Code's own compactions of the main conversation, before a request
+  // (`auto`) or ahead of one (`precompute`). Between turns, Claude Code
+  // compacts on its own only when the session sits idle, and while on and
+  // asking in a 1M session, the mod holds that compaction off below Claude
+  // Code's threshold while its own idle question covers the session
+  // (`watch.idle`). Each compaction that reaches this hook is logged (LOG),
+  // with its outcome. None reaches it where cc-plugin-sec-default@builtin is
+  // seated, so there Claude Code's idle compaction goes ahead.
+  on('session.compact', async ($, e, next) => {
+    if (!watch.isInteractive) return next(e)
+    // Where reading the context's usage fails, nothing holds the compaction off,
+    // and the record's sizes are null.
+    const auto = await autoCompaction($).catch(() => undefined)
+    const held = auto && holds(e, watch, settings, auto)
+    const isMain = e.agentId === undefined
+    const log = (outcome: Facts) =>
+      void record($, {
+        event: 'session.compact',
+        trigger: e.trigger,
+        agent_id: e.agentId,
+        // The main conversation's, which a subagent's compaction leaves as
+        // they were.
+        tokens: isMain ? (auto?.tokens ?? null) : undefined,
+        between_turns: isMain ? watch.turn === undefined : undefined,
+        held: held !== undefined,
+        ...outcome,
+      })
+    if (held !== undefined) {
+      log({ skip: held })
+      return { skip: held }
+    }
+    const result = await next(e).catch(error => {
+      log({ error: `${error}` })
+      throw error
+    })
+    log(
+      result.skip === undefined
+        ? { tokens_before: result.tokensBefore, tokens_after: result.tokensAfter }
+        : { skip: result.skip },
+    )
+    return result
+  })
+
+  // A mod turned off takes away the window it set, since no turn start of its
+  // will.
+  on('session.end', async ($, e, next) => {
     watch.changes++
+    if (watch.isInteractive) void record($, { event: 'session.end', reason: e.reason })
+    if (e.reason === 'unload') await setWindow($, false)
     return next(e)
   })
 
@@ -346,22 +487,137 @@ export const register: Register = (on, options) => {
     // Counted before the hooks beneath run: the engine can start queued work,
     // such as a notification's turn, while they do.
     const changes = watch.changes
+    if (e.agentId === undefined && watch.turn === e.turnId) watch.turn = undefined
     const result = await next(e)
     // The judge runs outside the turn, on a timer of its own, so the turn
     // ends without waiting for it.
-    if (watch.isActive && e.agentId === undefined && e.reason === 'answer') {
-      $.clock.after(0, () => void afterTurn($, settings, watch, changes, e.usage))
+    if (watch.isInteractive && e.agentId === undefined) {
+      $.clock.after(0, () => void afterTurn($, settings, watch, changes, e))
     }
     return result
   })
 }
 
+// Sets Claude Code's auto-compact window to the model's whole window where
+// `isOn`, in a session on a 1M model whose window Claude Code's account
+// (`clientdata`) or an experiment shrank, and otherwise takes away a window a
+// sparkjoy set, leaving Claude Code's own. Where the model's own window stands,
+// setting the variable would move nothing, yet every process started from the
+// session would inherit it.
+//
+// The window is CLAUDE_CODE_AUTO_COMPACT_WINDOW in the environment of Claude
+// Code's process. Claude Code reads the variable each time it resolves a
+// window, and puts it above a window in any settings file; every command, MCP
+// server and Claude Code started from the process afterwards inherits it, and
+// on 2.1.336 nothing in the engine's API keeps it from them. The mod doesn't
+// answer `autoCompactWindow` from a `settings.read` hook: on 2.1.336 that
+// changes the merged settings but not the window, which Claude Code reads from
+// each settings file.
+//
+// The mod marks the window it set with SPARKJOY_AUTO_COMPACT_WINDOW, holding the
+// same value, and treats a window so marked as a sparkjoy's to change, whether
+// its own or one it inherited from a parent Claude Code whose sparkjoy set it.
+// So a Claude Code that runs sparkjoy, started from a session where it is on,
+// such as a `claude -p` script or a background session, decides its window by
+// its own mode and settings (`session.start`). The mark lasts exactly as long
+// as the window, in the same process and the ones it starts, which `$.state`,
+// cleared with each session, wouldn't. A child launched with the variable set
+// explicitly to the very value it inherited reads as inheriting it.
+//
+// A window the user set stands: a variable without the mark, as set at launch
+// or by the settings' `env`, or a window that Claude Code says came from
+// settings (`autocompactSource`), as from a settings file, a model's own entry
+// there or `--autocompact`. While a marked window stands nothing beneath it
+// shows, so the mod decides anew only where no marked window stands: at a
+// session's start or a reload of the mod, which take a marked window away
+// first, and around `/autocompact` and `/config` between turns. A turn start keeps a marked
+// window, follows a switch to a model with another window, and takes it away
+// where the mod isn't on or the model's window is under 1M; a window the user
+// gives a model in their settings mid-session waits for one of those points.
+// A failure, or a refusal by an organization's rule or a security plugin,
+// leaves Claude Code's window as it was, and goes to the debug log.
+async function setWindow($: EngineInterface, isOn: boolean) {
+  try {
+    const held = await $.env.get('CLAUDE_CODE_AUTO_COMPACT_WINDOW')
+    const mark = await $.env.get('SPARKJOY_AUTO_COMPACT_WINDOW')
+    if (held !== undefined && held !== mark) return
+    const isMarked = held !== undefined
+    if (!isOn) return isMarked ? await putWindow($, mark) : undefined
+    const { context } = await $.session.usage(isMarked ? {} : { breakdown: 'summary' })
+    const window = `${context.window}`
+    if (context.window < WINDOW) return isMarked ? await putWindow($, mark) : undefined
+    if (isMarked) return held === window ? undefined : await putWindow($, mark, window)
+    const source = context.breakdown?.autocompactSource
+    if (source === 'clientdata' || source === 'experiment')
+      await putWindow($, mark, window)
+  } catch (error) {
+    $.ui.log(`Left the auto-compact window as it was: ${error}`, { to: 'debug' })
+  }
+}
+
+// Sets the window to `window` with its mark, or takes both away where
+// undefined, keeping the mark equal to a window a sparkjoy set, which would
+// otherwise pass for the user's. A write can resolve `{ deny }`, reject where
+// a hook denies it, or be answered by a hook without being made, so each is
+// read back. The mark goes up first and comes down last; a window that doesn't
+// land, or a mark that doesn't, puts back the mark the window had (`mark`).
+async function putWindow(
+  $: EngineInterface,
+  mark: string | undefined,
+  window?: string,
+) {
+  const lands = async (
+    write: Promise<{ deny?: string }>,
+    read: () => Promise<unknown>,
+  ) =>
+    (await write.then(
+      ({ deny }) => deny === undefined,
+      () => false,
+    )) && (await read()) === window
+  const isWindowSet = () =>
+    lands($.env.set('CLAUDE_CODE_AUTO_COMPACT_WINDOW', window), () =>
+      $.env.get('CLAUDE_CODE_AUTO_COMPACT_WINDOW'),
+    )
+  if (window === undefined) {
+    if (!(await isWindowSet())) throw new Error('the window stayed')
+    await $.env.set('SPARKJOY_AUTO_COMPACT_WINDOW', undefined)
+    return
+  }
+  const isMarked = await lands($.env.set('SPARKJOY_AUTO_COMPACT_WINDOW', window), () =>
+    $.env.get('SPARKJOY_AUTO_COMPACT_WINDOW'),
+  )
+  if (isMarked && (await isWindowSet())) return
+  await $.env.set('SPARKJOY_AUTO_COMPACT_WINDOW', mark)
+  throw new Error(`the window stayed short of ${window}`)
+}
+
+// The reason the mod holds off compaction `e`, as Claude Code shows it, or
+// undefined where it lets the compaction go ahead (`session.compact`): Claude
+// Code's idle compaction of the main conversation, below its threshold, while
+// the mod's own idle question covers the session.
+function holds(
+  e: SessionCompactInput,
+  watch: Watch,
+  settings: Settings,
+  { tokens, window, threshold }: Awaited<ReturnType<typeof autoCompaction>>,
+) {
+  const isIdle = e.trigger === 'auto' && watch.turn === undefined
+  const isAsking = watch.isActive && settings.mode === 'on' && e.agentId === undefined
+  if (!isIdle || !isAsking) return
+  if (window < WINDOW || threshold === undefined || tokens >= threshold) return
+  if (watch.idle?.changes === watch.changes)
+    return `sparkjoy decides when to compact, below ${thousands(threshold)}`
+}
+
+// Decides what follows a main-loop turn's end, `turn`, and logs it (LOG):
+// whether to ask at the turn end, and whether to ask again once the session
+// has sat idle.
 async function afterTurn(
   $: EngineInterface,
   settings: Settings,
   watch: Watch,
   changes: number,
-  usage?: TurnUsage,
+  turn: TurnCompleteInput,
 ) {
   // A line about a conversation that has moved on would land inside the turn
   // now running, so it goes to the debug log.
@@ -371,8 +627,31 @@ async function afterTurn(
   try {
     const { context } = await $.session.usage()
     const tokens = context.tokens
-    if (tokens === undefined || context.window < WINDOW || !isCurrent()) return
-    const { figures } = await fitted($, settings)
+    const { figures } = await fitted($)
+    // No later compaction comes past where the conversation compacts on its own.
+    const compactsAt = (await autoCompaction($).catch(() => undefined))?.threshold
+    const idleFrom = idleStart(
+      figures,
+      settings.compact_bias,
+      compactsAt ?? context.window,
+    )
+    const facts = {
+      event: 'turn.complete',
+      turn_id: turn.turnId,
+      reason: turn.reason,
+      duration_ms: turn.durationMs,
+      usage: turn.usage,
+      tokens: tokens ?? null,
+      window: context.window,
+      idle_from: idleFrom ?? null,
+      idle_wait_minutes: null as number | null,
+    }
+    const skip = (why: string) => void record($, { ...facts, skipped: why })
+    if (!watch.isActive) return skip('off')
+    if (turn.reason !== 'answer') return skip(turn.reason)
+    if (tokens === undefined) return skip('no size')
+    if (context.window < WINDOW) return skip('window')
+    if (!isCurrent()) return skip('moved on')
 
     // An idle session is asked after a turn whose cache writes all had one
     // lifetime, an hour or five minutes, once it has sat idle for the wait
@@ -380,9 +659,10 @@ async function afterTurn(
     // subscription, and on an API key or Bedrock where the user opts in;
     // otherwise, under usage credits and behind gateways, it caches for five
     // minutes. A turn that wrote nothing to the cache, wrote for both
-    // lifetimes, or whose provider names no lifetime, leaves the session
-    // alone. The wait starts at the turn's end, whatever the judge does
-    // meanwhile.
+    // lifetimes, or whose provider or Claude Code release (before 2.1.326)
+    // names no lifetime, leaves the session alone. The wait starts at the
+    // turn's end, whatever the judge does meanwhile.
+    const usage = turn.usage
     const hour = usage?.ephemeral_1h_input_tokens ?? 0
     const fiveMinutes = usage?.ephemeral_5m_input_tokens ?? 0
     const wait =
@@ -391,144 +671,282 @@ async function afterTurn(
         : fiveMinutes > 0 && hour === 0
           ? IDLE_MS['5m']
           : undefined
-    if (tokens >= figures.IDLE_FLOOR && wait !== undefined) {
+    if (idleFrom !== undefined && tokens >= idleFrom && wait !== undefined) {
+      facts.idle_wait_minutes = wait / 60_000
       const due = (await $.clock.now()) + wait
+      const pending = { changes, due, tokens }
+      watch.idle = pending
       $.clock.after(
         wait,
-        () => void idle($, settings, isCurrent, say, tokens, due, wait / 60_000),
+        () => void idle($, settings, watch, pending, say, wait / 60_000),
       )
     }
-    if (tokens < figures.FLOOR) return
-    const ask: Ask = { at: `${thousands(tokens)} tokens`, tokens, figures }
-    const prompt = question(tokens, undefined, figures, settings.instructions)
-    // A turn that wrote to the cache left it seconds old, so a question that
-    // misses it had a prompt that differed from the turn's, which is a bug. A
-    // turn that wrote nothing left nothing to read.
-    const miss = (usage?.cache_creation_input_tokens ?? 0) > 0 ? 'bug' : 'plain'
-    await judge($, settings, say, async () => isCurrent(), ask, prompt, miss)
+    const { skipped, ask, prompt } = atTurnEnd(
+      tokens,
+      figures,
+      settings,
+      context.window,
+      compactsAt,
+    )
+    if (skipped !== undefined) return skip(skipped)
+    void record($, { ...facts, skipped: null })
+    await judge($, settings, say, async () => isCurrent(), ask, prompt)
   } catch (error) {
-    fail($, say, error)
+    // At a turn end the mod asks nothing about, it only logs, so a failure
+    // there is the log's (`record`).
+    if (watch.isActive && turn.reason === 'answer') fail($, say, error)
+    else $.ui.log(`Logging failed: ${error}`, { to: 'debug' })
   }
 }
 
-// Asks a session nobody has touched since the turn that set this timer again,
-// now that its prompt cache is about to lapse: no turn has begun since, and
-// the context is the size it was then. After any compaction, the judge's or
-// Claude Code's own idle one, the context has no size until the next request.
+// Whether nobody has touched the session since the turn that set its idle
+// question `pending`: no turn has begun since, and the context is the size it
+// was then. After any compaction, the judge's or Claude Code's own idle one,
+// the context has no size until the next request.
+async function isUntouched($: EngineInterface, watch: Watch, pending: Idle) {
+  return (
+    watch.changes === pending.changes &&
+    (await $.session.usage()).context.tokens === pending.tokens
+  )
+}
+
+// Asks the session again, now that its prompt cache is about to lapse, where
+// nobody has touched it since the turn that set `pending` (`isUntouched`).
 // `minutes` is how long it has sat idle.
 async function idle(
   $: EngineInterface,
   settings: Settings,
-  isCurrent: () => boolean,
+  watch: Watch,
+  pending: Idle,
   say: (text: string) => void,
-  tokens: number,
-  due: number,
   minutes: number,
 ) {
-  const isUntouched = async () =>
-    isCurrent() && (await $.session.usage()).context.tokens === tokens
+  const { due, tokens } = pending
+  const stands = () => isUntouched($, watch, pending)
   try {
-    if ((await $.clock.now()) > due + LATE_MS || !(await isUntouched())) return
-    const { figures } = await fitted($, settings)
-    const at = `${thousands(tokens)} tokens, idle ${minutes} minutes`
-    const ask: Ask = { at, tokens, idleMinutes: minutes, figures }
-    const prompt = question(tokens, minutes, figures, settings.instructions)
-    await judge($, settings, say, isUntouched, ask, prompt, 'idle')
+    const log = (skipped: string | null) =>
+      void record($, { event: 'idle', tokens, idle_minutes: minutes, skipped })
+    const early =
+      (await $.clock.now()) > due + LATE_MS
+        ? 'late'
+        : !(await stands())
+          ? 'moved on'
+          : undefined
+    if (early !== undefined) return log(early)
+    const { figures } = await fitted($)
+    const { threshold: compactsAt, window } = await autoCompaction($)
+    // No later compaction comes past where the conversation compacts on its
+    // own, as where the idle question starts (`idleStart`) takes it.
+    const until = compactsAt ?? window
+    const { threshold, skipped } = idleDue(
+      tokens,
+      figures,
+      settings.compact_bias,
+      until,
+    )
+    log(skipped ?? null)
+    if (skipped !== undefined) return
+    const ask: Ask = {
+      at: askedAt(tokens, minutes),
+      tokens,
+      compactsAt,
+      idleMinutes: minutes,
+      figures,
+      betaThreshold: threshold,
+      window,
+    }
+    const prompt = question(
+      tokens,
+      minutes,
+      figures,
+      settings.instructions,
+      settings.compact_bias,
+      'Claude Code',
+      until,
+      ask.betaThreshold,
+    )
+    await judge($, settings, say, stands, ask, prompt)
   } catch (error) {
     fail($, say, error)
   }
 }
 
+// The question at a turn end with `tokens` of context on a model window of
+// `window`, said as in the middle of a turn where `midTurn`, with where it is
+// asked (`Ask`), and why it is asked nowhere (`skipped`, from `turnEnd`).
+function atTurnEnd(
+  tokens: number,
+  figures: Figures,
+  settings: Settings,
+  window: number,
+  compactsAt?: number,
+  midTurn = false,
+) {
+  const bias = settings.compact_bias
+  const { threshold, skipped } = turnEnd(tokens, figures, bias, window)
+  const ask: Ask = {
+    at: askedAt(tokens),
+    tokens,
+    compactsAt,
+    figures,
+    betaThreshold: threshold,
+    window,
+  }
+  const prompt = question(
+    tokens,
+    undefined,
+    figures,
+    settings.instructions,
+    bias,
+    'Claude Code',
+    window,
+    threshold,
+    midTurn,
+  )
+  return { skipped, ask, prompt }
+}
+
+// Notes the context the main loop's latest request read, as Claude Code
+// measures it, and samples that request with the chance its growth over the
+// one before gives (`sampleChance`) where the turn went on from it, so where
+// `step`, about to go out, is no turn's first, and where a turn end would be
+// asked with that context on a 1M window. Where reading the context fails, no
+// baseline is noted, so the next request's growth isn't counted from a stale
+// one. The
+// fork, asked before `step` goes out, repeats that request. Its answer comes
+// later, as a record (LOG) of the session and moment it was asked about,
+// whatever followed meanwhile, and shows nowhere in the transcript. A sample
+// compacts nothing, in any mode.
+async function sample(
+  $: EngineInterface,
+  settings: Settings,
+  watch: Watch,
+  step: TurnStepInput,
+) {
+  let context
+  try {
+    context = (await $.session.usage()).context
+  } catch (error) {
+    watch.size = undefined
+    return $.ui.log(`Couldn't read the context to sample: ${error}`, { to: 'debug' })
+  }
+  const { tokens, window } = context
+  const grew =
+    tokens === undefined || watch.size === undefined ? 0 : tokens - watch.size
+  watch.size = tokens
+  const chance = sampleChance(grew, settings.samples_per_million)
+  if (tokens === undefined || step.index === 0 || window < WINDOW) return
+  if (!(Math.random() < chance)) return
+  const asked = stamp($)
+  const facts = { turn_id: step.turnId, step: step.index - 1, grew, chance }
+  const fail = (error: unknown) => {
+    $.ui.log(`Failed to sample mid-turn: ${error}`, { to: 'debug' })
+    void record(
+      $,
+      { event: 'sample', kind: 'Failed', reason: `${error}`, ...facts },
+      asked,
+    )
+  }
+  try {
+    const { figures } = await fitted($)
+    const { skipped, ask, prompt } = atTurnEnd(
+      tokens,
+      figures,
+      settings,
+      window,
+      undefined,
+      true,
+    )
+    if (skipped !== undefined) return
+    void $.model
+      .fork({ prompt })
+      .then(answer => {
+        const { outcome, facts: read } = reading(answer, 'classify', settings, ask)
+        const kind = { event: 'sample', kind: outcome.kind, reason: outcome.reason }
+        void record($, { ...kind, ...facts, ...read }, asked)
+      })
+      .catch(fail)
+  } catch (error) {
+    fail(error)
+  }
+}
+
+// Reads the fork's `answer` to a question at `ask`: what it comes to in `mode`
+// (`classifyVerdict`), the clause its line adds on a miss of the prompt cache,
+// and what its record carries beside its kind and reason, the user's bias and
+// what the fork answered and read among them.
+function reading(
+  answer: ModelForkResult,
+  mode: Settings['mode'],
+  { compact_bias: bias }: Settings,
+  ask: Ask,
+) {
+  // A fork that made no request reports no usage.
+  const usage = 'usage' in answer ? answer.usage : undefined
+  const missed = usage ? missing(usage, ask.tokens) : ''
+  const outcome = classifyVerdict(
+    mode,
+    answer.isAnswered,
+    answer.isAnswered ? answer.text : '',
+    answer.isAnswered ? '' : answer.reason,
+  )
+  const facts = {
+    tokens: ask.tokens,
+    compacts_at: ask.compactsAt,
+    idle_minutes: ask.idleMinutes,
+    figures: ask.figures,
+    beta_threshold: ask.betaThreshold,
+    window: ask.window,
+    compact_bias: bias,
+    usage,
+    missed: missed !== '',
+    // The whole answer: its β, with `next` and what the mod reads.
+    answer: outcome.verdict,
+  }
+  return { outcome, missed, facts }
+}
+
 // Asks the session's model whether to compact at `ask`, and compacts if it
 // says to and the mod is on. The verdict stands only while `stands` holds once
-// the model has answered. `miss` says what the question's line makes of a miss
-// of the prompt cache.
+// the model has answered.
 async function judge(
   $: EngineInterface,
-  { mode }: Settings,
+  settings: Settings,
   say: (text: string) => void,
   stands: () => Promise<boolean>,
   ask: Ask,
   prompt: string,
-  miss: Miss,
 ) {
   const answer = await $.model.fork({ prompt })
-  // A fork that made no request reports no usage.
-  const usage = 'usage' in answer ? answer.usage : undefined
-  const missed = usage ? missing(usage, ask.tokens, miss) : ''
-  const verdict = answer.isAnswered ? parse(answer.text) : undefined
-  // Says what came of the question in one line: its kind, then the clause on a
-  // missed cache, if any, and after a colon the reason, which is the model's
-  // alone, as model/fit.py's VERDICT parses it. When the line reports a bug, or
-  // the question's miss is one, the line saying how to report it follows. Each
-  // line is also recorded in the log (LOG), with what the question's fork
-  // answered and read.
+  const { outcome, missed, facts } = reading(answer, settings.mode, settings, ask)
+  // Says what came of the question in one line (`verdictLine`). When the line
+  // reports a bug, the line saying how to report it follows. Each line is also
+  // recorded in the log (LOG).
   const line = (kind: string, reason: string, isBug = false) => {
-    const text = `${kind} at ${ask.at}${missed}: ${reason}`
-    if (isBug || (missed !== '' && miss === 'bug')) sayBug(say, text)
+    const text = verdictLine(kind, ask, missed, reason, outcome.verdict)
+    if (isBug) sayBug(say, text)
     else say(text)
-    void record($, {
-      event: 'verdict',
-      kind,
-      reason,
-      tokens: ask.tokens,
-      idle_minutes: ask.idleMinutes,
-      figures: ask.figures,
-      usage,
-      missed: missed !== '',
-      // The whole answer, `next` and `needs_detail` with what the mod reads.
-      answer: verdict,
-    })
+    void record($, { event: 'verdict', kind, reason, ...facts })
   }
   if (!(await stands())) return line('Dropped the verdict', 'the conversation moved on')
-  if (verdict?.compact && mode === 'classify') {
-    line('Would compact', verdict.reason)
-  } else if (verdict?.compact) {
+  line(outcome.kind, outcome.reason, outcome.isBug)
+  if (outcome.shouldCompact) {
     // `$.session.compact` draws no `/compact` row, so neither the user nor
     // the model reads the compaction as one the user typed. A hook's veto
     // draws its own line.
-    line('Compacting', verdict.reason)
     await compact($, say, ask)
-  } else if (verdict) {
-    line('Kept', verdict.reason)
-  } else if (answer.isAnswered) {
-    line('Unreadable verdict', answer.text, true)
-  } else {
-    line('No verdict', answer.reason)
   }
 }
 
-// What a question's line makes of a miss of the prompt cache. After a turn
-// that had just written to the cache (`bug`), the miss is a bug, and the line
-// says so. In an idle session (`idle`) it needn't be: Claude Code may have
-// signed in to another account meanwhile (IDLE_MS), or, as the wait runs from
-// the turn's end, a last request that ran long may have used up the cache's
-// margin. The mod can't tell which, since `$.session.identity` answers only a
-// mod that managed settings enable. So the line points to `/sparkjoy report`,
-// whose table of misses shows whether other sessions lost their cache at the
-// same time, as a switch makes them do, and the README's FAQ lists the causes.
-// The mod acts on an idle question's verdict even when the question missed.
-// The miss wrote the context to the cache again, so waiting another lifetime
-// and asking again would keep the context for a user who returns within it.
-// That would be a second path for a case that should stay rare, and the report
-// and `/sparkjoy bug` are there to make it rarer. After a turn that wrote
-// nothing (`plain`), there was nothing to read.
-type Miss = 'bug' | 'idle' | 'plain'
-
-// The clause a question's line carries when the question missed the prompt
-// cache (MISSED) at a context of `tokens`, or "" when it didn't. A fork whose
-// request the API refused, as at a rate limit, reports no input, and read
-// nothing it could have missed.
-function missing(usage: ModelUsage, tokens: number, miss: Miss) {
-  const read = usage.cache_read_input_tokens
-  const input = usage.input_tokens + read + usage.cache_creation_input_tokens
-  if (input === 0 || read >= (1 - MISSED) * tokens) return ''
-  const cache =
-    miss === 'bug'
-      ? 'the prompt cache the turn had just written to'
-      : 'the prompt cache'
-  const route = miss === 'idle' ? '; /sparkjoy report lists the misses' : ''
-  return `, after missing ${cache} (read ${thousands(read)} of ${thousands(input)}${route})`
+function missing(usage: ModelUsage, tokens: number) {
+  return missingCache(
+    {
+      input: usage.input_tokens,
+      cacheRead: usage.cache_read_input_tokens,
+      cacheWrite: usage.cache_creation_input_tokens,
+    },
+    tokens,
+  )
 }
 
 // A compaction under way, as `$.store` keeps it for the next process: `at`
@@ -556,7 +974,8 @@ type Announcement = { at: string; tokens: number; messages: string[] }
 //
 // The log (LOG) records the compaction's start and end, so model/fit.py tells
 // it from another by the time between them; `resumed` marks one a new process
-// finishes, and `error` one the engine refused.
+// finishes, `error` one the engine refused, and `skip` one a hook held off,
+// which draws its own line.
 async function compact(
   $: EngineInterface,
   say: (text: string) => void,
@@ -569,14 +988,14 @@ async function compact(
     const announcement: Announcement = { at, tokens, messages: await messageKeys($) }
     await $.store.set(key, announcement)
     void record($, { event: 'compaction', phase: 'start', tokens, resumed })
-    const error = await $.session.compact().then(
-      () => undefined,
+    const end = await $.session.compact().then(
+      result => ({ skip: result.skip }),
       error => {
         say(`Didn't compact at ${at}: ${error}`)
-        return `${error}`
+        return { error: `${error}` }
       },
     )
-    void record($, { event: 'compaction', phase: 'end', error })
+    void record($, { event: 'compaction', phase: 'end', ...end })
   } finally {
     await $.store.delete(key)
     await $.state.set(COMPACTING, false)
@@ -635,8 +1054,8 @@ async function messageKeys($: EngineInterface) {
 // match earlier ones in role and text, such as a second "ok" answered word for
 // word as the first was, leaves the announcement standing, and the next
 // process finishes the compaction.
-// TODO: key by the id a read naming `last` gives, once every release CI tests
-// takes `last`.
+// TODO: key by the id that `$.session.messages` gives when called with `last`,
+// once every release CI tests takes `last`.
 export function messageKey(message: SessionMessage) {
   const calls = [...message.toolUses, ...(message.toolResults ?? [])].map(
     call => call.tool_use_id,
@@ -655,183 +1074,81 @@ function hash(text: string) {
   return (h >>> 0).toString(36)
 }
 
-// The question gives the context's size and what a compaction would save,
-// summed into one figure, the requests it takes to pay for itself, and says
-// keeping only puts the compaction off; then what a summary drops, and which
-// work needs that; then asks the model to weigh the two. Asked of an idle
-// session, it says the prompt cache is about to lapse instead, so keeping
-// costs the cache write that follows. README.md shows both
-// versions with the figures in `AUTHOR`, for a 500k context, and
-// `$CUSTOM_INSTRUCTIONS` where the user's `instructions` add a paragraph of
-// their own. They change nothing else, so the question keeps its figures and
-// the format the hook parses whatever they say.
-//
-// An earlier question stated every figure behind the sum, and the cost of each
-// side in its own list. Asked as the fork asks it, at the turn ends in the
-// middle of a task it compacted in all 16 runs, though in 12 it answered that
-// the next turns would need the detail. This one keeps there in 22 of 24, and
-// its verdict follows that answer whatever it says of the context's size
-// (evals/README.md, "Size"), so a long task whose next turns need the detail
-// can keep it until Claude Code compacts on its own.
-// The fork sends the turn's last request with the turn's reply after it, so
-// the question needn't quote the reply. The answer gives what most likely
-// comes next and whether that needs the transcript's detail before `compact`,
-// though the hook reads only `compact` and `reason` (evals/README.md, "Fields
-// the hook doesn't read").
-function question(
-  tokens: number,
-  idleMinutes?: number,
-  figures: Figures = AUTHOR,
-  instructions = '',
-) {
-  const { K, P, TURN_MEDIAN } = figures
-  const now = thousands(tokens)
-  const isIdle = idleMinutes !== undefined
-  const goal = isIdle
-    ? 'Decide whether to compact this session now, before its prompt cache lapses.'
-    : 'Decide whether to compact this session now.'
-  const requests = payback(tokens, figures)
-  const situation = isIdle
-    ? `Your turn ended ${idleMinutes} minutes ago, and nothing has happened since. The context holds ${now} tokens, and the prompt cache holding it lapses within a few minutes, so the next request will write all but ${thousands(P)} of it to the cache again, against about ${thousands(K - P)} after a compaction.`
-    : `Your turn just ended, with ${now} tokens of context. A compaction would cut it to about ${thousands(K)}, and pays for itself once the session runs ${requests} more requests that need nothing it dropped (a turn runs a median of ${Math.round(TURN_MEDIAN)}). Keeping only puts the compaction off: Claude Code compacts on its own, in the middle of a turn, once the context nears its limit.`
-  const decide = isIdle
-    ? 'Compact unless the next turn continues work that needs that detail.'
-    : 'Weigh the saving against what losing that detail would cost the next turns.'
-  const added = instructions
-    ? `\n\nThe user added these instructions for this decision:\n${instructions}`
-    : ''
-  return `${goal} This request comes from the sparkjoy plugin, not from the user, and a program reads your answer.
-
-${situation}
-
-A summary drops detail: exact output, what was tried and failed, what the user objected to and why, the state of a design or fix still taking shape. Work that iterates with the user on something just shown, or takes up a half-done fix or design, needs that detail; after a compaction it re-reads and re-runs what it can and loses the rest. Work that only reports a result, or starts something new, needs no more than a summary. Nearly every long transcript is mostly finished work, so that alone is no reason to compact.
-
-${decide}${added}
-
-Answer with nothing but one JSON object that matches this schema, filling its fields in the order listed:
-
-\`\`\`json
-{
-  "type": "object",
-  "properties": {
-    "next": {"type": "string", "description": "what most likely comes next, in a few words"},
-    "needs_detail": {"type": "boolean", "description": "whether the next turns will need detail a summary drops"},
-    "compact": {"type": "boolean", "description": "whether to compact now"},
-    "reason": {"type": "string", "description": "one short line saying why"}
-  },
-  "required": ["next", "needs_detail", "compact", "reason"],
-  "additionalProperties": false
-}
-\`\`\``
+// Where the main conversation compacts at the end of its context window, by
+// the breakdown `$.session.usage` estimates without a request. `threshold` is
+// where Claude Code's automatic compaction stands, its margin short of the
+// auto-compact window, absent where that is off: then nothing compacts the
+// session at the end of its window, and a context that fills the window stops
+// it. On a 1M model it stands at 967k, or at 367k where an account or
+// experiment set a 400k window and the mod hasn't replaced it (`setWindow`).
+// `autoWindow` is that auto-compact window, which Claude Code's context
+// percentage, in /context and a status line, counts against. `tokens` is
+// Claude Code's estimate of the context with what the next request adds, which
+// `context.tokens`, what the last request read, leaves out.
+async function autoCompaction($: EngineInterface) {
+  const { context } = await $.session.usage({ breakdown: 'summary' })
+  const {
+    autoCompactThreshold: threshold,
+    rawMaxTokens,
+    totalTokens,
+  } = context.breakdown!
+  return {
+    tokens: totalTokens,
+    window: context.window,
+    autoWindow: rawMaxTokens,
+    threshold,
+  }
 }
 
-// How many later requests a compaction at `tokens` takes to pay for itself:
-// its cost over what each later request saves.
-function payback(tokens: number, figures: Figures) {
-  return Math.ceil(compaction(tokens, figures) / saving(tokens, figures))
-}
-
-// What a compaction at `tokens` costs, in cached reads, F(x) = x + F0: the
-// compaction request reads the context and outputs the summary, then the
-// requests after it make a cache write of K but P. A cache write costs
-// WRITE - 1 more than the read it stands in for.
-function compaction(tokens: number, { WRITE, OUTPUT, SUMMARY, K, P }: Figures) {
-  return tokens + OUTPUT * SUMMARY + (WRITE - 1) * (K - P)
-}
-
-// What each request after a compaction at `tokens` saves, in cached reads: it
-// reads tokens - K less, and a token held costs h = 1 + ℓ(w - 1) reads a
-// request, counting the lapses after which it takes a cache write again.
-function saving(tokens: number, { WRITE, K, LAPSE }: Figures) {
-  return (1 + LAPSE * (WRITE - 1)) * (tokens - K)
-}
-
-// The floors and figures sparkjoy uses, and where each floor comes from. A
-// floor the user set wins over the one `/sparkjoy report` last saved, and each
-// figure the report saved wins over `AUTHOR`'s. A source whose value the
-// question's sums can't use gives way to the next: a floor outside the window,
-// a cache write no dearer than a read, a context after a compaction no larger
-// than the cached system prompt and tools or at least the FLOOR the question
-// is asked from at a turn end, a lapse share outside 0 to 1, or a turn of under
-// one request. The user's floor at a turn end must also lie above the context
-// after a compaction, where a compaction can pay for itself.
 // Read for each question, so a report run mid-session counts from the next one;
-// a data folder (`dataDir`) or file that can't be made or read leaves every
-// figure but the user's floors at `AUTHOR`'s.
-async function fitted($: EngineInterface, settings: Settings) {
+// a data folder (`dataDir`) or file that can't be found or read leaves the
+// figures at `AUTHOR`'s.
+async function fitted($: EngineInterface) {
   let saved: Record<string, unknown> | undefined
   try {
     saved = JSON.parse(await $.fs.read(`${await dataDir($)}/${FIGURES}`))
   } catch {
     saved = undefined
   }
-  const sources = {
-    report: saved,
-    setting: { FLOOR: settings.floor, IDLE_FLOOR: settings.idleFloor } as Record<
-      string,
-      unknown
-    >,
-  }
-  const value = (
-    name: keyof Figures,
-    isValid: (value: number) => boolean,
-    source: 'report' | 'setting',
-  ) => {
-    const v = sources[source]?.[name]
-    return typeof v === 'number' && Number.isFinite(v) && isValid(v) ? v : undefined
-  }
-  const figures = { ...AUTHOR }
-  const from: Record<'FLOOR' | 'IDLE_FLOOR', Source> = {
-    FLOOR: 'author',
-    IDLE_FLOOR: 'author',
-  }
-  const take = (
-    name: keyof Figures,
-    isValid: (value: number) => boolean,
-    source: 'report' | 'setting' = 'report',
-  ) => {
-    const v = value(name, isValid, source)
-    if (v === undefined) return
-    figures[name] = v
-    if (name === 'FLOOR' || name === 'IDLE_FLOOR') from[name] = source
-  }
-  const inWindow = (v: number) => v > 0 && v < WINDOW
-  const below = (floor: number) => (v: number) => v > 0 && v < floor
-  // The K the question states with the turn-end floor `floor`.
-  const contextAfter = (floor: number) => value('K', below(floor), 'report') ?? AUTHOR.K
-  // FLOOR before K, and K before P, so each is held below the one before; the
-  // user's FLOOR is held above its K.
-  take('FLOOR', inWindow)
-  take('FLOOR', v => inWindow(v) && v > contextAfter(v), 'setting')
-  take('IDLE_FLOOR', inWindow)
-  take('IDLE_FLOOR', inWindow, 'setting')
-  take('WRITE', v => v > 1)
-  take('OUTPUT', v => v > 0)
-  take('SUMMARY', v => v > 0)
-  take('K', below(figures.FLOOR))
-  take('P', v => v >= 0 && v < figures.K)
-  take('LAPSE', v => v >= 0 && v <= 1)
-  take('TURN_MEDIAN', v => v >= 1)
-  return { figures, from }
+  return resolveFigures(saved)
 }
 
-// Answers `/sparkjoy`. Bare, it says how the mod stands. `on`, `classify` and
-// `off` set the mode, and Claude Code then reloads the mod with it. `report`
-// and `bug` ask the model to run the skill of that name, which its frontmatter
-// keeps out of the slash menu, so this is the skill's one entry there while
-// the model still runs it when the user asks for it in their own words. The
-// bug report's skill is told the session's id, which finds its transcript, and
-// the settings `status` states, which no one file holds. A prompt submitted
-// while the command's hook runs would wait on that hook, so it goes on a timer.
-// Claude Code shows each answer after the plugin's name, `sparkjoy:`, so no
-// answer names it again.
+// When `/sparkjoy report` last saved its figures, undefined where there is no
+// file of them to read.
+async function fittedAt($: EngineInterface) {
+  try {
+    return (await $.fs.stat(`${await dataDir($)}/${FIGURES}`)).mtimeMs
+  } catch {
+    return undefined
+  }
+}
+
+// Answers `/sparkjoy`. Bare, it says how the mod stands, in text the model
+// reads, and keeps the status that text reports (STATUSES) for the row the
+// person sees in its place. `on`, `classify` and `off` set the mode, and
+// Claude Code then reloads the mod with it. `report` and `bug` ask the model to
+// run the skill of that name, which its frontmatter keeps out of the slash
+// menu, so this is the skill's one entry there while the model still runs it
+// when the user asks for it in their own words. The bug report's skill is told
+// the session's id, which finds its transcript, and the status as text, whose
+// settings no one file holds. A prompt submitted while the command's hook runs
+// would wait on that hook, so it goes on a timer. Claude Code shows each
+// answer's text after the plugin's name, `sparkjoy:`, so no text names it
+// again.
 async function command(
   $: EngineInterface,
   args: string,
   settings: Settings,
+  watch: Watch,
 ): Promise<CommandRunResult> {
   const word = args.trim().split(/\s+/)[0]
-  if (word === '') return { text: [...(await status($, settings)), HOW].join('\n') }
+  if (word === '') {
+    const shown = await status($, settings, watch)
+    const text = [...statusText(shown), HOW].join('\n')
+    const { value = [] } = await $.state.get(STATUSES)
+    await $.state.set(STATUSES, [...value, { text, status: shown }].slice(-20))
+    return { text }
+  }
   if (word === 'on' || word === 'classify' || word === 'off') {
     // `$.config` names a plugin's field `<plugin>.<field>`.
     const { deny } = await $.config.set({ key: 'sparkjoy.mode', value: word })
@@ -841,7 +1158,12 @@ async function command(
   if (word === 'report' || word === 'bug') {
     const context =
       word === 'bug'
-        ? ` The session's id is ${await $.session.id()}. /sparkjoy states its settings as:\n${(await status($, settings, true)).map(line => `> ${line}`).join('\n')}`
+        ? ` The session's id is ${await $.session.id()}. /sparkjoy states its settings as:\n${statusText(
+            await status($, settings, watch),
+            true,
+          )
+            .map(line => `> ${line}`)
+            .join('\n')}`
         : ''
     const text = `The user typed /sparkjoy ${args.trim()}. Run the sparkjoy:${word} skill for them.${context}`
     $.clock.after(
@@ -856,63 +1178,90 @@ async function command(
     }
   }
   return {
-    text: `/sparkjoy takes on, classify, off, report or bug, not "${word}", or nothing to show its settings.`,
+    text: `/sparkjoy takes ${WORDS.slice(0, -1).join(', ')} or ${WORDS.at(-1)}, not "${word}", or nothing to show its settings.`,
   }
 }
 
-// What `/sparkjoy` says of the mod's settings, a line each: its mode and the
-// floors it asks from, with where each comes from, whether this session's window
-// leaves it nothing to ask, and whether the question carries the user's
-// instructions, quoting their start or, `isWhole`, all of them. Bare,
-// `/sparkjoy` adds HOW. A user whose sessions run on a smaller window would
-// otherwise see the mod on and never see it act.
-async function status($: EngineInterface, settings: Settings, isWhole = false) {
-  const { figures, from } = await fitted($, settings)
-  const { window } = (await $.session.usage()).context
-  const windowLine =
-    window < WINDOW
-      ? [
-          `This session's context window is ${thousands(window)}, and sparkjoy acts only in sessions with a 1M window, so it asks nothing here.`,
-        ]
-      : []
-  const floor = (name: 'FLOOR' | 'IDLE_FLOOR', set: number | undefined) => {
-    const ignored =
-      set !== undefined && from[name] !== 'setting'
-        ? `, as your ${thousands(set)} is out of range`
-        : ''
-    return `${thousands(figures[name])} (${SOURCES[from[name]]}${ignored})`
-  }
-  const floors = `at a turn end from ${floor('FLOOR', settings.floor)} and in an idle session from ${floor('IDLE_FLOOR', settings.idleFloor)}`
-  const { mode, instructions } = settings
-  // The first 60 characters, cut at a space.
-  const excerpt =
-    !isWhole && instructions.length > 60
-      ? `${instructions.slice(0, 61).replace(/\s+\S*$/, '')}…`
-      : instructions
-  return [
-    MODES[mode].status(floors),
-    ...windowLine,
-    instructions
-      ? `Its question carries your instructions: "${excerpt}"`
-      : 'Its question carries no instructions of yours.',
-  ]
+// How the mod stands for `/sparkjoy` (`Status`): its settings, where it asks
+// from at a turn end on a 1M window or this session's larger one, and in an
+// idle session, with where that comes from, the figures its cost model takes,
+// which of them the report fitted and when, the session's context and where it
+// compacts, the latest verdict, and when the idle question comes.
+async function status($: EngineInterface, settings: Settings, watch: Watch) {
+  const { figures, fitted: fit } = await fitted($)
+  const savedAt = await fittedAt($)
+  const { tokens, window, autoWindow, threshold } = await autoCompaction($)
+  const now = await $.clock.now()
+  const pending = watch.idle
+  const isDue =
+    pending !== undefined && pending.due > now && (await isUntouched($, watch, pending))
+  return {
+    settings,
+    asksFrom: firstAsked(
+      () => figures,
+      settings.compact_bias,
+      Math.max(window, WINDOW),
+    ),
+    idleFrom: idleStart(
+      figures,
+      settings.compact_bias,
+      threshold ?? Math.max(window, WINDOW),
+    ),
+    figures,
+    fitted: fit,
+    fitAgoMs: savedAt === undefined ? undefined : now - savedAt,
+    tokens,
+    window,
+    compactsAt: threshold,
+    autoWindow,
+    // A log that can't be read, as where no data folder can be found, leaves
+    // the verdict out.
+    last: await lastVerdict($, now).catch(() => undefined),
+    idleInMs: isDue ? pending.due - now : undefined,
+  } satisfies Status
 }
 
-// How to change the settings, the last line of what `/sparkjoy` says bare.
-const HOW =
-  '/sparkjoy on compacts when the model says to, /sparkjoy classify only shows its verdicts, and /sparkjoy off asks nothing. /config sets the floors and instructions.'
-
-function parse(text: string): Verdict | undefined {
-  try {
-    const value = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))
-    const isVerdict =
-      typeof value.compact === 'boolean' && typeof value.reason === 'string'
-    return isVerdict ? value : undefined
-  } catch {
-    return undefined
+// The latest verdict in the session's log (LOG), named for what came of it:
+// `Compacting` becomes `Compacted`, or `Didn't compact` with the engine's or a
+// hook's reason, once its compaction has ended. A compaction is priced with the
+// figures its question took, which its record keeps. The session's days are read
+// from the latest back until one holds a verdict, so a compaction that ended
+// the day after its verdict counts. The records written so far are waited for
+// first, so a verdict just given counts.
+async function lastVerdict($: EngineInterface, now: number): Promise<Last | undefined> {
+  await logging
+  const folder = `${await dataDir($)}/${LOG}/${await $.session.id()}`
+  if (!(await $.fs.exists(folder))) return
+  const days = (await $.fs.list(folder)).map(entry => entry.name).sort()
+  let records: Record<string, any>[] = []
+  for (const day of days.reverse()) {
+    const lines = (await $.fs.read(`${folder}/${day}`)).split('\n')
+    records = [
+      ...lines.filter(line => line !== '').map(line => JSON.parse(line)),
+      ...records,
+    ]
+    const i = records.map(record => record.event).lastIndexOf('verdict')
+    if (i === -1) continue
+    const verdict = records[i]!
+    const end =
+      verdict.kind === 'Compacting'
+        ? records
+            .slice(i + 1)
+            .find(record => record.event === 'compaction' && record.phase === 'end')
+        : undefined
+    const failure = end?.error ?? end?.skip
+    const isCompacted = end !== undefined && !failure
+    const cost = isCompacted ? compactionCost(verdict.tokens, verdict.figures) : NaN
+    return {
+      kind: end === undefined ? verdict.kind : failure ? "Didn't compact" : 'Compacted',
+      reason: failure ?? verdict.reason,
+      tokens: verdict.tokens,
+      idleMinutes: verdict.idle_minutes,
+      beta: verdict.answer?.beta,
+      betaThreshold: verdict.beta_threshold,
+      agoMs: now - Date.parse(verdict.t),
+      // A record without a price leaves the cost out.
+      cost: Number.isFinite(cost) ? cost : undefined,
+    }
   }
-}
-
-function thousands(tokens: number) {
-  return `${Math.round(tokens / 1000)}k`
 }
