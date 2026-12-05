@@ -7,7 +7,7 @@ import type {
 } from 'claude-code'
 import { type Engine, expect, mock, test } from 'claude-code/testing'
 import { sampleChance } from '../hooks/decision'
-import { messageKey } from '../hooks/register'
+import { dataDirOf, messageKey } from '../hooks/register'
 
 const USAGE = {
   input_tokens: 0,
@@ -49,10 +49,10 @@ const FIVE_MINUTES = {
   ephemeral_1h_input_tokens: 0,
 }
 
-// The user's home, and sparkjoy's data folder there.
+// The user's home, and sparkjoy's data folder there for a plugin loaded from
+// its folder, as `claude plugin test` loads it.
 const HOME = '/home/u'
-const DATA = `${HOME}/.claude/plugins/data/sparkjoy-sparkjoy`
-const TRANSCRIPT = `${HOME}/.claude/projects/-work/s1.jsonl`
+const DATA = `${HOME}/.claude/plugins/data/sparkjoy-inline`
 
 // Stands for the engine beneath the mod: a context of `tokens` until `resize`
 // changes it or a compaction leaves it unmeasured, the rate-limit windows
@@ -66,9 +66,9 @@ const TRANSCRIPT = `${HOME}/.claude/projects/-work/s1.jsonl`
 // one succeeds, a turn whose end settles after `endMs`, a store holding
 // `stored` (what an earlier process left), a conversation of user messages
 // with the texts `conversation`, which a turn adds a message to and a
-// compaction its summary, a data folder at `data` (`DATA` unless told
-// otherwise, and null for one Claude Code can't make), a figures file there
-// holding `saved` (none when undefined),
+// compaction its summary, a data folder at DATA (omitted when `hasData` is
+// false, leaving no home or configuration directory in the environment),
+// a figures file there holding `saved` (none when undefined),
 // settings that take each change the mod makes, Claude Code's auto-compaction
 // on a window of `autoWindow` (the model's unless told otherwise, and null
 // where it is off) that `autoSource` set, unless CLAUDE_CODE_AUTO_COMPACT_WINDOW
@@ -96,7 +96,7 @@ function engine(
       { kind: 'seven_day', percentUsed: 30 },
     ],
     usage = HOUR as TurnUsage,
-    data = DATA as string | null,
+    hasData = true,
     saved = undefined as string | undefined,
     autoWindow = undefined as number | null | undefined,
     autoSource = 'model-default' as ContextWindowSource,
@@ -130,6 +130,7 @@ function engine(
   // CLAUDE_CODE_AUTO_COMPACT_WINDOW to, undefined where it took the variable
   // away, and the value each `/autocompact` found.
   const env: Record<string, string | undefined> = {
+    HOME: hasData ? HOME : undefined,
     CLAUDE_CODE_AUTO_COMPACT_WINDOW: variable ?? inherited,
     SPARKJOY_AUTO_COMPACT_WINDOW: inherited,
   }
@@ -152,21 +153,16 @@ function engine(
     return { value: {} }
   })
   on('session.id', () => ({ value: 's1' }))
-  on('session.info', () => ({ value: { transcriptPath: TRANSCRIPT } }))
   on('session.version', () => ({ value: { version: '2.1.332', base: '2.1.332' } }))
-  on('process.hookEnv', () => {
-    if (data === null) throw new Error('EACCES: permission denied, mkdir')
-    return { value: { CLAUDE_PLUGIN_DATA: data } }
-  })
   on('fs.read', (_, e) => {
     const written = files[e.path]
     if (written !== undefined) return { value: written }
-    if (e.path !== `${data}/figures.json` || saved === undefined)
+    if (e.path !== `${DATA}/figures.json` || saved === undefined)
       throw new Error(`ENOENT: no such file or directory, open '${e.path}'`)
     return { value: saved }
   })
   on('fs.stat', (_, e) => {
-    if (e.path !== `${data}/figures.json` || saved === undefined)
+    if (e.path !== `${DATA}/figures.json` || saved === undefined)
       throw new Error(`ENOENT: no such file or directory, stat '${e.path}'`)
     return {
       value: { kind: 'file', size: saved.length, mtimeMs: savedAt, isLink: false },
@@ -423,7 +419,6 @@ test('each verdict and compaction is logged outside the transcript, with what it
   expect(kept).toEqual({
     t: '1970-01-01T00:00:00.000Z',
     session: 's1',
-    transcript: TRANSCRIPT,
     version: null,
     claude_code: '2.1.332',
     auto_compact_threshold: 967_000,
@@ -821,7 +816,10 @@ for (const [name, options] of [
     'a context after a compaction no larger than the system prompt and tools in it',
     { saved: JSON.stringify({ K: 10_002, P: 30_000 }) },
   ],
-  ['a data folder Claude Code can’t make', { saved: FITTED, data: null }],
+  [
+    'a process with no home or configuration directory',
+    { saved: FITTED, hasData: false },
+  ],
 ] as const) {
   test(`${name} leaves the question the author’s`, async ($, on) => {
     const { begin, forks, turn } = engine(on, { verdict: KEEP, ...options })
@@ -2534,13 +2532,50 @@ test('/sparkjoy says a compaction the engine refused', async ($, on) => {
   )
 })
 
-test('/sparkjoy says how sparkjoy stands where its data folder can’t be made', async ($, on) => {
-  const { begin, type } = engine(on, { data: null })
+test('/sparkjoy says how sparkjoy stands where no data folder can be found', async ($, on) => {
+  const { begin, type } = engine(on, { hasData: false })
   await begin($)
 
   const { text } = await type($, 'sparkjoy')
 
   expect(text?.split('\n')[2]).toBe('sparkjoy has asked nothing in this session yet.')
+})
+
+test('dataDirOf matches Claude Code’s plugin data folder for marketplace and folder loads', () => {
+  expect(
+    dataDirOf('/home/u/.claude/cowork_plugins/cache/sparkjoy/sparkjoy/55178b59fec8', {
+      home: '/home/u',
+    }),
+  ).toBe('/home/u/.claude/cowork_plugins/data/sparkjoy-sparkjoy')
+  expect(
+    dataDirOf('/shared/seed/cache/my.org/sparkjoy/1.2.0/', {
+      configDir: '/work/claude/',
+      seedDir: '/other:/shared/seed/',
+    }),
+  ).toBe('/work/claude/plugins/data/sparkjoy-my-org')
+  expect(
+    dataDirOf('C:\\Users\\u\\.claude\\plugins\\cache\\mine\\sparkjoy\\55178b59fec8', {
+      home: '/c/msys',
+      userProfile: 'C:\\Users\\u',
+    }),
+  ).toBe('C:\\Users\\u\\.claude\\plugins/data/sparkjoy-mine')
+  expect(
+    dataDirOf('C:\\Users\\u\\workspace\\sparkjoy', {
+      home: '/c/msys',
+      userProfile: 'C:\\Users\\u',
+    }),
+  ).toBe('C:\\Users\\u/.claude/plugins/data/sparkjoy-inline')
+  expect(dataDirOf('/home/u/workspace/sparkjoy', { home: '/home/u' })).toBe(
+    '/home/u/.claude/plugins/data/sparkjoy-inline',
+  )
+  expect(
+    dataDirOf('/home/u/workspace/sparkjoy', {
+      cacheDir: '~/plugins/',
+      configDir: '/work/claude',
+      home: '/home/u',
+    }),
+  ).toBe('/home/u/plugins/data/sparkjoy-inline')
+  expect(dataDirOf('/home/u/workspace/sparkjoy', {})).toBeNull()
 })
 
 test('/sparkjoy with another word says what it takes', async ($, on) => {

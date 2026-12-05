@@ -101,7 +101,7 @@ import {
   WINDOW,
 } from './decision'
 import { drawStatus, HOW, statusText, WORDS } from './status'
-import { checkForUpdate, installationOf } from './update'
+import { cachedPluginOf, checkForUpdate, installationOf } from './update'
 
 // Set while this process compacts. `$.state` outlives a reload of the mod but
 // not the process, so a reload that finds a compaction announced leaves it to
@@ -163,10 +163,78 @@ const FIGURES = 'figures.json'
 // MiB `$.fs` returns from one file.
 const LOG = 'log'
 
-// sparkjoy's data folder, ${CLAUDE_PLUGIN_DATA}, which Claude Code keeps across
-// updates and deletes with the plugin. Rejects where it can't be made.
+const trimSlash = (path: string | undefined) =>
+  path?.replace(/[\\/]+$/, '') || undefined
+
+// sparkjoy's data folder, ${CLAUDE_PLUGIN_DATA}, which Claude Code keeps
+// across updates and deletes with the plugin. Derived from `root` and the
+// process environment as Claude Code computes it (<plugins>/data/<id>), since
+// Claude Code before 2.1.326 refuses at load a hooks module that calls
+// `$.process.hookEnv()`. For a marketplace install, the plugins folder is the
+// one in `root`, as Claude Code resolved it, except where `root` is in a
+// folder `CLAUDE_CODE_PLUGIN_SEED_DIR` names: a seeded plugin keeps its data
+// in the user's own plugins folder. Null for a plugin loaded from a folder
+// where no home, configuration or cache directory is set.
+// TODO: read `(await $.process.hookEnv()).CLAUDE_PLUGIN_DATA` once every
+// release CI tests has `process.hookEnv`.
+export function dataDirOf(
+  root: string,
+  env: {
+    cacheDir?: string
+    configDir?: string
+    home?: string
+    userProfile?: string
+    seedDir?: string
+  },
+) {
+  const isWindows = root.includes('\\')
+  const home = trimSlash(
+    isWindows ? env.userProfile || env.home : env.home || env.userProfile,
+  )
+  const expand = (path: string | undefined) =>
+    trimSlash(
+      path && home !== undefined && path.startsWith('~/')
+        ? `${home}${path.slice(1)}`
+        : path,
+    )
+  const config =
+    trimSlash(env.configDir) ?? (home !== undefined ? `${home}/.claude` : undefined)
+  const fromEnv =
+    expand(env.cacheDir) ?? (config !== undefined ? `${config}/plugins` : undefined)
+  const cached = cachedPluginOf(root)
+  if (cached !== null) {
+    const seeds = (env.seedDir ?? '')
+      .split(isWindows ? ';' : ':')
+      .map(expand)
+      .filter((dir): dir is string => dir !== undefined)
+    const plugins = seeds.includes(trimSlash(cached.plugins) ?? '')
+      ? (fromEnv ?? cached.plugins)
+      : cached.plugins
+    const id = `${cached.plugin}@${cached.marketplace}`.replace(/[^a-zA-Z0-9\-_]/g, '-')
+    return `${plugins}/data/${id}`
+  }
+  return fromEnv !== undefined ? `${fromEnv}/data/sparkjoy-inline` : null
+}
+
+// Rejects for a plugin loaded from a folder where no home, configuration or
+// cache directory is set.
 async function dataDir($: EngineInterface) {
-  return (await $.process.hookEnv()).CLAUDE_PLUGIN_DATA
+  const [cacheDir, configDir, home, userProfile, seedDir] = await Promise.all([
+    $.env.get('CLAUDE_CODE_PLUGIN_CACHE_DIR'),
+    $.env.get('CLAUDE_CONFIG_DIR'),
+    $.env.get('HOME'),
+    $.env.get('USERPROFILE'),
+    $.env.get('CLAUDE_CODE_PLUGIN_SEED_DIR'),
+  ])
+  const dir = dataDirOf($.plugin.root, {
+    cacheDir,
+    configDir,
+    home,
+    userProfile,
+    seedDir,
+  })
+  if (dir === null) throw new Error('no home or configuration directory')
+  return dir
 }
 
 // What a record says beside when, which session, which release, where the
@@ -187,7 +255,6 @@ function stamp($: EngineInterface) {
   const asked = Promise.all([
     $.clock.now(),
     $.session.id(),
-    optional($.session.info()),
     optional($.session.version()),
     optional(autoCompaction($)),
   ])
@@ -203,14 +270,13 @@ function stamp($: EngineInterface) {
 function record($: EngineInterface, facts: Facts, asked = stamp($)) {
   logging = logging
     .then(async () => {
-      const [now, session, info, version, auto] = await asked
+      const [now, session, version, auto] = await asked
       const data = await dataDir($)
       const t = new Date(now).toISOString()
       const path = `${data}/${LOG}/${session}/${t.slice(0, 10)}.jsonl`
       const line = JSON.stringify({
         t,
         session,
-        transcript: info?.transcriptPath ?? null,
         version: installationOf($.plugin.root)?.commit ?? null,
         claude_code: version?.version ?? null,
         auto_compact_threshold: auto?.threshold ?? null,
@@ -593,9 +659,9 @@ async function afterTurn(
     // subscription, and on an API key or Bedrock where the user opts in;
     // otherwise, under usage credits and behind gateways, it caches for five
     // minutes. A turn that wrote nothing to the cache, wrote for both
-    // lifetimes, or whose provider names no lifetime, leaves the session
-    // alone. The wait starts at the turn's end, whatever the judge does
-    // meanwhile.
+    // lifetimes, or whose provider or Claude Code release (before 2.1.326)
+    // names no lifetime, leaves the session alone. The wait starts at the
+    // turn's end, whatever the judge does meanwhile.
     const usage = turn.usage
     const hour = usage?.ephemeral_1h_input_tokens ?? 0
     const fiveMinutes = usage?.ephemeral_5m_input_tokens ?? 0
@@ -1036,7 +1102,7 @@ async function autoCompaction($: EngineInterface) {
 }
 
 // Read for each question, so a report run mid-session counts from the next one;
-// a data folder (`dataDir`) or file that can't be made or read leaves the
+// a data folder (`dataDir`) or file that can't be found or read leaves the
 // figures at `AUTHOR`'s.
 async function fitted($: EngineInterface) {
   let saved: Record<string, unknown> | undefined
@@ -1149,7 +1215,7 @@ async function status($: EngineInterface, settings: Settings, watch: Watch) {
     window,
     compactsAt: threshold,
     autoWindow,
-    // A log that can't be read, as where the data folder can't be made, leaves
+    // A log that can't be read, as where no data folder can be found, leaves
     // the verdict out.
     last: await lastVerdict($, now).catch(() => undefined),
     idleInMs: isDue ? pending.due - now : undefined,

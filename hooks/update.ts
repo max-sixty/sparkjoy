@@ -50,27 +50,42 @@ export async function checkForUpdate($: EngineInterface) {
   }
 }
 
-// Where Claude Code installed the copy at `root`, from the path it gives an
-// installation: <plugins>/cache/<marketplace>/<plugin>/<version>. sparkjoy's manifest
-// sets no version, so the version is the first 12 characters of the commit
-// installed (https://code.claude.com/docs/en/plugins/loading.md, "Find plugins
-// on disk" and "How Claude Code computes the version"). Null for a copy that
-// Claude Code reads from a folder, as with `--plugin-dir`, which no update moves,
-// and for an installation named by a version the manifest sets: setting one turns the
-// check off until it compares versions.
-const INSTALLATION = /^(.*)[\\/]cache[\\/]([^\\/]+)[\\/][^\\/]+[\\/]([0-9a-f]{12})$/
+// Where Claude Code installs a plugin from a marketplace:
+// <plugins>/cache/<marketplace>/<plugin>/<version>
+// (https://code.claude.com/docs/en/plugins/loading.md, "Find plugins on disk").
+// Null for a copy loaded from a folder, as with `--plugin-dir`.
+const CACHED = /^(.*)[\\/]cache[\\/]([^\\/]+)[\\/]([^\\/]+)[\\/]([^\\/]+)$/
 
-export function installationOf(root: string) {
-  const match = INSTALLATION.exec(root)
+export function cachedPluginOf(root: string) {
+  const match = CACHED.exec(root.replace(/[\\/]+$/, ''))
   if (match === null) return null
   // Every group takes part in every match.
-  const [, plugins, marketplace, commit] = match as unknown as [
+  const [, plugins, marketplace, plugin, version] = match as unknown as [
+    string,
     string,
     string,
     string,
     string,
   ]
-  return { plugins, marketplace, commit }
+  return { plugins, marketplace, plugin, version }
+}
+
+const COMMIT = /^[0-9a-f]{12}$/
+
+// Where Claude Code installed the copy at `root`, when its version is the
+// first 12 characters of a commit (sparkjoy's manifest sets no version, so
+// Claude Code uses the commit;
+// https://code.claude.com/docs/en/plugins/loading.md, "How Claude Code
+// computes the version"). Null for a folder load or an installation named by a
+// manifest version: setting one turns the check off until it compares versions.
+export function installationOf(root: string) {
+  const entry = cachedPluginOf(root)
+  if (entry === null || !COMMIT.test(entry.version)) return null
+  return {
+    plugins: entry.plugins,
+    marketplace: entry.marketplace,
+    commit: entry.version,
+  }
 }
 
 type Installation = NonNullable<ReturnType<typeof installationOf>>
