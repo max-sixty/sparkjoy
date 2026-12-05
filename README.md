@@ -125,11 +125,11 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
 
 - **Samples the middle of turns.** sparkjoy can't compact inside a turn, so
   there it only asks. About once for every 1M tokens the context grows inside
-  turns from ~259k, it puts the same question to the model and prints the answer
-  as a dim line (`Sampled mid-turn at 612k tokens, β 0.9 against 0.71: would
-  keep, …`), acting on none. The answers give Claude's estimate of β inside long
-  turns, which no turn-end question sees. Across my sessions they would read
-  about \$0.50 a day from the cache.
+  turns from ~259k, it puts the same question to the model and logs the answer,
+  acting on none and showing nothing. The answers give Claude's estimate of β
+  inside long turns, which no turn-end question sees. Across my sessions they
+  would read about \$0.50 a day from the cache, which `/sparkjoy report`
+  counts. `samples_per_million` in [Settings](#settings) sets how often.
 - **`/sparkjoy report`** opens a local report of your last 14 days of sessions:
   what they cost and the work they got done per dollar with sparkjoy, at Claude
   Code's 400K default and at the full 1M window, how often they compacted in the
@@ -335,11 +335,12 @@ schema ablations.
 /sparkjoy            show settings, current context vs. thresholds, latest verdict, compaction cost, and fitted figures
 ```
 
-| Setting        | Default | What it controls                                                                                                                                                              |
-| -------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mode`         | `on`    | `on`, `classify`, or `off`, matching the commands above                                                                                                                       |
-| `compact_bias` | `0`     | Compacts more often when positive and less often when negative (`2` halves the modeled compaction cost, `4` quarters it, `-2` doubles it); `/sparkjoy report` previews values |
-| `instructions` | none    | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                                                            |
+| Setting               | Default | What it controls                                                                                                                                                              |
+| --------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`                | `on`    | `on`, `classify`, or `off`, matching the commands above                                                                                                                       |
+| `compact_bias`        | `0`     | Compacts more often when positive and less often when negative (`2` halves the modeled compaction cost, `4` quarters it, `-2` doubles it); `/sparkjoy report` previews values |
+| `samples_per_million` | `1`     | How many times sparkjoy asks inside turns, logging the answer without acting on it, for each 1M tokens the context grows there; `0` asks none                                 |
+| `instructions`        | none    | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                                                            |
 
 These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 

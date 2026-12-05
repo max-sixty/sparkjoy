@@ -92,6 +92,9 @@ export type Mode = 'on' | 'classify' | 'off'
 export type Settings = {
   mode: Mode
   compact_bias: number
+  // How many times the Claude Code mod samples a turn for each 1M tokens the
+  // context grows inside it (`sampleChance`). Pi samples nothing.
+  samples_per_million: number
   instructions: string
 }
 
@@ -143,22 +146,19 @@ export const IDLE_MS = { '1h': 55 * 60_000, '5m': 4 * 60_000 } as const
 
 // Inside a turn, where the Claude Code mod can't compact, it samples instead:
 // it asks the turn-end question about a request the turn goes on from, with a
-// chance of the tokens the context gained since the request before over
-// SAMPLE_TOKENS (`sampleChance`), and acts on no answer. So a session is asked
-// about once for each SAMPLE_TOKENS it grows inside turns where a turn end
-// would be asked. In my sessions of 20 Nov to 4 Dec 2026, 91M tokens grew
-// there, which makes about 6.5 samples a day, for about $0.50 a day of cache
-// reads. The answers give Claude's estimate of β inside turns, which no
-// turn-end question sees, and how often it would compact there. Weighing each
-// answer by one over its chance (each `sample` record keeps it) estimates
-// these per request, over the requests that grew the context at all.
-export const SAMPLE_TOKENS = 1_000_000
-
-// The chance that a request whose context grew by `grew` tokens over the one
-// before it is sampled (`SAMPLE_TOKENS`); 0 where it shrank, as after a
-// compaction.
-export function sampleChance(grew: number) {
-  return Math.min(1, Math.max(0, grew) / SAMPLE_TOKENS)
+// chance of `perMillion` in 1M for each token the context gained since the
+// request before, and logs the answer without acting on it. So a session is
+// asked about `perMillion` times for each 1M tokens it grows inside turns
+// where a turn end would be asked; the chance is 0 where the context shrank,
+// as after a compaction. In my sessions of 20 Nov to 4 Dec 2026, 91M
+// tokens grew there, which makes about 6.5 samples a day at the default of 1,
+// for about $0.50 a day of cache reads. The answers give Claude's estimate of
+// β inside turns, which no turn-end question sees, and how often it would
+// compact there. Weighing each answer by one over its chance (each `sample`
+// record keeps it) estimates these per request, over the requests that grew
+// the context at all.
+export function sampleChance(grew: number, perMillion: number) {
+  return Math.min(1, (Math.max(0, grew) * perMillion) / 1_000_000)
 }
 
 // A wait that ends later than this after it was due slept with the machine,
@@ -244,6 +244,7 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
   return {
     mode: options.mode === 'classify' || options.mode === 'off' ? options.mode : 'on',
     compact_bias: Math.min(BIAS, Math.max(-BIAS, number(options.compact_bias) ?? 0)),
+    samples_per_million: Math.max(0, number(options.samples_per_million) ?? 1),
     instructions:
       typeof options.instructions === 'string' ? options.instructions.trim() : '',
   }
@@ -263,7 +264,7 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // paragraph on what keeping the context costs there, and states
 // `idleThreshold`, the β below which docs/cost-model.md's model of an idle
 // session ("Idle sessions") compacts it. Asked `midTurn`, in the middle of a
-// turn (`SAMPLE_TOKENS`), it says so where a turn end's says the turn just
+// turn (`sampleChance`), it says so where a turn end's says the turn just
 // ended, and that a compaction would pause the work under way, and is
 // otherwise the turn end's, so the β it gets compares with a turn end's. Answering reads the context, which
 // renews the cache, so keeping costs a cache write of the context only if the

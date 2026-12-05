@@ -18,11 +18,11 @@
 // Inside a turn the engine refuses a compaction, so the mod only samples
 // there: a request the turn goes on from, where a turn end would be asked, is
 // asked the same question as one in the middle of a turn, with a chance that
-// grows with the tokens the context gained since the request before
-// (`SAMPLE_TOKENS` in hooks/decision.ts). The fork goes out before the turn's
-// next request, so it repeats the sampled one and reads it from the cache, and
-// the turn doesn't wait for its answer, which goes to the log and a dim line.
-// The mod acts on none.
+// grows with the tokens the context gained since the request before, at the
+// user's `samples_per_million` (`sampleChance` in hooks/decision.ts). The fork
+// goes out before the turn's next request, so it repeats the sampled one and
+// reads it from the cache, and the turn doesn't wait for its answer, which
+// goes to the log alone. The mod acts on none.
 //
 // While on, the mod sets Claude Code's auto-compact window to the model's whole
 // window where an account or experiment shrank it, as 2.1.334's 400k window for
@@ -322,7 +322,8 @@ export const register: Register = (on, options) => {
   // Each request of the main loop, just before it goes out, when the one
   // before it is the latest a fork repeats (`sample`).
   on('turn.step', async function* ($, e, next) {
-    if (watch.isActive && e.agentId === undefined) await sample($, settings, watch, e)
+    if (watch.isActive && e.agentId === undefined && settings.samples_per_million > 0)
+      await sample($, settings, watch, e)
     return yield* next(e)
   })
 
@@ -745,9 +746,9 @@ function atTurnEnd(
 // asked with that context on a 1M window. A read that fails leaves no
 // baseline, so the next request's growth isn't counted from a stale one. The
 // fork, asked before `step` goes out, repeats that request. Its answer comes
-// later: a line, which goes to the debug log once a later turn has begun
-// (`changes`), and a record (LOG) of the session and moment it was asked
-// about, whatever followed meanwhile. A sample compacts nothing, in any mode.
+// later, as a record (LOG) of the session and moment it was asked about,
+// whatever followed meanwhile, and shows nowhere in the transcript. A sample
+// compacts nothing, in any mode.
 async function sample(
   $: EngineInterface,
   settings: Settings,
@@ -765,16 +766,13 @@ async function sample(
   const grew =
     tokens === undefined || watch.size === undefined ? 0 : tokens - watch.size
   watch.size = tokens
-  const chance = sampleChance(grew)
+  const chance = sampleChance(grew, settings.samples_per_million)
   if (tokens === undefined || step.index === 0 || window < WINDOW) return
   if (!(Math.random() < chance)) return
-  const changes = watch.changes
   const asked = stamp($)
-  const say = (text: string) =>
-    $.ui.log(text, watch.changes === changes ? undefined : { to: 'debug' })
   const facts = { turn_id: step.turnId, step: step.index - 1, grew, chance }
   const fail = (error: unknown) => {
-    sayBug(say, `Failed to sample mid-turn: ${error}`)
+    $.ui.log(`Failed to sample mid-turn: ${error}`, { to: 'debug' })
     void record(
       $,
       { event: 'sample', kind: 'Failed', reason: `${error}`, ...facts },
@@ -795,16 +793,9 @@ async function sample(
     void $.model
       .fork({ prompt })
       .then(answer => {
-        const read = reading(answer, 'classify', settings, ask, '')
-        const { outcome, missed } = read
-        const said = outcome.verdict
-          ? `${outcome.verdict.compact ? 'would compact' : 'would keep'}, ${outcome.reason}`
-          : `${outcome.kind.toLowerCase()}, ${outcome.reason}`
-        const text = verdictLine('Sampled mid-turn', ask, missed, said, outcome.verdict)
-        if (outcome.isBug) sayBug(say, text)
-        else say(text)
+        const { outcome, facts: read } = reading(answer, 'classify', settings, ask)
         const kind = { event: 'sample', kind: outcome.kind, reason: outcome.reason }
-        void record($, { ...kind, ...facts, ...read.facts }, asked)
+        void record($, { ...kind, ...facts, ...read }, asked)
       })
       .catch(fail)
   } catch (error) {
@@ -814,19 +805,17 @@ async function sample(
 
 // Reads the fork's `answer` to a question at `ask`: what it comes to in `mode`
 // (`classifyVerdict`), the clause its line adds on a miss of the prompt cache,
-// which ends by pointing to `route`, and what its record carries beside its
-// kind and reason, the user's bias and what the fork answered and read among
-// them.
+// and what its record carries beside its kind and reason, the user's bias and
+// what the fork answered and read among them.
 function reading(
   answer: ModelForkResult,
   mode: Settings['mode'],
   { compact_bias: bias }: Settings,
   ask: Ask,
-  route?: string,
 ) {
   // A fork that made no request reports no usage.
   const usage = 'usage' in answer ? answer.usage : undefined
-  const missed = usage ? missing(usage, ask.tokens, route) : ''
+  const missed = usage ? missing(usage, ask.tokens) : ''
   const outcome = classifyVerdict(
     mode,
     answer.isAnswered,
@@ -881,7 +870,7 @@ async function judge(
   }
 }
 
-function missing(usage: ModelUsage, tokens: number, route?: string) {
+function missing(usage: ModelUsage, tokens: number) {
   return missingCache(
     {
       input: usage.input_tokens,
@@ -889,7 +878,6 @@ function missing(usage: ModelUsage, tokens: number, route?: string) {
       cacheWrite: usage.cache_creation_input_tokens,
     },
     tokens,
-    route,
   )
 }
 
