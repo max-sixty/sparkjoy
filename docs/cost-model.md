@@ -703,7 +703,7 @@ with 380k (saving 13.8%) under the power law.
 <details>
 <summary>What would put the most efficient threshold near 700k?</summary>
 
-A request at 700k costs ~$0.18 versus ~$0.06 at 150k, so compacting there
+A request at 700k costs ~\$0.18 versus ~\$0.06 at 150k, so compacting there
 breaks even on its \$1.09 cost within 9 requests, fewer than a median turn's
 11 requests. Reaching a most efficient threshold of 700k requires `β = 0.75`,
 where a post-compaction request gets only 23% as much done as one at 1M, and

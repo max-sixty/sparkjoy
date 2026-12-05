@@ -124,21 +124,13 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
   sparkjoy: Compacting at 404k tokens: Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read
   ```
 
-- **Samples the middle of turns.** sparkjoy can't compact inside a turn, so
-  there it only asks. Above the size where sparkjoy asks at turn ends (~260k
-  tokens by default), it puts the same question to Claude about once for every
-  1M tokens the context grows inside turns. It logs the answer without acting on
-  it or showing anything. The answers give Claude's estimate of β inside long
-  turns, which no turn-end question sees. Across my sessions they would read
-  about \$0.50 a day from the cache, which `/sparkjoy report` counts.
-  `samples_per_million` in [Settings](#settings) sets how often.
-- **`/sparkjoy report`** opens a local report of your last 14 days of sessions:
-  what they cost and the work they got done per dollar with sparkjoy, at Claude
-  Code's 400K default and at the full 1M window, how often they compacted in the
-  middle of a turn, where sparkjoy fell short, and each session with its
-  questions. It also fits the [cost model](docs/cost-model.md) to your sessions,
-  shows each figure beside its default, and saves your parameters for future
-  checks. Everything runs locally via [uv](https://docs.astral.sh/uv/);
+- **Fits its parameters to your sessions** and saves them for future checks.
+  Running **`/sparkjoy report`** fits the [cost model](docs/cost-model.md) to
+  your last 14 days of transcripts and opens a local report showing each
+  parameter beside its default. The report also compares cost, work per dollar,
+  and mid-turn compactions across sparkjoy, Claude Code's 400K default, and the
+  full 1M window, and lists where sparkjoy fell short and each session with its
+  questions. Everything runs locally via [uv](https://docs.astral.sh/uv/);
   transcripts never leave your machine.
 
 <details>
@@ -157,12 +149,12 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
 
 ## Surprising facts about compactions
 
-Building the [cost model](#cost-model) turned up a few things about compaction
-costs[^prices]:
+While building sparkjoy and its [cost model](#cost-model), I found some things
+about compaction costs[^prices] surprisingly interesting (!):
 
-- **Warm compaction is cheap (~$1), cold compaction is expensive (~$8).** Even
-  at a full 965k context, compacting while the cache is warm costs \$1.14. Once
-  the cache lapses, the same compaction jumps to \$8.41.
+- **Warm compaction is cheap (\~\$1), cold compaction is expensive (\~\$8).**
+  Even at a full 965k context, compacting while the cache is warm costs \$1.14.
+  Once the cache lapses, the same compaction jumps to \$8.41.
 - **Most of a compaction's cost is reloading context, not writing the summary.**
   Generating the summary costs ~\$0.13; the cache write on the next request
   (reloading files, skills, instructions, and memory) accounts for ~\$0.82.
@@ -337,12 +329,12 @@ schema ablations.
 /sparkjoy            show settings, current context vs. thresholds, latest verdict, compaction cost, and fitted figures
 ```
 
-| Setting               | Default | What it controls                                                                                                                                                              |
-| --------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mode`                | `on`    | `on`, `classify`, or `off`, matching the commands above                                                                                                                       |
-| `compact_bias`        | `0`     | Compacts more often when positive and less often when negative (`2` halves the modeled compaction cost, `4` quarters it, `-2` doubles it); `/sparkjoy report` previews values |
-| `samples_per_million` | `1`     | How many times sparkjoy asks inside turns, logging the answer without acting on it, for each 1M tokens the context grows there; `0` asks none                                 |
-| `instructions`        | none    | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                                                            |
+| Setting               | Default | What it controls                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mode`                | `on`    | `on`, `classify`, or `off`, matching the commands above                                                                                                                                                                                                                                                                                                                              |
+| `compact_bias`        | `0`     | Compacts more often when positive and less often when negative (`2` halves the modeled compaction cost, `4` quarters it, `-2` doubles it); `/sparkjoy report` previews values                                                                                                                                                                                                        |
+| `instructions`        | none    | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                                                                                                                                                                                                                                                                   |
+| `samples_per_million` | `1`     | Mid-turn samples: how many times sparkjoy asks Claude for each 1M tokens the context grows inside turns above where it asks at turn ends (~260k with default parameters). It logs each answer (Claude's estimate of β there) without acting on it or printing anything; in my sessions they read about \$0.50 a day from the cache, which `/sparkjoy report` counts. `0` disables it |
 
 These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 
@@ -1202,7 +1194,7 @@ with 380k (saving 13.8%) under the power law.
 <details>
 <summary>What would put the most efficient threshold near 700k?</summary>
 
-A request at 700k costs ~$0.18 versus ~$0.06 at 150k, so compacting there
+A request at 700k costs ~\$0.18 versus ~\$0.06 at 150k, so compacting there
 breaks even on its \$1.09 cost within 9 requests, fewer than a median turn's
 11 requests. Reaching a most efficient threshold of 700k requires `β = 0.75`,
 where a post-compaction request gets only 23% as much done as one at 1M, and
