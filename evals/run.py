@@ -14,9 +14,9 @@ it. `$.model.fork` sends that request again with its prompt after the reply,
 so a run sends the same straight to the API, with the question the checkout's
 `question()` renders (from `hooks/decision.ts`, or `hooks/register.ts` in a
 checkout from before it) for the case's recorded context size
-(`question.ts`), or for `--told` tokens. It asks only at the sizes where that
-checkout's plugin asks, and `--report` counts older runs at other sizes in no
-total, since the plugin keeps there without asking. Where the
+(`question.ts`), or for `--told` tokens. It asks every question at every case
+it runs, and `--report` shows runs below where that checkout's plugin asks as
+"not asked" and counts them in no total. Where the
 case's session is on this
 machine, a run rebuilds the request from its transcript, as the live fork
 sends it (`build.fork_request`); elsewhere, or with `--published`, it sends the
