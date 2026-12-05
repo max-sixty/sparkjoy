@@ -53,7 +53,8 @@ shows, each section only where it has something to show:
   subagents (the same in every column, since sparkjoy leaves subagents to
   Claude Code), work done as the cost model estimates it from the context each
   request kept, counting a turn after Claude said keep as work that gains more
-  from context than one after it said compact, work per dollar, compactions in
+  from context than one after it said compact, and adding requests up by what
+  an ordinary request at their context costs, work per dollar, compactions in
   the middle of a turn, and all compactions with how many requests each came
   after. Below it, a square chart of work done against cost, with the diagonal of
   equal work per dollar and an arrow toward more efficient; where the cost and work
