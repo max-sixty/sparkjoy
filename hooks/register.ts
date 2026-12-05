@@ -88,7 +88,7 @@ import {
   WINDOW,
 } from './decision'
 import { drawStatus, HOW, statusText, WORDS } from './status'
-import { checkForUpdate, installOf } from './update'
+import { checkForUpdate, installationOf } from './update'
 
 // Set while this process compacts. `$.state` outlives a reload of the mod but
 // not the process, so a reload that finds a compaction announced leaves it to
@@ -187,7 +187,7 @@ function record($: EngineInterface, facts: Facts) {
         t,
         session,
         transcript: info?.transcriptPath ?? null,
-        version: installOf($.plugin.root)?.commit ?? null,
+        version: installationOf($.plugin.root)?.commit ?? null,
         claude_code: version?.version ?? null,
         auto_compact_threshold: auto?.threshold ?? null,
         auto_compact_window: auto?.autoWindow ?? null,

@@ -28,7 +28,7 @@ export const WORDS = ['on', 'classify', 'off', 'report', 'bug'] as const
 
 // How to change the settings, the last line of the text.
 export const HOW =
-  '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the compact bias and instructions.'
+  '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the bias toward compacting and the instructions.'
 
 // The status's lines of text, quoting the user's instructions whole where
 // `isWhole`, as formatStatusLines says, then what the report fitted.
@@ -404,7 +404,7 @@ export function drawStatus(
           'settings',
           items(
             <Text>
-              compact bias <Text bold>{settings.compact_bias}</Text>
+              bias toward compacting <Text bold>{settings.compact_bias}</Text>
               <Text dimColor>
                 {' '}
                 (
@@ -435,7 +435,9 @@ export function drawStatus(
                 </Text>
               ))}
             </Text>,
-            <Text dimColor>/config sets the compact bias and instructions</Text>,
+            <Text dimColor>
+              /config sets the bias toward compacting and the instructions
+            </Text>,
           ),
         )}
       </Box>

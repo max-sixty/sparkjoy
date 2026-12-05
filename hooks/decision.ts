@@ -829,7 +829,7 @@ export function formatStatusLines(
     bias === 0
       ? []
       : [
-          `Its question at a turn end counts a compaction at ${biasShare(bias)} of its cost, as your compact bias of ${bias} sets.`,
+          `Its question at a turn end counts a compaction at ${biasShare(bias)} of its cost, as your bias toward compacting, ${bias}, sets.`,
         ]
   return [
     MODES[mode].status(asks),

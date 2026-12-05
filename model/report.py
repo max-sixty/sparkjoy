@@ -1790,8 +1790,9 @@ def cost_section(rows, since, until):
         "a request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what one at 1M does, "
         "where β says how much the work gains from context. A turn after a verdict counts at the β "
         "Claude gave for the work ahead, as if its answers were always right, or, where the "
-        f"verdict gave none, at β&nbsp;=&nbsp;{hi:g} after keep and {lo:g} after compact, the two "
-        f"kinds of work in the cost model's base case. Every other turn counts at {fit.BASE:g}.</p>"
+        f"verdict gave none, at β&nbsp;=&nbsp;{hi:g} where Claude kept the context and {lo:g} "
+        "where it compacted, the two kinds of work in the cost model's base case. Every other "
+        f"turn counts at {fit.BASE:g}.</p>"
         + "<h3>Work done against cost</h3>"
         + work_against_cost(a, e)
         + against_default(rows, a, e)
@@ -2553,7 +2554,7 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
     )
 
 
-# The biases the compact bias chart draws a line for, beside the one last used.
+# The biases the chart of the bias toward compacting draws a line for, beside the one last used.
 DRAWN = (-2, 0, 2)
 
 
@@ -2629,13 +2630,13 @@ def bias_chart(biases):
         )
     return (
         f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="The β below which '
-        f'Claude compacts at a turn end, against the context, at each compact bias">'
+        f'Claude compacts at a turn end, against the context, at each bias toward compacting">'
         f"{''.join(parts)}</svg>"
     )
 
 
 def bias_section(biases):
-    """At each compact bias in BIASES and the one last used, where sparkjoy starts asking at a turn
+    """At each bias toward compacting in BIASES and the one last used, where sparkjoy starts asking at a turn
     end and how many of the window's turn-end verdicts would have compacted (`recount`)."""
     n = biases["verdicts"]
     mine = lambda bias, cell: f"<b>{cell}</b>" if bias == biases["bias"] else cell
@@ -2651,7 +2652,7 @@ def bias_section(biases):
     ]
     answers = biases["answers"]
     note = (
-        "The compact bias sets how readily Claude compacts at a turn end. sparkjoy's question asks "
+        "The bias toward compacting sets how readily Claude compacts at a turn end. sparkjoy's question asks "
         "Claude for β, how much the work ahead gains from context, and tells it to compact where "
         "β is below the line for the context the session holds. A higher bias raises the line, so "
         "Claude compacts at more turn ends and sparkjoy starts asking at a smaller context; a "
@@ -2667,12 +2668,12 @@ def bias_section(biases):
     )
     return section(
         "compact-bias",
-        "Compact bias",
+        "Bias toward compacting",
         note,
         bias_chart(biases)
         + dots
         + table(
-            ["Compact bias", "Starts asking at", "Would have compacted"],
+            ["Bias", "Starts asking at", "Would have compacted"],
             rows,
             numeric=(1, 2),
         ),
@@ -2747,7 +2748,7 @@ def page(S, since, until, headline, sections, data, notes):
             ("compactions", "Compactions"),
             ("problems", "Fell short"),
             ("figures", "Figures"),
-            ("compact-bias", "Compact bias"),
+            ("compact-bias", "Bias toward compacting"),
             ("mix-of-work", "Mix of work"),
             ("sessions", "Sessions"),
         )
