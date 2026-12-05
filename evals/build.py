@@ -115,7 +115,10 @@ def terms() -> frozenset[str]:
     lines = (
         " ".join(WORD.findall(line.lower())) for line in TERMS.read_text().splitlines()
     )
-    return frozenset(line for line in lines if line)
+    found = frozenset(line for line in lines if line)
+    if not found:
+        sys.exit(f"{TERMS} lists no terms: it lists the terms the build removes.")
+    return found
 
 
 @functools.cache
@@ -410,6 +413,8 @@ def write(case: str, request: dict) -> Path:
 def main() -> None:
     cases = json.loads((HERE / "cases.json").read_text())
     wanted = set(sys.argv[1:])
+    if unknown := wanted - {c["id"] for c in cases}:
+        sys.exit(f"Unknown cases: {sorted(unknown)}")
     for case in cases:
         if wanted and case["id"] not in wanted:
             continue

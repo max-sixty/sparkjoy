@@ -1,10 +1,46 @@
-"""Takes out of a text what evals/build.py keeps out of a published request:
-`uvx pytest tests`. It needs uv."""
+"""Runs evals/build.py's checks on its inputs, and takes out of a text what it keeps out of a
+published request: `uvx pytest tests`. It needs uv."""
 
 import json
 import subprocess
 
 from test_report import ROOT, isolated
+
+
+def test_unknown_case_stops(tmp_path):
+    """A case id cases.json doesn't have stops the build with its name, rather than building
+    nothing and succeeding."""
+    run = subprocess.run(
+        ["uv", "run", "--script", ROOT / "evals/build.py", "no-such-case"],
+        capture_output=True,
+        text=True,
+        env=isolated(tmp_path),
+    )
+    assert run.returncode != 0
+    assert "Unknown cases: ['no-such-case']" in run.stderr
+
+
+def test_empty_terms_stops(tmp_path):
+    """A private-terms file with no terms stops the build with a message, rather than compiling
+    an empty pattern that matches everywhere."""
+    terms = tmp_path / "private-terms"
+    terms.write_text("\n  \n")
+    code = (
+        "import pathlib, sys; sys.path.insert(0, 'evals'); import build; "
+        "build.TERMS = pathlib.Path(sys.argv[1]); build.private_spans('some text')"
+    )
+    run = subprocess.run(
+        [
+            *("uv", "run", "--no-project", "--with-requirements", "evals/build.py"),
+            *("python", "-c", code, str(terms)),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env=isolated(tmp_path),
+    )
+    assert run.returncode != 0
+    assert "lists no terms" in run.stderr
 
 
 def test_a_line_of_claude_codes_source_goes_whole_and_a_private_term_its_sentence(
