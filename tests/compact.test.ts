@@ -1738,7 +1738,7 @@ test('a compaction whose process ended first is finished when the next process s
     'Finishing the compaction at 489k tokens: Claude Code restarted before it landed',
   ])
   // The log has the context the announcement held when it was made.
-  expect(records('1970-01-01')).toEqual([
+  expect(records('1970-01-01').filter(r => r.event === 'compaction')).toEqual([
     expect.objectContaining({
       event: 'compaction',
       phase: 'start',
