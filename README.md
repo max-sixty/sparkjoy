@@ -254,7 +254,7 @@ Reply with only one JSON object matching this schema:
   "type": "object",
   "properties": {
     "next": {"type": "string", "description": "what most likely comes next, in a few words"},
-    "beta": {"type": "number", "description": "how much the work ahead gets out of a larger context: doubling the context makes a request 2^β times as effective (negative when irrelevant context hurts new work)"},
+    "beta": {"type": "number", "description": "how much the work ahead gets out of a larger context: doubling the context makes a request 2^β times as effective"},
     "compact": {"type": "boolean", "description": "whether to compact now"},
     "reason": {"type": "string", "description": "one short line saying why"}
   },
@@ -302,7 +302,7 @@ Reply with only one JSON object matching this schema:
   "type": "object",
   "properties": {
     "next": {"type": "string", "description": "what most likely comes next, in a few words"},
-    "beta": {"type": "number", "description": "how much the work ahead gets out of a larger context: doubling the context makes a request 2^β times as effective (negative when irrelevant context hurts new work)"},
+    "beta": {"type": "number", "description": "how much the work ahead gets out of a larger context: doubling the context makes a request 2^β times as effective"},
     "compact": {"type": "boolean", "description": "whether to compact now"},
     "reason": {"type": "string", "description": "one short line saying why"}
   },

@@ -1,9 +1,9 @@
 // Variants of the question in hooks/decision.ts from the 5 Dec 2026 round
 // testing clearer finished-work guidance and negative β when irrelevant context
 // hurts new tasks (evals/README.md, "How far β spreads"). The shipped question
-// in hooks/decision.ts is `low-finished-unwritten`; each variant below derives
-// from it by exact string swaps to record the text of each variant in the
-// README table.
+// in hooks/decision.ts is `low-finished-unwritten` without the schema field's
+// redundant negative-β parenthetical; each variant below derives from it by
+// exact string swaps to record the text of each variant in the README table.
 
 import { question as shipped } from '../../hooks/decision.ts'
 
@@ -28,6 +28,8 @@ const FINISHED_SHIPPED =
 const UNUSED_SHIPPED =
   "- What re-reading files or checking git recovers adds little to β. If much of the context belongs to earlier tasks the work ahead won't use, compacting mostly drops unused history, which lowers β."
 const SCHEMA_SHIPPED =
+  '"beta": {"type": "number", "description": "how much the work ahead gets out of a larger context: doubling the context makes a request 2^β times as effective"}'
+const FINISHED_SCHEMA =
   '"beta": {"type": "number", "description": "how much the work ahead gets out of a larger context: doubling the context makes a request 2^β times as effective (negative when irrelevant context hurts new work)"}'
 
 const NEG_BULLETS = `- When the current task is finished (merged, handed over, or closed out with its reasoning written in your reply, commits, or files), or the next step starts something new or only reports a result, extra context adds little or nothing: β is near 0 (0 to 0.1).
@@ -53,7 +55,7 @@ export function lowVariant(variant: LowVariant, ...args: Parameters<typeof shipp
   const base = shipped(...args)
   switch (variant) {
     case 'low-finished-unwritten':
-      return base
+      return swap(base, SCHEMA_SHIPPED, FINISHED_SCHEMA)
     case 'low-base':
       return swaps(base, [
         [
@@ -64,10 +66,6 @@ export function lowVariant(variant: LowVariant, ...args: Parameters<typeof shipp
         [
           FINISHED_SHIPPED,
           '- If everything is finished and unlikely to be resumed, or the next step only reports a result or starts something new, β is 0.',
-        ],
-        [
-          SCHEMA_SHIPPED,
-          '"beta": {"type": "number", "description": "how much the work ahead gets out of a larger context: doubling the context makes a request 2^β times as effective"}',
         ],
       ])
     case 'low-neg':
@@ -91,19 +89,26 @@ export function lowVariant(variant: LowVariant, ...args: Parameters<typeof shipp
         [SCHEMA_SHIPPED, NEG_SCHEMA],
       ])
     case 'low-finished':
-      return swap(base, HANDOVER_SHIPPED, HANDOVER_BASE)
+      return swaps(base, [
+        [HANDOVER_SHIPPED, HANDOVER_BASE],
+        [SCHEMA_SHIPPED, FINISHED_SCHEMA],
+      ])
     case 'low-finished-no-avg':
-      return swap(
-        base,
-        SCALE_SHIPPED,
-        'β can be negative when irrelevant context hurts new work, 0 when extra context adds nothing, and up to 2–3 when compacting risks a mistake.',
-      )
+      return swaps(base, [
+        [
+          SCALE_SHIPPED,
+          'β can be negative when irrelevant context hurts new work, 0 when extra context adds nothing, and up to 2–3 when compacting risks a mistake.',
+        ],
+        [SCHEMA_SHIPPED, FINISHED_SCHEMA],
+      ])
     case 'low-finished-neg':
-      return swap(
-        base,
-        `${FINISHED_SHIPPED}\n${UNUSED_SHIPPED}`,
-        `- When the current task is finished (merged or closed out, not waiting on active rework or iteration), or the next step only reports a result or starts something new, extra context adds nothing: β is 0 — or negative (for example, -0.5 to -0.1) when earlier unrelated history fills the context and would distract from or hurt performance on new tasks.
+      return swaps(base, [
+        [
+          `${FINISHED_SHIPPED}\n${UNUSED_SHIPPED}`,
+          `- When the current task is finished (merged or closed out, not waiting on active rework or iteration), or the next step only reports a result or starts something new, extra context adds nothing: β is 0 — or negative (for example, -0.5 to -0.1) when earlier unrelated history fills the context and would distract from or hurt performance on new tasks.
 - What re-reading files or checking git recovers adds little to β.`,
-      )
+        ],
+        [SCHEMA_SHIPPED, FINISHED_SCHEMA],
+      ])
   }
 }

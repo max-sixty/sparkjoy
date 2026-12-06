@@ -356,7 +356,8 @@ bootstrap interval −1 to +8 runs). In idle sessions, the gain from 19 to 24 of
 those labelled keep) is outside noise. None of the gain comes from negative
 answers: `low-finished-unwritten` produced no negative β in its 76 runs (its
 lowest was 0.05; only `low-neg-unwritten` gave negative answers, −0.1 twice at
-`leaf-followups-merged`). The question now uses `low-finished-unwritten`.
+`leaf-followups-merged`). The question now uses `low-finished-unwritten`,
+without the schema field's redundant negative-β parenthetical.
 
 ### Cache-expiry cases
 
