@@ -1916,3 +1916,95 @@ def test_mix_of_work_renders_with_mid_turn_samples_only(tmp_path):
     assert "Idle" not in mix
     assert "The cost model's base case" not in mix
     assert "Turn ends to check" not in mix
+
+
+def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
+    """Equal ratios read 'the same as' / 'as much ... as' rather than '0% less than' or 'as much
+    ... than', near-equal costs read 'about the same as', and each arm keeps its own conjunction in
+    both the headline and the fitted-figures replay."""
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "hello"),
+            request("10:00:10Z", 290_000, 10_000),
+            prompt("10:01:00Z", "and again"),
+            request("10:01:10Z", 300_000, 10_000),
+        ],
+    )
+    expr = """(lambda: (
+        arm := lambda usd, work: report.Arm(usd, work, 10, 0, 0),
+        headline := lambda ran, full, default: report.lead(
+            S,
+            S,
+            [],
+            (ran[0], full[0], default[0], 0.1),
+            {},
+            None,
+            "p",
+            1,
+            {"ran": arm(*ran), "full": arm(*full), "default": arm(*default)},
+        ),
+        p_c := fit.defaults(),
+        replay := lambda saved, saved_author: report.figures_section(
+            S,
+            p_c[0],
+            p_c[1],
+            {
+                "model": "claude-opus-5-5",
+                "ttl": 3600,
+                "figures": report.figures(*p_c),
+                "taken": set(),
+                "starts": (259_000, 164_000),
+                "cost": {"never": 10.0, "fitted": 10.0, "author": 10.0},
+                "saved": saved,
+                "saved_author": saved_author,
+                "compactions": 1,
+            },
+            None,
+            "the report ran without --figures",
+            None,
+        ),
+        [
+            headline((10.0, 1.0), (10.0, 1.0), (10.0, 1.0)),
+            headline((10.04, 1.008), (10.0, 1.0), (10.0, 1.0)),
+            headline((8.0, 0.8), (10.0, 1.0), (8.0, 0.64)),
+            headline((10.0, 1.25), (10.0, 1.0), (8.0, 1.0)),
+            replay(0.0, -0.2),
+            replay(0.05, 0.0001),
+        ],
+    )[-1])()"""
+    eq, near, full_eq, def_eq, fig_first_eq, fig_second_near = loaded(tmp_path, expr)
+    assert eq == (
+        "With sparkjoy, the main conversation of this session cost **$10.00**: "
+        "**the same** as keeping the full 1M window and **the same** as Claude Code's 400K "
+        "default. By the cost model's estimate, for each dollar it got **as much** work done as at "
+        "the full window and **as much** as at the 400K default."
+    )
+    assert near == (
+        "With sparkjoy, the main conversation of this session cost **$10.04**: "
+        "**about the same** as keeping the full 1M window and **about the same** as Claude Code's "
+        "400K default. By the cost model's estimate, for each dollar it got **as much** work done "
+        "as at the full window and **as much** as at the 400K default."
+    )
+    assert full_eq == (
+        "With sparkjoy, the main conversation of this session cost **$8.00**: "
+        "**20% less** than keeping the full 1M window and **the same** as Claude Code's 400K "
+        "default. By the cost model's estimate, for each dollar it got **as much** work done as at "
+        "the full window and **25% more** than at the 400K default."
+    )
+    assert def_eq == (
+        "With sparkjoy, the main conversation of this session cost **$10.00**: "
+        "**the same** as keeping the full 1M window and **25% more** than Claude Code's 400K "
+        "default. By the cost model's estimate, for each dollar it got **25% more** work done than "
+        "at the full window and **as much** as at the 400K default."
+    )
+    assert (
+        "gets as much work per dollar as compacting only at the end of the full window; "
+        "replaying with the default starts gets 16.7% less than compacting only at the end of the "
+        "full window." in fig_first_eq
+    )
+    assert (
+        "gets 5.3% more work per dollar than compacting only at the end of the full window; "
+        "replaying with the default starts gets as much as compacting only at the end of the full "
+        "window." in fig_second_near
+    )
