@@ -19,8 +19,8 @@ section:
             fit.BASE for β, the steady state's most efficient threshold and how it moves with each
             parameter and with β; the replay's most efficient turn-end threshold and pairs of starts;
             what sparkjoy saved as the sessions ran, against the full window and Claude Code's 400K
-            default; compacting mid-turn against at turn ends; the model of an idle session; work
-            that differs, by how often sparkjoy's judgment is right; and each model's prices
+            default; compacting mid-turn against at turn ends; the model of an idle session; and
+            each model's prices
   report    the 14-day actual-run report (REPORT_SINCE to REPORT_UNTIL), computed with report.py's
             exact pipeline, supplying the README's headline work-per-dollar figures and work.svg
   context   what fills the context after a compaction (context.py)
@@ -50,11 +50,6 @@ from fit import (
     BASE,
     CC_IDLE,
     CHART_BETAS,
-    DEFAULT,
-    MIX,
-    MIX_DRAWS,
-    RIGHT,
-    STRETCH,
     THRESHOLDS,
 )
 
@@ -470,156 +465,6 @@ def mid_turn(S, p, c, ttl, cost, effectiveness):
     return out
 
 
-# How often the judgment names the next turn's kind rightly, from a coin flip to always, for the
-# chart of how the replay where work differs moves with it.
-ACCURACIES = (0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
-# How far β varies across turns, for the chart of how the replay moves with it: each mix keeps MIX's
-# shares and its mean β, BASE, with most of the work at BASE − d and the rest so far above BASE that
-# the mean holds. MIX is d = 0.25; at 0, every request gains alike.
-SPREADS = (0, 0.0625, 0.125, 0.1875, 0.25, 0.3125, 0.375, 0.4375, 0.5)
-
-
-def spread(d):
-    """The mix of SPREADS at d: MIX's shares, the larger at BASE − d and the smaller above BASE by as
-    much as keeps the mean at BASE."""
-    (most, _), (rest, _) = MIX
-    return ((most, BASE - d), (rest, BASE + d * most / rest))
-
-
-def mixed_work(S, p, c, ttl):
-    """Mixed-β replays for docs/cost-model.md's My sessions: MIX's kinds of turns, the judgment
-    naming the kind of the work ahead at each turn end, and sparkjoy compacting only at turn ends
-    and when idle, as it runs: at a turn end from X*(β) (`fit.compacts_from`), and in an idle
-    session from where the model of an idle session first compacts it (`fit.idle_compacts_from`).
-    Each policy is set against the full window and Claude Code's 400K default, the latter compacting
-    after any request from DEFAULT; in a session someone has open on the one-hour cache, Claude
-    Code also compacts each of its own windows' idle contexts from CC_IDLE, a compaction sparkjoy
-    holds off in the sessions it asks about (hooks/register.ts). The judgment doesn't know which
-    kind of session it is in, so it compacts from the same thresholds in both. Every policy of
-    sparkjoy's counts the cost of the questions it asks, from where it starts asking at turn ends
-    (`fit.asks_from`) and in idle sessions (`fit.idle_start`), and compacts nowhere below them.
-    Every arm prices mid-turn compactions identically over the remainder of each interrupted turn
-    (`fit.request_work` at `fit.MID_BETA`), and work done compares arms by the GEKS Fisher index
-    (`fit.work_levels`), matching `/sparkjoy report`. The replay runs at each of ACCURACIES and on
-    each mix of SPREADS."""
-    asks = (fit.asks_from(p, c), fit.idle_start(p, c))
-
-    def replay(stretch, right, mix=MIX, compare=False):
-        """The replay's entry. Each kind of work compacts where the threshold the question states
-        there, to two decimals, first lies above its β: at a turn end on the 1M window the turn-end
-        question is priced on, and in an idle session to AUTO, where the session compacts on its
-        own, as the idle question is priced. With `compare`, also how much more work per dollar the
-        replay's own most efficient thresholds get."""
-        rng = np.random.default_rng(0)
-        draws = [fit.kinds(S, rng, mix, stretch, right) for _ in range(MIX_DRAWS)]
-        n = len(mix)
-        turn = tuple(fit.compacts_from(p, c, fit.stated_above(b)) for _, b in mix)
-        idle = tuple(
-            fit.idle_compacts_from(p, c, fit.stated_above(b), window=AUTO)
-            for _, b in mix
-        )
-        at = (*turn, *idle)
-        judged = fit.mixed(
-            S,
-            p,
-            c,
-            ttl,
-            draws,
-            at[:n],
-            mix,
-            judged=True,
-            idle=at[n:],
-            asks=asks,
-        )
-
-        entry = {
-            "stretch": stretch,
-            "right": right,
-            "pair": list(turn),
-            "idle": list(idle),
-        }
-        policies = {}
-        if compare:
-            # The thresholds, at turn ends and in idle sessions, with the least cost per unit of
-            # work in this replay, which needn't be the rule's, since the steady state the rule
-            # comes from runs whole cycles from K.
-            best, best_arm = fit.judging(
-                S,
-                p,
-                c,
-                ttl,
-                draws,
-                (400_000, 800_000, asks[1], asks[1]),
-                asks,
-                mix,
-            )
-            entry["best"] = {"pair": list(best[:n]), "idle": list(best[n:])}
-            policies = {"best": best_arm}
-        for where, claude in (("background", None), ("open", CC_IDLE)):
-            full, default = (
-                fit.mixed(S, p, c, ttl, draws, threshold, mix, every=every, idle=claude)
-                for threshold, every in map(fit.claude_code, (AUTO, DEFAULT))
-            )
-
-            arms = {
-                "full_window": full,
-                "default": default,
-                "judgment": judged,
-            }
-            levels = fit.work_levels(arms)
-            e = {arm: levels[arm] / v.cost for arm, v in arms.items()}
-            # How much more work per dollar each gets than each of the windows.
-            entry[where] = {
-                "judgment": {
-                    "full_window": e["judgment"] / e["full_window"] - 1,
-                    "default": e["judgment"] / e["default"] - 1,
-                },
-                "default_against_full_window": e["default"] / e["full_window"] - 1,
-                # Each arm's sessions: what they cost, and the work they get done (GEKS index),
-                # each as a share of the full window's; how many requests they make for each
-                # compaction; and a request's mean context, over all requests and in each kind of
-                # work in `mix`.
-                "arms": {
-                    arm: {
-                        "cost": v.cost / full.cost,
-                        "work": levels[arm] / levels["full_window"],
-                        "requests_per_compaction": v.requests.sum() / v.compactions,
-                        "context": v.context.sum() / v.requests.sum(),
-                        "context_by_kind": v.context / v.requests,
-                    }
-                    for arm, v in arms.items()
-                },
-            }
-            if policies:
-                entry[where]["policies"] = {}
-                for name, arm_data in policies.items():
-                    ep = fit.per_dollar(
-                        {"full_window": full, "default": default, name: arm_data}
-                    )
-                    entry[where]["policies"][name] = {
-                        "full_window": ep[name] / ep["full_window"] - 1,
-                        "default": ep[name] / ep["default"] - 1,
-                    }
-        return entry
-
-    by_accuracy = {f"{a:g}": replay(STRETCH, a, compare=a == RIGHT) for a in ACCURACIES}
-    return {
-        "mix": [{"share": share, "beta": b} for share, b in MIX],
-        "stretch": STRETCH,
-        "right": RIGHT,
-        "draws": MIX_DRAWS,
-        "mid_beta": fit.MID_BETA,
-        "replay": {
-            "base": by_accuracy[f"{RIGHT:g}"],
-            "by_accuracy": by_accuracy,
-            "by_spread": {
-                f"{d:g}": {"mix": spread(d)} | replay(STRETCH, RIGHT, spread(d))
-                for d in SPREADS
-            },
-        },
-    }
-
-
 def recent_report(projects):
     """The 14-day report (`REPORT_SINCE` to `REPORT_UNTIL`) that supplies the README's headline
     work-per-dollar figures and `work.svg`, calling `/sparkjoy report`'s pipeline (`report.prepare`,
@@ -797,18 +642,15 @@ def main():
             f"{t // 60}m": fit.idle_returns(S, t, p.K) for t in (3600, 300)
         },
         "idle": idle_model(S, p, c, ttl, boot),
-        "mixed_work": mixed_work(S, p, c, ttl),
         "models": models(S),
     }
     recent = recent_report(fit.PROJECTS)
     with tempfile.TemporaryDirectory() as scratch:
         drawn = Path(scratch)
         drawings = {
-            "charts": charts.draw(drawn, p, c, boot, cost, effectiveness, BT, BX, parts)
-            | {
-                "accuracy": charts.accuracy(drawn, fitted["mixed_work"]),
-                "spread": charts.spread(drawn, fitted["mixed_work"]),
-            },
+            "charts": charts.draw(
+                drawn, p, c, boot, cost, effectiveness, BT, BX, parts
+            ),
             "replay": replay_charts.draw(drawn, S, charted, SESSION, recent),
         }
         for chart in sorted(drawn.glob("*.svg")):

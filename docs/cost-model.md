@@ -22,8 +22,8 @@ The model builds in steps, adding one piece at a time:
 - **[Idle sessions](#idle-sessions):** adds prompt-cache expiry when a session
   sits idle.
 - **[My sessions](#my-sessions):** replays 14 days of sessions with sparkjoy's
-  verdicts and checks how results move with classifier accuracy and variation in
-  $`\beta`$ on the 163 November 18–22 sessions.
+  verdicts, and checks turn-end timing and parameter sensitivity on the 163
+  November 18–22 sessions.
 
 ## Costs
 
@@ -231,7 +231,6 @@ inputs: how widely $`\beta`$ varies across turns, and how accurately the
 session's model separates routine from context-heavy work. Misclassifying
 context-heavy work as routine compacts it early, so accuracy matters more as
 high-$`\beta`$ work becomes more sensitive to lost context.
-[My sessions](#my-sessions) replays both.
 
 ## Idle sessions
 
@@ -364,56 +363,6 @@ gets 13% more work per dollar than 400K and 7% more than 1M (78% cost and 84%
 work done, versus 73% cost and 69% work for 400K; 18 mid-turn compactions
 against 655 and 72).
 
-### Mixed-β replays
-
-To test sensitivity to how widely $`\beta`$ varies across turns and how
-accurately the model classifies turns, I also replayed all 67,388 requests from
-my 163 sessions of November 18–22, 2026[^sessions] (144 in agent view) with
-5-turn stretches of two kinds of work: 75% at $`\beta = 0.25`$ and 25% at
-$`\beta = 1.25`$, for a mean $`\beta = 0.5`$. sparkjoy compacts only at turn
-ends and when idle (as it runs), and every arm prices mid-turn compactions
-identically at $`\beta_{\text{mid}} = 1.5`$.
-
-On that base mix with a perfect classifier in agent view, sparkjoy costs 75% and
-gets 101% work done (30% more work per dollar than 400K and 35% more than 1M),
-versus 65% cost and 67% work done for 400K. Modeled work exceeds 100% of the
-full 1M window because the full window hits 965k mid-turn 66 times while
-turn-end sparkjoy rarely hits 965k mid-turn. In
-terminal sessions, sparkjoy gets 24% more work per dollar than 400K and 15% more
-than 1M (88% cost and 101% work done, versus 74% cost and 68% work for 400K).
-
-### Across spreads of β
-
-Holding mean $`\beta = 0.5`$, the agent-view replays vary, in 5-turn stretches,
-how far $`\beta`$ differs between the 75% of low- and 25% of high-$`\beta`$
-turns:
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-dark/cce08f78532a.svg">
-  <img alt="Work per dollar in agent view, as a share of the full window's, against how far the two kinds of work differ in β, with the mean β held at 0.5: from β = 0.5 for both at the left, through the base case (β = 0.25 for three quarters of turns and 1.25 for the quarter that need a large context), to β = 0 and 2 at the right. The full 1M window is a flat line at 100%. sparkjoy rises across the spread from 128% at the left through 135% at the base case to 146% at the right. The 400K default stays near 104% from the left through the base case, then drops to 97% at the right." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-light/b182fc307961.svg">
-</picture>
-
-Across every spread, sparkjoy gets 28% to 46% more work per dollar than the full
-1M window and 23% to 49% more than 400K, rising as the two kinds of work
-diverge. The 400K default gets 4% more than 1M at uniform $`\beta = 0.5`$ and at
-the base case above, then drops to 3% less than 1M at the widest spread
-($`\beta = 0`$ and $`\beta = 2`$), where sparkjoy gets 49% more work per dollar
-than 400K. Even when all turn-end work has uniform $`\beta = 0.5`$, sparkjoy
-still gets 23% more work per dollar than 400K in agent view (and 18% more in
-terminal) because sparkjoy waits for turn ends while 400K compacts mid-turn.
-
-### Classifier accuracy
-
-On the same mix, a classifier right 90% of the time gets 22% to 28% more work
-per dollar than 400K and 13% to 33% more than 1M. Even one that guesses at
-chance (50%) gets 13% to 19% more than 400K and 5% to 24% more than 1M because
-compacting only at turn ends keeps mid-turn compactions rare:
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-dark/1c99381ac3e0.svg">
-  <img alt="More work per dollar where work differs, against how often the model gives the next turn's β right, from 50% to 100%, each kind of work compacting at turn ends and when idle where the check's rule compacts the β it is given; each line is the mean of the replays without and with Claude Code's idle compaction, its band the two. Against the 400K default it rises from 16.0% at 50% to 27.1% at 100%; against the full window, from 14.4% at 50% to 24.9% at 100%." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-light/0ce8ce4b33d3.svg">
-</picture>
-
 ### Turn-end timing
 
 Because long turns overshoot their threshold before ending and sessions often
@@ -431,10 +380,10 @@ $`\beta`$ passes about 0.65. The replay's optimum is 460k at 0.7 and 620k at 0.8
   <img alt="Most efficient threshold against β from 0 to 1, with 90% bands. The steady-state model's, compacting after any request (grey), rises from 259k at β = 0 to 380k at 0.5, crosses 400k at 0.53 and reaches 965k, the end of the context window, from 0.81. The replay's most efficient turn-end threshold (black) stays lower: 210k from β = 0 to 0.15, 220k from 0.2 to 0.3, 260k at 0.35, 280k from 0.4 to 0.5, 310k from 0.55 to 0.6, 400k at 0.65, 460k at 0.7, 470k at 0.75, 620k from 0.8 to 0.85, then 860k from 0.9 to 1. A vertical line marks the base case, β = 0.5; horizontal lines mark 259k (where sparkjoy starts checking at turn ends), 367k (Claude Code's 400K default, dashed blue), and 965k (the window limit)." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-light/b7ef17029263.svg">
 </picture>
 
-Even so, using the steady-state $`\beta^*(x)`$ and idle rules comes within
-0.2–0.3 percentage points of the replay's own fitted optima on mixed work, so
-sparkjoy computes thresholds from the steady-state formulas rather than
-replaying transcripts.
+Even so, the optimum is flat: in the replay at $`\beta = 0.5`$, any turn-end
+threshold from 210k to 410k stays within 1 percentage point of the 280k optimum
+(which includes the steady-state 380k), so sparkjoy computes thresholds from
+the steady-state formulas rather than replaying transcripts.
 
 <details>
 <summary>Mid-turn timing breakdown and unmeasured inputs</summary>

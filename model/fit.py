@@ -63,14 +63,6 @@ BASE = 0.5
 # (`report.mid_turn_beta`).
 MID_BETA = 1.5
 CHART_BETAS = tuple(i / 20 for i in range(21))
-# The base case where work differs, as (share of the turns, β): three quarters of the turns gain
-# little from a larger context (β = 0.25), and a quarter gain much more (β = 1.25). Its mean β is
-# BASE. No session measures it either; the report fits a mix of the same form to the β Claude
-# estimates at turn ends (`mix_of`), which nothing here takes yet.
-MIX = ((0.75, 0.25), (0.25, 1.25))
-RIGHT = 1.0  # how often sparkjoy names the kind of work that comes next: always
-STRETCH = 5  # turns in a row of one kind of work, on average
-MIX_DRAWS = 10  # draws of which turns are of which kind, pooled
 # From below K, where every turn end compacts, to just short of AUTO.
 THRESHOLDS = np.arange(50_000, 960_001, 10_000)
 DRAWS = 200  # bootstrap resamples of sessions
@@ -1303,16 +1295,6 @@ def stated_above(beta):
     return (max(0, np.floor(round(beta * 100, 6))) + 0.5) / 100
 
 
-def compacts_from(p, c, beta, bias=0, window=WINDOW):
-    """The least context at a turn end at which compacting is cheapest for work of `beta`
-    (`beta_is_cheapest`): X*(β) of the steady state, searched as `firstAsked` in hooks/decision.ts
-    finds where sparkjoy starts asking (`least`); inf where it is cheapest nowhere short of
-    `window`. At `stated_above(β)`, where the question's rule first compacts an answer of β, and
-    from there on wherever the threshold rises with the context, as it does with my figures; with a
-    large K and costly requests it can fall again further on."""
-    return least(lambda x: beta_is_cheapest(p, c, x, beta, bias, window), 1_000, window)
-
-
 BETA_TOP = 3  # the most a question lets β be (BETA_TOP in hooks/decision.ts)
 
 
@@ -1337,9 +1319,12 @@ def beta_threshold(p, c, x, bias=0, window=WINDOW):
 
 def asks_from(p, c, bias=0, window=WINDOW):
     """The least context at a turn end at which the β threshold sparkjoy's question states, rounded to
-    two decimals, is above 0: where the rule compacts work of β 0.005 (`compacts_from`). sparkjoy
+    two decimals, is above 0: where `beta_is_cheapest` holds for β = 0.005, searched as `firstAsked`
+    in hooks/decision.ts searches (`least`); inf where it holds nowhere short of `window`. sparkjoy
     asks at a turn end from there."""
-    return compacts_from(p, c, 0.005, bias, window)
+    return least(
+        lambda x: beta_is_cheapest(p, c, x, 0.005, bias, window), 1_000, window
+    )
 
 
 def keep_worth(p, c, x, beta, bias=0, window=WINDOW):
@@ -1550,9 +1535,9 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
     the session's last request compacted (0 where none did).
     The policy compacts at the end of any turn (or with `every`, after any request) whose
     context reaches `threshold`, and with `idle`, at any turn end from that size after which
-    the session sits idle for IDLE[ttl] seconds, as sparkjoy's timer does. Each of `threshold`
-    and `idle` can instead hold one value per request: the threshold at a turn end after that
-    request, and the threshold if the session then sits idle. With `asks`, where sparkjoy starts
+    the session sits idle for IDLE[ttl] seconds, as sparkjoy's timer does. `threshold` can
+    instead hold one value per request: the threshold at a turn end after that request. With
+    `asks`, where sparkjoy starts
     asking at a turn end and in an idle session (None for no idle question), each request's cost
     also counts the `question` sparkjoy asks after it: at a turn end from the first, and once the
     session has sat idle, from the second, unless the turn end compacted. An idle question that keeps the
@@ -1560,7 +1545,6 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
     window, before sending any request whose context reaches `auto`."""
     K, P = p.K, p.P
     threshold = np.broadcast_to(threshold, len(s.size))
-    idle = None if idle is None else np.broadcast_to(idle, len(s.size))
     lapse = lapsed(s, ttl)
     # Each compaction an arm makes brings the context to K, the E tokens read again included, all
     # at once, so
@@ -1603,7 +1587,7 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
             cold = lapse[j] and not (
                 asked and ttl < s.gap[j] and s.t[j] - s.done[j - 1] <= IDLE[ttl] + ttl
             )
-            if pending or (idle is not None and ctx >= idle[j - 1] and idled):
+            if pending or (idle is not None and ctx >= idle and idled):
                 # The compaction reads the context from the cache, which the turn end left warm.
                 cost += ctx + c.output * p.N
                 compacted[j] += ctx
@@ -1654,7 +1638,7 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
     ):
         after += question(ctx, c)
     closing = 0.0
-    if pending or (idle is not None and ended and idled and ctx >= idle[-1]):
+    if pending or (idle is not None and ended and idled and ctx >= idle):
         after += ctx + c.output * p.N
         closing = ctx
     cost += after
@@ -1834,22 +1818,6 @@ def moments(S, p, c, ttl, betas, policies=MOMENTS):
     return out
 
 
-def mix_of(betas):
-    """Two kinds of work in the form of MIX, (share of the turns, β), whose mean, variance and skew
-    match those of `betas`: the two-point distribution of Gauss quadrature on them, so the mean of
-    any cubic in β is the same over the mix as over `betas`. Two kinds are what `kinds` and
-    `judging` take, and three moments are as many as two kinds can match. None where every β is
-    the same, which leaves nothing to split."""
-    b = np.asarray(betas, float)
-    if not np.ptp(b):
-        return None
-    m, sd = b.mean(), b.std()
-    skew = (((b - m) / sd) ** 3).mean()
-    p = (1 - skew / np.sqrt(skew**2 + 4)) / 2  # the share of the kind with the larger β
-    gap = sd / np.sqrt(p * (1 - p))
-    return ((1 - p, m - p * gap), (p, m + (1 - p) * gap))
-
-
 def turn_of(s):
     """Each request's turn, counted by the turn ends before it."""
     return np.concatenate([[0], np.cumsum(s.end)[:-1]])
@@ -1869,8 +1837,7 @@ def judged(s):
 
 def judged_betas(s):
     """Each request's β, for the work it does: in a turn a verdict gave β for (`judged`), that β;
-    BASE in every other turn. Like `kinds` at RIGHT, it counts each answer as right about the work
-    ahead."""
+    BASE in every other turn, counting each verdict as right about the work ahead."""
     return np.array(
         [BASE if v is None or v.beta is None else v.beta for v in judged(s)]
     )
@@ -1895,25 +1862,6 @@ def request_work(s, trace, compacted, beta, mid_beta=MID_BETA):
             ratio = np.minimum(trace[idx] / x_pre, 1.0)
             w[idx] = eta(trace[idx], beta[idx]) * (ratio ** (b_eff - beta[idx]))
     return w
-
-
-def kinds(S, rng, mix=MIX, stretch=STRETCH, right=RIGHT):
-    """One draw of which kind of work, an index into `mix`, each session's turns do, and what
-    sparkjoy's judgment says of them: per session, the kind of each request's turn, and at each
-    request the kind the judgment names for the work of the request after it, in the same turn
-    unless the request ends one. The turns come in stretches of one kind, each as long as a
-    geometric draw with mean `stretch` and of a kind drawn by the mix's shares. The judgment names
-    each turn's kind once, rightly `right` of the time, and otherwise the other kind."""
-    shares = [share for share, _ in mix]
-    out = []
-    for s in S:
-        turn = turn_of(s)
-        starts = rng.random(turn[-1] + 2) < 1 / stretch  # up to the turn after the last
-        starts[0] = True
-        kind = rng.choice(len(mix), len(starts), p=shares)[np.cumsum(starts) - 1]
-        named = np.where(rng.random(len(kind)) < right, kind, 1 - kind)
-        out.append((kind[turn], named[turn + s.end]))
-    return out
 
 
 def work_price(s, trace, c):
@@ -1944,161 +1892,3 @@ def geks(work, price):
             F[a, b] = fisher(work, price, a, b)
             F[b, a] = 1.0 / F[a, b]
     return {a: float(np.prod([F[a, b] for b in arms]) ** (1 / len(arms))) for a in arms}
-
-
-@dataclass
-class Mixed:
-    """What `mixed` collects over the sessions and draws under one policy: total cost in cached
-    reads, per-request context (`trace`), computed work (`work`), and ordinary work price (`price`)
-    for `work_levels`, and per-kind request counts, carried context, and total compactions."""
-
-    cost: float
-    trace: np.ndarray
-    work: np.ndarray
-    price: np.ndarray
-    requests: np.ndarray
-    context: np.ndarray  # the context the requests carried, by kind of work
-    # The policy's compactions and those at the end of the context window. `replay` marks each at
-    # the request after it, so one after a session's last request is priced in `cost` but not
-    # counted.
-    compactions: int
-
-
-def mixed(
-    S,
-    p,
-    c,
-    ttl,
-    draws,
-    threshold,
-    mix=MIX,
-    judged=False,
-    every=False,
-    idle=None,
-    asks=None,
-):
-    """One policy's total cost, per-request traces, modeled work (`request_work`), and ordinary
-    work prices (`work_price`) over the sessions and `draws` of `kinds`, with the questions `asks`
-    makes as `replay` counts them, and each kind of work's requests, carried context, and total
-    compactions (`Mixed`).
-    With `judged`, a turn end, or with `every` any request, compacts from threshold[k] where the
-    judgment names kind k for the work of the request after it, and an idle session from idle[k]
-    where `idle` holds one threshold per kind. Otherwise every turn end compacts from `threshold`,
-    or with `every`, every request, as `/autocompact` does, and every idle session from `idle`."""
-    betas = np.array([beta for _, beta in mix])
-    total = sum(len(s.size) for s in S) * len(draws)
-    traces = np.empty(total)
-    works = np.empty(total)
-    prices = np.empty(total)
-    requests = np.zeros(len(mix))
-    context = np.zeros(len(mix))
-    cost = 0.0
-    compactions = 0
-    pos = 0
-    for i, s in enumerate(S):
-        n = len(s.size)
-        if not judged:
-            spent, trace, _, made, _ = replay(
-                s, p, c, threshold, ttl, every, idle, asks=asks
-            )
-        for draw in draws:
-            kind, said = draw[i]
-            if judged:
-                at = np.asarray(threshold, float)
-                idles = idle if np.ndim(idle) == 0 else np.asarray(idle, float)[said]
-                spent, trace, _, made, _ = replay(
-                    s, p, c, at[said], ttl, every, idles, asks=asks
-                )
-            traces[pos : pos + n] = trace
-            works[pos : pos + n] = request_work(s, trace, made, betas[kind])
-            prices[pos : pos + n] = work_price(s, trace, c)
-            pos += n
-            cost += spent
-            requests += np.bincount(kind, minlength=len(mix))
-            context += np.bincount(kind, trace, len(mix))
-            compactions += int((made > 0).sum())
-    return Mixed(cost, traces, works, prices, requests, context, compactions)
-
-
-def work_levels(arms):
-    """Each `Mixed` arm's work done, in a unit common to `arms` (`geks`), over the requests that
-    carry context in every arm."""
-    ok = np.all([m.trace > 0 for m in arms.values()], axis=0)
-    work = {name: m.work[ok] for name, m in arms.items()}
-    price = {name: m.price[ok] for name, m in arms.items()}
-    return geks(work, price)
-
-
-def per_dollar(arms):
-    """Each `Mixed` arm's GEKS work per cached read (`work_levels`), in a unit common to `arms`."""
-    levels = work_levels(arms)
-    return {name: levels[name] / m.cost for name, m in arms.items()}
-
-
-def judging(S, p, c, ttl, draws, start, asks, mix=MIX):
-    """The thresholds with the least cost per unit of work in `mixed` against the full window
-    (`per_dollar`), one per kind of work the judgment names at a turn end, then one per kind in an
-    idle session (`most_efficient`, from `start`, which holds both); and that policy's `Mixed` run.
-    sparkjoy asks at a turn end and in an idle session from `asks`, as `replay` takes it, and
-    compacts nothing below."""
-    full_threshold, full_every = claude_code(AUTO)
-    full = mixed(S, p, c, ttl, draws, full_threshold, mix, every=full_every)
-    seen = {}
-    n = len(mix)
-
-    def run(at):
-        return mixed(
-            S,
-            p,
-            c,
-            ttl,
-            draws,
-            at[:n],
-            mix,
-            judged=True,
-            idle=at[n:],
-            asks=asks,
-        )
-
-    def J(at):
-        if at not in seen:
-            e = per_dollar({"cand": run(at), "full": full})
-            seen[at] = e["full"] / e["cand"]
-        return seen[at]
-
-    turn, idle = asks
-    at = most_efficient(J, start, (turn,) * n + (idle,) * n)
-    return at, run(at)
-
-
-def most_efficient(J, start, floors):
-    """The thresholds with the least `J`, found one threshold at a time from `start`, first every
-    50k and then on THRESHOLDS within 40k of the one found. Each threshold runs from its own of
-    `floors`, where sparkjoy starts asking, or is never, leaving the context to the end of the
-    context window, AUTO. `J` should cache, as it sees thresholds again."""
-
-    def search(at, options):
-        while True:
-            moved = at
-            for k in range(len(at)):
-                at = min(((*at[:k], x, *at[k + 1 :]) for x in options(k)), key=J)
-            if at == moved:
-                return at
-
-    def coarse(k):
-        return [
-            floors[k],
-            *(x for x in THRESHOLDS if x > floors[k] and x % 50_000 == 0),
-            np.inf,
-        ]
-
-    def fine(k):
-        near = THRESHOLDS[abs(THRESHOLDS - found[k]) <= 40_000]
-        return [
-            *({floors[k]} if abs(floors[k] - found[k]) <= 40_000 else ()),
-            *(x for x in near if x > floors[k]),
-            np.inf,
-        ]
-
-    found = search(tuple(start), coarse)
-    return search(found, fine)
