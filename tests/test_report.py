@@ -247,7 +247,7 @@ def test_counts_questions_compactions_and_misses(tmp_path):
     assert summary == [
         "With sparkjoy, the main conversation of this session cost $11.30: 90% more than keeping "
         "the full 1M window and 50% more than Claude Code's 400K default. By the cost model's "
-        "estimate, for each dollar it got 49% less work done than at the full window and 33% less "
+        "estimate, for each dollar it got 50% less work done than at the full window and 33% less "
         "than at the 400K default.",
         "7 questions: 4 compact, 1 keep, 2 failed or no answer; 2 compactions by sparkjoy.",
     ]
@@ -571,30 +571,37 @@ def test_breaks_the_difference_from_the_400k_default_down_by_turn(tmp_path):
     assert round(sum(body), 2) == round(total, 2) == round(ran - default, 2)
 
 
-def test_counts_each_turn_at_the_beta_of_the_work_its_answer_named(tmp_path):
-    """The turn after Claude said keep counts at the base case's larger β, 1.25, and the turn after
-    it said compact at the smaller, 0.25. A turn no answer judged counts at 0.5."""
+def test_counts_each_turn_at_the_beta_its_verdict_gave(tmp_path):
+    """A turn after a verdict that gave β counts at that β; a turn with no verdict, or after a
+    verdict without β, counts at BASE (0.5)."""
     transcript(
         tmp_path,
         [
             prompt("10:00:00Z", "fix the parser"),
             request("10:00:10Z", 290_000, 10_000),
-            line("10:00:20Z", "sparkjoy: Kept at 300k tokens: the fix is half done"),
+            line(
+                "10:00:20Z",
+                "sparkjoy: Kept at 300k tokens, β 1.1 against 0.50: the fix is half done",
+            ),
             prompt("10:01:00Z", "go on"),
             request("10:01:10Z", 300_000, 10_000, stop="tool_use"),
             request("10:01:20Z", 310_000, 10_000),
-            line("10:01:30Z", "sparkjoy: Compacting at 320k tokens: the fix landed"),
+            line(
+                "10:01:30Z",
+                "sparkjoy: Compacting at 320k tokens, β 0.2 against 0.40: the fix landed",
+            ),
             prompt("10:02:00Z", "next"),
             request("10:02:10Z", 320_000, 10_000),
+            line("10:02:20Z", "sparkjoy: Kept at 330k tokens: pre-beta verdict"),
             prompt("10:03:00Z", "and then"),
             request("10:03:10Z", 330_000, 10_000),
         ],
     )
     assert loaded(tmp_path, "fit.judged_betas(S[0]).tolist()") == [
         0.5,
-        1.25,
-        1.25,
-        0.25,
+        1.1,
+        1.1,
+        0.2,
         0.5,
     ]
 
