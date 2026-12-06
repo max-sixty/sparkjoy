@@ -3,25 +3,29 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy>=2.1", "matplotlib>=3.9", "scipy>=1.14"]
 # ///
-"""Regenerates the figures and charts the README and docs/cost-model.md quote, from one read of my
-sessions over the docs' window, SINCE to UNTIL.
+"""Regenerates the figures and charts the README and docs/cost-model.md quote, from my sessions
+over the cost model's window (SINCE to UNTIL) and the 14-day actual-run report window
+(REPORT_SINCE to REPORT_UNTIL).
 
     uv run --script model/docs.py
 
-It reads the main thread of each interactive session in the window (`claude -p` runs are left
-out), at low priority, and fits the cost model to them with fit.py, at fit.MODEL's list prices and
-the cache lifetime most sessions used. It writes every figure to docs/figures.json, by section:
+It reads the main thread of each interactive session in each window (`claude -p` runs are left
+out), at low priority, and fits the cost model to SINCE..UNTIL with fit.py, at fit.MODEL's list
+prices and the cache lifetime most sessions used. It writes every figure to docs/figures.json, by
+section:
 
-  window    the window, and the sessions and requests in it
+  window    the cost model's window, and the sessions and requests in it
   fit       the model's parameters, with 90% intervals from resampling sessions; at the base case
             fit.BASE for β, the steady state's most efficient threshold and how it moves with each
             parameter and with β; the replay's most efficient turn-end threshold and pairs of starts;
             what sparkjoy saved as the sessions ran, against the full window and Claude Code's 400K
             default; compacting mid-turn against at turn ends; the model of an idle session; work
             that differs, by how often sparkjoy's judgment is right; and each model's prices
+  report    the 14-day actual-run report (REPORT_SINCE to REPORT_UNTIL), computed with report.py's
+            exact pipeline, supplying the README's headline work-per-dollar figures and work.svg
   context   what fills the context after a compaction (context.py)
   charts    the figures the cost model quotes from its charts (charts.py)
-  replay    the figures the README quotes from its charts (replay_charts.py)
+  replay    the figures the README quotes from its session chart (replay_charts.py)
 
 It draws each chart in a light and a dark theme, and publishes them to sparkjoy-assets with
 sparkjoy_assets.py, which points the README's and docs' links at them. Figures keep their units: tokens, dollars under keys ending in `_usd`,
@@ -31,6 +35,7 @@ and shares and savings as fractions; a threshold never reached is null.
 import argparse
 import tempfile
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 import charts
@@ -38,6 +43,7 @@ import context
 import fit
 import numpy as np
 import replay_charts
+import report
 import sparkjoy_assets
 from fit import (
     AUTO,
@@ -53,6 +59,8 @@ from fit import (
 )
 
 SINCE, UNTIL = "2026-11-18T00:00Z", "2026-11-23T00:00Z"
+# Fixed 14-day actual-run window for the README headline and work.svg.
+REPORT_SINCE, REPORT_UNTIL = "2026-11-22T21:30Z", "2026-12-06T21:30Z"
 # A prefix of the id of the session the README's session chart shows.
 SESSION = "00e0c1c4"
 
@@ -347,19 +355,17 @@ WINDOWS = ("full_window", "default", "sparkjoy")
 
 
 def windows(S, p, draws):
-    """The README's Work per dollar: what the sessions cost at the full window, at Claude Code's 400K
-    default, and with sparkjoy's compactions as they ran, its questions included. Each window's replay
-    takes each session as it ran, and then as if every session were in the background or open, which
+    """What the `SINCE`..`UNTIL` sessions cost at the full window, at Claude Code's 400K default,
+    and with sparkjoy's compactions as they ran, its questions included. Each window's replay takes
+    each session as it ran, and then as if every session were in the background or open, which
     changes only whether Claude Code compacts its idle context. Against each window: sparkjoy's
     saving, with its 90% interval over the sessions resampled, and how much each of the quarter of
-    sessions that cost most with sparkjoy saved; and how much more work per dollar sparkjoy gets at
-    β = 0 and the base case. With them, each arm's compactions, those of them in the middle of a turn,
-    and its share of requests from 400k. Returns those figures and, for the README's charts, each
-    arm's fit.Run in each session as it ran."""
-    betas = (0.0, BASE)
+    sessions that cost most with sparkjoy saved. With them, each arm's compactions, those of them
+    in the middle of a turn, and its share of requests from 400k. Returns those figures and, for
+    the README's session chart, each arm's fit.Run in each session as it ran."""
     out, charted = {}, None
     for opened, name in ((None, "as_ran"), (False, "background"), (True, "open")):
-        # Per arm and session: dollars, work at each of `betas`, and its mid-turn compactions.
+        # Per arm and session: dollars and mid-turn compactions.
         rows = {arm: [] for arm in WINDOWS}
         runs = {arm: [] for arm in WINDOWS}
         made = dict.fromkeys(WINDOWS, 0)  # each arm's compactions
@@ -372,23 +378,9 @@ def windows(S, p, draws):
                 ("default", default),
                 ("sparkjoy", ran),
             ):
-                rows[arm].append(
-                    [
-                        run.usd,
-                        *(fit.eta(run.trace, b).sum() for b in betas),
-                        fit.mid_turn(s, run.compacted > 0).sum(),
-                    ]
-                )
+                rows[arm].append([run.usd, fit.mid_turn(s, run.compacted > 0).sum()])
                 runs[arm].append(run)
-                # sparkjoy's arm keeps every compaction the log has, its own among them, while its
-                # Run.compacted holds only Claude Code's.
-                made[arm] += int(
-                    (
-                        np.isin(s.made, fit.DECIDED)
-                        if arm == "sparkjoy"
-                        else run.compacted > 0
-                    ).sum()
-                )
+                made[arm] += int((run.compacted > 0).sum())
         a = {arm: np.array(v) for arm, v in rows.items()}
         ran = a["sparkjoy"][:, 0]
         entry = {
@@ -404,11 +396,6 @@ def windows(S, p, draws):
                 for arm in WINDOWS
             },
         }
-
-        # Dollars per unit of work.
-        def J(arm, i, a=a):
-            v = a[arm].sum(0)
-            return v[0] / v[1 + i]
 
         # The quarter of sessions that cost most with sparkjoy, one set against both windows.
         costly = ran > np.percentile(ran, 75)
@@ -426,10 +413,6 @@ def windows(S, p, draws):
                     "median": np.median(each),
                     "p10": np.percentile(each, 10),
                     "p90": np.percentile(each, 90),
-                },
-                "more_work_per_dollar": {
-                    f"beta_{b:g}": J(base, i) / J("sparkjoy", i) - 1
-                    for i, b in enumerate(betas)
                 },
             }
         out[name] = entry
@@ -505,28 +488,28 @@ def spread(d):
 
 def mixed_work(S, p, c, ttl):
     """Mixed-β replays for docs/cost-model.md's My sessions: MIX's kinds of turns, the judgment
-    naming the kind of the work ahead at each request, and the session compacting by the rule
-    sparkjoy's questions state for that kind's β. After any request, or at a turn end, it compacts
-    from X*(β), where compacting is cheapest for work of that β (`fit.compacts_from`); in an idle
-    session, from where the model of an idle session first compacts it (`fit.idle_compacts`). Each
-    policy is set against the full window and Claude Code's 400K default, the latter compacting
+    naming the kind of the work ahead at each turn end, and sparkjoy compacting only at turn ends
+    and when idle, as it runs: at a turn end from X*(β) (`fit.compacts_from`), and in an idle
+    session from where the model of an idle session first compacts it (`fit.idle_compacts_from`).
+    Each policy is set against the full window and Claude Code's 400K default, the latter compacting
     after any request from DEFAULT; in a session someone has open on the one-hour cache, Claude
     Code also compacts each of its own windows' idle contexts from CC_IDLE, a compaction sparkjoy
     holds off in the sessions it asks about (hooks/register.ts). The judgment doesn't know which
     kind of session it is in, so it compacts from the same thresholds in both. Every policy of
     sparkjoy's counts the cost of the questions it asks, from where it starts asking at turn ends
     (`fit.asks_from`) and in idle sessions (`fit.idle_start`), and compacts nowhere below them.
-    Work done across turns of differing β compares arms by the GEKS Fisher index (`fit.work_levels`),
-    matching `/sparkjoy report`. The replay runs at each of ACCURACIES, on each mix of SPREADS,
-    and compacting only at turn ends, as sparkjoy does."""
+    Every arm prices mid-turn compactions identically over the remainder of each interrupted turn
+    (`fit.request_work` at `fit.MID_BETA`), and work done compares arms by the GEKS Fisher index
+    (`fit.work_levels`), matching `/sparkjoy report`. The replay runs at each of ACCURACIES and on
+    each mix of SPREADS."""
     asks = (fit.asks_from(p, c), fit.idle_start(p, c))
 
-    def replay(stretch, right, mix=MIX, anywhere=True, compare=False):
+    def replay(stretch, right, mix=MIX, compare=False):
         """The replay's entry. Each kind of work compacts where the threshold the question states
-        there, to two decimals, first lies above its β: at a turn end, or after any request, on the
-        1M window the turn-end question is priced on, and in an idle session, to AUTO, where the
-        session compacts on its own, as the idle question is priced. With `compare`, also how much
-        more work per dollar the replay's own most efficient thresholds get."""
+        there, to two decimals, first lies above its β: at a turn end on the 1M window the turn-end
+        question is priced on, and in an idle session to AUTO, where the session compacts on its
+        own, as the idle question is priced. With `compare`, also how much more work per dollar the
+        replay's own most efficient thresholds get."""
         rng = np.random.default_rng(0)
         draws = [fit.kinds(S, rng, mix, stretch, right) for _ in range(MIX_DRAWS)]
         n = len(mix)
@@ -536,27 +519,18 @@ def mixed_work(S, p, c, ttl):
             for _, b in mix
         )
         at = (*turn, *idle)
-
-        def run_judgment(at, anywhere):
-            return fit.mixed(
-                S,
-                p,
-                c,
-                ttl,
-                draws,
-                at[:n],
-                mix,
-                judged=True,
-                every=anywhere,
-                idle=at[n:],
-                asks=asks,
-            )
-
-        judged = run_judgment(at, anywhere)
-        anywhere_gain = None
-        if not anywhere:
-            e = fit.per_dollar({"anywhere": run_judgment(at, True), "judgment": judged})
-            anywhere_gain = e["anywhere"] / e["judgment"] - 1
+        judged = fit.mixed(
+            S,
+            p,
+            c,
+            ttl,
+            draws,
+            at[:n],
+            mix,
+            judged=True,
+            idle=at[n:],
+            asks=asks,
+        )
 
         entry = {
             "stretch": stretch,
@@ -578,7 +552,6 @@ def mixed_work(S, p, c, ttl):
                 (400_000, 800_000, asks[1], asks[1]),
                 asks,
                 mix,
-                every=anywhere,
             )
             entry["best"] = {"pair": list(best[:n]), "idle": list(best[n:])}
             policies = {"best": best_arm}
@@ -617,8 +590,6 @@ def mixed_work(S, p, c, ttl):
                     for arm, v in arms.items()
                 },
             }
-            if anywhere_gain is not None:
-                entry[where]["anywhere"] = anywhere_gain
             if policies:
                 entry[where]["policies"] = {}
                 for name, arm_data in policies.items():
@@ -632,23 +603,122 @@ def mixed_work(S, p, c, ttl):
         return entry
 
     by_accuracy = {f"{a:g}": replay(STRETCH, a, compare=a == RIGHT) for a in ACCURACIES}
-    base = by_accuracy[f"{RIGHT:g}"]
     return {
         "mix": [{"share": share, "beta": b} for share, b in MIX],
         "stretch": STRETCH,
         "right": RIGHT,
         "draws": MIX_DRAWS,
+        "mid_beta": fit.MID_BETA,
         "replay": {
-            "base": base,
-            # sparkjoy as it runs, compacting only at turn ends, against compacting after any
-            # request: "anywhere" is how much more work per dollar compacting after any request gets.
-            "turn_ends": replay(STRETCH, RIGHT, anywhere=False, compare=True),
+            "base": by_accuracy[f"{RIGHT:g}"],
             "by_accuracy": by_accuracy,
             "by_spread": {
                 f"{d:g}": {"mix": spread(d)} | replay(STRETCH, RIGHT, spread(d))
                 for d in SPREADS
             },
         },
+    }
+
+
+def recent_report(projects):
+    """The 14-day report (`REPORT_SINCE` to `REPORT_UNTIL`) that supplies the README's headline
+    work-per-dollar figures and `work.svg`, calling `/sparkjoy report`'s pipeline (`report.prepare`,
+    `report.replayed`, `report.arms`, `report.efficiency`, `report.mid_turn_beta`)."""
+    since, until = (
+        datetime.fromisoformat(t).astimezone(UTC) for t in (REPORT_SINCE, REPORT_UNTIL)
+    )
+    found = fit.load(projects, since, until)
+    S, p, _, _, _ = report.prepare(found)
+
+    def summarize(opened):
+        replays, rows = report.replayed(S, p, opened=opened)
+        if not replays:
+            raise RuntimeError("14-day report window lacks compactions to replay")
+        priced = [r for r in rows if r.ran.usd is not None]
+        a = report.arms(rows)
+        e = report.efficiency(a)
+        mapping = (
+            ("full_window", "full"),
+            ("default", "default"),
+            ("sparkjoy", "ran"),
+        )
+        full_usd = report.as_shown(a["full"].usd)
+        traces = {
+            arm: np.concatenate([getattr(r, key).trace for r in priced])
+            for arm, key in mapping
+        }
+        judged = np.concatenate([fit.judged(r.s) for r in priced])
+        kept = np.array([v is not None and v.kind == "kept" for v in judged])
+        compacted = np.array(
+            [v is not None and v.kind in ("compacted", "would compact") for v in judged]
+        )
+        arms_out = {}
+        for arm, key in mapping:
+            x = a[key]
+            work_pct, per_pct = e[key]
+            arms_out[arm] = {
+                "usd": x.usd,
+                "cost": report.as_shown(x.usd) / full_usd,
+                "work": work_pct / 100,
+                "work_per_dollar": per_pct / 100,
+                "mid_turn_compactions": x.mid_turn,
+                "requests_per_compaction": x.requests / x.compactions
+                if x.compactions
+                else np.inf,
+                "mean_context_after_keep": float(traces[arm][kept].mean()),
+                "mean_context_after_compact": float(traces[arm][compacted].mean()),
+                "share_from_400k": float((traces[arm] >= 400_000).mean()),
+            }
+        checks_usd = sum(r.checks for r in priced)
+        return rows, {
+            "checks_usd": checks_usd,
+            "checks_share": checks_usd / a["ran"].usd,
+            "arms": arms_out,
+            "sparkjoy_vs": {
+                arm: {
+                    "cost_change": report.as_shown(a["ran"].usd)
+                    / report.as_shown(a[key].usd)
+                    - 1,
+                    "work_per_dollar": e["ran"][1] / e[key][1] - 1,
+                }
+                for arm, key in (("default", "default"), ("full_window", "full"))
+            },
+        }
+
+    rows, as_ran = summarize(None)
+    _, open_ = summarize(True)
+    # Without the mid-turn penalty (each request at its turn's β alone), backing the README caveat.
+    plain = report.efficiency(report.arms(rows, -np.inf))
+    mid_beta, mid_samples = report.mid_turn_beta(rows)
+    judged_beta_turns = len(
+        {
+            id(v)
+            for s in S
+            for v in fit.judged(s)
+            if v is not None and v.beta is not None
+        }
+    )
+    return {
+        "window": {
+            "since": f"{since:%Y-%m-%dT%H:%M}Z",
+            "until": f"{until:%Y-%m-%dT%H:%M}Z",
+            "sessions": len(S),
+            "background_sessions": sum(s.background for s in S),
+            "requests": sum(len(s.size) for s in S),
+        },
+        "verdicts": sum(len(s.verdicts) for s in S),
+        "sparkjoy_compactions": sum(
+            by == "sparkjoy" for s in S for _, by, _ in s.compactions
+        ),
+        "judged_beta_turns": judged_beta_turns,
+        "mid_beta": mid_beta,
+        "mid_turn_samples": mid_samples,
+        "without_mid_turn_penalty": {
+            arm: plain["ran"][1] / plain[key][1] - 1
+            for arm, key in (("default", "default"), ("full_window", "full"))
+        },
+        "as_ran": as_ran,
+        "open": open_,
     }
 
 
@@ -730,6 +800,7 @@ def main():
         "mixed_work": mixed_work(S, p, c, ttl),
         "models": models(S),
     }
+    recent = recent_report(fit.PROJECTS)
     with tempfile.TemporaryDirectory() as scratch:
         drawn = Path(scratch)
         drawings = {
@@ -738,9 +809,7 @@ def main():
                 "accuracy": charts.accuracy(drawn, fitted["mixed_work"]),
                 "spread": charts.spread(drawn, fitted["mixed_work"]),
             },
-            "replay": replay_charts.draw(
-                drawn, S, charted, SESSION, fitted["mixed_work"]["replay"]["base"]
-            ),
+            "replay": replay_charts.draw(drawn, S, charted, SESSION, recent),
         }
         for chart in sorted(drawn.glob("*.svg")):
             sparkjoy_assets.image(chart)
@@ -755,6 +824,7 @@ def main():
                 "requests": sum(len(s.size) for s in S),
             },
             "fit": fitted,
+            "report": recent,
             "context": parts,
             **drawings,
         }

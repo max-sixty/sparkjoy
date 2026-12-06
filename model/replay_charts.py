@@ -11,8 +11,8 @@ fit.CC_IDLE. The charts:
   session.svg   the first third of one session's context per request with sparkjoy, against the 400K
                 default above and the full window below, with each compaction marked
   work.svg      the work the sessions get done against what they cost, each a share of the full
-                window's, at the 400K default and with sparkjoy, in the cost model's base case where
-                work differs (docs.py's `mixed_work`)
+                window's, at the 400K default and with sparkjoy, from the 14-day actual-run report
+                (docs.py's `recent_report`)
 """
 
 import charts
@@ -165,7 +165,7 @@ def session_chart(traces, checks, made, t, path):
 
 
 def work_chart(against, t, path):
-    """The work the sessions get done against what they cost in agent view, each a share of the full
+    """The work the sessions get done against what they cost as they ran, each a share of the full
     window's, from `against`, each arm's {"cost", "work"}, on equal-aspect axes so the two shares
     read alike. Marks the 1:1 diagonal of equal work per dollar, names the three arms, and annotates
     sparkjoy's work-per-dollar gain over the 400K default; the table below holds the rest."""
@@ -222,7 +222,7 @@ def work_chart(against, t, path):
     )
 
     per_dollar = {key: v["work"] / v["cost"] for key, v in against.items()}
-    gain_vs_default = per_dollar["judgment"] / per_dollar["default"] - 1
+    gain_vs_default = per_dollar["sparkjoy"] / per_dollar["default"] - 1
     signed_gain = ("+" if gain_vs_default > 0 else "") + charts.percent(gain_vs_default)
 
     arms = (
@@ -232,11 +232,11 @@ def work_chart(against, t, path):
             charts.tint(t["full_window"], t["page"], 0.78),
         ),
         ("default", "400K default", charts.tint(t["default"], t["page"], 0.78)),
-        ("judgment", PLUGIN, t["with"]),
+        ("sparkjoy", PLUGIN, t["with"]),
     )
     for key, name, color in arms:
         x, y = against[key]["cost"], against[key]["work"]
-        hero = key == "judgment"
+        hero = key == "sparkjoy"
         ax.plot(
             [x],
             [y],
@@ -248,7 +248,7 @@ def work_chart(against, t, path):
             zorder=4 if hero else 3,
             clip_on=False,
         )
-        if key == "judgment":
+        if key == "sparkjoy":
             ax.annotate(
                 name,
                 (x, y),
@@ -304,11 +304,11 @@ def work_chart(against, t, path):
     charts.save(fig, path)
 
 
-def draw(out, S, runs, session, mixed):
+def draw(out, S, runs, session, recent):
     """Draw the charts into `out` and return their figures, from the sessions S and `runs`, docs.py's
     `windows` for the sessions as they ran: for each of its arms, each session's fit.Run. `session`
-    is a prefix of the id of the session the session chart shows, and `mixed` the base case of
-    docs.py's `mixed_work` replay."""
+    is a prefix of the id of the session the session chart shows, and `recent` the 14-day actual-run
+    report from docs.py's `recent_report`."""
     during = {
         arm: [fit.mid_turn(s, r.compacted > 0) for s, r in zip(S, v, strict=True)]
         for arm, v in runs.items()
@@ -340,9 +340,8 @@ def draw(out, S, runs, session, mixed):
             t,
             out / f"session-{theme}.svg",
         )
-        # In the background, as agent view ran the sessions, where Claude Code compacts no idle one.
         work_chart(
-            mixed["background"]["arms"],
+            recent["as_ran"]["arms"],
             t,
             out / f"work-{theme}.svg",
         )
