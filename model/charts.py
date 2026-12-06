@@ -43,6 +43,7 @@ import fit
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.patches import Patch
+from matplotlib.ticker import Formatter
 
 plt.rcParams.update(
     {
@@ -198,9 +199,20 @@ def tokens(v, _=None):
     return "0" if not v else f"{v / 1e6:g}M" if abs(v) >= 1e6 else f"{v / 1e3:.0f}k"
 
 
-def dollars(v, _=None):
-    """A cost: $0, $0.10, $1.20."""
-    return "$0" if not v else f"${v:.2f}"
+class DollarFormatter(Formatter):
+    """Formats dollar y-ticks: $0, $2, $4 when every tick is a whole dollar, and
+    $0, $0.40, $1.20 when any tick has cents."""
+
+    _whole = False
+
+    def set_locs(self, locs):
+        super().set_locs(locs)
+        self._whole = all(abs(v - round(v)) < 1e-9 for v in locs)
+
+    def __call__(self, v, pos=None):
+        if not v:
+            return "$0"
+        return f"${v:.0f}" if self._whole else f"${v:.2f}"
 
 
 def percent(v, _=None):
@@ -420,7 +432,7 @@ def bands(ax, x, stack, cap, step, t, c):
     ax.set_xlim(0, fit.AUTO)
     ax.set_ylim(0, cap)
     ax.set_yticks(np.arange(0, cap, step))
-    ax.yaxis.set_major_formatter(dollars)
+    ax.yaxis.set_major_formatter(DollarFormatter())
 
 
 def inputs(out, p, c, parts):
@@ -474,7 +486,7 @@ def inputs(out, p, c, parts):
         )
         for ax in (mid, low):
             style(ax, t)
-        bands(mid, x, request, 0.3, 0.1, t, c)
+        bands(mid, x, request, 1.3, 0.4, t, c)
         bands(low, x, compaction, 1.3, 0.4, t, c)
         low.xaxis.set_major_formatter(tokens)
         low.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
@@ -682,7 +694,7 @@ def idle(out, p, c):
                         zorder=5,
                     )
             ax.xaxis.set_major_formatter(tokens)
-            ax.yaxis.set_major_formatter(dollars)
+            ax.yaxis.set_major_formatter(DollarFormatter())
         leader = {"arrowstyle": "-", "color": t["muted"], "lw": 0.6, "relpos": (0, 0.5)}
         # Left: the crossings near K, named in the clear space above the line, which the curves
         # that rise leave by 150k. Each leader starts at its name's left edge, and the lowest β is

@@ -32,100 +32,129 @@ BASELINES = (
 SHOWN = 1 / 3
 
 
-def marker(color, t, compacted):
-    """A dot in `color`, the colour of the line it sits on: a large one at each compaction, sparkjoy's
-    or another, and a small one where sparkjoy asked and the model kept going."""
+def marker(t, compacted):
+    """A solid pink dot for sparkjoy's checks: large at a compaction, small where it kept going."""
     if compacted:
-        return {"marker": "o", "ms": 8, "mew": 1.5, "mec": t["page"], "mfc": color}
-    return {"marker": "o", "ms": 5, "mew": 1, "mec": t["page"], "mfc": color}
+        return {
+            "marker": "o",
+            "ms": 8.0,
+            "mew": 1.6,
+            "mec": t["page"],
+            "mfc": t["with"],
+        }
+    return {"marker": "o", "ms": 4.6, "mew": 0.9, "mec": t["page"], "mfc": t["with"]}
 
 
-def areas(colors, t, draw):
-    """Each line's fill, then each line, so neither fill covers a line, in `colors` by line."""
-    for key, color in colors.items():
-        draw(key, charts.tint(color, t["page"], t["band"]), True)
-    for key, color in colors.items():
-        draw(key, color, False)
+def replayed_marker(color, t):
+    """A smaller hollow dot for a replayed baseline compaction, subordinate to sparkjoy's solid
+    dots."""
+    return {"marker": "o", "ms": 6.2, "mew": 1.5, "mec": color, "mfc": t["page"]}
 
 
 def session_chart(traces, checks, made, t, path):
     """The first requests of a session: its context per request with sparkjoy, keyed
     "with", against each of BASELINES, a panel each, with a dot at each question sparkjoy asked, as
-    (request, whether it compacted), and at each request after which the session compacted without
-    sparkjoy, `made` by baseline."""
+    (request, whether it compacted), and a hollow dot at each request after which the session
+    compacted without sparkjoy, `made` by baseline. Replayed baselines are softened so the shared
+    sparkjoy trace dominates both panels."""
     fig, axes = plt.subplots(
-        2, 1, figsize=(9, 5.8), sharex=True, gridspec_kw={"hspace": 0.32}
+        2, 1, figsize=(9, 5.8), sharex=True, gridspec_kw={"hspace": 0.34}
     )
     ys = traces["with"]
+    soft = {base: charts.tint(t[base], t["page"], 0.70) for base, _ in BASELINES}
+
     for ax, (base, name) in zip(axes, BASELINES, strict=True):
         charts.style(ax, t)
-        panel = {"without": traces[base], "with": ys}
+        bline = traces[base]
+        base_line = soft[base]
+        base_fill = charts.tint(t[base], t["page"], t["band"] * 0.6)
+        title_color = charts.tint(t[base], t["muted"], 0.70)
 
-        def draw(key, color, fill, panel=panel, ax=ax):
-            line = panel[key]
-            if fill:
-                # The area under the line, closed by its two corners on the axis, where fill_between
-                # would write a point on the axis under every request.
-                ax.fill(
-                    [0, *range(len(line)), len(line) - 1],
-                    [0, *line, 0],
-                    color=color,
-                    lw=0,
-                )
-            else:
-                ax.plot(line, color=color, lw=1.6, solid_joinstyle="round")
+        # Draw both area fills behind both lines so neither fill hides the other trace.
+        ax.fill(
+            [0, *range(len(bline)), len(bline) - 1],
+            [0, *bline, 0],
+            color=base_fill,
+            lw=0,
+            zorder=1,
+        )
+        ax.fill(
+            [0, *range(len(ys)), len(ys) - 1],
+            [0, *ys, 0],
+            color=t["with"],
+            alpha=t["band"],
+            lw=0,
+            zorder=1.5,
+        )
 
-        areas({"without": t[base], "with": t["with"]}, t, draw)
-        for i, compacted in checks:
-            mark = marker(t["with"], t, compacted)
-            ax.plot([i], [ys[i]], zorder=3, clip_on=False, **mark)
+        ax.plot(bline, color=base_line, lw=1.3, solid_joinstyle="round", zorder=2.2)
+        rmark = replayed_marker(base_line, t)
         for i in made[base]:
-            mark = marker(t[base], t, True)
-            ax.plot([i], [traces[base][i]], zorder=3, clip_on=False, **mark)
+            ax.plot([i], [bline[i]], zorder=2.6, clip_on=False, **rmark)
+
+        ax.plot(ys, color=t["with"], lw=2.15, solid_joinstyle="round", zorder=3.5)
+        for i, compacted in checks:
+            ax.plot(
+                [i],
+                [ys[i]],
+                zorder=4.5,
+                clip_on=False,
+                **marker(t, compacted),
+            )
+
         ax.set_ylim(0, 1_020_000)
         ax.set_xlim(0, len(ys) - 1)
         ax.yaxis.set_major_formatter(charts.tokens)
         ax.set_yticks([0, 250_000, 500_000, 750_000, 1_000_000])
-        # Which window the panel replays, in the colour of its line.
         ax.text(
             1,
-            1.04,
-            f"without {PLUGIN}: {name[0].lower()}{name[1:]}",
+            1.045,
+            f"{PLUGIN} vs. {name[0].lower()}{name[1:]} (replayed)",
             transform=ax.transAxes,
             ha="right",
             va="bottom",
-            fontsize=10,
-            color=t[base],
+            fontsize=9.8,
+            color=title_color,
         )
         charts.axis_name(ax, "Context (tokens)", t)
-    # The line ends sit close together, so a legend names the three lines in its first row and the
-    # two marks in its second: small pink for "asked, kept going" (sparkjoy only) and large neutral
-    # for "compacted" (each line's colour on the plot). The legend fills column by column.
-    lines = [
-        (plt.Line2D([], [], color=t["with"], lw=2), f"with {PLUGIN}"),
-        *(
-            (plt.Line2D([], [], color=t[base], lw=2), f"{name}, replayed")
-            for base, name in BASELINES
+
+    # Legend fills column by column: row 1 holds sparkjoy's three entries, row 2 the replayed ones.
+    entries = [
+        (
+            plt.Line2D([], [], color=t["with"], lw=2.2),
+            f"with {PLUGIN} (same in both panels)",
+        ),
+        (plt.Line2D([], [], color=soft["default"], lw=1.35), "400K default, replayed"),
+        (
+            plt.Line2D([], [], ls="", **marker(t, True)),
+            f"{PLUGIN} compacted",
+        ),
+        (
+            plt.Line2D([], [], color=soft["full_window"], lw=1.35),
+            "Full 1M window, replayed",
+        ),
+        (
+            plt.Line2D([], [], ls="", **marker(t, False)),
+            "asked, kept going",
+        ),
+        (
+            plt.Line2D([], [], ls="", **replayed_marker(t["muted"], t)),
+            "replayed compaction",
         ),
     ]
-    marks = [
-        (plt.Line2D([], [], ls="", **marker(t["with"], t, False)), "asked, kept going"),
-        (plt.Line2D([], [], ls="", **marker(t["muted"], t, True)), "compacted"),
-    ]
-    entries = [lines[0], marks[0], lines[1], marks[1], lines[2]]
     handles, labels = zip(*entries, strict=True)
     axes[1].legend(
         handles,
         labels,
         frameon=False,
-        fontsize=9,
+        fontsize=8.8,
         labelcolor=t["ink"],
         loc="upper center",
-        bbox_to_anchor=(0.5, -0.2),
+        bbox_to_anchor=(0.5, -0.22),
         ncols=3,
-        handlelength=1.3,
-        handletextpad=0.4,
-        columnspacing=1.1,
+        handlelength=1.4,
+        handletextpad=0.45,
+        columnspacing=1.2,
     )
     axes[1].set_xlabel(
         "Requests",
@@ -137,27 +166,27 @@ def session_chart(traces, checks, made, t, path):
 
 def work_chart(against, t, path):
     """The work the sessions get done against what they cost in agent view, each a share of the full
-    window's, from `against`, each arm's {"cost", "work"}, on square axes so that the two shares
-    read alike. The full window sits at the corner, and a point above the diagonal through it gets
-    more work per dollar. Each arm's label gives its work per dollar against both windows."""
-    fig, ax = plt.subplots(figsize=(6.1, 6.1))
+    window's, from `against`, each arm's {"cost", "work"}, on equal-aspect axes so the two shares
+    read alike. Marks the 1:1 diagonal of equal work per dollar, names the three arms, and annotates
+    sparkjoy's work-per-dollar gain over the 400K default; the table below holds the rest."""
+    fig, ax = plt.subplots(figsize=(4.4, 4.4))
     charts.style(ax, t)
-    lo, hi = 0.5, 1.0
-    ticks = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+    lo_x, hi_x = 0.50, 1.04
+    lo_y, hi_y = 0.55, 1.04
     ax.set_aspect("equal")
-    # A faint diagonal, so equal work per dollar reads as a reference without drawing the eye from
-    # the three points; solid, as the other charts draw no dashed lines.
+
+    # Faint solid diagonal for equal work per dollar (100% of the full window's ratio).
     quiet = charts.tint(t["muted"], t["page"], 0.72)
     ax.plot(
-        [lo, hi],
-        [lo, hi],
-        color=charts.tint(t["muted"], t["page"], 0.28),
+        [lo_y, 1.0],
+        [lo_y, 1.0],
+        color=charts.tint(t["muted"], t["page"], 0.30),
         lw=1.0,
         zorder=1,
     )
     ax.annotate(
         "equal work per dollar",
-        (0.862, 0.862),
+        (0.84, 0.84),
         xytext=(5, -5),
         textcoords="offset points",
         rotation=45,
@@ -169,7 +198,7 @@ def work_chart(against, t, path):
         color=quiet,
     )
     # Direction cue in the open upper-left corner, pointing toward more work for less cost.
-    tail, head = (0.551, 0.937), (0.525, 0.963)
+    tail, head = (0.555, 0.945), (0.530, 0.970)
     ax.annotate(
         "",
         xy=head,
@@ -183,34 +212,28 @@ def work_chart(against, t, path):
         },
     )
     ax.text(
-        0.552,
-        0.951,
+        0.562,
+        0.958,
         "more efficient",
         ha="left",
         va="center",
         fontsize=9,
         color=quiet,
     )
-    per_dollar = {key: v["work"] / v["cost"] for key, v in against.items()}
 
-    def versus(key, base):
-        """How much more or less work per dollar `key` gets than `base`, as "20% more"."""
-        x = per_dollar[key] / per_dollar[base] - 1
-        return f"{abs(x):.0%} " + ("more" if x > 0 else "less")
+    per_dollar = {key: v["work"] / v["cost"] for key, v in against.items()}
+    gain_vs_default = per_dollar["judgment"] / per_dollar["default"] - 1
+    signed_gain = ("+" if gain_vs_default > 0 else "") + charts.percent(gain_vs_default)
 
     arms = (
-        ("default", "400K default", t["default"]),
-        ("judgment", PLUGIN, t["with"]),
-        ("full_window", "Full 1M window", t["full_window"]),
-    )
-    captions = {
-        "default": f"{versus('default', 'full_window')} work per dollar than the full window",
-        "judgment": (
-            f"{versus('judgment', 'default')} work per dollar\n"
-            "than the 400K default\n"
-            f"and {versus('judgment', 'full_window')} than the full window"
+        (
+            "full_window",
+            "Full 1M window",
+            charts.tint(t["full_window"], t["page"], 0.78),
         ),
-    }
+        ("default", "400K default", charts.tint(t["default"], t["page"], 0.78)),
+        ("judgment", PLUGIN, t["with"]),
+    )
     for key, name, color in arms:
         x, y = against[key]["cost"], against[key]["work"]
         hero = key == "judgment"
@@ -218,57 +241,62 @@ def work_chart(against, t, path):
             [x],
             [y],
             marker="o",
-            ms=9.5 if hero else 8,
+            ms=9.5 if hero else 8.0,
             mew=1.5,
             mec=t["page"],
             mfc=color,
             zorder=4 if hero else 3,
             clip_on=False,
         )
-        if key == "full_window":
-            # Aligned with the y-axis title above the plot's top-right corner, flush with the dot.
-            ax.annotate(
-                name,
-                (1, 1.04),
-                xycoords="axes fraction",
-                xytext=(4, 0),
-                textcoords="offset points",
-                ha="right",
-                va="bottom",
-                fontsize=10,
-                color=t["ink"],
-            )
-        else:
-            # Left of sparkjoy inside the open 80%–90% band; right of 400K default above 60%, so no
-            # horizontal gridline crosses either label.
-            dx, dy_name, dy_cap = (-11, 11, 6.5) if hero else (10, 8, 4.5)
-            ha = "right" if hero else "left"
+        if key == "judgment":
             ax.annotate(
                 name,
                 (x, y),
-                xytext=(dx, dy_name),
+                xytext=(0, 22),
                 textcoords="offset points",
-                ha=ha,
+                ha="center",
                 va="bottom",
                 fontsize=10,
-                fontweight="bold" if hero else "normal",
+                fontweight="bold",
                 color=t["ink"],
             )
             ax.annotate(
-                captions[key],
+                f"{signed_gain} work per dollar vs. 400K",
                 (x, y),
-                xytext=(dx, dy_cap),
+                xytext=(0, 19),
                 textcoords="offset points",
-                ha=ha,
+                ha="center",
                 va="top",
                 fontsize=9,
                 color=t["muted"],
-                linespacing=1.28,
             )
-    ax.set_xlim(lo, hi)
-    ax.set_ylim(lo, hi)
-    ax.set_xticks(ticks)
-    ax.set_yticks(ticks)
+        elif key == "default":
+            ax.annotate(
+                name,
+                (x, y),
+                xytext=(10, 0),
+                textcoords="offset points",
+                ha="left",
+                va="center",
+                fontsize=9.5,
+                color=t["ink"],
+            )
+        else:
+            ax.annotate(
+                name,
+                (x, y),
+                xytext=(-8, 5),
+                textcoords="offset points",
+                ha="right",
+                va="bottom",
+                fontsize=9.5,
+                color=t["ink"],
+            )
+
+    ax.set_xlim(lo_x, hi_x)
+    ax.set_ylim(lo_y, hi_y)
+    ax.set_xticks([0.5, 0.6, 0.7, 0.8, 0.9, 1.0])
+    ax.set_yticks([0.6, 0.7, 0.8, 0.9, 1.0])
     ax.xaxis.set_major_formatter(charts.percent)
     ax.yaxis.set_major_formatter(charts.percent)
     ax.set_xlabel("Cost (% of full window)", color=t["muted"], fontsize=10, labelpad=6)
