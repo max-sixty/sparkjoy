@@ -1642,7 +1642,7 @@ test(
 
     expect(text?.split('\n').slice(1, 3)).toEqual([
       "This session holds about 500k tokens and compacts at 367k, the end of Claude Code's 400k auto-compact window.",
-      'sparkjoy has asked nothing in this session yet.',
+      'sparkjoy has run no checks in this session yet.',
     ])
   },
 )
@@ -2240,7 +2240,7 @@ test('/sparkjoy off sets the mode off', async ($, on) => {
   const { text } = await type($, 'sparkjoy', 'off')
 
   expect(sets).toEqual([{ key: 'sparkjoy.mode', value: 'off' }])
-  expect(text).toBe('Off. It asks nothing and compacts nothing until /sparkjoy on.')
+  expect(text).toBe('Off. It runs no checks and compacts nothing until /sparkjoy on.')
 })
 
 test('/sparkjoy classify sets the mode to classify', async ($, on) => {
@@ -2280,13 +2280,13 @@ test('/sparkjoy says where each question starts and why', async ($, on) => {
   const authors = await type($, 'sparkjoy')
 
   expect(text).toBe(
-    'On. It asks whether to compact at a turn end from 259k, where compacting can first be worthwhile, and in an idle session from 145k, where compacting can first be worthwhile.\n' +
+    'On. It checks whether to compact at a turn end from 259k, where compacting can first be worthwhile, and in an idle session from 145k, where compacting can first be worthwhile.\n' +
       'This session holds about 500k tokens and compacts at 967k, the end of its context window.\n' +
-      'sparkjoy has asked nothing in this session yet.\n' +
-      'Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 145k, once the session sits idle after a turn.\n' +
-      'Its question carries no instructions of yours.\n' +
+      'sparkjoy has run no checks in this session yet.\n' +
+      'Next, sparkjoy runs its turn-end check at the next turn end and its idle check from 145k, once the session sits idle after a turn.\n' +
+      'Its checks carry no instructions of yours.\n' +
       'Its cost model takes figures /sparkjoy report fitted to your sessions just now: you return to 100% of idle sessions after their cache lapses, and never to 0%.\n' +
-      '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the bias toward compacting, the mid-turn samples and the instructions.',
+      '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the mid-turn samples and the instructions.',
   )
   expect(authors.text).toContain(`${STARTS}.`)
 })
@@ -2306,7 +2306,7 @@ for (const [bias, share] of [
       const { text } = await type($, 'sparkjoy')
 
       expect(text?.split('\n')[1]).toBe(
-        `Its questions count a compaction at ${share} of its cost, as your bias toward compacting, ${bias}, sets.`,
+        `Its checks count a compaction at ${share} of its cost, as your bias toward compacting, ${bias}, sets.`,
       )
     },
   )
@@ -2316,12 +2316,12 @@ for (const [mode, perMillion, line] of [
   [
     'on',
     10,
-    'Inside turns it asks about 10 times for each 1M tokens the context grows, and logs the answer without acting on it, as your mid-turn samples of 10 set.',
+    'Inside turns it checks about 10 times for each 1M tokens the context grows, and logs each verdict without acting on it, as your mid-turn samples of 10 set.',
   ],
   [
     'off',
     10,
-    'When on, inside turns it asks about 10 times for each 1M tokens the context grows, and logs the answer without acting on it, as your mid-turn samples of 10 set.',
+    'When on, inside turns it checks about 10 times for each 1M tokens the context grows, and logs each verdict without acting on it, as your mid-turn samples of 10 set.',
   ],
   ['on', 0, 'It samples nothing inside turns, as your mid-turn samples of 0 set.'],
 ] as const) {
@@ -2335,7 +2335,7 @@ for (const [mode, perMillion, line] of [
       const { text } = await type($, 'sparkjoy')
 
       const lines = text?.split('\n') ?? []
-      const at = lines.indexOf('Its question carries no instructions of yours.')
+      const at = lines.indexOf('Its checks carry no instructions of yours.')
       expect(lines[at + 1]).toBe(line)
     },
   )
@@ -2348,7 +2348,7 @@ test('/sparkjoy says when the session’s window leaves it nothing to ask', asyn
   const { text } = await type($, 'sparkjoy')
 
   expect(text?.split('\n')[1]).toBe(
-    "This session's context window is 200k, and sparkjoy acts only in sessions with a 1M window, so it asks nothing here.",
+    "This session's context window is 200k, and sparkjoy acts only in sessions with a 1M window, so it runs no checks here.",
   )
 })
 
@@ -2362,7 +2362,7 @@ test(
     const { text } = await type($, 'sparkjoy')
 
     expect(text?.split('\n')[0]).toBe(
-      `Classifying. It asks whether to compact ${STARTS}, and shows each verdict without compacting.`,
+      `Classifying. It checks whether to compact ${STARTS}, and shows each verdict without compacting.`,
     )
   },
 )
@@ -2377,12 +2377,12 @@ test(
     const { text } = await type($, 'sparkjoy')
 
     expect(text).toBe(
-      `Off, so it asks nothing and compacts nothing. When on, it asks ${STARTS}.\n` +
+      `Off, so it runs no checks and compacts nothing. When on, it checks ${STARTS}.\n` +
         'This session holds about 500k tokens and compacts at 967k, the end of its context window.\n' +
-        'sparkjoy has asked nothing in this session yet.\n' +
-        'Its question carries your instructions: "Keep the context while a pull request awaits review, and…"\n' +
+        'sparkjoy has run no checks in this session yet.\n' +
+        'Its checks carry your instructions: "Keep the context while a pull request awaits review, and…"\n' +
         `${DEFAULT_FIGURES}\n` +
-        '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the bias toward compacting, the mid-turn samples and the instructions.',
+        '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the mid-turn samples and the instructions.',
     )
   },
 )
@@ -2413,11 +2413,11 @@ test(
     expect(text).toBe('Asking the model to draft a bug report.')
     expect(prompts).toEqual([
       "The user typed /sparkjoy bug it compacted mid-debug. Run the sparkjoy:bug skill for them. The session's id is s1. /sparkjoy states its settings as:\n" +
-        `> On. It asks whether to compact ${STARTS}.\n` +
+        `> On. It checks whether to compact ${STARTS}.\n` +
         '> This session holds about 500k tokens and compacts at 967k, the end of its context window.\n' +
-        '> sparkjoy has asked nothing in this session yet.\n' +
-        '> Next, sparkjoy asks its turn-end question at the next turn end and its idle question from 164k, once the session sits idle after a turn.\n' +
-        `> Its question carries your instructions: "${INSTRUCTIONS}"\n` +
+        '> sparkjoy has run no checks in this session yet.\n' +
+        '> Next, sparkjoy runs its turn-end check at the next turn end and its idle check from 164k, once the session sits idle after a turn.\n' +
+        `> Its checks carry your instructions: "${INSTRUCTIONS}"\n` +
         `> ${DEFAULT_FIGURES}`,
     ])
   },
@@ -2455,7 +2455,7 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
   expect(text?.split('\n').slice(1, 4)).toEqual([
     'This session holds about 500k tokens and compacts at 967k, the end of its context window.',
     `sparkjoy's latest verdict, 5 min ago: "Kept at 500k tokens, β 0.9 against 0.64: mid-debug"`,
-    'Next, sparkjoy asks its turn-end question at the next turn end and its idle question in 50 min, if the session sits idle.',
+    'Next, sparkjoy runs its turn-end check at the next turn end and its idle check in 50 min, if the session sits idle.',
   ])
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await row($, surface, text!)
@@ -2468,8 +2468,8 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
       props: { italic: true },
       text: 'mid-debug',
     })
-    expect(drawn).toContain('┃ turn-end question at the next turn end')
-    expect(drawn).toContain('┃ idle question in 50 min, if the session sits idle')
+    expect(drawn).toContain('┃ turn-end check at the next turn end')
+    expect(drawn).toContain('┃ idle check in 50 min, if the session sits idle')
     expect(drawn).toContain('┃ compaction at 967k, the end of the context window')
     expect(drawn).toContain(
       '/config sets the bias toward compacting, the mid-turn samples and the instructions',
@@ -2498,7 +2498,7 @@ test('/sparkjoy says a compaction sparkjoy made, what it cost, and no idle quest
   // and the next requests writing 105k to the cache at 39 reads more a token.
   expect(text?.split('\n').slice(2, 4)).toEqual([
     `sparkjoy's latest verdict, just now: "Compacted at 500k tokens, β 0.1 against 0.64: the PR merged". The cost model puts that compaction at $1.05, counting the cache write of the context after it.`,
-    'Next, sparkjoy asks its idle question from 164k (164k away) and its turn-end question from 259k (259k away).',
+    'Next, sparkjoy runs its idle check from 164k (164k away) and its turn-end check from 259k (259k away).',
   ])
   const ui = await row($, 'terminal', text!)
   const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)
@@ -2558,12 +2558,12 @@ test('/sparkjoy promises no question that comes only past where the session comp
 
   expect(text?.split('\n').slice(1, 4)).toEqual([
     "This session holds about 200k tokens and compacts at 247k, the end of Claude Code's 280k auto-compact window.",
-    'sparkjoy has asked nothing in this session yet.',
-    'Next, sparkjoy asks its idle question from 164k, once the session sits idle after a turn.',
+    'sparkjoy has run no checks in this session yet.',
+    'Next, sparkjoy runs its idle check from 164k, once the session sits idle after a turn.',
   ])
   const ui = await row($, 'terminal', text!)
   const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)
-  expect(drawn).toContain('no turn-end question')
+  expect(drawn).toContain('no turn-end check')
   expect(drawn).toContain(
     "┃ compaction at 247k, the end of Claude Code's 280k auto-compact window",
   )
@@ -2588,7 +2588,7 @@ test('/sparkjoy says how sparkjoy stands where no data folder can be found', asy
 
   const { text } = await type($, 'sparkjoy')
 
-  expect(text?.split('\n')[2]).toBe('sparkjoy has asked nothing in this session yet.')
+  expect(text?.split('\n')[2]).toBe('sparkjoy has run no checks in this session yet.')
 })
 
 test('dataDirOf matches Claude Code’s plugin data folder for marketplace and folder loads', () => {

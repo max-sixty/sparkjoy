@@ -19,9 +19,9 @@ the context after a compaction, the tokens a request adds and how often the user
 returns to an idle session after its prompt cache lapsed, fitted to the same
 sessions, with the price of a cached read, which `/sparkjoy` states costs in, to
 `figures.json` in sparkjoy's data folder, where it also reads sparkjoy's log.
-Those figures set the threshold sparkjoy's question states and where sparkjoy
-starts asking: where compacting can first be worthwhile, at a turn end and in an
-idle session. From the next turn end, the plugin uses them in place of its
+Those figures set the threshold sparkjoy's checks state and where sparkjoy
+starts checking: where compacting can first be worthwhile, at a turn end and in
+an idle session. From the next turn end, the plugin uses them in place of its
 defaults.
 
 It covers the last 14 days. When the user names another window, pass it as
@@ -40,12 +40,12 @@ result: what the sessions cost with sparkjoy against Claude Code's 400K default
 and against keeping the full window, the work they got done for each dollar
 against both, and how many of their compactions came in the middle of a turn
 against the default; or, where sparkjoy made no compaction, such
-as on a first run, what compacting where it would ask with figures fitted to
+as on a first run, what compacting where it would check with figures fitted to
 the same sessions would have saved; or why it had nothing to do. The page then
 shows, each section only where it has something to show:
 
 - **At a glance**: tiles for how often the sessions compacted in the middle of
-  a turn and at all, against the 400K default, what sparkjoy's questions cost,
+  a turn and at all, against the 400K default, what sparkjoy's checks cost,
   and the share of them that missed the prompt cache, with how many of those
   came while other sessions lost their cache too.
 - **Cost and effectiveness**: sparkjoy, the 400K default and the full window
@@ -62,29 +62,29 @@ shows, each section only where it has something to show:
   what each of the default's mid-turn compactions would have to cost in work for
   sparkjoy to match its work per dollar, and the cost per day.
 - **Compactions**: every compaction by who made it, sparkjoy's split by whether
-  a turn end or an idle session prompted its question; sparkjoy's questions by
-  what prompted them and what the model answered; a chart of the questions by
-  the context they were asked at; and whether the next request after each of
-  sparkjoy's compactions came before the prompt cache would have lapsed.
-- **Where sparkjoy fell short**: rows that open into their cases: questions
-  that missed the prompt cache, each beside how many sessions lost their cache
-  at the same time, as signing in to another account makes every session do;
-  questions that failed or got no answer; answers that came after the
-  conversation moved on; returns after an hour or more idle to a context past where sparkjoy
-  asks idle sessions from, with no idle question between; and sessions sparkjoy asked in that
-  cost more with it than at the full window. Misses that keep coming with no other session losing its
-  cache are worth `/sparkjoy bug`.
+  a turn end or an idle session prompted its check; sparkjoy's checks by what
+  prompted them and the verdict the model gave; a chart of the checks by the
+  context they ran at; and whether the next request after each of sparkjoy's
+  compactions came before the prompt cache would have lapsed.
+- **Where sparkjoy fell short**: rows that open into their cases: checks that
+  missed the prompt cache, each beside how many sessions lost their cache at the
+  same time, as signing in to another account makes every session do; checks
+  that failed or got no verdict; verdicts that came after the conversation moved
+  on; returns after an hour or more idle to a context past where sparkjoy checks
+  idle sessions from, with no idle check between; and sessions sparkjoy checked
+  in that cost more with it than at the full window. Misses that keep coming
+  with no other session losing its cache are worth `/sparkjoy bug`.
 - **Fitted figures**: each figure fitted to these sessions beside sparkjoy's
-  default: where it asks at turn ends and in idle sessions, the β
-  thresholds its questions state at a few sizes, and the measured figures, and
-  whether they were saved. A window without compactions has nothing to fit them
-  to, and the plugin keeps the ones it had.
+  default: where it checks at turn ends and in idle sessions, the β thresholds
+  its checks state at a few sizes, and the measured figures, and whether they
+  were saved. A window without compactions has nothing to fit them to, and the
+  plugin keeps the ones it had.
 - **Bias toward compacting**: a chart of the β below which Claude compacts at a turn end
   against the context, a line for biases -2, 0 and 2 and the one last used,
-  with a dot for each turn-end answer; then, at each bias from -2
-  to 2 and the one last used, where sparkjoy starts asking at a turn end and
+  with a dot for each turn-end verdict; then, at each bias from -2
+  to 2 and the one last used, where sparkjoy starts checking at a turn end and
   how many of the turn-end verdicts that recorded Claude's β would have
-  compacted, recounted by the rule the question states.
+  compacted, recounted by the rule each check states.
 - **Mix of work**: a dotplot of Claude's β estimates (how much more a request gets
   done with more context) split across turn ends, idle sessions and mid-turn samples,
   showing each stream's stacked estimates, middle 50% (IQR) and median; the turn-end
@@ -95,9 +95,9 @@ shows, each section only where it has something to show:
   compacting can be worthwhile, each β is Claude's estimate, and nothing sparkjoy
   decides uses the fit yet.
 - **Sessions**: every session, sortable and searchable, with its context per
-  request, its compactions, sparkjoy's questions and its cost in each column.
+  request, its compactions, sparkjoy's checks and its cost in each column.
   Opening one shows its context at each request, as it ran and replayed, and
-  each question with its reason and each of Claude Code's compactions.
+  each check with its verdict and reason and each of Claude Code's compactions.
 
 The savings come from replaying each session's logged requests with sparkjoy's
 compactions where it made them and without them, at list prices for the
