@@ -52,9 +52,9 @@ shows, each section only where it has something to show:
   side by side, each row saying which way is better: cost, cost with the
   subagents (the same in every column, since sparkjoy leaves subagents to
   Claude Code), work done as the cost model estimates it from the context each
-  request kept, counting a turn after Claude said keep as work that gains more
-  from context than one after it said compact, and adding requests up by what
-  an ordinary request at their context costs, work per dollar, compactions in
+  request kept, counting each turn after a verdict at the β Claude gave for the
+  work ahead (and 0.5 for other turns), and adding requests up by what an
+  ordinary request at their context costs, work per dollar, compactions in
   the middle of a turn, and all compactions with how many requests each came
   after. Below it, a square chart of work done against cost, with the diagonal of
   equal work per dollar and an arrow toward more efficient; where the cost and work
@@ -105,9 +105,10 @@ session's model, so they are estimates. In the replay as the sessions ran,
 every compaction that wasn't sparkjoy's stays where it ran. Without sparkjoy's,
 the replay compacts each session two ways: at about 965k, the end of the full 1M
 window, and after any request from about 367k, Claude Code's 400K default. Work
-done is the cost model's estimate of what the requests got done at its base
-case, which depends only on how much context each request kept; compactions in
-the middle of a turn are the measured difference between the columns.
+done is the cost model's estimate of what the requests got done at each turn's β
+(0.5 where no verdict gave one), which depends only on how much context each
+request kept; compactions in the middle of a turn are the measured difference
+between the columns.
 On a subscription the same tokens count against usage limits rather than a
 bill. The page leaves out sessions that compacted before 200k, as a session
 with a 200k context window does, and says so, since sparkjoy acts only in
