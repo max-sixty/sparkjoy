@@ -1156,23 +1156,13 @@ def eta(x, beta):
     return (np.asarray(x, float) / WINDOW) ** beta
 
 
-def cycle(p, c, X, beta, asks=None, scale=WINDOW):
+def cycle(p, c, X, beta, scale=WINDOW):
     """A cycle that compacts at X, as integrals over its context from K to X, so each is g times the sum
     over its (X - K) / g requests: its cost, the requests' c(x) plus g F(X) for the compaction, and its
-    effectiveness, the requests' η(x) with exponent β. With `asks`, where sparkjoy starts asking at a
-    turn end, the cost also counts its questions: one at each turn end from there, a turn growing the
-    context by its measured mean growth per turn, and the one that compacts at X short of AUTO."""
+    effectiveness, the requests' η(x) with exponent β."""
     h, c0, F0 = terms(p, c)
     K, X = p.K, np.asarray(X, float)
     cost = p.g * (X + F0) + h * (X**2 - K**2) / 2 + c0 * (X - K)
-    if asks is not None:
-        q0 = c.output * CHECK_OUTPUT
-        a = np.minimum(asks, X)
-        cost = (
-            cost
-            + p.g * ((X**2 - a**2) / 2 + q0 * (X - a)) / p.turn_growth
-            + np.where(X < AUTO, p.g * (X + q0), 0)
-        )
     # The integral of (x / WINDOW)^β from K to X, which is X - K at β = 0. `scale` in place of WINDOW
     # only scales it, and keeps a large β's powers of the context from underflowing on a smaller
     # window.
@@ -1182,19 +1172,17 @@ def cycle(p, c, X, beta, asks=None, scale=WINDOW):
     return cost, effectiveness
 
 
-def per_unit(p, c, X, beta, asks=None):
+def per_unit(p, c, X, beta):
     """J(X), the long-run cost per unit of effectiveness of compacting at X; at β = 0, a request's mean cost
-    over the cycle, its share of the compaction included, and with `asks`, sparkjoy's questions."""
-    cost, effectiveness = cycle(p, c, X, beta, asks)
+    over the cycle, its share of the compaction included."""
+    cost, effectiveness = cycle(p, c, X, beta)
     return cost / effectiveness
 
 
-def curve(p, c, beta, step=1_000, asks=None):
-    """J on a grid of X from K, or with `asks`, from where sparkjoy starts asking at a turn end, below
-    which it can't compact, to AUTO, every `step` tokens."""
-    start = p.K + step if asks is None else asks
-    X = np.append(np.arange(start, AUTO, float(step)), AUTO)
-    return X, per_unit(p, c, X, beta, asks)
+def curve(p, c, beta, step=1_000):
+    """J on a grid of X from K to AUTO, every `step` tokens."""
+    X = np.append(np.arange(p.K + step, AUTO, float(step)), AUTO)
+    return X, per_unit(p, c, X, beta)
 
 
 def steady(p, c, beta):

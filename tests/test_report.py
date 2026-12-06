@@ -1131,6 +1131,62 @@ def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
     ]
 
 
+def test_bias_chart_handles_negative_beta(tmp_path):
+    """Negative β verdicts stay inside the bias chart's y-axis."""
+    log(
+        tmp_path,
+        [
+            logged(
+                "10:00:59",
+                event="verdict",
+                kind="Compacting",
+                reason="unrelated history hurts new task",
+                tokens=400_000,
+                figures=AUTHOR,
+                beta_threshold=0.53,
+                window=1_000_000,
+                compact_bias=0,
+                answer={
+                    "beta": -0.3,
+                    "compact": True,
+                    "reason": "unrelated history hurts new task",
+                },
+            ),
+            logged(
+                "11:00:59",
+                event="verdict",
+                kind="Kept",
+                reason="live work",
+                tokens=400_000,
+                figures=AUTHOR,
+                beta_threshold=0.53,
+                window=1_000_000,
+                compact_bias=0,
+                answer={"beta": 1.1, "compact": False, "reason": "live work"},
+            ),
+        ],
+    )
+    _, page = report(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "start new task"),
+            request("10:00:10Z", 30_000, 370_000),
+            prompt("11:00:00Z", "continue"),
+            request("11:00:10Z", 30_000, 370_000),
+        ],
+    )
+    section = page.split('id="compact-bias"')[1]
+    assert ">−0.5<" in section
+    assert 'class="ref"' in section
+    assert "β −0.3" in section
+    cys = [
+        float(v)
+        for v in re.findall(r'<circle class="d \w" cx="[^"]*" cy="([^"]*)"', section)
+    ]
+    assert len(cys) == 2
+    assert all(10.0 <= cy <= 214.0 for cy in cys)
+
+
 def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
     """A session whose log records the first and last of three verdicts to keep at turn ends, then
     one in the idle session after them: the middle one's record was lost, as when its process exited
