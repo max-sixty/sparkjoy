@@ -776,6 +776,20 @@ export type ClassifiedVerdict = {
   verdict?: Verdict
 }
 
+// The most characters kept in a verdict's reason, so an unreadable or runaway
+// reply can't dump conversation text into the transcript, status output, or a
+// bug report (the local log still keeps a valid verdict's whole `answer`).
+const REASON_LIMIT = 400
+
+// First REASON_LIMIT Unicode code points of `text`, so a cut never splits a
+// surrogate pair (which Python's UTF-8 writer in model/bug.py rejects).
+function cap(text: string) {
+  const chars = Array.from(text)
+  return chars.length > REASON_LIMIT
+    ? `${chars.slice(0, REASON_LIMIT).join('')}…`
+    : text
+}
+
 // Maps a judge response into sparkjoy's canonical verdict kind, reason, and action.
 export function classifyVerdict(
   mode: Mode,
@@ -787,7 +801,7 @@ export function classifyVerdict(
   if (verdict?.compact && mode === 'on') {
     return {
       kind: 'Compacting',
-      reason: verdict.reason,
+      reason: cap(verdict.reason),
       shouldCompact: true,
       isBug: false,
       verdict,
@@ -796,7 +810,7 @@ export function classifyVerdict(
   if (verdict?.compact) {
     return {
       kind: 'Would compact',
-      reason: verdict.reason,
+      reason: cap(verdict.reason),
       shouldCompact: false,
       isBug: false,
       verdict,
@@ -805,7 +819,7 @@ export function classifyVerdict(
   if (verdict) {
     return {
       kind: 'Kept',
-      reason: verdict.reason,
+      reason: cap(verdict.reason),
       shouldCompact: false,
       isBug: false,
       verdict,
@@ -814,14 +828,14 @@ export function classifyVerdict(
   if (isAnswered) {
     return {
       kind: 'Unreadable verdict',
-      reason: text,
+      reason: cap(text),
       shouldCompact: false,
       isBug: true,
     }
   }
   return {
     kind: 'No verdict',
-    reason: errorReason,
+    reason: cap(errorReason),
     shouldCompact: false,
     isBug: false,
   }

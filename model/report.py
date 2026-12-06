@@ -597,6 +597,22 @@ def pct(share, sign=True):
     return ("−" if share < 0 else "+") + text
 
 
+def compare(ratio, noun="", *, digits=0, equal="as much", bold=False):
+    """A ratio against 1 as a comparative phrase with its conjunction ('12% more than', 'as much
+    as'), placing `noun` before the conjunction ('12% more work done than', 'as much work done
+    as'). Rounds to `digits` decimal places of a percent so the phrase never reads '0% more' or
+    '0% less'."""
+    scale = 100 * 10**digits
+    d = round(scale * (ratio - 1))
+    if d:
+        amount = f"{abs(d) / 10**digits:.{digits}f}% {'more' if d > 0 else 'less'}"
+        conj = "than"
+    else:
+        amount = equal
+        conj = "as"
+    return f"{f'**{amount}**' if bold else amount}{f' {noun}' if noun else ''} {conj}"
+
+
 def efficiency(a):
     """Each of `arms`' work done and work per dollar as the page shows them, in percent of the full
     window's: work done to a tenth, and work per dollar from that and the costs as `usd` shows
@@ -702,28 +718,30 @@ def lead(found, S, verdicts, saving, unpriced, fitted, projects, priced=0, a=Non
         )
     if saving:
         ran, full, default, _ = saving
-        than = lambda x: (
-            f"{abs(1 - as_shown(ran) / as_shown(x)):.0%} {'less' if ran <= x else 'more'}"
-        )
+
+        def than(x):
+            a_, b_ = as_shown(ran), as_shown(x)
+            return compare(
+                a_ / b_,
+                equal="the same" if a_ == b_ else "about the same",
+                bold=True,
+            )
+
         these = (
             these
             if priced == n
             else f"the {priced:,} of these {n:,} sessions on a model this report has a price for"
         )
         e = efficiency(a)
-        per = lambda name: (
-            f"{abs(r - 1):.0%} {'more' if r >= 1 else 'less'}"
-            if round(r := e["ran"][1] / e[name][1], 2) != 1
-            else "as much"
-        )
+        per = lambda name, noun="": compare(e["ran"][1] / e[name][1], noun, bold=True)
         mid = (a["ran"].mid_turn, a["default"].mid_turn)
         return (
             f"With sparkjoy, the main {'conversation' if n == 1 else 'conversations'} of {these} "
             f"cost **{usd(ran)}**: "
-            f"**{than(full)}** than keeping the full 1M window and **{than(default)}** than "
+            f"{than(full)} keeping the full 1M window and {than(default)} "
             "Claude Code's 400K default. By the cost model's estimate, for each dollar "
-            f"{'it' if n == 1 and priced == n else 'they'} got **{per('full')}** work done than "
-            f"at the full window and **{per('default')}** than at the 400K default."
+            f"{'it' if n == 1 and priced == n else 'they'} got {per('full', 'work done')} "
+            f"at the full window and {per('default')} at the 400K default."
             + (
                 f" **{mid[0]:,}** of {'its' if n == 1 and priced == n else 'their'} compactions came in the middle of a turn, against "
                 f"**{mid[1]:,}** at the 400K default."
@@ -2594,18 +2612,14 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
             f"{default_figures['INPUT']:g})."
         )
     )
-    more = lambda saved: (
-        f"{abs(d):.1%} {'more' if d >= 0 else 'less'}"
-        if (d := 1 / (1 - saved) - 1)
-        else "as much"
-    )
+    more = lambda saved: compare(1 / (1 - saved), "work per dollar", digits=1)
     replay = (
-        "Replaying these sessions at those prices compacting wherever sparkjoy checks, as if every "
-        f"verdict were compact, gets {more(fitted['saved'])} work per dollar from your figures' "
-        f"starts, and {more(fitted['saved_author'])} from the defaults', than compacting only at "
-        "the end of the full window. The idle start is the size at which that replay costs least: "
-        "compacting an idle session saves writing its context again, which work done doesn't "
-        "change."
+        "A replay of these sessions at those prices compacts wherever sparkjoy checks, as if every "
+        "verdict were compact. With your figures' starts, it gets "
+        f"{more(fitted['saved'])} compacting only at the end of the full window; with the default "
+        f"starts, it gets {more(fitted['saved_author'])} at the full window. "
+        "The idle start is the size at which that replay costs least: compacting an idle session "
+        "saves writing its context again, which work done doesn't change."
     )
     status = (
         "Saved: from the next turn end, sparkjoy checks from these starts using these figures "

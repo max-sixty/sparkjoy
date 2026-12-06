@@ -62,6 +62,9 @@ Or in a terminal:
 claude plugin install sparkjoy --marketplace max-sixty/sparkjoy
 ```
 
+sparkjoy requires Claude Code 2.1.321 or later. `/sparkjoy report` and
+`/sparkjoy bug` also require [uv](https://docs.astral.sh/uv/).
+
 To preview verdicts without compacting, run `/sparkjoy classify`. Turn
 compaction back on with `/sparkjoy on`, or hand compaction back to Claude Code
 with `/sparkjoy off`. While sparkjoy is on, it raises Claude Code's 400K
