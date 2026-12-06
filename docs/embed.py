@@ -31,7 +31,7 @@ def from_root(text):
 
 
 def section(doc):
-    """The doc as the README holds it: under the README's own `# Cost model`, so the doc's title goes,
+    """The doc as the README holds it: under the README's own `## Cost model`, so the doc's title goes,
     with paths from the repo root. GitHub gives headings inside a collapsed section no anchors, so a
     link to one of the doc's sections opens the doc's own page there. GitHub renders display maths only outside
     HTML blocks, and inline maths inside them too, so each display formula becomes a paragraph of

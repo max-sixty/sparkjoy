@@ -501,7 +501,7 @@ hours (skipped if Claude Code updates or nonessential traffic are disabled).
 
 </details>
 
-# Cost model
+## Cost model
 
 sparkjoy's defaults come from a model comparing the cost of keeping a growing
 context against the cost of compacting it, fitted to my sessions.
