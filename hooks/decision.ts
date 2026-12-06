@@ -272,23 +272,15 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // and so lies above the turn end's: with the figures in `AUTHOR`, 0.62 at
 // 200k, where a turn end compacts no work, and 0.86 at 400k, against 0.53.
 //
-// The wording joins two drafts of the 4 Dec 2026 round of the evals: the plain
-// words of beta-plain, which Neon (Gemini) rewrote from its goals, cut toward
-// the length of beta-terse, with the cases as considerations to weigh rather
-// than an order in which the first that fits sets β. At the round's 25 turn
-// ends, two runs each, beta-plain and beta-terse each matched the labels at
-// 20.0, against 17.5 for the question asking for relevant_share and
-// mistake_likely that this replaces. At those 25 turn ends this wording
-// matched the labels in 38 of 50 runs, but gave 0.3 to 0.4 at finished work
-// and never 1.5 or more (evals/README.md, "How far β spreads"). Its cases now
-// give β as numbers set far apart, 0, 1 to 2 and 2 to 3, in place of "close
-// to 0", "often near 1" and "above 1". At the five cases labelled keep where β had been
-// highest, those numbers raised β and kept 10 of 10 runs, against 9; they
-// haven't been run at finished work or in an idle session. The idle question
-// this wording replaced told the model to compact unless the next turns needed
-// detail a summary drops; at the 13 `-idle` cases in evals/README.md, three
-// runs each, it kept at the three mid-iteration ones in 9 of 9 runs and
-// compacted at the other ten in 29 of 30.
+// The wording started from two drafts of the 4 Dec 2026 round (beta-plain's
+// plain words cut toward beta-terse's length, weighing cases rather than
+// ordering them), widened its high-end numbers to 1–2 and 2–3, and on 5 Dec
+// 2026 clarified finished work (0 to 0.1), allowed negative β when irrelevant
+// context hurts new work, and scoped the handover warning to choices not yet
+// written down. Together, those changes halved the β Claude gave at turn ends
+// labelled compact (mean 0.51 to 0.27) and raised idle runs that matched their
+// labels from 19 to 24 of 26; at turn ends, 40 of 50 against 37 is within
+// noise (evals/README.md, "How far β spreads").
 //
 // README.md shows both questions with the figures in `AUTHOR`, for a 500k
 // context with no bias, and `$CUSTOM_INSTRUCTIONS` where the user's
@@ -338,14 +330,14 @@ export function question(
 
 Compacting replaces the conversation with a summary of about 5k tokens. It keeps your last reply and the few messages before it word for word, so a next step written there survives.${reloads} It takes about a minute, ${delays}.
 
-In sparkjoy's cost model, how much a request gets done is proportional to context size raised to the power β, so doubling the context makes a request 2^β times as effective. At β = 0.5, a request with 250k tokens gets half as much done as one with 1M. Across sessions β averages about 0.5, usually between 0 and 3.
+In sparkjoy's cost model, how much a request gets done is proportional to context size raised to the power β, so doubling the context makes a request 2^β times as effective. At β = 0.5, a request with 250k tokens gets half as much done as one with 1M. Across sessions β averages about 0.5; it can be negative when irrelevant context hurts new work, 0 when extra context adds nothing, and up to 2–3 when compacting risks a mistake.
 
 **Estimate β** for the work you can reasonably foresee from here, weighing these:
 
-- A significant chance that compacting now leads to a substantive mistake, because the summary drops something you need: a wrong edit, a missed decision or constraint, heading down the wrong path. That puts β at 2 to 3, since the cost model counts lost context only as slower progress. Watch for it when your last reply hands over a result: users often question one of its choices next, and that needs the reasons behind them, which survive only if they are written down.
+- A significant chance that compacting now leads to a substantive mistake, because the summary drops something you need: a wrong edit, a missed decision or constraint, heading down the wrong path. That puts β at 2 to 3, since the cost model counts lost context only as slower progress. Watch for it when your last reply hands over a result whose choices aren't written down yet: users often question a choice next, and the reasons behind it are lost if they live only in context.
 - Complex work that depends on detail a summary drops, such as exact output, failed attempts, what the user objected to, or a fix or design still taking shape, puts β at 1 to 2.
 - If the current task needs only a few more requests, estimate β for those. Compacting once it is done means the summary only has to cover finished work.
-- If everything is finished and unlikely to be resumed, or the next step only reports a result or starts something new, β is 0.
+- When the current task is finished (merged or closed out, not waiting on active rework or iteration), or the next step only reports a result or starts something new, extra context adds little or nothing: β is 0 to 0.1. If the existing context is mostly irrelevant to that new work, it can actively hurt performance on new tasks, making β negative (for example, -0.5 to -0.1).
 - What re-reading files or checking git recovers adds little to β. If much of the context belongs to earlier tasks the work ahead won't use, compacting mostly drops unused history, which lowers β.${lapse}
 
 At ${now}, for a session that is average in everything except β, the cost model says to compact when \`β < ${threshold.toFixed(2)}\` and keep otherwise.${added}
