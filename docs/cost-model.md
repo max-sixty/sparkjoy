@@ -183,8 +183,8 @@ $`X^*(0) = 259\text{k}`$, $`\beta^*(x)`$ is 0; above 259k, $`\beta^*(x)`$ rises
 with context:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-dark/a1922f81193e.svg">
-  <img alt="The turn-end β threshold β*(x) against context size x from 0 to 965k. Below 259k, sparkjoy does not check. From 259k, β*(x) rises steeply from 0 through 0.50 at 380k (the base case) and 0.64 at 500k, then flattens toward 0.81 at 965k, the window limit. The shaded region below the curve compacts (β < β*(x)); the region above keeps the context (β ≥ β*(x))." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-light/b8827065506d.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-dark/3e1f0e4fec42.svg">
+  <img alt="The turn-end β threshold β*(x) against context size x from 0 to 965k. Below 259k, sparkjoy does not check. From 259k, β*(x) rises steeply from 0 through 0.50 at 380k (the base case) and 0.64 at 500k, then flattens toward 0.81 at 965k, the window limit. The shaded region below the curve compacts (β < β*(x)); the region above keeps the context (β ≥ β*(x))." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-light/bfd1bc89abfe.svg">
 </picture>
 
 At each turn end past $`X^*(0)`$, [sparkjoy's prompt](../README.md#the-prompt)
@@ -397,8 +397,8 @@ why the default works well near $`\beta = 0.5`$ yet compacts too early once
 $`\beta`$ passes about 0.7. The replay's optimum is 460k at 0.7 and 620k at 0.8:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-dark/5d0d0c9b28f1.svg">
-  <img alt="Most efficient threshold against β from 0 to 1, with 90% bands. The steady-state model's, compacting after any request (grey), rises from 259k at β = 0 to 380k at 0.5, crosses 400k at 0.53 and reaches 965k, the end of the context window, from 0.81. The replay's most efficient turn-end threshold (black) stays lower: 210k from β = 0 to 0.15, 220k from 0.2 to 0.3, 260k at 0.35, 280k from 0.4 to 0.5, 310k at 0.55, 400k from 0.6 to 0.65, 460k at 0.7, 540k at 0.75, 620k at 0.8, 860k from 0.85 to 0.9, then 890k from 0.95 to 1. A vertical line marks the base case, β = 0.5; horizontal lines mark 259k (where sparkjoy starts checking at turn ends), 367k (Claude Code's 400K default, dashed blue), and 965k (the window limit)." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-light/81b2d5cfb944.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-dark/28144e034e59.svg">
+  <img alt="Most efficient threshold against β from 0 to 1, with 90% bands. The steady-state model's, compacting after any request (grey), rises from 259k at β = 0 to 380k at 0.5, crosses 400k at 0.53 and reaches 965k, the end of the context window, from 0.81. The replay's most efficient turn-end threshold (black) stays lower: 210k from β = 0 to 0.15, 220k from 0.2 to 0.3, 260k at 0.35, 280k from 0.4 to 0.5, 310k at 0.55, 400k from 0.6 to 0.65, 460k at 0.7, 540k at 0.75, 620k at 0.8, 860k from 0.85 to 0.9, then 890k from 0.95 to 1. A vertical line marks the base case, β = 0.5; horizontal lines mark 259k (where sparkjoy starts checking at turn ends), 367k (Claude Code's 400K default, dashed blue), and 965k (the window limit)." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-light/bb3b1bb0cae0.svg">
 </picture>
 
 Even so, using the steady-state $`\beta^*(x)`$ and idle rules comes within

@@ -957,7 +957,7 @@ def beta_threshold(out, p, c):
         ax.text(
             x0 - 14_000,
             0.05,
-            f"sparkjoy doesn't ask\nbelow {tokens(x0)}",
+            f"sparkjoy doesn't check\nbelow {tokens(x0)}",
             ha="right",
             va="bottom",
             fontsize=9,
@@ -1361,7 +1361,7 @@ def thresholds(out, cost, effectiveness, BT, BX, p, c):
         ax.text(
             bs[-1],
             start + 15_000,
-            f"sparkjoy asks at turn ends from {tokens(start)}",
+            f"sparkjoy checks at turn ends from {tokens(start)}",
             ha="right",
             fontsize=9,
             color=t["muted"],
