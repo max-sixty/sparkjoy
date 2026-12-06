@@ -1,6 +1,7 @@
 // What `/sparkjoy` says bare: the status it reports (`Status`,
-// types/index.d.ts) as text, which the model reads and the bug report quotes
-// (`statusText`), and as the row the person sees in its place (`drawStatus`).
+// types/index.d.ts) as text, which the model reads and the bug report draws
+// from (`statusText`), and as the row the person sees in its place
+// (`drawStatus`).
 //
 // The row draws the session's context window as a bar. The filled part is the
 // session's context, in the color of what sparkjoy does at that size, and a
