@@ -1449,20 +1449,24 @@ def accuracy(out, mixed):
         }
         fig, ax = plt.subplots(figsize=(9, 3.6))
         style(ax, t)
-        ax.axhline(0, color=t["muted"], lw=0.8, zorder=2)
         ends = []
         for base, v in lines.items():
             ax.fill_between(
                 A,
                 v.min(1),
                 v.max(1),
-                color=tint(colors[base], t["page"], t["band"]),
+                color=colors[base],
+                alpha=t["band"],
                 lw=0,
                 zorder=1,
             )
             ax.plot(A, v.mean(1), color=colors[base], lw=2, clip_on=False, zorder=3)
             ends.append((v[-1].mean(), names[base], colors[base]))
-        label_ends(ax, ends, gap=0.02)
+        if min(v.min() for v in lines.values()) < 0:
+            ax.axhline(0, color=t["muted"], lw=0.8, zorder=2)
+        else:
+            ax.set_ylim(bottom=0)
+        label_ends(ax, ends, gap=0.025)
         ax.set_xlim(A[0], A[-1])
         ax.set_xticks(A)
         ax.xaxis.set_major_formatter(percent)

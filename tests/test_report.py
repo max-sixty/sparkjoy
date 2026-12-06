@@ -622,9 +622,10 @@ def test_adds_up_requests_by_the_price_of_their_work_whatever_its_unit(tmp_path)
     assert loaded(tmp_path, expr) == [pytest.approx(1.125**0.5)] * 2
 
 
-def test_mixed_work_levels_matches_report_work_levels_on_the_same_session(tmp_path):
-    """`fit.work_levels` and `report.work_levels` produce the same GEKS ratios on the same
-    session, arms, and per-turn βs, and `fit.judging` runs end-to-end on `fit.mixed`."""
+def test_mixed_and_replays_penalize_mid_turn_compactions(tmp_path):
+    """`fit.mixed`, `fit.arm`, and `fit.moments` all pass each replay's compactions through
+    `fit.request_work` (lowering work below plain `eta` in a mid-turn compaction), and
+    `fit.judging` runs end-to-end on `fit.mixed`."""
     rows = [
         prompt("10:00:00Z", "routine task"),
         request("10:00:10Z", 290_000, 10_000),
@@ -636,43 +637,189 @@ def test_mixed_work_levels_matches_report_work_levels_on_the_same_session(tmp_pa
         prompt("10:01:00Z", "deep task"),
         request("10:01:10Z", 140_000, 80_000, stop="tool_use"),
         request("10:01:20Z", 220_000, 180_000, stop="tool_use"),
-        request("10:01:30Z", 400_000, 100_000),
-        line("10:01:40Z", "sparkjoy: Kept at 500k tokens, β 1.25 against 0.64: active"),
+        request("10:01:30Z", 400_000, 100_000, stop="tool_use"),
+        request("10:01:40Z", 500_000, 50_000),
+        line("10:01:50Z", "sparkjoy: Kept at 550k tokens, β 1.25 against 0.64: active"),
         prompt("10:02:00Z", "finish"),
-        request("10:02:10Z", 500_000, 100_000),
+        request("10:02:10Z", 550_000, 100_000),
     ]
     transcript(tmp_path, rows)
     expr = """(lambda: (
         p := fit.defaults()[0],
         s := S[0],
         c := fit.prices(s.model, s.ttl),
-        as_r := fit.as_run(s, p, opened=False),
-        r := report.Row(s, as_r[0], as_r[1], as_r[2][0], as_r[2][1], None),
-        rep := report.work_levels([r]),
-        # Build matching Mixed arms from the same three runs and the session's judged βs.
-        beta := fit.judged_betas(s),
-        to_mixed := lambda run: fit.Mixed(
-            run.usd, run.trace, fit.work_price(s, run.trace, c), beta,
-            fit.np.ones(2), fit.np.ones(2), run.compactions,
-        ),
-        doc := fit.work_levels({'ran': to_mixed(as_r[1]), 'default': to_mixed(as_r[2][1]), 'full': to_mixed(as_r[2][0])}),
-        # Also verify fit.judging runs end-to-end on this session.
+        # Uniform β = 0.5 draw so we can compare fit.mixed's work against plain eta on the same trace.
+        flat := ((1.0, fit.BASE),),
+        flat_draws := [(fit.np.zeros(len(s.size), int), fit.np.zeros(len(s.size), int))],
+        cc := fit.claude_code(fit.DEFAULT),
+        m_def := fit.mixed(S, p, c, s.ttl, [flat_draws], cc[0], flat, every=cc[1]),
+        eta_def := float(fit.eta(m_def.trace, fit.BASE).sum()),
+        arm_eff := fit.arm(S, p, c, s.ttl, cc[0], (fit.BASE,), every=cc[1])[1],
+        mo := fit.moments(S, p, c, s.ttl, (fit.BASE,), policies=[(fit.DEFAULT, fit.DEFAULT)]),
         draws := [fit.kinds(S, fit.np.random.default_rng(0), fit.MIX, 2, 1.0)],
         j_res := fit.judging(S, p, c, s.ttl, draws, (400_000, 800_000, 160_000, 160_000), (250_000, 160_000)),
         [
-            rep['ran'] / rep['full'],
-            doc['ran'] / doc['full'],
-            rep['default'] / rep['full'],
-            doc['default'] / doc['full'],
+            float(m_def.work.sum()),
+            eta_def,
+            float(arm_eff[0, 0]),
+            float(mo[fit.DEFAULT, fit.DEFAULT][2][0]),
             len(j_res[0]),
             j_res[1].cost > 0,
         ]
     )[-1])()"""
-    r_ran, d_ran, r_def, d_def, n_at, has_cost = loaded(tmp_path, expr)
-    assert r_ran == pytest.approx(d_ran)
-    assert r_def == pytest.approx(d_def)
+    mixed_work, eta_work, arm_work, moments_work, n_at, has_cost = loaded(
+        tmp_path, expr
+    )
+    assert mixed_work < eta_work
+    assert arm_work == pytest.approx(mixed_work)
+    assert moments_work < eta_work
     assert n_at == 4
     assert has_cost
+
+
+def test_request_work_penalizes_mid_turn_compactions_over_turn_remainder(tmp_path):
+    """`fit.request_work` penalizes mid-turn compactions over every remaining request in the
+    interrupted turn (even past SPAN) at max(turn β, mid_beta) relative to pre-compaction context,
+    leaves turn-end compactions and subsequent turns untouched, never soft-caps a higher turn β, and
+    keeps work <= eta when a negative-β turn recovers past pre-compaction size."""
+    # Turn 0: 1 request (ends turn). Turn 1: 24 requests (past SPAN=20) with a mid-turn compaction
+    # at request 2 (from 400k down to 140k, growing back across the turn). Turn 2: 1 request after
+    # a turn-end compaction.
+    entries = [
+        prompt("10:00:00Z", "t0"),
+        request("10:00:10Z", 290_000, 10_000),
+        prompt("10:01:00Z", "t1"),
+        request("10:01:10Z", 390_000, 10_000, stop="tool_use"),
+        *(
+            request(
+                f"10:{2 + i // 6:02d}:{(i % 6) * 10:02d}Z",
+                140_000 + 12_000 * i,
+                10_000,
+                stop="tool_use" if i < 22 else "end_turn",
+            )
+            for i in range(23)
+        ),
+        prompt("10:10:00Z", "t2"),
+        request("10:10:10Z", 130_000, 10_000),
+    ]
+    transcript(tmp_path, entries)
+    expr = """(lambda: (
+        s := S[0],
+        n := len(s.size),
+        trace := s.size.astype(float),
+        comp := fit.np.zeros(n),
+        # Mid-turn compaction at j=2 (pre=400k), turn-end compaction at j=25 (pre=426k).
+        comp.__setitem__(2, 400_000.0),
+        comp.__setitem__(25, 426_000.0),
+        w_base := fit.request_work(s, trace, comp, 0.5, mid_beta=1.5),
+        eta_base := fit.eta(trace, 0.5),
+        w_high := fit.request_work(s, trace, comp, 2.0, mid_beta=1.5),
+        eta_high := fit.eta(trace, 2.0),
+        w_neg := fit.request_work(s, trace, comp, -0.2, mid_beta=1.5),
+        eta_neg := fit.eta(trace, -0.2),
+        # Check j=2 (right after mid-turn compaction, trace=150k), j=23 (21 requests later, past SPAN=20,
+        # trace=402k > 400k), j=22 (20 requests later, trace=390k < 400k), and j=25 (after turn-end compaction).
+        [
+            float(w_base[1] / eta_base[1]),
+            float(w_base[2]),
+            float(((400_000 / fit.WINDOW) ** 0.5) * ((trace[2] / 400_000) ** 1.5)),
+            float(w_base[22] / eta_base[22]),
+            float((trace[22] / 400_000) ** (1.5 - 0.5)),
+            float(w_base[23] / eta_base[23]),
+            float(w_base[25] / eta_base[25]),
+            bool(fit.np.allclose(w_high, eta_high)),
+            bool(w_neg[2] < eta_neg[2]),
+            bool(w_neg[23] == eta_neg[23]),
+        ]
+    )[-1])()"""
+    (
+        pre_ratio,
+        at_j2,
+        expected_j2,
+        at_j22_ratio,
+        expected_j22_ratio,
+        at_j23_ratio,
+        after_turn_end_ratio,
+        high_unchanged,
+        neg_penalized,
+        neg_recovers_to_eta,
+    ) = loaded(tmp_path, expr)
+    assert pre_ratio == pytest.approx(1.0)
+    assert at_j2 == pytest.approx(expected_j2)
+    assert at_j22_ratio == pytest.approx(expected_j22_ratio)
+    assert (
+        at_j22_ratio < 1.0
+    )  # still penalized 20 requests after compaction (past SPAN)
+    assert at_j23_ratio == pytest.approx(1.0)  # recovered past x_pre
+    assert after_turn_end_ratio == pytest.approx(1.0)  # turn-end compaction unpenalized
+    assert high_unchanged
+    assert neg_penalized
+    assert neg_recovers_to_eta
+
+
+def test_report_uses_logged_mid_turn_sample_median_for_work_done(tmp_path):
+    """When mid-turn samples exist in the window, the report prices mid-turn compactions at their
+    median β rather than fit.MID_BETA (1.5), and states which source was used."""
+    entries = [
+        prompt("10:00:00Z", "fix the parser"),
+        request("10:00:10Z", 290_000, 10_000),
+        line("10:00:20Z", "sparkjoy: Compacting at 300k tokens: the fix landed"),
+        boundary("10:00:59Z"),
+        compact_summary("10:00:59Z"),
+        prompt("10:02:00Z", "next, the lexer"),
+        *(
+            request(f"10:{m:02d}:10Z", 30_000 + 10_000 * i, 10_000, stop="tool_use")
+            for i, m in enumerate(range(3, 13))
+        ),
+        request("10:13:10Z", 140_000, 10_000),
+    ]
+    d_default = tmp_path / "default"
+    d_default.mkdir()
+    _, page_default = report(d_default, entries)
+    assert "<sup>1.50</sup>" in page_default
+    assert "1.50 is sparkjoy's default until it logs a mid-turn sample." in page_default
+
+    d_sampled = tmp_path / "sampled"
+    d_sampled.mkdir()
+    usage = {
+        "input_tokens": 100,
+        "cache_read_input_tokens": 300_000,
+        "cache_creation_input_tokens": 0,
+    }
+    log(
+        d_sampled,
+        [
+            logged(
+                f"10:0{i}:00",
+                event="sample",
+                kind="Kept",
+                reason="mid-turn work",
+                tokens=310_000,
+                usage=usage,
+                answer={"beta": b, "compact": False, "reason": "mid-turn work"},
+            )
+            for i, b in enumerate((0.5, 2.2, 2.5), start=4)
+        ],
+    )
+    _, page_sampled = report(d_sampled, entries)
+    assert "<sup>2.20</sup>" in page_sampled
+    assert "2.20 is the median of your 3 mid-turn samples." in page_sampled
+
+    work_row = lambda p: tuple(
+        float(v)
+        for v in re.findall(
+            r'<td class="num">([\d.]+)%</td>',
+            re.search(
+                r'<tr><td>Work done<span class="hint">[^<]*</span></td>(.*?)</tr>', p
+            )[1],
+        )
+    )
+    # Higher mid-turn β (2.20 vs 1.50) reduces the 400K default's work done (which cuts mid-turn)
+    # and raises sparkjoy's work done relative to the default.
+    ran_def, cc_def, _ = work_row(page_default)
+    ran_smp, cc_smp, _ = work_row(page_sampled)
+    assert cc_smp < cc_def
+    assert ran_smp / cc_smp > ran_def / cc_def
 
 
 def test_prices_a_mid_turn_sample_as_a_question_that_decides_nothing(tmp_path):
