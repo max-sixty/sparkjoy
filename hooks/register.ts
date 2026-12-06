@@ -234,27 +234,6 @@ export function dataDirOf(
   return fromEnv !== undefined ? `${fromEnv}/data/sparkjoy-inline` : null
 }
 
-// Rejects for a plugin loaded from a folder where no home, configuration or
-// cache directory is set.
-async function dataDir($: EngineInterface) {
-  const [cacheDir, configDir, home, userProfile, seedDir] = await Promise.all([
-    $.env.get('CLAUDE_CODE_PLUGIN_CACHE_DIR'),
-    $.env.get('CLAUDE_CONFIG_DIR'),
-    $.env.get('HOME'),
-    $.env.get('USERPROFILE'),
-    $.env.get('CLAUDE_CODE_PLUGIN_SEED_DIR'),
-  ])
-  const dir = dataDirOf($.plugin.root, {
-    cacheDir,
-    configDir,
-    home,
-    userProfile,
-    seedDir,
-  })
-  if (dir === null) throw new Error('no home or configuration directory')
-  return dir
-}
-
 // What a record says beside when, which session, which release, where the
 // main conversation compacts at the end of its context window
 // (`auto_compact_threshold`, null where Claude Code's automatic compaction is
@@ -265,68 +244,7 @@ type Facts = Record<string, unknown>
 // The records waiting to be written, in order, since each rewrites the file.
 let logging = Promise.resolve()
 
-// What a record says beside its facts (`Facts`), as it holds now. Where reading
-// one fails, as it can while a session ends, its field is null; the promise
-// rejects when the record is written, not before.
-function stamp($: EngineInterface) {
-  const optional = <T>(read: Promise<T>) => read.catch(() => undefined)
-  const asked = Promise.all([
-    $.clock.now(),
-    $.session.id(),
-    optional($.session.version()),
-    optional(autoCompaction($)),
-  ])
-  asked.catch(() => undefined)
-  return asked
-}
-
 type Stamp = ReturnType<typeof stamp>
-
-// Appends a record of `facts` to the session's log, stamped now rather than
-// when its turn to be written comes, such as the session a `session.end` record
-// ends. A failure goes to the debug log, since the transcript's line already
-// says what happened.
-async function record($: EngineInterface, facts: Facts) {
-  const next = appendLog($, facts, stamp($), logging)
-  logging = next
-  await next
-}
-
-// Appends a record of `facts` with an earlier stamp (`asked`), such as the
-// moment a mid-turn sample was asked about.
-async function recordAt($: EngineInterface, facts: Facts, asked: Stamp) {
-  const next = appendLog($, facts, asked, logging)
-  logging = next
-  await next
-}
-
-async function appendLog(
-  $: EngineInterface,
-  facts: Facts,
-  asked: Stamp,
-  previous: Promise<void>,
-) {
-  await previous
-  try {
-    const [now, session, version, auto] = await asked
-    const data = await dataDir($)
-    const t = new Date(now).toISOString()
-    const path = `${data}/${LOG}/${session}/${t.slice(0, 10)}.jsonl`
-    const line = JSON.stringify({
-      t,
-      session,
-      version: installationOf($.plugin.root)?.commit ?? null,
-      claude_code: version?.version ?? null,
-      auto_compact_threshold: auto?.threshold ?? null,
-      auto_compact_window: auto?.autoWindow ?? null,
-      ...facts,
-    })
-    const before = (await $.fs.exists(path)) ? await $.fs.read(path) : ''
-    await $.fs.write(path, `${before}${line}\n`)
-  } catch (error) {
-    $.ui.log(`Logging failed: ${error}`, { to: 'debug' })
-  }
-}
 
 // `/sparkjoy`, registered at each session's start whether the mod is on or off.
 const COMMAND = {
@@ -387,7 +305,7 @@ export const register: Register = (on, options) => {
     // sends its first request on its own window.
     await setWindow($, false)
     if (e.isInteractive) {
-      void record($, { event: 'session.start', settings })
+      void writeLog($, { event: 'session.start', settings }, undefined)
       $.clock.after(0, () => void setWindow($, isSetting()))
     }
     if (watch.isActive && settings.mode === 'on') $.clock.after(0, () => void resume($))
@@ -485,17 +403,21 @@ export const register: Register = (on, options) => {
     const held = auto && holds(e, watch, settings, auto)
     const isMain = e.agentId === undefined
     const log = (outcome: Facts) =>
-      void record($, {
-        event: 'session.compact',
-        trigger: e.trigger,
-        agent_id: e.agentId,
-        // The main conversation's, which a subagent's compaction leaves as
-        // they were.
-        tokens: isMain ? (auto?.tokens ?? null) : undefined,
-        between_turns: isMain ? watch.turn === undefined : undefined,
-        held: held !== undefined,
-        ...outcome,
-      })
+      void writeLog(
+        $,
+        {
+          event: 'session.compact',
+          trigger: e.trigger,
+          agent_id: e.agentId,
+          // The main conversation's, which a subagent's compaction leaves as
+          // they were.
+          tokens: isMain ? (auto?.tokens ?? null) : undefined,
+          between_turns: isMain ? watch.turn === undefined : undefined,
+          held: held !== undefined,
+          ...outcome,
+        },
+        undefined,
+      )
     if (held !== undefined) {
       log({ skip: held })
       return { skip: held }
@@ -516,7 +438,8 @@ export const register: Register = (on, options) => {
   // will.
   on('session.end', async ($, e, next) => {
     watch.changes++
-    if (watch.isInteractive) void record($, { event: 'session.end', reason: e.reason })
+    if (watch.isInteractive)
+      void writeLog($, { event: 'session.end', reason: e.reason }, undefined)
     if (e.reason === 'unload') await setWindow($, false)
     return next(e)
   })
@@ -534,6 +457,78 @@ export const register: Register = (on, options) => {
     }
     return result
   })
+}
+
+// Rejects for a plugin loaded from a folder where no home, configuration or
+// cache directory is set.
+async function dataDir($: EngineInterface) {
+  const [cacheDir, configDir, home, userProfile, seedDir] = await Promise.all([
+    $.env.get('CLAUDE_CODE_PLUGIN_CACHE_DIR'),
+    $.env.get('CLAUDE_CONFIG_DIR'),
+    $.env.get('HOME'),
+    $.env.get('USERPROFILE'),
+    $.env.get('CLAUDE_CODE_PLUGIN_SEED_DIR'),
+  ])
+  const dir = dataDirOf($.plugin.root, {
+    cacheDir,
+    configDir,
+    home,
+    userProfile,
+    seedDir,
+  })
+  if (dir === null) throw new Error('no home or configuration directory')
+  return dir
+}
+
+// What a record says beside its facts (`Facts`), as it holds now. Where reading
+// one fails, as it can while a session ends, its field is null; the promise
+// rejects when the record is written, not before.
+function stamp($: EngineInterface) {
+  const optional = <T>(read: Promise<T>) => read.catch(() => undefined)
+  const asked = Promise.all([
+    $.clock.now(),
+    $.session.id(),
+    optional($.session.version()),
+    optional(autoCompaction($)),
+  ])
+  asked.catch(() => undefined)
+  return asked
+}
+
+// Appends a record of `facts` to the session's log, stamped now (or with
+// `asked`, such as when a mid-turn sample was asked about) rather than when
+// its turn to be written comes, such as the session a `session.end` record
+// ends. A failure goes to the debug log, since the transcript's line already
+// says what happened.
+async function writeLog($: EngineInterface, facts: Facts, asked: Stamp | undefined) {
+  const stamped = asked ?? stamp($)
+  const previous = logging
+  let release = () => {}
+  logging = new Promise<void>(resolve => {
+    release = resolve
+  })
+  try {
+    await previous
+    const [now, session, version, auto] = await stamped
+    const data = await dataDir($)
+    const t = new Date(now).toISOString()
+    const path = `${data}/${LOG}/${session}/${t.slice(0, 10)}.jsonl`
+    const line = JSON.stringify({
+      t,
+      session,
+      version: installationOf($.plugin.root)?.commit ?? null,
+      claude_code: version?.version ?? null,
+      auto_compact_threshold: auto?.threshold ?? null,
+      auto_compact_window: auto?.autoWindow ?? null,
+      ...facts,
+    })
+    const before = (await $.fs.exists(path)) ? await $.fs.read(path) : ''
+    await $.fs.write(path, `${before}${line}\n`)
+  } catch (error) {
+    $.ui.log(`Logging failed: ${error}`, { to: 'debug' })
+  } finally {
+    release()
+  }
 }
 
 // Sets Claude Code's auto-compact window to the model's whole window where
@@ -685,7 +680,8 @@ async function afterTurn(
       idle_from: idleFrom ?? null,
       idle_wait_minutes: null as number | null,
     }
-    const skip = (why: string) => void record($, { ...facts, skipped: why })
+    const skip = (why: string) =>
+      void writeLog($, { ...facts, skipped: why }, undefined)
     if (!watch.isActive) return skip('off')
     if (turn.reason !== 'answer') return skip(turn.reason)
     if (tokens === undefined) return skip('no size')
@@ -728,13 +724,19 @@ async function afterTurn(
       compactsAt,
     )
     if (skipped !== undefined) return skip(skipped)
-    void record($, { ...facts, skipped: null })
+    void writeLog($, { ...facts, skipped: null }, undefined)
     await judge($, settings, say, async () => isCurrent(), ask, prompt)
   } catch (error) {
     // At a turn end the mod asks nothing about, it only logs, so a failure
-    // there is the log's (`record`).
-    if (watch.isActive && turn.reason === 'answer') fail($, say, error)
-    else $.ui.log(`Logging failed: ${error}`, { to: 'debug' })
+    // there is the log's (`writeLog`).
+    if (watch.isActive && turn.reason === 'answer') {
+      sayBug(say, `Failed: ${error}`)
+      void writeLog(
+        $,
+        { event: 'verdict', kind: 'Failed', reason: `${error}` },
+        undefined,
+      )
+    } else $.ui.log(`Logging failed: ${error}`, { to: 'debug' })
   }
 }
 
@@ -764,7 +766,11 @@ async function idle(
   const stands = () => isUntouched($, watch, pending)
   try {
     const log = (skipped: string | null) =>
-      void record($, { event: 'idle', tokens, idle_minutes: minutes, skipped })
+      void writeLog(
+        $,
+        { event: 'idle', tokens, idle_minutes: minutes, skipped },
+        undefined,
+      )
     const early =
       (await $.clock.now()) > due + LATE_MS
         ? 'late'
@@ -806,7 +812,12 @@ async function idle(
     )
     await judge($, settings, say, stands, ask, prompt)
   } catch (error) {
-    fail($, say, error)
+    sayBug(say, `Failed: ${error}`)
+    void writeLog(
+      $,
+      { event: 'verdict', kind: 'Failed', reason: `${error}` },
+      undefined,
+    )
   }
 }
 
@@ -892,7 +903,7 @@ async function sample(
     void runSample($, settings, ask, prompt, facts, asked)
   } catch (error) {
     $.ui.log(`Failed to sample mid-turn: ${error}`, { to: 'debug' })
-    void recordAt(
+    void writeLog(
       $,
       { event: 'sample', kind: 'Failed', reason: `${error}`, ...facts },
       asked,
@@ -912,10 +923,10 @@ async function runSample(
     const answer = await $.model.fork({ prompt })
     const { outcome, facts: read } = reading(answer, 'classify', settings, ask)
     const kind = { event: 'sample', kind: outcome.kind, reason: outcome.reason }
-    void recordAt($, { ...kind, ...facts, ...read }, asked)
+    void writeLog($, { ...kind, ...facts, ...read }, asked)
   } catch (error) {
     $.ui.log(`Failed to sample mid-turn: ${error}`, { to: 'debug' })
-    void recordAt(
+    void writeLog(
       $,
       { event: 'sample', kind: 'Failed', reason: `${error}`, ...facts },
       asked,
@@ -978,7 +989,7 @@ async function judge(
     const text = verdictLine(kind, ask, missed, reason, outcome.verdict)
     if (isBug) sayBug(say, text)
     else say(text)
-    void record($, { event: 'verdict', kind, reason, ...facts })
+    void writeLog($, { event: 'verdict', kind, reason, ...facts }, undefined)
   }
   if (!(await stands())) return line('Dropped the verdict', 'the conversation moved on')
   line(outcome.kind, outcome.reason, outcome.isBug)
@@ -1039,7 +1050,11 @@ async function compact(
   try {
     const announcement: Announcement = { at, tokens, messages: await messageKeys($) }
     await $.store.set(key, announcement)
-    void record($, { event: 'compaction', phase: 'start', tokens, resumed })
+    void writeLog(
+      $,
+      { event: 'compaction', phase: 'start', tokens, resumed },
+      undefined,
+    )
     const end = await $.session.compact().then(
       result => ({ skip: result.skip }),
       error => {
@@ -1047,7 +1062,7 @@ async function compact(
         return { error: `${error}` }
       },
     )
-    void record($, { event: 'compaction', phase: 'end', ...end })
+    void writeLog($, { event: 'compaction', phase: 'end', ...end }, undefined)
   } finally {
     await $.store.delete(key)
     await $.state.set(COMPACTING, false)
@@ -1073,7 +1088,12 @@ async function resume($: EngineInterface) {
     )
     await compact($, text => $.ui.log(text), announced, true)
   } catch (error) {
-    fail($, text => $.ui.log(text), error)
+    sayBug(text => $.ui.log(text), `Failed: ${error}`)
+    void writeLog(
+      $,
+      { event: 'verdict', kind: 'Failed', reason: `${error}` },
+      undefined,
+    )
   }
 }
 
@@ -1081,12 +1101,6 @@ async function resume($: EngineInterface) {
 function sayBug(say: (text: string) => void, text: string) {
   say(text)
   say(BUG)
-}
-
-// Says that the mod failed with `error`, as a bug, and records it.
-function fail($: EngineInterface, say: (text: string) => void, error: unknown) {
-  sayBug(say, `Failed: ${error}`)
-  void record($, { event: 'verdict', kind: 'Failed', reason: `${error}` })
 }
 
 // The keys of the conversation's messages, of the newest 4096, the most
