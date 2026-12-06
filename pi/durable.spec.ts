@@ -97,6 +97,24 @@ function fakeClock() {
   }
 }
 
+// Waits deterministically for any due `sparkjoy.idle` tasks (and any compaction
+// they await) to reach terminal state, without relying on wall-clock sleeps.
+async function waitForDueIdleTasks(harness: Harness): Promise<void> {
+  for (;;) {
+    const { tasks } = await harness.inspect(BACKGROUND_CONTEXT)
+    const due = tasks.filter(
+      t =>
+        t.record.kind === 'sparkjoy.idle' &&
+        t.state.kind !== 'sleeping' &&
+        t.state.kind !== 'blocked',
+    )
+    if (due.length === 0) return
+    await Promise.all(
+      due.map(t => harness.waitForTask(t.record.id, BACKGROUND_CONTEXT)),
+    )
+  }
+}
+
 async function setupDurable({
   replies,
   sparkjoy = {},
@@ -434,6 +452,7 @@ describe('pi/durable', () => {
 
       // Advance fake clock 55 minutes -> durable idle task wakes, judges, compacts
       await clock.advance(55 * 60_000)
+      await waitForDueIdleTasks(harness)
       await root.waitForIdle(BACKGROUND_CONTEXT)
 
       expect(verdicts.length).toBe(2)
@@ -478,6 +497,7 @@ describe('pi/durable', () => {
       expect(verdicts).toEqual([])
 
       await clock.advance(55 * 60_000)
+      await waitForDueIdleTasks(harness)
       await root.waitForIdle(BACKGROUND_CONTEXT)
       expect(calls.length).toBe(2)
       expect(verdicts.map(v => v.idleMinutes)).toEqual([55])
@@ -517,6 +537,7 @@ describe('pi/durable', () => {
       await root.waitForIdle(BACKGROUND_CONTEXT)
 
       await clock.advance(4 * 60_000)
+      await waitForDueIdleTasks(harness)
       await root.waitForIdle(BACKGROUND_CONTEXT)
       // The turn end's question, then the idle one. A cache write costs 12.5
       // cached reads at these prices; the author's figures, which the idle
@@ -571,6 +592,7 @@ describe('pi/durable', () => {
 
       // Advance past the original 4-minute deadline -> idle task sees newer tailEntryId and skips
       await clock.advance(3 * 60_000)
+      await waitForDueIdleTasks(harness)
       expect(calls.length).toBe(2)
       expect(verdicts.length).toBe(0)
     } finally {
@@ -793,9 +815,10 @@ describe('pi/durable', () => {
       await h1.close(BACKGROUND_CONTEXT)
 
       const h2 = await openAt()
-      await h2.resume(BACKGROUND_CONTEXT)
+      h2.resume()
       const root2 = (await h2.conversation(root1.id, BACKGROUND_CONTEXT))!
       await clock.advance(55 * 60_000)
+      await waitForDueIdleTasks(h2)
       await root2.waitForIdle(BACKGROUND_CONTEXT)
 
       const doc = await h2.snapshot(SparkjoyDoc, root1.id, BACKGROUND_CONTEXT)
@@ -846,6 +869,7 @@ describe('pi/durable', () => {
       expect(doc?.verdicts[0]?.reason).toBe('Nothing to compact')
 
       await clock.advance(55 * 60_000)
+      await waitForDueIdleTasks(harness)
       await root.waitForIdle(BACKGROUND_CONTEXT)
       expect(verdicts.length).toBe(2)
       expect(verdicts[1]?.idleMinutes).toBe(55)
@@ -963,6 +987,7 @@ describe('pi/durable', () => {
 
       // Advance 55m: neither root (thinkingLevel drifted) nor subagent (skipped) calls judge.
       await clock.advance(55 * 60_000)
+      await waitForDueIdleTasks(harness)
       await root.waitForIdle(BACKGROUND_CONTEXT)
       expect(calls.length).toBe(4)
       expect(verdicts.length).toBe(1)
@@ -1233,13 +1258,7 @@ describe('pi/durable', () => {
         await send(root, 'Pause after phase two.')
         // Advance 55m to trigger idle check + idle compaction via write submission.
         await clock.advance(55 * 60_000)
-        for (let i = 0; i < 40; i++) {
-          const active = (await h1.inspect(BACKGROUND_CONTEXT)).tasks.some(
-            t => t.record.kind === 'sparkjoy.idle' || t.record.kind === 'pi.compaction',
-          )
-          if (!active) break
-          await new Promise(r => setTimeout(r, 25))
-        }
+        await waitForDueIdleTasks(h1)
         await root.waitForIdle(BACKGROUND_CONTEXT)
         await send(root, 'Begin phase three.')
 
