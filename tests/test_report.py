@@ -1155,7 +1155,7 @@ def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
             request("12:00:10Z", 30_000, 370_000),
         ],
     )
-    section = page.split('id="compact-bias"')[1]
+    section = page.split('id="compact-bias"')[1].split("</section>")[0]
     rows = re.findall(
         r'<tr><td>(?:<b>)?([^<]*)(?:</b>)?</td><td class="num">(?:<b>)?([^<]*)(?:</b>)?</td>'
         r'<td class="num">(?:<b>)?(\d+) of 3',
@@ -1228,7 +1228,7 @@ def test_bias_chart_handles_negative_beta(tmp_path):
             request("11:00:10Z", 30_000, 370_000),
         ],
     )
-    section = page.split('id="compact-bias"')[1]
+    section = page.split('id="compact-bias"')[1].split("</section>")[0]
     assert ">−0.5<" in section
     assert 'class="ref"' in section
     assert "β −0.3" in section
@@ -1676,3 +1676,174 @@ def test_the_replay_charges_no_compaction_due_after_the_window(tmp_path):
         for s in S
     ])(*fit.defaults(), float("inf"))"""
     assert loaded(tmp_path, costs) == [[True, True], [False, True], [False, False]]
+
+
+def test_mix_of_work_shows_streams_and_turn_ends_to_check(tmp_path):
+    """Mix of work plots turn-end, idle and mid-turn β streams separately, handles negative β,
+    notes dropped turn-end verdicts, and ranks up to three turn-end compactions and three
+    decisions to keep by distance to their β threshold (excluding dropped verdicts)."""
+
+    def turn_verdict(time, kind, beta, threshold, reason, tokens=400_000):
+        return logged(
+            time,
+            event="verdict",
+            kind=kind,
+            reason=reason,
+            tokens=tokens,
+            figures=AUTHOR,
+            beta_threshold=threshold,
+            window=1_000_000,
+            compact_bias=0,
+            answer={
+                "beta": beta,
+                "compact": kind in ("Compacting", "Would compact"),
+                "reason": reason,
+            },
+        )
+
+    usage = {
+        "input_tokens": 100,
+        "cache_read_input_tokens": 300_000,
+        "cache_creation_input_tokens": 0,
+    }
+    log(
+        tmp_path,
+        [
+            turn_verdict("10:00:59", "Compacting", -0.2, 0.53, "stale unrelated task"),
+            turn_verdict(
+                "10:10:59", "Compacting", 0.50, 0.65, "compact gap 0.15", 520_000
+            ),
+            turn_verdict(
+                "10:20:59", "Compacting", 0.35, 0.36, "compact gap 0.01", 360_000
+            ),
+            turn_verdict(
+                "10:30:59", "Would compact", 0.45, 0.50, "compact gap 0.05", 450_000
+            ),
+            turn_verdict("10:40:59", "Kept", 0.25, 0.05, "keep far above", 270_000),
+            turn_verdict("10:50:59", "Kept", 0.70, 0.64, "keep gap 0.06", 510_000),
+            turn_verdict("11:00:59", "Kept", 0.45, 0.35, "keep gap 0.10"),
+            turn_verdict("11:10:59", "Kept", 0.55, 0.53, "keep gap 0.02"),
+            turn_verdict(
+                "11:20:59", "Dropped the verdict", 0.52, 0.53, "user replied first"
+            ),
+            logged(
+                "12:00:59",
+                event="verdict",
+                kind="Compacting",
+                reason="idle done",
+                tokens=260_000,
+                idle_minutes=55,
+                answer={"beta": 0.2, "compact": True, "reason": "idle done"},
+            ),
+            logged(
+                "12:30:59",
+                event="verdict",
+                kind="Compacting",
+                reason="idle done two",
+                tokens=260_000,
+                idle_minutes=55,
+                answer={"beta": 0.4, "compact": True, "reason": "idle done two"},
+            ),
+            logged(
+                "13:00:59",
+                event="sample",
+                kind="Would compact",
+                reason="mid-turn investigation",
+                tokens=320_000,
+                usage=usage,
+                answer={
+                    "beta": 1.2,
+                    "compact": True,
+                    "reason": "mid-turn investigation",
+                },
+            ),
+            logged(
+                "13:10:59",
+                event="sample",
+                kind="Kept",
+                reason="mid-turn design",
+                tokens=340_000,
+                usage=usage,
+                answer={"beta": 1.8, "compact": False, "reason": "mid-turn design"},
+            ),
+        ],
+    )
+    _, page = report(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "fix the parser"),
+            request("10:00:10Z", 30_000, 370_000),
+            prompt("11:00:00Z", "continue"),
+            request("11:00:10Z", 30_000, 370_000),
+        ],
+    )
+    mix = page.split('<section id="mix-of-work">')[1].split("</section>")[0]
+    assert "Turn ends" in mix and "Idle" in mix and "Mid-turn" in mix
+    assert "9 answers" in mix and "2 answers" in mix and "2 samples" in mix
+    assert (
+        ", including 1 where the conversation moved on before the answer came," in mix
+    )
+    assert ">−0.5<" in mix
+    assert "compact, none followed" in mix
+    # Top 3 compactions closest to threshold (gap 0.01, 0.05, 0.15) and top 3 keeps closest (gap 0.02, 0.06, 0.10).
+    boundary = mix.split("<h3>Turn ends to check</h3>")[1]
+    assert "compact gap 0.01" in boundary
+    assert "compact gap 0.05" in boundary
+    assert "classify mode" in boundary
+    assert "compact gap 0.15" in boundary
+    assert "stale unrelated task" not in boundary
+    assert "keep gap 0.02" in boundary
+    assert "keep gap 0.06" in boundary
+    assert "keep gap 0.10" in boundary
+    assert "keep far above" not in boundary
+    assert "user replied first" not in boundary
+    assert 'href="#s-session"' in boundary
+    assert (
+        boundary.index("compact gap 0.01")
+        < boundary.index("compact gap 0.05")
+        < boundary.index("compact gap 0.15")
+    )
+    assert (
+        boundary.index("keep gap 0.02")
+        < boundary.index("keep gap 0.06")
+        < boundary.index("keep gap 0.10")
+    )
+
+
+def test_mix_of_work_renders_with_mid_turn_samples_only(tmp_path):
+    """When only mid-turn samples recorded β, Mix of work renders that stream alone and omits the
+    turn-end fit and check tables."""
+    usage = {
+        "input_tokens": 100,
+        "cache_read_input_tokens": 300_000,
+        "cache_creation_input_tokens": 0,
+    }
+    log(
+        tmp_path,
+        [
+            logged(
+                "10:05:00",
+                event="sample",
+                kind="Kept",
+                reason="mid-turn work",
+                tokens=310_000,
+                usage=usage,
+                answer={"beta": 1.6, "compact": False, "reason": "mid-turn work"},
+            ),
+        ],
+    )
+    _, page = report(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "explore codebase"),
+            request("10:00:10Z", 30_000, 300_000),
+            prompt("10:10:00Z", "go on"),
+            request("10:10:10Z", 30_000, 310_000),
+        ],
+    )
+    mix = page.split('<section id="mix-of-work">')[1].split("</section>")[0]
+    assert "Mid-turn" in mix
+    assert "Turn ends" not in mix
+    assert "Idle" not in mix
+    assert "The cost model's base case" not in mix
+    assert "Turn ends to check" not in mix
