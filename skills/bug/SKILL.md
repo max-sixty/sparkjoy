@@ -24,11 +24,11 @@ Read the draft and edit it in place for a public GitHub issue. A reader should
 learn what sparkjoy did and how it was set, and nothing about the user or their
 work: no names of people, companies, projects, repositories or files, no local
 paths or credentials, and no account of what the user was doing. Quote nothing
-from the conversation or transcript. Apply this to all free text in the draft
-and settings: the reasons in sparkjoy's lines, which reach you only through the
-draft, any unreadable reply or error message, and the user's instructions. Keep
-what each says about sparkjoy's decision or failure, and its shape, and cut or
-generalize the rest.
+the user or Claude wrote in the conversation. Apply this to all free text in
+the draft and settings: the reasons in sparkjoy's lines, which reach you only
+through the draft, any unreadable reply or error message, and the user's
+instructions. Keep what each says about sparkjoy's decision or failure, and its
+shape, and cut or generalize the rest.
 
 Fill in the two sections in italics:
 

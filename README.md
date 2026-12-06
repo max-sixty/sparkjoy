@@ -148,9 +148,9 @@ sparkjoy stores its verdicts and any per-conversation settings in `SparkjoyDoc`,
 </details>
 
 - **`/sparkjoy bug`** has Claude draft a bug report from sparkjoy's settings
-  and what it did in your session, leaving out personal details and never
-  attaching the transcript. Once you approve it, Claude files it as a public
-  issue here.
+  and what it did in your session, without attaching the transcript. Claude
+  tries to leave out personal details, and shows you the draft to check before
+  filing a public issue here.
 
 ## Surprising facts about compactions
 
@@ -407,8 +407,8 @@ only when you approve it. Both are described below.
   `$CLAUDE_CONFIG_DIR/projects`) to generate an HTML report in your temp folder
   and save fitted parameters to `figures.json`. Both `/sparkjoy report` and
   `/sparkjoy bug` run locally through `uv` (which may download Python and
-  `numpy` on first use) and do not upload your logs or transcripts unless you
-  approve a bug report.
+  `numpy` on first use) and never upload your transcripts; `/sparkjoy bug` files
+  a report only after you approve the draft.
 - **Commands and settings.** sparkjoy adds `/sparkjoy`: `on`, `classify`, and
   `off` update sparkjoy's `mode` setting, while `report` and `bug` send Claude a
   prompt to run that skill (`bug` includes the session ID and your current
