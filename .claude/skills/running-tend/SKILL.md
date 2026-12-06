@@ -25,3 +25,7 @@ The Pi adapters' tests (`pi/*.spec.ts`) run under bun, as CI's `pi` job runs the
 ```bash
 bun install && bun test pi/
 ```
+
+## Filing in other repositories
+
+`max-sixty/tend` is a standing exception to asking first: file a defect in tend's runtime, workflows, or bundled skills directly in `max-sixty/tend`, without opening an issue here to ask permission. Before filing, check tend's `main` and its open and closed issues and PRs for the same defect; a fix merged but not yet released needs no issue, only a note on the thread that prompted the filing. Every other repository still follows the ask-first default.
