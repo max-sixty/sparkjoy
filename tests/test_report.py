@@ -2289,22 +2289,26 @@ def pi_assistant(
     stop="stop",
     entry_id="a1",
     duration_ms=1000,
+    error_message=None,
 ):
+    msg = {
+        "role": "assistant",
+        "content": [{"type": "text", "text": "ok"}],
+        "api": api,
+        "provider": "anthropic",
+        "model": model,
+        "usage": usage,
+        "stopReason": stop,
+        "durationMs": duration_ms,
+        "timestamp": 1,
+    }
+    if error_message is not None:
+        msg["errorMessage"] = error_message
     return {
         "type": "message",
         "id": entry_id,
         "timestamp": f"{DAY}{time}",
-        "message": {
-            "role": "assistant",
-            "content": [{"type": "text", "text": "ok"}],
-            "api": api,
-            "provider": "anthropic",
-            "model": model,
-            "usage": usage,
-            "stopReason": stop,
-            "durationMs": duration_ms,
-            "timestamp": 1,
-        },
+        "message": msg,
     }
 
 
@@ -2830,12 +2834,16 @@ def test_pi_report_200k_implicit_cache_and_fork_dedup(tmp_path):
 
 def test_pi_report_unlogged_compactions_distinguish_auto_and_manual(tmp_path):
     """Pi compactions with no `session.compact` log record (pre-upgrade or pre-sparkjoy sessions)
-    still attribute Pi's threshold/mid-turn auto-compactions to Pi and infer a 200k window, while
-    keeping below-threshold turn-end compactions as `/compact`."""
+    compare `tokensBefore` against the session's model window minus `PI_RESERVE` (except overflow
+    recovery after `error`/`length`), so threshold and overflow compactions are attributed to Pi
+    while manual `/compact`s—including mid-turn `/compact`s and 190k `/compact`s on 1M models—stay
+    `/compact`."""
     sessions = tmp_path / "pi-unlogged"
     data = tmp_path / "pi-unlogged-data"
 
-    # 1. Pre-sparkjoy 200k session: auto-compacts at 186k (turn end) and manual /compact at 120k.
+    # 1. Pre-sparkjoy 200k model (`claude-opus-4-5`): turn-end threshold compaction at 186k
+    #    (>= 183.6k -> auto), manual `/compact` at 120k after `!cmd` (-> user), and a mid-turn
+    #    manual `/compact` at 175k after `toolResult` (< 183.6k -> user, NOT auto).
     pi_session_file(
         sessions,
         "pi-pre-200k",
@@ -2844,6 +2852,7 @@ def test_pi_report_unlogged_compactions_distinguish_auto_and_manual(tmp_path):
             pi_assistant(
                 "10:00:10.000Z",
                 pi_usage(50, 176_000, 10_000, write1h=10_000),
+                model="claude-opus-4-5",
                 entry_id="a1",
             ),
             pi_compaction("10:00:15.000Z", 186_000, out_tokens=2000, entry_id="c-auto"),
@@ -2851,14 +2860,15 @@ def test_pi_report_unlogged_compactions_distinguish_auto_and_manual(tmp_path):
             pi_assistant(
                 "10:01:10.000Z",
                 pi_usage(50, 4_000, 26_000, write1h=26_000),
+                model="claude-opus-4-5",
                 entry_id="a2",
             ),
             pi_assistant(
                 "10:01:20.000Z",
                 pi_usage(50, 110_000, 10_000, write1h=10_000),
+                model="claude-opus-4-5",
                 entry_id="a3",
             ),
-            # Non-turn message (`!cmd` between turns) must not make the following `/compact` look mid-turn.
             {
                 "type": "message",
                 "id": "b1",
@@ -2868,20 +2878,44 @@ def test_pi_report_unlogged_compactions_distinguish_auto_and_manual(tmp_path):
             pi_compaction("10:01:25.000Z", 120_000, out_tokens=2000, entry_id="c-user"),
             pi_assistant(
                 "10:01:35.000Z",
-                pi_usage(50, 4_000, 26_000, write1h=26_000),
+                pi_usage(50, 165_000, 10_000, write1h=10_000),
+                model="claude-opus-4-5",
+                stop="toolUse",
                 entry_id="a4",
+            ),
+            {
+                "type": "message",
+                "id": "t1",
+                "timestamp": f"{DAY}10:01:37.000Z",
+                "message": {
+                    "role": "toolResult",
+                    "toolCallId": "tc1",
+                    "content": [{"type": "text", "text": "output"}],
+                },
+            },
+            # Mid-turn `/compact` typed below the 183.6k threshold stays `/compact`.
+            pi_compaction(
+                "10:01:40.000Z", 175_000, out_tokens=2000, entry_id="c-mid-user"
+            ),
+            pi_assistant(
+                "10:01:50.000Z",
+                pi_usage(50, 4_000, 26_000, write1h=26_000),
+                model="claude-opus-4-5",
+                entry_id="a5",
             ),
         ],
     )
-    # 2. Mid-turn auto-compaction (after toolUse + toolResult) with no log record at all.
+    # 2. Unlogged 200k session with mid-turn threshold auto-compaction (>= 183.6k) + overflow
+    #    recovery compaction after an `error` stop (below threshold, still auto).
     pi_session_file(
         sessions,
-        "pi-midturn",
+        "pi-midturn-auto",
         [
-            pi_user("10:05:00.000Z", "mid-turn auto work", "mu1"),
+            pi_user("10:05:00.000Z", "mid-turn threshold and overflow", "mu1"),
             pi_assistant(
                 "10:05:10.000Z",
-                pi_usage(50, 165_000, 10_000, write1h=10_000),
+                pi_usage(50, 176_000, 10_000, write1h=10_000),
+                model="claude-opus-4-5",
                 stop="toolUse",
                 entry_id="ma1",
             ),
@@ -2891,68 +2925,71 @@ def test_pi_report_unlogged_compactions_distinguish_auto_and_manual(tmp_path):
                 "timestamp": f"{DAY}10:05:12.000Z",
                 "message": {
                     "role": "toolResult",
-                    "toolCallId": "tc1",
+                    "toolCallId": "tc2",
                     "content": [{"type": "text", "text": "output"}],
                 },
             },
-            pi_compaction("10:05:15.000Z", 175_000, out_tokens=2000, entry_id="mc1"),
+            pi_compaction("10:05:15.000Z", 186_000, out_tokens=2000, entry_id="mc1"),
             pi_assistant(
                 "10:05:25.000Z",
-                pi_usage(50, 4_000, 26_000, write1h=26_000),
+                pi_usage(50, 160_000, 10_000, write1h=10_000),
+                model="claude-opus-4-5",
                 entry_id="ma2",
             ),
+            pi_assistant(
+                "10:05:30.000Z",
+                pi_usage(0, 0, 0, out=0),
+                model="claude-opus-4-5",
+                stop="error",
+                error_message="prompt is too long: 205000 tokens > 200000 maximum",
+                entry_id="ma-err",
+            ),
+            pi_compaction("10:05:35.000Z", 170_000, out_tokens=2000, entry_id="mc-ovf"),
+            pi_assistant(
+                "10:05:45.000Z",
+                pi_usage(50, 4_000, 26_000, write1h=26_000),
+                model="claude-opus-4-5",
+                entry_id="ma3",
+            ),
         ],
-        filename="2026-11-01T10-05-00_pi-midturn.jsonl",
+        filename="2026-11-01T10-05-00_pi-midturn-auto.jsonl",
         header_time="10:05:00.000Z",
     )
-    # 3. Pre-upgrade 1M session: verdict logged `compacts_at: 983_616` (no `session.compact`),
-    #    and user ran `/compact` at 190k (must stay `/compact`, not 200k auto).
+    # 3. Unlogged 1M session (`claude-opus-5-5`) with NO sparkjoy logs at all: manual `/compact`
+    #    at 190k must NOT circularly guess a 200k window or credit Pi.
     pi_session_file(
         sessions,
         "pi-pre-1m",
         [
-            pi_user("10:10:00.000Z", "pre-upgrade 1m work", "pu1"),
+            pi_user("10:10:00.000Z", "pre-sparkjoy 1m work", "pu1"),
             pi_assistant(
                 "10:10:10.000Z",
                 pi_usage(50, 180_000, 10_000, write1h=10_000),
+                model="claude-opus-5-5",
                 entry_id="pa1",
             ),
             pi_compaction("10:10:25.000Z", 190_000, out_tokens=2000, entry_id="pc1"),
             pi_assistant(
                 "10:10:35.000Z",
                 pi_usage(50, 4_000, 26_000, write1h=26_000),
+                model="claude-opus-5-5",
                 entry_id="pa2",
             ),
         ],
         filename="2026-11-01T10-10-00_pi-pre-1m.jsonl",
         header_time="10:10:00.000Z",
     )
-    pre_log = data / "log" / "pi-pre-1m"
-    pre_log.mkdir(parents=True)
-    (pre_log / "2026-11-01.jsonl").write_text(
-        json.dumps(
-            {
-                "t": f"{DAY}10:10:15.000Z",
-                "session": "pi-pre-1m",
-                "event": "verdict",
-                "kind": "Kept",
-                "reason": "still working",
-                "tokens": 190_000,
-                "compacts_at": 983_616,
-            }
-        )
-        + "\n"
-    )
 
     _, page = run_harness_report(tmp_path, "pi", sessions, data_dir=data)
-    # 2 Pi auto compactions (186k threshold + 175k mid-turn, 1 of them mid-turn) and 2 /compact (120k + 190k).
+    # 3 Pi auto compactions (186k turn-end + 186k mid-turn + 170k overflow, 1 mid-turn)
+    # and 3 /compact (120k turn-end + 175k mid-turn + 190k on 1M model, 1 mid-turn).
     assert (
-        '<tr><td>Pi, at its own threshold</td><td class="num">2</td><td class="num">1</td>'
+        '<tr><td>Pi, at its own threshold</td><td class="num">3</td><td class="num">1</td>'
         in page
     )
-    assert '<tr><td>/compact</td><td class="num">2</td><td class="num"></td>' in page
-    # The unlogged 200k session inferred its 200k window (`ymax: 200`), not 1M.
-    assert '"ymax":200' in page
+    assert '<tr><td>/compact</td><td class="num">3</td><td class="num">1</td>' in page
+    # 200k sessions get `"ymax":200`, while the 1M session keeps the 1M window (no `"ymax"`).
+    assert page.count('"ymax":200') == 2
 
 
 def test_durable_report_edge_cases(tmp_path):

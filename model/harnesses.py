@@ -6,6 +6,7 @@ rendering in `fit.py` and `report.py` are shared across all three.
 
 import json
 import os
+import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -15,9 +16,8 @@ import fit
 
 # Pi's default `reserveTokens` (`DEFAULT_COMPACTION_SETTINGS` in `@earendil-works/pi-coding-agent`).
 PI_RESERVE = 16_384
-# Standard context windows across Pi's built-in model catalogs, used only when a Pi session has no
-# `session.compact` log or verdict `window`/`compacts_at` record (e.g. sessions before sparkjoy was
-# installed or upgraded).
+# Standard context windows across Pi's built-in model catalogs, used only as a last resort when an
+# unlogged session's model ID isn't recognized by `_pi_model_window`.
 PI_WINDOWS = (
     200_000,
     262_144,
@@ -27,6 +27,13 @@ PI_WINDOWS = (
     1_000_000,
     1_048_576,
     1_050_000,
+)
+# Matches provider error strings that Pi's `isContextOverflow` (`@earendil-works/pi-ai`) treats as
+# context overflow so transient API errors (e.g. 529) followed by `/compact` aren't misread as overflow.
+_OVERFLOW_RE = re.compile(
+    r"too long|too large|context.{0,20}(window|length|limit|size)|token limit|"
+    r"exceeds.{0,25}(maximum|limit|length|bytes)|\b413\b",
+    re.I,
 )
 # Pi Durable's summary wrapper (`SUMMARY_PREFIX` / `SUMMARY_SUFFIX` in `@earendil-works/pi-durable`).
 DURABLE_SUMMARY_PREFIX = (
@@ -334,6 +341,54 @@ def _pi_window_for(tokens):
     return max(int(tokens), fit.WINDOW)
 
 
+def _pi_model_window(model):
+    """Context window for a known Pi model ID when no verdict logged `window`, or None."""
+    key = _model_key(model).lower()
+    if not key:
+        return None
+    if key.startswith(
+        ("claude-opus-4-5", "claude-haiku-4-5", "claude-sonnet-4-5", "claude-3-")
+    ):
+        return 200_000
+    if key.startswith("claude-"):
+        return 1_000_000
+    if key.startswith("gpt-4o"):
+        return 128_000
+    if key.startswith("gpt-4.1"):
+        return 1_047_576
+    if key.startswith("o3"):
+        return 200_000
+    if key.startswith(
+        ("gpt-5.4-pro", "gpt-5.5-pro", "gpt-6-cyber", "gpt-daybreak-blue")
+    ) or key.endswith("-healthcare"):
+        return 1_050_000
+    if (
+        key.startswith(
+            (
+                "gpt-5.4-mini",
+                "gpt-5.4-nano",
+                "gpt-5.3-codex",
+                "gpt-5.6-cyber",
+                "gpt-5-",
+                "gpt-5.1",
+                "gpt-5.2",
+                "gpt-daybreak-red",
+            )
+        )
+        or key == "gpt-5"
+    ):
+        return 400_000
+    if key.startswith(("gpt-5.4", "gpt-5.5", "gpt-5.6-", "gpt-6")):
+        return 272_000
+    if key.startswith("gemini-robotics"):
+        return 131_072
+    if key.startswith(("gemini-", "deep-research-")):
+        return 1_048_576
+    if key.startswith("gemma-4-"):
+        return 262_144
+    return None
+
+
 def _logged_window_and_compacts_at(raw_verdicts):
     """Latest logged `(window, compacts_at)` from verdict records, or `(None, None)`."""
     window = compacts_at = None
@@ -356,34 +411,38 @@ def _logged_window_and_compacts_at(raw_verdicts):
 
 
 def _pi_unlogged_origin(
-    before, after_turn_end, logged_compacts_at, logged_window, max_ctx
+    before, after_overflow, logged_compacts_at, logged_window, model
 ):
     """Infer `"auto"` vs `"user"` for a Pi compaction with no `session.compact` log record.
 
     Pi writes `reason` only on its `session_compact` hook event, not on the JSONL compaction entry,
     so sessions recorded before sparkjoy logged `session.compact` (or before sparkjoy was installed)
-    lack it. A compaction mid-turn or after an error/overflow cannot be a user-typed `/compact`;
-    at a turn end, `tokensBefore` at or above the session's compaction threshold marks Pi's own
-    threshold compaction."""
-    if not after_turn_end:
+    lack it. In Pi 1.8.0, every automatic compaction except overflow recovery (`error`/`length`
+    stop) is gated on `tokensBefore >= window - reserveTokens`, whereas a `/compact` typed mid-turn
+    calls `abort()` and can land after `toolUse`/`toolResult`/`aborted` below that threshold."""
+    if after_overflow:
         return "auto"
     if not isinstance(before, (int, float)) or before <= 0:
         return "user"
     if logged_compacts_at is not None:
         return "auto" if before >= logged_compacts_at else "user"
-    if logged_window is not None:
-        return "auto" if before >= logged_window - PI_RESERVE else "user"
-    return "auto" if before >= _pi_window_for(max_ctx) - PI_RESERVE else "user"
+    window = logged_window if logged_window is not None else _pi_model_window(model)
+    if window is not None:
+        return "auto" if before >= window - PI_RESERVE else "user"
+    return "auto" if before >= fit.WINDOW - PI_RESERVE else "user"
 
 
-def _infer_window_and_auto(raw_verdicts, comps):
-    """Resolve `(window, auto)` from logged verdicts, observed auto-compactions, or defaults."""
+def _infer_window_and_auto(raw_verdicts, comps, model=""):
+    """Resolve `(window, auto)` from logged verdicts, known model window, auto-compactions, or defaults."""
     window, compacts_at = _logged_window_and_compacts_at(raw_verdicts)
     if window is not None:
         return window, compacts_at if compacts_at is not None else window
+    model_w = _pi_model_window(model)
     if compacts_at is not None:
-        return _pi_window_for(compacts_at + PI_RESERVE), compacts_at
+        return model_w or _pi_window_for(compacts_at + PI_RESERVE), compacts_at
     auto_before = [before for _, _, by, before in comps if by == "auto" and before]
+    if model_w is not None:
+        return model_w, int(min(auto_before)) if auto_before else model_w - PI_RESERVE
     if auto_before:
         auto = int(min(auto_before))
         return _pi_window_for(auto), auto
@@ -489,7 +548,7 @@ def _finalize_session(
         price_ttl = explicit_ttl
     derived = derive_prices(state["usages"], model, price_ttl)
     _normalize_implicit_cache(state["reqs"], derived, primary_api)
-    window, auto = _infer_window_and_auto(raw_verdicts, comps)
+    window, auto = _infer_window_and_auto(raw_verdicts, comps, model)
     return fit.session(
         state["reqs"],
         comps,
@@ -558,8 +617,8 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None):
     hi_t = until.timestamp() if until else float("inf")
     session_id = version = title = first = fallback_first = None
     state = _new_collector()
-    bounds = []  # (t, entry_id, from_hook, before, after_turn_end)
-    after_turn_end = False
+    bounds = []  # (t, entry_id, from_hook, before, after_overflow)
+    after_overflow = False
     summaries = []
     summary_tokens = []
     subagent_usd = 0.0
@@ -604,7 +663,12 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None):
             msg = e.get("message") or {}
             role = msg.get("role")
             if entry_t < hi_t and role in ("user", "toolResult", "assistant"):
-                after_turn_end = role == "assistant" and msg.get("stopReason") == "stop"
+                stop = msg.get("stopReason")
+                err = msg.get("errorMessage") or ""
+                after_overflow = role == "assistant" and (
+                    stop == "length"
+                    or (stop == "error" and bool(_OVERFLOW_RE.search(err)))
+                )
             if role == "user":
                 txt = fit.text_of(msg.get("content")).strip()
                 if txt:
@@ -656,10 +720,10 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None):
                     eid,
                     bool(e.get("fromHook")),
                     e.get("tokensBefore"),
-                    after_turn_end,
+                    after_overflow,
                 )
             )
-            after_turn_end = False
+            after_overflow = False
         elif etype == "usage" and e.get("kind") == "subagent":
             usd = _subagent_cost(e.get("usage") or {})
             if usd is None:
@@ -686,16 +750,10 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None):
     }
 
     logged_window, logged_compacts_at = _logged_window_and_compacts_at(raw_verdicts)
-    max_ctx = max(
-        [
-            *(q[1][0] + q[1][1] + q[1][2] for q in state["reqs"]),
-            *(b or 0 for _, _, _, b, _ in bounds),
-        ],
-        default=0,
-    )
+    primary_model = state["models"].most_common(1)[0][0]
 
     comps = []
-    for ct, entry_id, from_hook, before, was_turn_end in bounds:
+    for ct, entry_id, from_hook, before, was_overflow in bounds:
         took = 0.0
         span = next((s for s in comp_spans if s[0] - 2 <= ct <= s[1] + 2), None)
         reason = compact_reason.get(entry_id)
@@ -707,7 +765,7 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None):
             by = "other"
         else:
             by = _pi_unlogged_origin(
-                before, was_turn_end, logged_compacts_at, logged_window, max_ctx
+                before, was_overflow, logged_compacts_at, logged_window, primary_model
             )
         comps.append((ct, took, by, before))
 
