@@ -92,6 +92,18 @@ function fakeClock() {
   }
 }
 
+// Idle checks run as background tasks, which `waitForIdle()` doesn't wait for,
+// so a test that advances the clock past an idle check's deadline waits here
+// for every idle task that is now due to finish, compaction included.
+async function settleDueIdleTasks(harness: Harness, now: number) {
+  const { tasks } = await harness.inspect(BACKGROUND_CONTEXT)
+  for (const { record } of tasks) {
+    if (record.kind !== 'sparkjoy.idle') continue
+    if ((record.input as { due: number }).due > now) continue
+    await harness.waitForTask(record.id, BACKGROUND_CONTEXT)
+  }
+}
+
 async function setupDurable({
   replies,
   sparkjoy = {},
@@ -429,6 +441,7 @@ describe('pi/durable', () => {
 
       // Advance fake clock 55 minutes -> durable idle task wakes, judges, compacts
       await clock.advance(55 * 60_000)
+      await settleDueIdleTasks(harness, clock.now())
       await root.waitForIdle(BACKGROUND_CONTEXT)
 
       expect(verdicts.length).toBe(2)
@@ -473,6 +486,7 @@ describe('pi/durable', () => {
       expect(verdicts).toEqual([])
 
       await clock.advance(55 * 60_000)
+      await settleDueIdleTasks(harness, clock.now())
       await root.waitForIdle(BACKGROUND_CONTEXT)
       expect(calls.length).toBe(2)
       expect(verdicts.map(v => v.idleMinutes)).toEqual([55])
@@ -512,6 +526,7 @@ describe('pi/durable', () => {
       await root.waitForIdle(BACKGROUND_CONTEXT)
 
       await clock.advance(4 * 60_000)
+      await settleDueIdleTasks(harness, clock.now())
       await root.waitForIdle(BACKGROUND_CONTEXT)
       // The turn end's question, then the idle one. A cache write costs 12.5
       // cached reads at these prices; the author's figures, which the idle
@@ -566,6 +581,7 @@ describe('pi/durable', () => {
 
       // Advance past the original 4-minute deadline -> idle task sees newer tailEntryId and skips
       await clock.advance(3 * 60_000)
+      await settleDueIdleTasks(harness, clock.now())
       expect(calls.length).toBe(2)
       expect(verdicts.length).toBe(0)
     } finally {
@@ -791,6 +807,7 @@ describe('pi/durable', () => {
       await h2.resume(BACKGROUND_CONTEXT)
       const root2 = (await h2.conversation(root1.id, BACKGROUND_CONTEXT))!
       await clock.advance(55 * 60_000)
+      await settleDueIdleTasks(h2, clock.now())
       await root2.waitForIdle(BACKGROUND_CONTEXT)
 
       const doc = await h2.snapshot(SparkjoyDoc, root1.id, BACKGROUND_CONTEXT)
@@ -841,6 +858,7 @@ describe('pi/durable', () => {
       expect(doc?.verdicts[0]?.reason).toBe('Nothing to compact')
 
       await clock.advance(55 * 60_000)
+      await settleDueIdleTasks(harness, clock.now())
       await root.waitForIdle(BACKGROUND_CONTEXT)
       expect(verdicts.length).toBe(2)
       expect(verdicts[1]?.idleMinutes).toBe(55)
@@ -958,6 +976,7 @@ describe('pi/durable', () => {
 
       // Advance 55m: neither root (thinkingLevel drifted) nor subagent (skipped) calls judge.
       await clock.advance(55 * 60_000)
+      await settleDueIdleTasks(harness, clock.now())
       await root.waitForIdle(BACKGROUND_CONTEXT)
       expect(calls.length).toBe(4)
       expect(verdicts.length).toBe(1)
