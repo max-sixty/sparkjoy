@@ -48,7 +48,7 @@
 // engine's own compaction, so sparkjoy never adds a judge's request to a
 // script's cost or changes its conversation.
 //
-// The user's settings (`userConfig` in .claude-plugin/plugin.json) set the
+// The user's settings (`userConfig` in the plugin manifest) set the
 // mod's mode, its bias toward compacting, and instructions of their own
 // for the question. In the mode `classify` the mod asks as it does when on and
 // shows each verdict, but compacts nothing, so a user can watch what it would
@@ -280,33 +280,52 @@ function stamp($: EngineInterface) {
   return asked
 }
 
-// Appends a record of `facts` to the session's log, with what held when it was
-// asked for (`asked`, by default now) rather than when its turn to be written
-// came, such as the session a `session.end` record ends, or the moment a
-// sample was asked about. A failure goes to the debug log, since the
-// transcript's line already says what happened.
-function record($: EngineInterface, facts: Facts, asked?: ReturnType<typeof stamp>) {
-  const stamped = asked ?? stamp($)
-  logging = logging
-    .then(async () => {
-      const [now, session, version, auto] = await stamped
-      const data = await dataDir($)
-      const t = new Date(now).toISOString()
-      const path = `${data}/${LOG}/${session}/${t.slice(0, 10)}.jsonl`
-      const line = JSON.stringify({
-        t,
-        session,
-        version: installationOf($.plugin.root)?.commit ?? null,
-        claude_code: version?.version ?? null,
-        auto_compact_threshold: auto?.threshold ?? null,
-        auto_compact_window: auto?.autoWindow ?? null,
-        ...facts,
-      })
-      const before = (await $.fs.exists(path)) ? await $.fs.read(path) : ''
-      await $.fs.write(path, `${before}${line}\n`)
+type Stamp = ReturnType<typeof stamp>
+
+// Appends a record of `facts` to the session's log, stamped now rather than
+// when its turn to be written comes, such as the session a `session.end` record
+// ends. A failure goes to the debug log, since the transcript's line already
+// says what happened.
+async function record($: EngineInterface, facts: Facts) {
+  const next = appendLog($, facts, stamp($), logging)
+  logging = next
+  await next
+}
+
+// Appends a record of `facts` with an earlier stamp (`asked`), such as the
+// moment a mid-turn sample was asked about.
+async function recordAt($: EngineInterface, facts: Facts, asked: Stamp) {
+  const next = appendLog($, facts, asked, logging)
+  logging = next
+  await next
+}
+
+async function appendLog(
+  $: EngineInterface,
+  facts: Facts,
+  asked: Stamp,
+  previous: Promise<void>,
+) {
+  await previous
+  try {
+    const [now, session, version, auto] = await asked
+    const data = await dataDir($)
+    const t = new Date(now).toISOString()
+    const path = `${data}/${LOG}/${session}/${t.slice(0, 10)}.jsonl`
+    const line = JSON.stringify({
+      t,
+      session,
+      version: installationOf($.plugin.root)?.commit ?? null,
+      claude_code: version?.version ?? null,
+      auto_compact_threshold: auto?.threshold ?? null,
+      auto_compact_window: auto?.autoWindow ?? null,
+      ...facts,
     })
-    .catch(error => $.ui.log(`Logging failed: ${error}`, { to: 'debug' }))
-  return logging
+    const before = (await $.fs.exists(path)) ? await $.fs.read(path) : ''
+    await $.fs.write(path, `${before}${line}\n`)
+  } catch (error) {
+    $.ui.log(`Logging failed: ${error}`, { to: 'debug' })
+  }
 }
 
 // `/sparkjoy`, registered at each session's start whether the mod is on or off.
@@ -388,8 +407,8 @@ export const register: Register = (on, options) => {
       // The row's text is the answer's after the plugin's name.
       const { value = [] } = await $.state.get(STATUSES)
       const shown = value.filter(one => e.props.text.endsWith(one.text))
-      const status = shown.at(-1)?.status
-      return status === undefined ? next(e) : drawStatus($.ui.resolve(e), e, status)
+      const current = shown.at(-1)?.status
+      return current === undefined ? next(e) : drawStatus($.ui.resolve(e), e, current)
     },
   )
 
@@ -561,10 +580,11 @@ async function setWindow($: EngineInterface, isOn: boolean) {
     const mark = await $.env.get('SPARKJOY_AUTO_COMPACT_WINDOW')
     if (held !== undefined && held !== mark) return
     const isMarked = held !== undefined
-    if (!isOn) return isMarked ? await putWindow($, mark) : undefined
+    if (!isOn) return isMarked ? await putWindow($, mark, undefined) : undefined
     const { context } = await $.session.usage(isMarked ? {} : { breakdown: 'summary' })
     const window = `${context.window}`
-    if (context.window < WINDOW) return isMarked ? await putWindow($, mark) : undefined
+    if (context.window < WINDOW)
+      return isMarked ? await putWindow($, mark, undefined) : undefined
     if (isMarked) return held === window ? undefined : await putWindow($, mark, window)
     const source = context.breakdown?.autocompactSource
     if (source === 'clientdata' || source === 'experiment')
@@ -583,7 +603,7 @@ async function setWindow($: EngineInterface, isOn: boolean) {
 async function putWindow(
   $: EngineInterface,
   mark: string | undefined,
-  window?: string,
+  window: string | undefined,
 ) {
   const lands = async (
     write: Promise<{ deny?: string }>,
@@ -858,14 +878,6 @@ async function sample(
   if (!(Math.random() < chance)) return
   const asked = stamp($)
   const facts = { turn_id: step.turnId, step: step.index - 1, grew, chance }
-  const fail = (error: unknown) => {
-    $.ui.log(`Failed to sample mid-turn: ${error}`, { to: 'debug' })
-    void record(
-      $,
-      { event: 'sample', kind: 'Failed', reason: `${error}`, ...facts },
-      asked,
-    )
-  }
   try {
     const { figures } = await fitted($)
     const { skipped, ask, prompt } = atTurnEnd(
@@ -877,16 +889,37 @@ async function sample(
       true,
     )
     if (skipped !== undefined) return
-    void $.model
-      .fork({ prompt })
-      .then(answer => {
-        const { outcome, facts: read } = reading(answer, 'classify', settings, ask)
-        const kind = { event: 'sample', kind: outcome.kind, reason: outcome.reason }
-        void record($, { ...kind, ...facts, ...read }, asked)
-      })
-      .catch(fail)
+    void runSample($, settings, ask, prompt, facts, asked)
   } catch (error) {
-    fail(error)
+    $.ui.log(`Failed to sample mid-turn: ${error}`, { to: 'debug' })
+    void recordAt(
+      $,
+      { event: 'sample', kind: 'Failed', reason: `${error}`, ...facts },
+      asked,
+    )
+  }
+}
+
+async function runSample(
+  $: EngineInterface,
+  settings: Settings,
+  ask: Ask,
+  prompt: string,
+  facts: Facts,
+  asked: Stamp,
+) {
+  try {
+    const answer = await $.model.fork({ prompt })
+    const { outcome, facts: read } = reading(answer, 'classify', settings, ask)
+    const kind = { event: 'sample', kind: outcome.kind, reason: outcome.reason }
+    void recordAt($, { ...kind, ...facts, ...read }, asked)
+  } catch (error) {
+    $.ui.log(`Failed to sample mid-turn: ${error}`, { to: 'debug' })
+    void recordAt(
+      $,
+      { event: 'sample', kind: 'Failed', reason: `${error}`, ...facts },
+      asked,
+    )
   }
 }
 
@@ -953,7 +986,7 @@ async function judge(
     // `$.session.compact` draws no `/compact` row, so neither the user nor
     // the model reads the compaction as one the user typed. A hook's veto
     // draws its own line.
-    await compact($, say, ask)
+    await compact($, say, ask, false)
   }
 }
 
@@ -999,7 +1032,7 @@ async function compact(
   $: EngineInterface,
   say: (text: string) => void,
   { at, tokens }: { at: string; tokens: number },
-  resumed = false,
+  resumed: boolean,
 ) {
   const key = `compacting:${await $.session.id()}`
   await $.state.set(COMPACTING, true)
@@ -1259,14 +1292,14 @@ async function lastVerdict($: EngineInterface, now: number): Promise<Last | unde
       ...lines.filter(line => line !== '').map(line => JSON.parse(line)),
       ...records,
     ]
-    const i = records.map(record => record.event).lastIndexOf('verdict')
+    const i = records.map(entry => entry.event).lastIndexOf('verdict')
     if (i === -1) continue
     const verdict = records[i]!
     const end =
       verdict.kind === 'Compacting'
         ? records
             .slice(i + 1)
-            .find(record => record.event === 'compaction' && record.phase === 'end')
+            .find(entry => entry.event === 'compaction' && entry.phase === 'end')
         : undefined
     const failure = end?.error ?? end?.skip
     const isCompacted = end !== undefined && !failure
