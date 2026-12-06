@@ -110,17 +110,12 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
   could cost less than keeping the context (by default from ~260k tokens at a
   turn end and ~165k in an idle session). Claude Code keeps the session marked
   `Working` until compaction finishes, so it is ready for the next prompt.
-- **Prints each verdict** in the transcript as a dim line showing how much the
-  next turn needs the context (β) against the threshold, and why. While a task
-  is half done, it keeps the context:
+- **Prints each verdict** in the transcript as a dim line with its reason.
+  Higher [β](docs/cost-model.md#cost-and-effectiveness) means upcoming work
+  depends more on the context; below the threshold, sparkjoy compacts:
 
   ```
   sparkjoy: Kept at 362k tokens, β 1.2 against 0.47: The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet
-  ```
-
-  Once the task is done, it compacts:
-
-  ```
   sparkjoy: Compacting at 404k tokens, β 0.1 against 0.54: Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read
   ```
 
@@ -369,9 +364,9 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   window. Child processes inherit the variable (a nested Claude Code session
   with sparkjoy installed resets its own window; a nested `claude -p` without
   sparkjoy keeps the full window). Any window set via `/autocompact`, `/config`,
-  a settings file, or `CLAUDE_CODE_AUTO_COMPACT_WINDOW` takes precedence;
-  mid-turn, Claude Code refuses `/autocompact` and locks `/config`'s
-  Auto-compact window.
+  a settings file, or `CLAUDE_CODE_AUTO_COMPACT_WINDOW` takes precedence. Use
+  `/autocompact` or `/config`'s Auto-compact window between turns; mid-turn,
+  Claude Code blocks both.
 - **Managed accounts.** On Team/Enterprise accounts and some machines with
   managed settings, Claude Code prevents plugins from suppressing its built-in
   idle compaction, so Claude Code's idle compaction still runs even when the
@@ -454,9 +449,10 @@ Continuing the session after its cache expires forces the next request to
 rewrite the entire uncompacted context to the cache: \$3.73 at 500k tokens, or
 \$2.89 more than resuming after a compaction. Compacting at the end of a task
 therefore costs less on average if at least 1 in 12 sessions resumes later.
-`/sparkjoy report` tracks how many of sparkjoy's compactions had no request
-since and how many were followed after cache expiry (across my November 18–22
-sessions, all 470 were followed by another request, 107 after cache expiry).
+`/sparkjoy report` tracks how often a session never resumes after a compaction
+and how often it resumes after the cache expires (across my November 18–22
+sessions, all 470 of sparkjoy's compactions were followed by another request,
+107 after the cache expired).
 
 </details>
 
