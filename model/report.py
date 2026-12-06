@@ -1468,6 +1468,7 @@ td:has(> .split) { width: 170px; }
 .split .other { background: var(--other); } .split .bad { background: var(--bad); }
 .split .warm { background: var(--keep); } .split .lapsed { background: var(--ran); } .split .none { background: var(--other); }
 .legend { display: inline-flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; align-items: center; }
+.chart + .legend { margin: 8px 0 18px; }
 .legend i.line { display: inline-block; width: 14px; height: 0; border-top: 2px solid; vertical-align: 3px; margin-right: 5px; }
 .key-list { list-style: none; padding: 0; margin: 8px 0; color: var(--muted); font-size: 13px; }
 .key-list li { margin: 3px 0; } .key-list b { color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -1475,6 +1476,8 @@ td:has(> .split) { width: 170px; }
 i.ran, i.compact, i.lapsed { color: var(--ran); background: var(--ran); }
 i.default { color: var(--default); } i.full { color: var(--full); }
 i.keep, i.warm { background: var(--keep); } i.other, i.none { background: var(--other); } i.bad { background: var(--bad); }
+i.iqr { background: var(--rule); }
+.legend i.bar { display: inline-block; width: 2px; height: 11px; background: var(--ink); vertical-align: -1px; margin-right: 5px; border-radius: 1px; }
 .mark { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--other); }
 .mark.compacted { background: var(--ran); }
 .mark.would-compact { background: color-mix(in srgb, var(--ran) 45%, var(--page)); }
@@ -1542,7 +1545,12 @@ details.session { border-bottom: 1px solid var(--rule); }
 .detail .big svg { width: 100%; height: auto; display: block; margin: 4px 0 10px; }
 .events { font-size: 12.5px; }
 .events td:nth-child(-n+4) { white-space: nowrap; }
-.events td:last-child { min-width: 260px; }
+:is(.events, .boundary) td:last-child { min-width: 260px; }
+.chart .iqr { fill: var(--rule); fill-opacity: 0.85; }
+.chart .med { stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.chart text.stream { fill: var(--ink); font-weight: 600; font-size: 12px; }
+.chart.dotplot .d:not(.k) { stroke: none; }
+.chart.dotplot .d.k { stroke-width: 1.3; }
 .detail .scroll { max-height: 340px; overflow-y: auto; border-top: 1px solid var(--rule); }
 .detail thead th { position: sticky; top: 0; background: var(--page); }
 button.more { margin: 10px 0 10px 26px; font: inherit; font-size: 13px; color: var(--link); background: none;
@@ -2673,7 +2681,7 @@ def bias_chart(biases):
     y = lambda b: top + (top_beta - b) / (top_beta - bot_beta) * (H - top - bottom)
     parts = []
     for b in np.arange(bot_beta, top_beta + 1e-9, step):
-        tick = f"{b:g}".replace("-", "−")
+        tick = beta_text(b, "g")
         cls = "ref" if b == 0 and bot_beta < 0 else "grid"
         parts.append(
             f'<line class="{cls}" x1="{left}" x2="{W - right}" y1="{y(b):.1f}" y2="{y(b):.1f}"/>'
@@ -2706,9 +2714,7 @@ def bias_chart(biases):
         bs = [fit.beta_below(p, c, v, bias, window) for v in xs]
         points = " ".join(f"{x(v):.1f},{y(b):.1f}" for v, b in zip(xs, bs, strict=True))
         cls = "iso mine" if bias == mine else "iso"
-        name = f"bias {bias:g}".replace("-", "−") + (
-            ", last used" if bias == mine else ""
-        )
+        name = f"bias {beta_text(bias, 'g')}" + (", last used" if bias == mine else "")
         parts.append(
             f'<polyline class="{cls}" points="{x(start):.1f},{y(0):.1f} {points}">'
             f"<title>{name}: asks from {tokens(start)}</title></polyline>"
@@ -2725,10 +2731,9 @@ def bias_chart(biases):
         )
     for t, at, b, kind in answers:
         code = "k" if kind == "kept" else "c"
-        beta_text = f"{b:g}".replace("-", "−")
         parts.append(
             f'<circle class="d {code}" cx="{x(min(at, x1)):.1f}" cy="{y(max(bot_beta, min(b, top_beta))):.1f}" '
-            f'r="4"><title>{when(t)} · {tokens(at)} · β {beta_text} · {ANSWER[kind]}</title></circle>'
+            f'r="4"><title>{when(t)} · {tokens(at)} · β {beta_text(b, "g")} · {ANSWER[kind]}</title></circle>'
         )
     return (
         f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="The β below which '
@@ -2791,50 +2796,316 @@ def bias_section(biases):
     )
 
 
-def work_mix(verdicts):
-    """The β Claude gave at turn ends, their mean and the share above 1, and the two kinds of work
-    with the same mean, spread and skew (fit.mix_of), a dash where every β is the same, beside the
-    cost model's base case where work differs (fit.MIX); "" where no answer gave one. An idle
-    question's β is left out, since its work is often that of the turn end before it, which would
-    then count twice."""
-    asked = [(s, v) for s, v in verdicts if v.beta is not None and v.idle is None]
-    if not asked:
-        return ""
-    betas = np.array([v.beta for _, v in asked])
-    lo, hi = (tokens(f(v.tokens for _, v in asked)) for f in (min, max))
-    sessions = len({id(s) for s, _ in asked})
-    fitted, base = fit.mix_of(betas), fit.MIX
-    kind = lambda share, beta: f"{share:.0%} at β = {beta:.2f}"
-    fitted_kind = lambda i: kind(*fitted[i]) if fitted else "—"
-    return section(
-        "mix-of-work",
-        "Mix of work",
-        f"At {plural(len(asked), 'turn end')} in {plural(sessions, 'session')}, Claude estimated "
-        "β for the work ahead: how much more a request gets done with more context, where "
-        "doubling the context makes a request 2<sup>β</sup> times as effective.",
-        table(
-            ["", "These turn ends", "The cost model's base case"],
-            [
-                ["Mean β", f"{betas.mean():.2f}", f"{sum(w * b for w, b in base):.2f}"],
-                [
-                    "Turns above β = 1",
-                    f"{(betas > 1).mean():.0%}",
-                    f"{sum(w for w, b in base if b > 1):.0%}",
-                ],
-                ["Kind of work that gains less", fitted_kind(0), kind(*base[0])],
-                ["Kind of work that gains more", fitted_kind(1), kind(*base[1])],
-            ],
-            numeric=(1, 2),
-        ),
-        '<p class="small">The cost model\'s base case where work differs, which no session '
-        "measures, splits the turns into two kinds of work, each with its own β. The last two rows "
-        "give the two kinds with the same mean, spread and skew as these estimates: they are "
-        "fitted, not counted, so no estimate need lie at either kind's β. sparkjoy asks at a turn "
-        "end only where compacting can be worthwhile, so these estimates come from contexts of "
-        f"{lo if lo == hi else f'{lo} to {hi}'} and miss the work at smaller ones. Each β is "
-        "Claude's estimate rather than a measurement, and nothing sparkjoy decides uses this fit "
-        "yet.</p>",
+def beta_text(b, fmt=".2f"):
+    """Format a β value with a real minus sign and no negative zero."""
+    v = 0.0 if abs(b) < 1e-9 else b
+    return f"{v:{fmt}}".replace("-", "−")
+
+
+# Dot order inside each stacked column of `beta_chart`: compactions on the bottom, keeps above,
+# dropped on top, so each column reads as a small stacked bar.
+STACK_ORDER = {"c": 0, "w": 1, "k": 2, "o": 3, "f": 4}
+
+
+def beta_chart(streams):
+    """Horizontal dotplot of Claude's β estimates across non-empty `streams`, each
+    `(label, noun, [(s, v)])`. Equal β values stack upward from each stream's baseline
+    in non-overlapping columns, with the middle 50% (IQR) band and median tick in a separate strip
+    below the baseline."""
+    W, left, right, top, bottom = 900, 148, 22, 18, 38
+    clamp = lambda b: max(-fit.BETA_TOP, min(fit.BETA_TOP, b))
+    all_b = [clamp(v.beta) for _, _, items in streams for _, v in items]
+    lo = max(-fit.BETA_TOP, min(0.0, float(np.floor(min(all_b) * 2) / 2)))
+    hi = min(fit.BETA_TOP, max(2.0, float(np.ceil(max(all_b) * 2) / 2)))
+    step = 0.5 if hi - lo <= 4.0 else 1.0
+    if step == 1.0:
+        lo = max(-fit.BETA_TOP, float(np.floor(lo)))
+        hi = min(fit.BETA_TOP, float(np.ceil(hi)))
+    x = lambda b: left + (b - lo) / (hi - lo) * (W - left - right)
+
+    # Bin each stream into pixel columns wide enough for non-overlapping dots, then size each row
+    # to hold its tallest column above the baseline plus the IQR/median strip below it.
+    strip_below, row_gap = 20, 14
+    prepared = []
+    for label, noun, items in streams:
+        r = 3.2 if len(items) <= 40 else 2.7 if len(items) <= 180 else 2.2
+        pitch = 2 * r + 1.0
+        bins = {}
+        for s, v in items:
+            col = round((x(clamp(v.beta)) - left) / pitch)
+            bins.setdefault(col, []).append((s, v))
+        tallest = max(len(col) for col in bins.values())
+        col_h = min(max(tallest * pitch, 24.0), 84.0)
+        dy = pitch if tallest <= 1 else min(pitch, (col_h - 2 * r) / (tallest - 1))
+        prepared.append((label, noun, items, r, pitch, bins, col_h, dy))
+
+    H = (
+        top
+        + sum(col_h + strip_below for *_, col_h, _ in prepared)
+        + row_gap * max(len(prepared) - 1, 0)
+        + bottom
     )
+    parts = []
+    for tick in np.arange(lo, hi + 1e-9, step):
+        tx = x(tick)
+        if abs(tick) < 1e-9 and lo < 0:
+            line = f'<line class="ref" x1="{tx:.1f}" x2="{tx:.1f}" y1="{top}" y2="{H - bottom}"/>'
+        elif abs(tick - 1.0) < 1e-9:
+            line = (
+                f'<line class="ref" stroke-dasharray="3 3" x1="{tx:.1f}" x2="{tx:.1f}" '
+                f'y1="{top}" y2="{H - bottom}"/>'
+            )
+        else:
+            line = f'<line class="grid" x1="{tx:.1f}" x2="{tx:.1f}" y1="{top}" y2="{H - bottom}"/>'
+        parts.append(
+            line
+            + f'<text class="tick" x="{tx:.1f}" y="{H - bottom + 16}" text-anchor="middle">'
+            f"{beta_text(tick, 'g')}</text>"
+        )
+    parts.append(
+        f'<text class="axis" x="{(left + W - right) / 2:.0f}" y="{H - 4}" text-anchor="middle">'
+        "Claude's β estimate</text>"
+    )
+    codes_seen = set()
+    has_iqr = False
+    y_cursor = top
+    for label, noun, items, r, pitch, bins, col_h, dy in prepared:
+        y_base = y_cursor + col_h
+        bs = np.array([v.beta for _, v in items], dtype=float)
+        p25, p50, p75 = np.percentile(bs, [25, 50, 75])
+        sub = (
+            f"{plural(len(items), noun)} · β {beta_text(bs[0])}"
+            if len(bs) == 1
+            else f"{plural(len(items), noun)} · med {beta_text(p50)}"
+        )
+        parts.append(
+            f'<line class="grid" x1="{left}" x2="{W - right}" y1="{y_base:.1f}" y2="{y_base:.1f}"/>'
+            f'<text class="stream" x="{left - 12}" y="{y_base - 6:.1f}" text-anchor="end">'
+            f"{esc(label)}</text>"
+            f'<text class="tick" x="{left - 12}" y="{y_base + 10:.1f}" text-anchor="end">'
+            f"{sub}</text>"
+        )
+        for col, col_items in bins.items():
+            col_items.sort(
+                key=lambda item: (
+                    STACK_ORDER.get(CODES.get(item[1].kind, "o"), 4),
+                    item[1].t,
+                )
+            )
+            cx = left + col * pitch
+            for k, (_, v) in enumerate(col_items):
+                code = CODES.get(v.kind, "o")
+                codes_seen.add(code)
+                tok = f" · {tokens(v.tokens)}" if v.tokens is not None else ""
+                verdict_label = (
+                    "compact, none followed"
+                    if v.kind == "would compact"
+                    else ANSWER[v.kind]
+                )
+                why = (
+                    f" · {v.reason[:140]}{'…' if len(v.reason) > 140 else ''}"
+                    if v.reason
+                    else ""
+                )
+                tip = f"{when(v.t)}{tok} · β {beta_text(v.beta, 'g')} · {verdict_label}{why}"
+                parts.append(
+                    f'<circle class="d {code}" cx="{cx:.1f}" cy="{y_base - r - 1.5 - k * dy:.1f}" '
+                    f'r="{r:g}"><title>{esc(tip)}</title></circle>'
+                )
+        strip_y = y_base + 9.0
+        if len(bs) >= 2 and p75 > p25:
+            has_iqr = True
+            x25, x75 = x(clamp(p25)), x(clamp(p75))
+            parts.append(
+                f'<rect class="iqr" x="{x25:.1f}" y="{strip_y - 3.5:.1f}" '
+                f'width="{max(x75 - x25, 1.0):.1f}" height="7" rx="3"/>'
+            )
+        med_tip = (
+            f"{label} median β {beta_text(p50)} (IQR {beta_text(p25)}–{beta_text(p75)})"
+            if len(bs) >= 2
+            else f"{label} β {beta_text(p50)}"
+        )
+        parts.append(
+            f'<line class="med" x1="{x(clamp(p50)):.1f}" x2="{x(clamp(p50)):.1f}" '
+            f'y1="{strip_y - 6.5:.1f}" y2="{strip_y + 6.5:.1f}">'
+            f"<title>{esc(med_tip)}</title></line>"
+        )
+        y_cursor = y_base + strip_below + row_gap
+    chart = (
+        f'<svg class="chart dotplot" viewBox="0 0 {W} {H:.0f}" role="img" aria-label="Distribution '
+        f"of Claude's β estimates across turn ends, idle sessions and mid-turn samples\">"
+        f"{''.join(parts)}</svg>"
+    )
+    keys = [
+        f"<span>{mark(cls)}{text}</span>"
+        for code, cls, text in (
+            ("c", "compacted", "compact"),
+            ("w", "would compact", "compact, none followed"),
+            ("k", "kept", "keep"),
+            ("o", "other", "dropped"),
+        )
+        if code in codes_seen
+    ]
+    if has_iqr:
+        keys.append('<span><i class="sw iqr"></i>middle 50% (IQR)</span>')
+    keys.append('<span><i class="bar"></i>median</span>')
+    return chart + f'<p class="legend">{"".join(keys)}</p>'
+
+
+BOUNDARY = 3
+
+
+def turn_ends_to_check(turn_ends):
+    """Up to BOUNDARY turn-end compactions and BOUNDARY decisions to keep closest to their β
+    threshold (with any decision that went against its stated threshold listed first)."""
+    priced = [(s, v) for s, v in turn_ends if v.turn_end]
+    compacted = sorted(
+        (sv for sv in priced if sv[1].kind in ("compacted", "would compact")),
+        key=lambda sv: (sv[1].turn_end.threshold - sv[1].beta, -sv[1].t),
+    )[:BOUNDARY]
+    kept = sorted(
+        (sv for sv in priced if sv[1].kind == "kept"),
+        key=lambda sv: (sv[1].beta - sv[1].turn_end.threshold, -sv[1].t),
+    )[:BOUNDARY]
+    if not compacted and not kept:
+        return ""
+    rows = []
+    for title, group in (
+        (f"{mark('compacted')}Compacted closest to the threshold", compacted),
+        (f"{mark('kept')}Kept closest to the threshold", kept),
+    ):
+        if not group:
+            continue
+        rows.append(title)
+        for s, v in group:
+            beta_cell = beta_text(v.beta) + (
+                '<span class="hint">classify mode</span>'
+                if v.kind == "would compact"
+                else ""
+            )
+            ctx = tokens(v.tokens) if v.tokens is not None else "—"
+            rows.append(
+                [
+                    beta_cell,
+                    beta_text(v.turn_end.threshold),
+                    ctx,
+                    f'{link(s)}<span class="hint">{when(v.t)}</span>',
+                    esc(v.reason),
+                ]
+            )
+    return (
+        "<h3>Turn ends to check</h3>"
+        + table(
+            ["β", "Threshold", "Context", "Session", "Reason"],
+            rows,
+            numeric=(0, 1, 2),
+            cls="boundary",
+        )
+        + '<p class="small">If Claude compacted context you still needed at these turn ends, '
+        "lower the bias toward compacting or add a rule under Instructions in "
+        "<code>/config</code>. If Claude kept finished work, raise the bias or add a rule for "
+        "when to compact.</p>"
+    )
+
+
+def work_mix(S, verdicts):
+    """Claude's β estimates across turn ends, idle sessions and mid-turn samples: a dotplot of
+    every stream with data, the turn-end summary and two-kind fit (`fit.mix_of`) beside the cost
+    model's base case (`fit.MIX`), and the turn-end verdicts closest to the threshold; "" where no
+    answer or sample gave β. Idle questions and mid-turn samples stay out of the turn-end fit so
+    turn ends are not double-counted."""
+    turn_ends = [(s, v) for s, v in verdicts if v.beta is not None and v.idle is None]
+    idle = [(s, v) for s, v in verdicts if v.beta is not None and v.idle is not None]
+    mid_turn = [(s, v) for s in S for v in s.samples if v.beta is not None]
+    streams = [
+        (label, noun, items)
+        for label, noun, items in (
+            ("Turn ends", "answer", turn_ends),
+            ("Idle", "answer", idle),
+            ("Mid-turn", "sample", mid_turn),
+        )
+        if items
+    ]
+    if not streams:
+        return ""
+    if turn_ends:
+        sessions = len({id(s) for s, _ in turn_ends})
+        dropped = sum(v.kind == "dropped" for _, v in turn_ends)
+        dropped_note = (
+            f", including {dropped:,} where the conversation moved on before the answer came"
+            if dropped
+            else ""
+        )
+        extra = [
+            name
+            for name, items in (("idle sessions", idle), ("mid-turn samples", mid_turn))
+            if items
+        ]
+        also = (
+            f" The chart also shows Claude's β in {' and '.join(extra)}, which the table leaves "
+            "out so that no turn end counts twice."
+            if extra
+            else ""
+        )
+        lead_text = f"At {plural(len(turn_ends), 'turn end')} in {plural(sessions, 'session')}{dropped_note}"
+    else:
+        lead_text = "In " + " and ".join(
+            plural(len(items), noun)
+            for noun, items in (("idle question", idle), ("mid-turn sample", mid_turn))
+            if items
+        )
+        also = ""
+    note = (
+        f"{lead_text}, Claude estimated β for the work ahead: how much more a request gets done "
+        f"with more context, where doubling the context makes a request 2<sup>β</sup> times as "
+        f"effective.{also}"
+    )
+    body = [beta_chart(streams)]
+    if turn_ends:
+        betas = np.array([v.beta for _, v in turn_ends])
+        sized = [v.tokens for _, v in turn_ends if v.tokens is not None]
+        fitted, base = fit.mix_of(betas), fit.MIX
+        kind = lambda share, beta: f"{share:.0%} at β = {beta_text(beta)}"
+        fitted_kind = lambda i: kind(*fitted[i]) if fitted else "—"
+        range_note = ""
+        if sized:
+            lo, hi = tokens(min(sized)), tokens(max(sized))
+            range_note = (
+                " sparkjoy asks at a turn end only where compacting can be worthwhile, so these "
+                f"estimates come from contexts of {lo if lo == hi else f'{lo} to {hi}'} and miss "
+                "the work at smaller ones."
+            )
+        body.append(
+            table(
+                ["", "These turn ends", "The cost model's base case"],
+                [
+                    [
+                        "Mean β",
+                        beta_text(betas.mean()),
+                        beta_text(sum(w * b for w, b in base)),
+                    ],
+                    [
+                        "Turns above β = 1",
+                        f"{(betas > 1).mean():.0%}",
+                        f"{sum(w for w, b in base if b > 1):.0%}",
+                    ],
+                    ["Kind of work that gains less", fitted_kind(0), kind(*base[0])],
+                    ["Kind of work that gains more", fitted_kind(1), kind(*base[1])],
+                ],
+                numeric=(1, 2),
+            )
+        )
+        body.append(
+            '<p class="small">The cost model\'s base case where work differs, which no session '
+            "measures, splits the turns into two kinds of work, each with its own β. The last two "
+            "rows give the two kinds with the same mean, spread and skew as these turn-end "
+            "estimates: they are fitted, not counted, so no estimate need lie at either kind's β."
+            f"{range_note} Each β is Claude's estimate rather than a measurement, and nothing "
+            "sparkjoy decides uses this fit yet.</p>"
+        )
+        if edges := turn_ends_to_check(turn_ends):
+            body.append(edges)
+    return section("mix-of-work", "Mix of work", note, *body)
 
 
 def page(S, since, until, headline, sections, data, notes):
@@ -3003,7 +3274,7 @@ def main():
         sections.append(section("figures", "Fitted figures", "", f"<p>{unfit}</p>"))
     if biases := recount(verdicts):
         sections.append(bias_section(biases))
-    if mix := work_mix(verdicts):
+    if mix := work_mix(S, verdicts):
         sections.append(mix)
     if rows:
         listing, data = sessions_list(rows, replays)

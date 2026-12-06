@@ -85,12 +85,15 @@ shows, each section only where it has something to show:
   to 2 and the one last used, where sparkjoy starts asking at a turn end and
   how many of the turn-end verdicts that recorded Claude's β would have
   compacted, recounted by the rule the question states.
-- **Mix of work**: where Claude's answers at turn ends gave β, how much more a
-  request gets done with more context, their mean and the share above 1, and
-  the two kinds of work fitted to them with the same mean, spread and skew,
-  beside the cost model's base case. They come only from the turn ends sparkjoy
-  asks at, where compacting can be worthwhile, each β is Claude's estimate,
-  and nothing sparkjoy decides uses the fit yet.
+- **Mix of work**: a dotplot of Claude's β estimates (how much more a request gets
+  done with more context) split across turn ends, idle sessions and mid-turn samples,
+  showing each stream's stacked estimates, middle 50% (IQR) and median; the turn-end
+  summary and two-kind fit beside the cost model's base case; and the turn ends to
+  check — the decisions to compact and to keep closest to their β threshold, with links
+  to their sessions and Claude's reasons — so you can judge whether to adjust the bias
+  toward compacting or your custom instructions. Turn-end estimates come only where
+  compacting can be worthwhile, each β is Claude's estimate, and nothing sparkjoy
+  decides uses the fit yet.
 - **Sessions**: every session, sortable and searchable, with its context per
   request, its compactions, sparkjoy's questions and its cost in each column.
   Opening one shows its context at each request, as it ran and replayed, and
