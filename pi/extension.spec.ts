@@ -695,7 +695,8 @@ describe('pi/extension', () => {
         false,
       )
 
-      // Advance 55 minutes -> idle judge fires and compacts
+      // Advance 55 minutes -> idle judge fires and compacts (despite the
+      // turn-end check's `usage` and `custom` entries advancing the session leaf).
       await ctx.clock.advance(55 * 60_000)
       const verdicts = ctx.events.filter(e => e.event === 'verdict')
       expect(verdicts.length).toBe(2)
@@ -703,6 +704,22 @@ describe('pi/extension', () => {
       expect(verdicts[1]?.idle_minutes).toBe(55)
       expect(ctx.sessionManager.getBranch().some(e => e.type === 'compaction')).toBe(
         true,
+      )
+
+      // Both checks recorded their token usage via Pi 1.8.0's `pi.appendUsage`,
+      // and session stats include those cached reads alongside the main turns.
+      const usageEntries = ctx.sessionManager
+        .getEntries()
+        .filter(e => e.type === 'usage')
+      expect(usageEntries.length).toBe(2)
+      for (const entry of usageEntries) {
+        expect(entry.kind).toBe('sparkjoy')
+        expect(entry.provider).toBe('test-provider')
+        expect(entry.model).toBe('test-model')
+        expect(entry.usage.cacheRead).toBe(300_000)
+      }
+      expect(ctx.session.getSessionStats().tokens.cacheRead).toBe(
+        45_000 + 295_000 + 300_000 + 300_000,
       )
     } finally {
       ctx.cleanup()

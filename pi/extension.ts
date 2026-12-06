@@ -102,16 +102,6 @@ type Watch = {
   idleTimer?: ReturnType<typeof setTimeout>
 }
 
-type PiWithUsage = ExtensionAPI & {
-  appendUsage?: (record: {
-    kind: string
-    provider: string
-    model: string
-    usage: Usage
-    note?: string
-  }) => void
-}
-
 function defaultDataDir() {
   return join(getAgentDir(), 'sparkjoy')
 }
@@ -451,7 +441,8 @@ export function createSparkjoyExtension(
 
       if (usage.totalTokens > 0 || usage.input > 0 || usage.cacheRead > 0) {
         try {
-          ;(pi as PiWithUsage).appendUsage?.({
+          // Optional chain preserves runtime compatibility with Pi < 1.8.0 (`peerDependencies: "*"`).
+          pi.appendUsage?.({
             kind: 'sparkjoy',
             provider: answer.provider,
             model: answer.responseModel ?? answer.model,

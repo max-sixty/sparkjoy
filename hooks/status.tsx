@@ -236,13 +236,14 @@ const LABEL = 10
 // The cell that ends the bar's filled part, by the eighths of it filled.
 const EIGHTHS = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉', '█']
 
-// The row `/sparkjoy` draws in place of its text, `e` the row's drawing.
+// The row `/sparkjoy` draws in place of its text, `e` the row's drawing and
+// `ui` its resolved elements (`$.ui.resolve(e)`).
 export function drawStatus(
-  $: EngineInterface,
+  ui: ReturnType<EngineInterface['ui']['resolve']>,
   e: RenderInput<'CommandOutput'>,
   status: Status,
 ) {
-  const { Box, Text } = $.ui.resolve(e)
+  const { Box, Text } = ui
   const { settings, idleFrom, asksFrom, tokens, window } = status
   const { compactsAt, last, fitAgoMs } = status
   const { idle, turn } = when(status)
@@ -480,8 +481,8 @@ function ago(ms: number) {
   const m = Math.round(ms / 60_000)
   if (m < 1) return 'just now'
   if (m < 60) return `${m} min ago`
-  const h = Math.round(m / 60)
-  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`
+  const hours = Math.round(m / 60)
+  return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`
 }
 
 // A count of tokens: 142k, 6.9k, 741.
