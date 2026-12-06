@@ -1684,6 +1684,40 @@ test('an unreadable verdict says so and calls it a bug', async ($, on) => {
   expect(logs).toEqual(['Unreadable verdict at 500k tokens: compact it', BUG])
 })
 
+test('an unreadable verdict caps a long raw reply without splitting an emoji, in both its line and log record', async ($, on) => {
+  const head = `${'x'.repeat(399)}🎉`
+  const { begin, logs, records, turn } = engine(on, {
+    verdict: `${head}SECRET_TAIL`,
+  })
+  await begin($)
+
+  await turn($, 't1')
+
+  expect(logs).toEqual([`Unreadable verdict at 500k tokens: ${head}…`, BUG])
+  expect(records('1970-01-01').find(r => r.event === 'verdict')?.reason).toBe(
+    `${head}…`,
+  )
+})
+
+test('a valid verdict caps a long reason in both its line and log record', async ($, on) => {
+  const head = 'x'.repeat(400)
+  const { begin, logs, records, turn } = engine(on, {
+    verdict: JSON.stringify({
+      beta: 0.9,
+      compact: false,
+      reason: `${head}SECRET_TAIL`,
+    }),
+  })
+  await begin($)
+
+  await turn($, 't1')
+
+  expect(logs).toEqual([`Kept at 500k tokens, β 0.9 against 0.64: ${head}…`])
+  expect(records('1970-01-01').find(r => r.event === 'verdict')?.reason).toBe(
+    `${head}…`,
+  )
+})
+
 test('an idle question that missed the prompt cache says so in its verdict’s line and points to the report', async ($, on) => {
   const { begin, clock, logs, turn } = engine(on, {
     tokens: 200_000,
