@@ -2270,6 +2270,7 @@ def pi_assistant(
     usage,
     *,
     model="claude-opus-5-5",
+    provider="anthropic",
     api="anthropic-messages",
     stop="stop",
     entry_id="a1",
@@ -2280,7 +2281,7 @@ def pi_assistant(
         "role": "assistant",
         "content": [{"type": "text", "text": "ok"}],
         "api": api,
-        "provider": "anthropic",
+        "provider": provider,
         "model": model,
         "usage": usage,
         "stopReason": stop,
@@ -2819,16 +2820,31 @@ def test_pi_report_200k_implicit_cache_and_fork_dedup(tmp_path):
 
 def test_pi_report_unlogged_compactions_distinguish_auto_and_manual(tmp_path):
     """Pi compactions with no `session.compact` log record (pre-upgrade or pre-sparkjoy sessions)
-    compare `tokensBefore` against the session's model window minus `PI_RESERVE` (except overflow
-    recovery after `error`/`length`), so threshold and overflow compactions are attributed to Pi
-    while manual `/compact`s—including mid-turn `/compact`s and 190k `/compact`s on 1M models—stay
-    `/compact`."""
+    compare `tokensBefore` against the active Pi model registry's `(window, compacts_at)` passed via
+    `--model-windows` (except overflow recovery after `error`/`length`), disambiguating dotted IDs
+    and provider-specific windows while keeping mid-turn and below-threshold `/compact`s manual."""
     sessions = tmp_path / "pi-unlogged"
     data = tmp_path / "pi-unlogged-data"
 
-    # 1. Pre-sparkjoy 200k model (`claude-opus-4-5`): turn-end threshold compaction at 186k
-    #    (>= 183.6k -> auto), manual `/compact` at 120k after `!cmd` (-> user), and a mid-turn
-    #    manual `/compact` at 175k after `toolResult` (< 183.6k -> user, NOT auto).
+    # Registry map matching Pi 1.8.0's `(provider/id) -> [window, compacts_at]`:
+    # - dotted `claude-haiku-4.5` on github-copilot is 200k
+    # - `gpt-5.5` is 272k on openai, 1.05M on azure
+    # - `claude-opus-5-5` on anthropic is 1M
+    windows_path = tmp_path / "model-windows.json"
+    windows_path.write_text(
+        json.dumps(
+            {
+                "github-copilot/claude-haiku-4.5": [200_000, 183_616],
+                "openai/gpt-5.5": [272_000, 255_616],
+                "azure/gpt-5.5": [1_050_000, 1_033_616],
+                "anthropic/claude-opus-5-5": [1_000_000, 983_616],
+            }
+        )
+    )
+
+    # 1. Pre-sparkjoy 200k dotted-ID session (`github-copilot/claude-haiku-4.5`): turn-end threshold
+    #    compaction at 186k (>= 183.6k -> auto), manual `/compact` at 120k after `!cmd` (-> user),
+    #    and mid-turn manual `/compact` at 175k after `toolResult` (< 183.6k -> user).
     pi_session_file(
         sessions,
         "pi-pre-200k",
@@ -2837,7 +2853,8 @@ def test_pi_report_unlogged_compactions_distinguish_auto_and_manual(tmp_path):
             pi_assistant(
                 "10:00:10.000Z",
                 pi_usage(50, 176_000, 10_000, write1h=10_000),
-                model="claude-opus-4-5",
+                provider="github-copilot",
+                model="claude-haiku-4.5",
                 entry_id="a1",
             ),
             pi_compaction("10:00:15.000Z", 186_000, out_tokens=2000, entry_id="c-auto"),
@@ -2845,13 +2862,15 @@ def test_pi_report_unlogged_compactions_distinguish_auto_and_manual(tmp_path):
             pi_assistant(
                 "10:01:10.000Z",
                 pi_usage(50, 4_000, 26_000, write1h=26_000),
-                model="claude-opus-4-5",
+                provider="github-copilot",
+                model="claude-haiku-4.5",
                 entry_id="a2",
             ),
             pi_assistant(
                 "10:01:20.000Z",
                 pi_usage(50, 110_000, 10_000, write1h=10_000),
-                model="claude-opus-4-5",
+                provider="github-copilot",
+                model="claude-haiku-4.5",
                 entry_id="a3",
             ),
             {
@@ -2864,7 +2883,8 @@ def test_pi_report_unlogged_compactions_distinguish_auto_and_manual(tmp_path):
             pi_assistant(
                 "10:01:35.000Z",
                 pi_usage(50, 165_000, 10_000, write1h=10_000),
-                model="claude-opus-4-5",
+                provider="github-copilot",
+                model="claude-haiku-4.5",
                 stop="toolUse",
                 entry_id="a4",
             ),
@@ -2885,13 +2905,14 @@ def test_pi_report_unlogged_compactions_distinguish_auto_and_manual(tmp_path):
             pi_assistant(
                 "10:01:50.000Z",
                 pi_usage(50, 4_000, 26_000, write1h=26_000),
-                model="claude-opus-4-5",
+                provider="github-copilot",
+                model="claude-haiku-4.5",
                 entry_id="a5",
             ),
         ],
     )
-    # 2. Unlogged 200k session with mid-turn threshold auto-compaction (>= 183.6k) + overflow
-    #    recovery compaction after an `error` stop (below threshold, still auto).
+    # 2. Mid-turn threshold auto-compaction on `openai/gpt-5.5` (272k -> >= 255.6k) + overflow
+    #    recovery compaction after an overflow `error` stop (below threshold, still auto).
     pi_session_file(
         sessions,
         "pi-midturn-auto",
@@ -2899,8 +2920,9 @@ def test_pi_report_unlogged_compactions_distinguish_auto_and_manual(tmp_path):
             pi_user("10:05:00.000Z", "mid-turn threshold and overflow", "mu1"),
             pi_assistant(
                 "10:05:10.000Z",
-                pi_usage(50, 176_000, 10_000, write1h=10_000),
-                model="claude-opus-4-5",
+                pi_usage(50, 250_000, 10_000, write1h=10_000),
+                provider="openai",
+                model="gpt-5.5",
                 stop="toolUse",
                 entry_id="ma1",
             ),
@@ -2914,67 +2936,80 @@ def test_pi_report_unlogged_compactions_distinguish_auto_and_manual(tmp_path):
                     "content": [{"type": "text", "text": "output"}],
                 },
             },
-            pi_compaction("10:05:15.000Z", 186_000, out_tokens=2000, entry_id="mc1"),
+            pi_compaction("10:05:15.000Z", 260_000, out_tokens=2000, entry_id="mc1"),
             pi_assistant(
                 "10:05:25.000Z",
                 pi_usage(50, 160_000, 10_000, write1h=10_000),
-                model="claude-opus-4-5",
+                provider="openai",
+                model="gpt-5.5",
                 entry_id="ma2",
             ),
             pi_assistant(
                 "10:05:30.000Z",
                 pi_usage(0, 0, 0, out=0),
-                model="claude-opus-4-5",
+                provider="openai",
+                model="gpt-5.5",
                 stop="error",
-                error_message="prompt is too long: 205000 tokens > 200000 maximum",
+                error_message="prompt is too long: 280000 tokens > 272000 maximum",
                 entry_id="ma-err",
             ),
             pi_compaction("10:05:35.000Z", 170_000, out_tokens=2000, entry_id="mc-ovf"),
             pi_assistant(
                 "10:05:45.000Z",
                 pi_usage(50, 4_000, 26_000, write1h=26_000),
-                model="claude-opus-4-5",
+                provider="openai",
+                model="gpt-5.5",
                 entry_id="ma3",
             ),
         ],
         filename="2026-11-01T10-05-00_pi-midturn-auto.jsonl",
         header_time="10:05:00.000Z",
     )
-    # 3. Unlogged 1M session (`claude-opus-5-5`) with NO sparkjoy logs at all: manual `/compact`
-    #    at 190k must NOT circularly guess a 200k window or credit Pi.
+    # 3. Same bare model ID `gpt-5.5` on `azure` (1.05M window): manual `/compact` at 260k must
+    #    stay `/compact` (unlike `openai/gpt-5.5` at 260k above) and chart at 1050k.
     pi_session_file(
         sessions,
-        "pi-pre-1m",
+        "pi-azure-1m",
         [
-            pi_user("10:10:00.000Z", "pre-sparkjoy 1m work", "pu1"),
+            pi_user("10:10:00.000Z", "azure 1.05m work", "pu1"),
             pi_assistant(
                 "10:10:10.000Z",
-                pi_usage(50, 180_000, 10_000, write1h=10_000),
-                model="claude-opus-5-5",
+                pi_usage(50, 250_000, 10_000, write1h=10_000),
+                provider="azure",
+                model="gpt-5.5",
                 entry_id="pa1",
             ),
-            pi_compaction("10:10:25.000Z", 190_000, out_tokens=2000, entry_id="pc1"),
+            pi_compaction("10:10:25.000Z", 260_000, out_tokens=2000, entry_id="pc1"),
             pi_assistant(
                 "10:10:35.000Z",
                 pi_usage(50, 4_000, 26_000, write1h=26_000),
-                model="claude-opus-5-5",
+                provider="azure",
+                model="gpt-5.5",
                 entry_id="pa2",
             ),
         ],
-        filename="2026-11-01T10-10-00_pi-pre-1m.jsonl",
+        filename="2026-11-01T10-10-00_pi-azure-1m.jsonl",
         header_time="10:10:00.000Z",
     )
 
-    _, page = run_harness_report(tmp_path, "pi", sessions, data_dir=data)
-    # 3 Pi auto compactions (186k turn-end + 186k mid-turn + 170k overflow, 1 mid-turn)
-    # and 3 /compact (120k turn-end + 175k mid-turn + 190k on 1M model, 1 mid-turn).
+    _, page = run_harness_report(
+        tmp_path,
+        "pi",
+        sessions,
+        "--model-windows",
+        windows_path,
+        data_dir=data,
+    )
+    # 3 Pi auto compactions (186k github-copilot + 260k openai mid-turn + 170k overflow, 1 mid-turn)
+    # and 3 /compact (120k turn-end + 175k mid-turn + 260k azure/gpt-5.5, 1 mid-turn).
     assert (
         '<tr><td>Pi, at its own threshold</td><td class="num">3</td><td class="num">1</td>'
         in page
     )
     assert '<tr><td>/compact</td><td class="num">3</td><td class="num">1</td>' in page
-    # 200k sessions get `"ymax":200`, while the 1M session keeps the 1M window (no `"ymax"`).
-    assert page.count('"ymax":200') == 2
+    assert '"ymax":200' in page
+    assert '"ymax":272' in page
+    assert '"ymax":1050' in page
 
 
 def test_durable_report_edge_cases(tmp_path):

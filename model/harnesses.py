@@ -16,18 +16,6 @@ import fit
 
 # Pi's default `reserveTokens` (`DEFAULT_COMPACTION_SETTINGS` in `@earendil-works/pi-coding-agent`).
 PI_RESERVE = 16_384
-# Standard context windows across Pi's built-in model catalogs, used only as a last resort when an
-# unlogged session's model ID isn't recognized by `_pi_model_window`.
-PI_WINDOWS = (
-    200_000,
-    262_144,
-    272_000,
-    400_000,
-    500_000,
-    1_000_000,
-    1_048_576,
-    1_050_000,
-)
 # Matches provider error strings that Pi's `isContextOverflow` (`@earendil-works/pi-ai`) treats as
 # context overflow so transient API errors (e.g. 529) followed by `/compact` aren't misread as overflow.
 _OVERFLOW_RE = re.compile(
@@ -333,62 +321,6 @@ def _normalize_implicit_cache(reqs, derived, primary_api):
         q[1] = (0, read, inp, 0, out, 0)
 
 
-def _pi_window_for(tokens):
-    """Smallest standard Pi model context window that fits `tokens`."""
-    for w in PI_WINDOWS:
-        if tokens <= w:
-            return w
-    return max(int(tokens), fit.WINDOW)
-
-
-def _pi_model_window(model):
-    """Context window for a known Pi model ID when no verdict logged `window`, or None."""
-    key = _model_key(model).lower()
-    if not key:
-        return None
-    if key.startswith(
-        ("claude-opus-4-5", "claude-haiku-4-5", "claude-sonnet-4-5", "claude-3-")
-    ):
-        return 200_000
-    if key.startswith("claude-"):
-        return 1_000_000
-    if key.startswith("gpt-4o"):
-        return 128_000
-    if key.startswith("gpt-4.1"):
-        return 1_047_576
-    if key.startswith("o3"):
-        return 200_000
-    if key.startswith(
-        ("gpt-5.4-pro", "gpt-5.5-pro", "gpt-6-cyber", "gpt-daybreak-blue")
-    ) or key.endswith("-healthcare"):
-        return 1_050_000
-    if (
-        key.startswith(
-            (
-                "gpt-5.4-mini",
-                "gpt-5.4-nano",
-                "gpt-5.3-codex",
-                "gpt-5.6-cyber",
-                "gpt-5-",
-                "gpt-5.1",
-                "gpt-5.2",
-                "gpt-daybreak-red",
-            )
-        )
-        or key == "gpt-5"
-    ):
-        return 400_000
-    if key.startswith(("gpt-5.4", "gpt-5.5", "gpt-5.6-", "gpt-6")):
-        return 272_000
-    if key.startswith("gemini-robotics"):
-        return 131_072
-    if key.startswith(("gemini-", "deep-research-")):
-        return 1_048_576
-    if key.startswith("gemma-4-"):
-        return 262_144
-    return None
-
-
 def _logged_window_and_compacts_at(raw_verdicts):
     """Latest logged `(window, compacts_at)` from verdict records, or `(None, None)`."""
     window = compacts_at = None
@@ -410,8 +342,28 @@ def _logged_window_and_compacts_at(raw_verdicts):
     return window, compacts_at
 
 
+def _catalog_window_entry(model_windows, model_key):
+    """Return `(window, compacts_at_or_None)` from Pi's registry map for `provider/model`, or None."""
+    if not model_windows or not model_key:
+        return None
+    entry = model_windows.get(model_key)
+    if (
+        isinstance(entry, (list, tuple))
+        and len(entry) >= 2
+        and isinstance(entry[0], (int, float))
+        and entry[0] > 0
+    ):
+        compacts_at = (
+            int(entry[1])
+            if isinstance(entry[1], (int, float)) and entry[1] > 0
+            else None
+        )
+        return int(entry[0]), compacts_at
+    return None
+
+
 def _pi_unlogged_origin(
-    before, after_overflow, logged_compacts_at, logged_window, model
+    before, after_overflow, logged_compacts_at, logged_window, catalog_entry
 ):
     """Infer `"auto"` vs `"user"` for a Pi compaction with no `session.compact` log record.
 
@@ -426,26 +378,37 @@ def _pi_unlogged_origin(
         return "user"
     if logged_compacts_at is not None:
         return "auto" if before >= logged_compacts_at else "user"
-    window = logged_window if logged_window is not None else _pi_model_window(model)
-    if window is not None:
-        return "auto" if before >= window - PI_RESERVE else "user"
+    if logged_window is not None:
+        # `window` without `compacts_at` is logged only when automatic compaction is off.
+        return "user"
+    if catalog_entry is not None:
+        _, compacts_at = catalog_entry
+        # `compacts_at is None` means Pi's automatic compaction is disabled for this model.
+        return "auto" if compacts_at is not None and before >= compacts_at else "user"
     return "auto" if before >= fit.WINDOW - PI_RESERVE else "user"
 
 
-def _infer_window_and_auto(raw_verdicts, comps, model=""):
-    """Resolve `(window, auto)` from logged verdicts, known model window, auto-compactions, or defaults."""
+def _infer_window_and_auto(raw_verdicts, comps, catalog_entry=None):
+    """Resolve `(window, auto)` from logged verdicts, Pi's model registry map, or defaults."""
     window, compacts_at = _logged_window_and_compacts_at(raw_verdicts)
+    cat_window, cat_auto = catalog_entry if catalog_entry is not None else (None, None)
     if window is not None:
         return window, compacts_at if compacts_at is not None else window
-    model_w = _pi_model_window(model)
     if compacts_at is not None:
-        return model_w or _pi_window_for(compacts_at + PI_RESERVE), compacts_at
+        return (
+            cat_window
+            if cat_window is not None
+            else max(
+                compacts_at + PI_RESERVE,
+                200_000 if compacts_at < 200_000 else fit.WINDOW,
+            )
+        ), compacts_at
+    if cat_window is not None:
+        return cat_window, cat_auto if cat_auto is not None else cat_window
     auto_before = [before for _, _, by, before in comps if by == "auto" and before]
-    if model_w is not None:
-        return model_w, int(min(auto_before)) if auto_before else model_w - PI_RESERVE
     if auto_before:
         auto = int(min(auto_before))
-        return _pi_window_for(auto), auto
+        return max(auto + PI_RESERVE, 200_000 if auto < 200_000 else fit.WINDOW), auto
     return fit.WINDOW, fit.AUTO
 
 
@@ -466,6 +429,7 @@ def _new_collector():
         "said": [],
         "failed": {},
         "models": Counter(),
+        "model_keys": Counter(),
         "apis": Counter(),
     }
 
@@ -490,7 +454,11 @@ def _collect_message(msg, req_t, done, state):
         out = int(u.get("output") or 0)
         w1h = int(u.get("cacheWrite1h") or 0)
         w5m = max(0, write - w1h)
-        state["models"][msg.get("model") or ""] += 1
+        model_id = msg.get("model") or ""
+        provider = msg.get("provider") or ""
+        state["models"][model_id] += 1
+        if provider and model_id:
+            state["model_keys"][f"{provider}/{model_id}"] += 1
         state["apis"][msg.get("api") or ""] += 1
         state["usages"].append(u)
         reads = set()
@@ -536,6 +504,7 @@ def _finalize_session(
     prompted,
     exits,
     until,
+    catalog_entry=None,
 ):
     model = state["models"].most_common(1)[0][0]
     primary_api = state["apis"].most_common(1)[0][0]
@@ -548,7 +517,7 @@ def _finalize_session(
         price_ttl = explicit_ttl
     derived = derive_prices(state["usages"], model, price_ttl)
     _normalize_implicit_cache(state["reqs"], derived, primary_api)
-    window, auto = _infer_window_and_auto(raw_verdicts, comps, model)
+    window, auto = _infer_window_and_auto(raw_verdicts, comps, catalog_entry)
     return fit.session(
         state["reqs"],
         comps,
@@ -610,7 +579,7 @@ def _pi_session_files(root):
     return sorted(found.values(), key=_pi_session_order)
 
 
-def pi_transcript(path, log_dir, since, until=None, seen_ids=None):
+def pi_transcript(path, log_dir, since, until=None, seen_ids=None, model_windows=None):
     """Read one Pi session JSONL file in `[since, until)` into a `fit.Session`, or None.
     `seen_ids`, when passed across a sessions folder, drops entries copied into forked sessions."""
     lo_t = since.timestamp() if since else float("-inf")
@@ -750,7 +719,10 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None):
     }
 
     logged_window, logged_compacts_at = _logged_window_and_compacts_at(raw_verdicts)
-    primary_model = state["models"].most_common(1)[0][0]
+    primary_key = (
+        state["model_keys"].most_common(1)[0][0] if state["model_keys"] else ""
+    )
+    catalog_entry = _catalog_window_entry(model_windows, primary_key)
 
     comps = []
     for ct, entry_id, from_hook, before, was_overflow in bounds:
@@ -765,7 +737,7 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None):
             by = "other"
         else:
             by = _pi_unlogged_origin(
-                before, was_overflow, logged_compacts_at, logged_window, primary_model
+                before, was_overflow, logged_compacts_at, logged_window, catalog_entry
             )
         comps.append((ct, took, by, before))
 
@@ -786,10 +758,11 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None):
         prompted=prompted,
         exits=exits,
         until=until,
+        catalog_entry=catalog_entry,
     )
 
 
-def load_pi(root, data_dir, since, until=None):
+def load_pi(root, data_dir, since, until=None, model_windows=None):
     """Load Pi sessions modified since `since` from `root`, deduplicating entries copied by /fork."""
     files = [
         p for p in _pi_session_files(root) if p.stat().st_mtime >= since.timestamp()
@@ -798,7 +771,12 @@ def load_pi(root, data_dir, since, until=None):
         return []
     log_dir = data_dir / "log" if data_dir is not None else None
     seen_ids = set()
-    found = [pi_transcript(p, log_dir, since, until, seen_ids=seen_ids) for p in files]
+    found = [
+        pi_transcript(
+            p, log_dir, since, until, seen_ids=seen_ids, model_windows=model_windows
+        )
+        for p in files
+    ]
     return [s for s in found if s is not None]
 
 
@@ -1187,13 +1165,13 @@ def load_durable(root, since, until=None):
     return out
 
 
-def load(harness, source_dir, data_dir, since, until=None):
+def load(harness, source_dir, data_dir, since, until=None, model_windows=None):
     """Load sessions for `harness` in `[since, until)`."""
     if harness == "claude":
         log_dir = data_dir / "log" if data_dir is not None else None
         return fit.load(source_dir, since, until, log_dir=log_dir)
     if harness == "pi":
-        return load_pi(source_dir, data_dir, since, until)
+        return load_pi(source_dir, data_dir, since, until, model_windows=model_windows)
     if harness == "durable":
         return load_durable(source_dir, since, until)
     raise ValueError(f"Unknown harness: {harness}")

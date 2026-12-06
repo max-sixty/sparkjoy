@@ -3422,6 +3422,12 @@ def main():
         help="also save the figures sparkjoy's checks use, fitted to these sessions, to this "
         "JSON file; with no file named, to the harness's default figures file",
     )
+    ap.add_argument(
+        "--model-windows",
+        type=Path,
+        default=None,
+        help=argparse.SUPPRESS,
+    )
     a = ap.parse_args()
     h = harnesses.HARNESSES[a.harness]
     source_dir = a.projects if a.projects is not None else h.default_projects()
@@ -3432,9 +3438,14 @@ def main():
     data_dir = a.data if a.data is not None else h.default_data()
     default_figures_path = h.default_figures(source_dir, data_dir)
     figures_path = default_figures_path if a.figures is True else a.figures
+    model_windows = (
+        json.loads(a.model_windows.read_text()) if a.model_windows is not None else None
+    )
 
     since, until = fit.parse_window(a)
-    found = harnesses.load(h.name, source_dir, data_dir, since, until)
+    found = harnesses.load(
+        h.name, source_dir, data_dir, since, until, model_windows=model_windows
+    )
     S, p, c, model, ttl = prepare(found, h)
     window = usual_window(S)
     verdicts = sorted(((s, v) for s in S for v in s.verdicts), key=lambda sv: -sv[1].t)
