@@ -592,9 +592,10 @@ as sessions change, so sparkjoy checks at every turn end past $`X^*(0)`$.
     Measured parameters carry 90% intervals from resampling sessions.
     [`model/docs.py`](../model/docs.py) writes every figure to
     [`docs/figures.json`](../docs/figures.json). Costs use Opus 5.5 1-hour cache
-    list prices unless noted (on a subscription, cost ratios are approximate).
-    Replayed as sparkjoy ran, the sessions match logged transcript costs within
-    3%.
+    list prices unless noted; on a subscription, tokens count against usage
+    limits rather than a direct bill, and the relative cost ratios are
+    approximate. Replayed as sparkjoy ran, the sessions match logged transcript
+    costs within 3%.
 
 [^idle]:
     Claude Code's idle compaction compacts conversations of 200k+ tokens just

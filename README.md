@@ -113,7 +113,7 @@ sparkjoy stores its verdicts and any per-conversation settings in `SparkjoyDoc`,
 - **Asks the model [whether to compact](#how-it-decides), and compacts when it
   decides to.** sparkjoy checks at turn ends and when a session sits idle just
   before its prompt cache expires (after 55 minutes on the 1-hour cache, or 4
-  minutes on the 5-minute cache). It checks only once compacting could cost less
+  minutes on the 5-minute cache). It checks only when compacting could cost less
   than keeping the context (by default from ~260k tokens at a turn end and ~165k
   in an idle session). Claude Code keeps the session marked `Working` until
   compaction finishes, so the session is ready for your next prompt.
@@ -174,7 +174,8 @@ about compaction costs[^prices] surprisingly interesting (!):
   making cache writes an even larger share of compaction cost.
 
 [^prices]:
-    Prices throughout are Opus 5.5 API rates. On a subscription, these ratios
+    Prices throughout are Opus 5.5 API rates. On a subscription, tokens count
+    against usage limits rather than a direct bill, and the relative cost ratios
     are approximate.
 
 ## Work per dollar
@@ -1098,9 +1099,10 @@ as sessions change, so sparkjoy checks at every turn end past $`X^*(0)`$.
     Measured parameters carry 90% intervals from resampling sessions.
     [`model/docs.py`](model/docs.py) writes every figure to
     [`docs/figures.json`](docs/figures.json). Costs use Opus 5.5 1-hour cache
-    list prices unless noted (on a subscription, cost ratios are approximate).
-    Replayed as sparkjoy ran, the sessions match logged transcript costs within
-    3%.
+    list prices unless noted; on a subscription, tokens count against usage
+    limits rather than a direct bill, and the relative cost ratios are
+    approximate. Replayed as sparkjoy ran, the sessions match logged transcript
+    costs within 3%.
 
 [^idle]:
     Claude Code's idle compaction compacts conversations of 200k+ tokens just
