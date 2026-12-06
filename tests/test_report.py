@@ -609,8 +609,61 @@ def test_adds_up_requests_by_the_price_of_their_work_whatever_its_unit(tmp_path)
     price = "{'a': fit.np.ones(2), 'b': fit.np.ones(2)}"
     work = "{'a': fit.np.array([1.5, 0.75]), 'b': fit.np.ones(2)}"
     scaled = "{'a': fit.np.array([15, 0.75]), 'b': fit.np.array([10, 1.0])}"
-    expr = f"[report.fisher(w, {price}, 'a', 'b') for w in ({work}, {scaled})]"
+    expr = f"[fit.fisher(w, {price}, 'a', 'b') for w in ({work}, {scaled})]"
     assert loaded(tmp_path, expr) == [pytest.approx(1.125**0.5)] * 2
+
+
+def test_mixed_work_levels_matches_report_work_levels_on_the_same_session(tmp_path):
+    """`fit.work_levels` and `report.work_levels` produce the same GEKS ratios on the same
+    session, arms, and per-turn βs, and `fit.judging` runs end-to-end on `fit.mixed`."""
+    rows = [
+        prompt("10:00:00Z", "routine task"),
+        request("10:00:10Z", 290_000, 10_000),
+        line(
+            "10:00:20Z",
+            "sparkjoy: Compacting at 300k tokens, β 0.25 against 0.30: done",
+        ),
+        compact_summary("10:00:30Z"),
+        prompt("10:01:00Z", "deep task"),
+        request("10:01:10Z", 140_000, 80_000, stop="tool_use"),
+        request("10:01:20Z", 220_000, 180_000, stop="tool_use"),
+        request("10:01:30Z", 400_000, 100_000),
+        line("10:01:40Z", "sparkjoy: Kept at 500k tokens, β 1.25 against 0.64: active"),
+        prompt("10:02:00Z", "finish"),
+        request("10:02:10Z", 500_000, 100_000),
+    ]
+    transcript(tmp_path, rows)
+    expr = """(lambda: (
+        p := fit.defaults()[0],
+        s := S[0],
+        c := fit.prices(s.model, s.ttl),
+        as_r := fit.as_run(s, p, opened=False),
+        r := report.Row(s, as_r[0], as_r[1], as_r[2][0], as_r[2][1], None),
+        rep := report.work_levels([r]),
+        # Build matching Mixed arms from the same three runs and the session's judged βs.
+        beta := fit.judged_betas(s),
+        to_mixed := lambda run: fit.Mixed(
+            run.usd, run.trace, fit.work_price(s, run.trace, c), beta,
+            fit.np.ones(2), fit.np.ones(2), run.compactions,
+        ),
+        doc := fit.work_levels({'ran': to_mixed(as_r[1]), 'default': to_mixed(as_r[2][1]), 'full': to_mixed(as_r[2][0])}),
+        # Also verify fit.judging runs end-to-end on this session.
+        draws := [fit.kinds(S, fit.np.random.default_rng(0), fit.MIX, 2, 1.0)],
+        j_res := fit.judging(S, p, c, s.ttl, draws, (400_000, 800_000, 160_000, 160_000), (250_000, 160_000)),
+        [
+            rep['ran'] / rep['full'],
+            doc['ran'] / doc['full'],
+            rep['default'] / rep['full'],
+            doc['default'] / doc['full'],
+            len(j_res[0]),
+            j_res[1].cost > 0,
+        ]
+    )[-1])()"""
+    r_ran, d_ran, r_def, d_def, n_at, has_cost = loaded(tmp_path, expr)
+    assert r_ran == pytest.approx(d_ran)
+    assert r_def == pytest.approx(d_def)
+    assert n_at == 4
+    assert has_cost
 
 
 def test_prices_a_mid_turn_sample_as_a_question_that_decides_nothing(tmp_path):

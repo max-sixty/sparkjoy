@@ -1507,12 +1507,12 @@ def spread(out, mixed):
         ax.axvline(base, color=t["muted"], lw=0.8, zorder=1)
         ax.annotate(
             "base case",
-            (base, 0.04),
+            (base, 0.96),
             xycoords=("data", "axes fraction"),
             xytext=(5, 0),
             textcoords="offset points",
             ha="left",
-            va="bottom",
+            va="top",
             fontsize=9,
             color=t["muted"],
         )
@@ -1521,7 +1521,7 @@ def spread(out, mixed):
         for key, v in lines.items():
             ax.plot(D, v, color=t[key], lw=2, clip_on=False, zorder=3)
             ends.append((v[-1], names[key], t[key]))
-        # sparkjoy can end level with the full window, so the names keep a line of text apart.
+        # 400K default can end near the full window, so the names keep a line of text apart.
         label_ends(ax, ends, gap=0.035)
         ax.set_xlim(D[0], D[-1])
         ax.set_xticks(ticks, labels)

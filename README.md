@@ -19,8 +19,9 @@ sparkjoy is a Claude Code plugin that lets the model decide when to compact,
 keeping the full 1M window available for work that needs it. By default, Claude
 Code compacts once context passes ~367k tokens[^window], almost always mid-turn.
 Because sparkjoy also compacts routine work earlier, you get near-1M
-effectiveness at roughly the cost of a 400K window: [23% more work per
-dollar](#work-per-dollar) than the 400K default in the cost model.
+effectiveness at roughly the cost of a 400K window: [13% more work per
+dollar](#work-per-dollar) than the 400K default and 25% more than the full 1M
+window in the cost model.
 
 |                    | When it compacts                                                                       |
 | ------------------ | -------------------------------------------------------------------------------------- |
@@ -180,8 +181,8 @@ under the cost model's [base case where work differs](docs/cost-model.md#my-sess
 (a quarter of turns need a large context, three quarters gain little from it):
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/947674663301.svg">
-  <img alt="Work done against cost in agent view, each as a share of the full window's, in the cost model's base case where work differs. The full 1M window sits at 100% of both, on a diagonal of equal work per dollar, with an arrow pointing away from it toward more efficient. The 400K default sits below the diagonal, and sparkjoy sits above it, labelled +23% work per dollar vs. 400K." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/5c63e8c37196.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/31f60e487f0c.svg">
+  <img alt="Work done against cost in agent view, each as a share of the full window's, in the cost model's base case where work differs. The full 1M window sits at 100% of both, on a diagonal of equal work per dollar, with an arrow pointing away from it toward more efficient. The 400K default sits slightly above the diagonal, and sparkjoy sits higher above it, labelled +13% work per dollar vs. 400K." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/af6033ea2e03.svg">
 </picture>
 
 In background and agent-view sessions (where Claude Code's idle compaction does
@@ -193,8 +194,8 @@ need it and compacts routine turns earlier than the 400K default does:
 | Mean context, turns that gain little | 210k     | 245k         | 474k           |
 | Mean context, turns that gain a lot  | 409k     | 244k         | 466k           |
 | Cost                                 | 67%      | 65%          | 100%           |
-| Work per request                     | 79%      | 62%          | 100%           |
-| Work per dollar                      | 118%     | 96%          | 100%           |
+| Work done                            | 83%      | 71%          | 100%           |
+| Work per dollar                      | 125%     | 110%         | 100%           |
 
 As the sessions actually ran, sparkjoy cost 30% less than the full 1M window and
 8% more than the 400K default, cutting mid-turn compactions from 386 to 1. See
@@ -682,8 +683,8 @@ $`X^*(0) = 259\text{k}`$, $`\beta^*(x)`$ is 0; above 259k, $`\beta^*(x)`$ rises
 with context:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-dark/0f9f51948e46.svg">
-  <img alt="The turn-end β threshold β*(x) against context size x from 0 to 965k. Below 259k, sparkjoy does not ask. From 259k, β*(x) rises steeply from 0 through 0.50 at 380k (the base case) and 0.64 at 500k, then flattens toward 0.81 at 965k, the window limit. The shaded region below the curve compacts (β < β*(x)); the region above keeps the context (β ≥ β*(x))." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-light/ed1d5cfb464e.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-dark/a1922f81193e.svg">
+  <img alt="The turn-end β threshold β*(x) against context size x from 0 to 965k. Below 259k, sparkjoy does not ask. From 259k, β*(x) rises steeply from 0 through 0.50 at 380k (the base case) and 0.64 at 500k, then flattens toward 0.81 at 965k, the window limit. The shaded region below the curve compacts (β < β*(x)); the region above keeps the context (β ≥ β*(x))." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-light/b8827065506d.svg">
 </picture>
 
 At each turn end past $`X^*(0)`$, [sparkjoy's prompt](README.md#the-prompt)
@@ -817,7 +818,16 @@ $`\beta = 0.25`$ and 25% high-$`\beta`$ turns at $`\beta = 1.25`$, for a mean
 $`\beta = 0.5`$. The table replays agent view with a 100%-accurate classifier
 that applies sparkjoy's $`\beta^*(x)`$ and idle thresholds after any request;
 the turn-end timing paragraph below isolates the effect of asking only at turn
-ends. Cost and work are relative to the full 1M window's:
+ends. Work at different values of $`\beta`$ has no shared unit, because
+$`\eta`$'s 1M reference scales the work at each $`\beta`$ by its own factor.
+These replays compare two arms request by request, as `/sparkjoy report` does:
+each request's work in one arm divided by its work in the other, weighted by
+what an ordinary request costs (its context read from the cache plus input and
+output, without compaction summaries or cache writes). That weighted comparison
+is a Fisher index. The GEKS index, each arm's geometric mean of its Fisher index
+against every arm, makes the three pairwise comparisons consistent, so any two
+arms compare as their levels do. Cost and work are relative to the full 1M
+window's:
 
 | Metric                                | sparkjoy | 400K default | Full 1M window |
 | ------------------------------------- | -------- | ------------ | -------------- |
@@ -825,40 +835,42 @@ ends. Cost and work are relative to the full 1M window's:
 | Mean context ($`\beta = 0.25`$ turns) | 210k     | 245k         | 474k           |
 | Mean context ($`\beta = 1.25`$ turns) | 409k     | 244k         | 466k           |
 | Cost                                  | 67%      | 65%          | 100%           |
-| Work per request                      | 79%      | 62%          | 100%           |
-| Work per dollar                       | **118%** | 96%          | 100%           |
+| Work done                             | 83%      | 71%          | 100%           |
+| Work per dollar                       | **125%** | 110%         | 100%           |
 
-In agent view, sparkjoy gets **23% more work per dollar** than 400K and **18%
+In agent view, sparkjoy gets **13% more work per dollar** than 400K and **25%
 more** than 1M, spending nearly the same as 400K while keeping high-$`\beta`$
 turns close to the full window. In terminal sessions, where Claude Code's idle
-compaction compacts both baselines more often, sparkjoy leads by **21%** over
-400K and **10%** over 1M, at 79% cost and 87% work per request versus 74% cost
-and 67% work for 400K.
+compaction compacts both baselines more often, sparkjoy leads by **10%** over
+400K and **15%** over 1M, at 79% cost and 91% work done versus 74% cost and 77%
+work for 400K.
 
 **Work per dollar across spreads of $`\beta`$:** holding mean $`\beta = 0.5`$,
 the agent-view replays vary, in 5-turn stretches, how far $`\beta`$ differs
 between the 75% of low- and 25% of high-$`\beta`$ turns:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-dark/e523bbe25bdc.svg">
-  <img alt="Work per dollar in agent view, as a share of the full window's, against how far the two kinds of work differ in β, with the mean β held at 0.5: from β = 0.5 for both at the left, through the base case (β = 0.25 for three quarters of turns and 1.25 for the quarter that need a large context), to β = 0 and 2 at the right. The full 1M window is a flat line at 100%. sparkjoy stays above it: 117% to 118% where the two kinds differ less than in the base case, 118% at the base case and 111% at the right. The 400K default falls from 114% at the left to 96% at the base case and 56% at the right." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-light/403197b7756b.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-dark/39b17ddd49e3.svg">
+  <img alt="Work per dollar in agent view, as a share of the full window's, against how far the two kinds of work differ in β, with the mean β held at 0.5: from β = 0.5 for both at the left, through the base case (β = 0.25 for three quarters of turns and 1.25 for the quarter that need a large context), to β = 0 and 2 at the right. The full 1M window is a flat line at 100%. sparkjoy rises across the spread from 115% at the left through 125% at the base case to 137% at the right. The 400K default falls from 112% at the left through 110% at the base case to 101% at the right." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-spread-light/afdcd60f74d8.svg">
 </picture>
 
-Across every spread, sparkjoy beats the full 1M window by 11% to 18%. The 400K
-default gains 14% when all work is uniform at $`\beta = 0.5`$, drops to −4% at
-the base case above, and falls to −44% at the widest spread of $`\beta = 0`$ and
-$`\beta = 2`$, because it auto-compacts every turn at 367k regardless of work
-type. When all work has the same $`\beta = 0.5`$, a classifier has no
-differences to exploit: a perfect classifier gets −1% to +2% against 400K, and
-sparkjoy as it ran gets 1% to 4% less than 400K.
+Across every spread, sparkjoy beats the full 1M window by 15% to 37%, rising as
+the two kinds of work diverge. The 400K default gains 12% when all work is
+uniform at $`\beta = 0.5`$, slips to +10% at the base case above, and falls to
++1% at the widest spread, $`\beta = 0`$ and $`\beta = 2`$, where sparkjoy leads
+it by 36%. The default compacts after any request past 367k regardless of the
+turn's $`\beta`$, so its lead over the full window shrinks to almost nothing at
+the widest spread. When all work has the same $`\beta = 0.5`$, a classifier has
+no differences to exploit: a perfect classifier gets −1% to +2% against 400K,
+and sparkjoy as it ran gets 1% to 4% less than 400K.
 
 **Classifier accuracy:** on the same mix, a classifier right 90% of the time
-still beats 400K by 17%–20% and 1M by 7%–15%; a 50% coin flip beats 400K by
-3%–5% and ranges from 6% worse to even against 1M:
+still beats 400K by 8%–10% and 1M by 12%–22%; a 50% coin flip trails 400K by
+1%–3% and beats 1M by 1%–11%:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-dark/08959977994c.svg">
-  <img alt="More work per dollar where work differs, against how often the model gives the next turn's β right, from 50% to 100%, each kind of work compacting where the question's rule compacts the β it is given; each line is the mean of the replays without and with Claude Code's idle compaction, its band the two. Against the 400K default it rises from 3.7% at 50% to 21.9% at 100%; against the full window, from −3.0% to 14.1%." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-light/636ece15418c.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-dark/a6513becf0ab.svg">
+  <img alt="More work per dollar where work differs, against how often the model gives the next turn's β right, from 50% to 100%, each kind of work compacting where the question's rule compacts the β it is given; each line is the mean of the replays without and with Claude Code's idle compaction, its band the two. Against the full window it rises from 6.1% at 50% to 19.8% at 100%; against the 400K default, from −1.9% to 11.7%." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-light/df39c293f3cf.svg">
 </picture>
 
 **Observed cost and mid-turn compactions:** pricing the 163 transcripts with
@@ -872,7 +884,7 @@ more than 400K.
 
 **Turn-end timing and steady-state thresholds:** restricting that perfect
 classifier to turn ends, as sparkjoy runs, reduces modeled work per dollar by
-about 3.5%. That figure is an upper bound because replays charge nothing for
+about 4.5%. That figure is an upper bound because replays charge nothing for
 interrupting in-progress edits and tool state mid-turn. Because long turns
 overshoot their threshold before ending and sessions often end before filling
 the window, the replay's most efficient turn-end threshold at a single $`\beta`$
