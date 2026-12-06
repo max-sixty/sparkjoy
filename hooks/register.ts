@@ -101,7 +101,13 @@ import {
   WINDOW,
 } from './decision'
 import { drawStatus, HOW, statusText, WORDS } from './status'
-import { cachedPluginOf, checkForUpdate, installationOf } from './update'
+import {
+  cachedPluginOf,
+  type Installation,
+  installationOf,
+  isOwnRepository,
+  type MarketplaceEntry,
+} from './update'
 
 // Set while this process compacts. `$.state` outlives a reload of the mod but
 // not the process, so a reload that finds a compaction announced leaves it to
@@ -279,10 +285,11 @@ function stamp($: EngineInterface) {
 // came, such as the session a `session.end` record ends, or the moment a
 // sample was asked about. A failure goes to the debug log, since the
 // transcript's line already says what happened.
-function record($: EngineInterface, facts: Facts, asked = stamp($)) {
+function record($: EngineInterface, facts: Facts, asked?: ReturnType<typeof stamp>) {
+  const stamped = asked ?? stamp($)
   logging = logging
     .then(async () => {
-      const [now, session, version, auto] = await asked
+      const [now, session, version, auto] = await stamped
       const data = await dataDir($)
       const t = new Date(now).toISOString()
       const path = `${data}/${LOG}/${session}/${t.slice(0, 10)}.jsonl`
@@ -382,7 +389,7 @@ export const register: Register = (on, options) => {
       const { value = [] } = await $.state.get(STATUSES)
       const shown = value.filter(one => e.props.text.endsWith(one.text))
       const status = shown.at(-1)?.status
-      return status === undefined ? next(e) : drawStatus($, e, status)
+      return status === undefined ? next(e) : drawStatus($.ui.resolve(e), e, status)
     },
   )
 
@@ -1276,4 +1283,100 @@ async function lastVerdict($: EngineInterface, now: number): Promise<Last | unde
       cost: Number.isFinite(cost) ? cost : undefined,
     }
   }
+}
+
+// When sparkjoy last asked GitHub for a newer commit, in `$.store`, as
+// milliseconds since the epoch. A request that fails is not tried again until
+// the next day either.
+const UPDATE_CHECK = 'update-check'
+
+const DAY = 24 * 60 * 60_000
+
+// Says when a newer sparkjoy is out that Claude Code won't install on its own,
+// once a day. Claude Code leaves auto-update off by default for a marketplace
+// added from GitHub, so an installation with auto-update off stays at the
+// commit it was installed at
+// (https://code.claude.com/docs/en/plugins/loading.md, "When auto-update runs").
+// When an interactive session starts on such an install, sparkjoy asks GitHub
+// for the first commit on the default branch that the installed commit lacks;
+// if it is at least a day old, it logs a notice with the update command. Two
+// sessions starting within a few milliseconds can both ask, as `$.store` has no
+// write that only one can win.
+async function checkForUpdate($: EngineInterface) {
+  try {
+    const installation = installationOf($.plugin.root)
+    if (installation === null || (await isQuiet($))) return
+    if (!(await isUpdatedByHand($, installation))) return
+    const now = await $.clock.now()
+    const asked = await $.store.get(UPDATE_CHECK)
+    if (typeof asked === 'number' && now - asked < DAY) return
+    await $.store.set(UPDATE_CHECK, now)
+    const since = await firstNewerCommit($, installation.commit)
+    if (since === null) return
+    const days = Math.floor((now - since) / DAY)
+    if (days === 0) return
+    $.ui.log(
+      `This version is ${days === 1 ? '1 day' : `${days} days`} out of date. /plugin marketplace update ${installation.marketplace} updates it. To keep it up to date, ask Claude to turn on auto-update for sparkjoy.`,
+    )
+  } catch (error) {
+    $.ui.log(`Checking for a newer version failed: ${error}`, { to: 'debug' })
+  }
+}
+
+// Whether the user has told Claude Code not to look for updates
+// (DISABLE_UPDATES, DISABLE_AUTOUPDATER) or not to make requests it doesn't need
+// (CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC). Claude Code reads the last as set
+// at any value; sparkjoy reads all three that way.
+async function isQuiet($: EngineInterface) {
+  return Boolean(
+    (await $.env.get('DISABLE_UPDATES')) ||
+    (await $.env.get('DISABLE_AUTOUPDATER')) ||
+    (await $.env.get('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC')),
+  )
+}
+
+// Whether the installation comes from sparkjoy's own marketplace on its default
+// branch, with auto-update off where the user can turn it on. False where
+// Claude Code may install a commit other than the default branch's (a fork,
+// mirror, or pinned ref) or where managed settings or `--settings` set
+// `autoUpdate`, which `/plugin` can't change.
+async function isUpdatedByHand(
+  $: EngineInterface,
+  { plugins, marketplace }: Installation,
+) {
+  const entry = (marketplaces: unknown) =>
+    (marketplaces as Record<string, MarketplaceEntry> | undefined)?.[marketplace]
+  const autoUpdate = (e: MarketplaceEntry) =>
+    typeof e?.autoUpdate === 'boolean' ? e.autoUpdate : undefined
+  for (const source of ['policy', 'flag'] as const) {
+    const settings = await $.settings.read({ source })
+    if (autoUpdate(entry(settings.extraKnownMarketplaces)) !== undefined) return false
+  }
+  const declared = entry(await $.settings.read({ key: 'extraKnownMarketplaces' }))
+  const known = entry(JSON.parse(await $.fs.read(`${plugins}/known_marketplaces.json`)))
+  return (
+    isOwnRepository(known?.source) &&
+    (declared === undefined || isOwnRepository(declared.source)) &&
+    !(autoUpdate(declared) ?? autoUpdate(known) ?? false)
+  )
+}
+
+// When the first commit on the repository's default branch that `commit` lacks
+// was made, in milliseconds since the epoch. Null when it lacks none. GitHub's
+// API refuses a request with no User-Agent, and it lists a comparison's commits
+// oldest first, so a page of one holds the first.
+async function firstNewerCommit($: EngineInterface, commit: string) {
+  const response = await $.http.fetch(
+    `https://api.github.com/repos/max-sixty/sparkjoy/compare/${commit}...HEAD?per_page=1`,
+    { headers: { accept: 'application/vnd.github+json', 'user-agent': 'sparkjoy' } },
+  )
+  if (!response.ok)
+    throw new Error(
+      `GitHub answered ${response.status}: ${response.text.slice(0, 200)}`,
+    )
+  const { commits } = JSON.parse(response.text) as {
+    commits: { commit: { committer: { date: string } } }[]
+  }
+  const first = commits[0]
+  return first === undefined ? null : Date.parse(first.commit.committer.date)
 }

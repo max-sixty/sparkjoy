@@ -235,13 +235,14 @@ const LABEL = 10
 // The cell that ends the bar's filled part, by the eighths of it filled.
 const EIGHTHS = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉', '█']
 
-// The row `/sparkjoy` draws in place of its text, `e` the row's drawing.
+// The row `/sparkjoy` draws in place of its text, `e` the row's drawing and
+// `ui` its resolved elements (`$.ui.resolve(e)`).
 export function drawStatus(
-  $: EngineInterface,
+  ui: ReturnType<EngineInterface['ui']['resolve']>,
   e: RenderInput<'CommandOutput'>,
   status: Status,
 ) {
-  const { Box, Text } = $.ui.resolve(e)
+  const { Box, Text } = ui
   const { settings, idleFrom, asksFrom, tokens, window } = status
   const { compactsAt, last, fitAgoMs } = status
   const { idle, turn } = when(status)
