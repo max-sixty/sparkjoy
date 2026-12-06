@@ -143,9 +143,10 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
 
 </details>
 
-- **`/sparkjoy bug`** drafts a bug report from the session transcript, settings,
-  and a description of what went wrong, then files an issue here once you
-  approve it. A failed or unreadable check suggests this command.
+- **`/sparkjoy bug`** has Claude draft a bug report from sparkjoy's settings
+  and what it did in your session, leaving out personal details and never
+  attaching the transcript. Once you approve it, Claude files it as a public
+  issue here.
 
 ## Surprising facts about compactions
 
