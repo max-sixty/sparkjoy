@@ -2,6 +2,13 @@ sparkjoy is a new project, and its design is still changing. It keeps no
 backward compatibility, so change a setting, file format or interface outright,
 with no shim, deprecation or migration for the old one.
 
+Write user-facing text (what `/sparkjoy` prints, the status row, the report,
+the README above its cost model) in plain words a user understands on first
+reading. Say what sparkjoy does and why in everyday terms rather than the cost
+model's vocabulary, and avoid sentences a user has to puzzle over. Matching the
+code is not enough: when reviewing a change to such text, judge whether it reads
+plainly, and raise wording that doesn't.
+
 Run the evals in `evals/` only when the maintainer has asked for that run. Each
 run sends Claude a recorded session's context, often several hundred thousand
 tokens, so a round of them costs tens to hundreds of dollars (`evals/README.md`
