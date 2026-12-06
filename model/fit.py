@@ -1894,15 +1894,48 @@ def kinds(S, rng, mix=MIX, stretch=STRETCH, right=RIGHT):
     return out
 
 
+def work_price(s, trace, c):
+    """What an ordinary request at `trace` costs in dollars: its context read from the cache plus
+    its input and output. A compaction's summary and the cache write after it are cost, not work,
+    so they stay out of the price."""
+    return (np.maximum(trace - s.inp, 0) + c.input * s.inp + c.output * s.out) * c.read
+
+
+def fisher(work, price, a, b):
+    """The Fisher index of arm a's work over arm b's: the geometric mean of the two comparisons at
+    each arm's prices, each request counting by what its work costs in that arm. The ratio of a
+    request's work in two arms needs no unit; the prices weigh the requests against each other."""
+    r = work[a] / work[b]
+    at_b = (price[b] * r).sum() / price[b].sum()
+    at_a = price[a].sum() / (price[a] / r).sum()
+    return float(np.sqrt(at_b * at_a))
+
+
+def geks(work, price):
+    """Each arm's work done, in a unit common to the arms in `work`, from the Fisher index of each
+    pair (`fisher`). Pairwise Fisher indexes don't chain, so each arm's level is the geometric mean
+    of its index against every arm (the GEKS index), and any two arms compare as their levels do."""
+    arms = tuple(work)
+    F = {(a, a): 1.0 for a in arms}
+    for i, a in enumerate(arms):
+        for b in arms[i + 1 :]:
+            F[a, b] = fisher(work, price, a, b)
+            F[b, a] = 1.0 / F[a, b]
+    return {a: float(np.prod([F[a, b] for b in arms]) ** (1 / len(arms))) for a in arms}
+
+
 @dataclass
 class Mixed:
-    """What `mixed` sums over the sessions and draws. Every field but `compactions` is by kind of
-    work, each request counting toward its turn's kind."""
+    """What `mixed` collects over the sessions and draws under one policy: total cost in cached
+    reads, per-request context (`trace`), ordinary work price (`price`), and turn β (`beta`) for
+    `work_levels`, and per-kind request counts, carried context, and total compactions."""
 
-    cost: np.ndarray
-    effectiveness: np.ndarray
+    cost: float
+    trace: np.ndarray
+    price: np.ndarray
+    beta: np.ndarray
     requests: np.ndarray
-    context: np.ndarray  # the context the requests carried
+    context: np.ndarray  # the context the requests carried, by kind of work
     # The policy's compactions and those at the end of the context window. `replay` marks each at
     # the request after it, so one after a session's last request is priced in `cost` but not
     # counted.
@@ -1922,18 +1955,27 @@ def mixed(
     idle=None,
     asks=None,
 ):
-    """Each kind of work's cost and effectiveness, summed over the sessions and `draws` of `kinds`,
-    a request's cost going to its own kind, with the questions `asks` makes as `replay` counts them,
-    and the requests, the context they carried and the compactions before them (`Mixed`).
+    """One policy's total cost, per-request traces, ordinary work prices (`work_price`), and turn
+    βs over the sessions and `draws` of `kinds`, with the questions `asks` makes as `replay` counts
+    them, and each kind of work's requests, carried context, and total compactions (`Mixed`).
     With `judged`, a turn end, or with `every` any request, compacts from threshold[k] where the
     judgment names kind k for the work of the request after it, and an idle session from idle[k]
     where `idle` holds one threshold per kind. Otherwise every turn end compacts from `threshold`,
     or with `every`, every request, as `/autocompact` does, and every idle session from `idle`."""
     betas = np.array([beta for _, beta in mix])
-    out = Mixed(*np.zeros((4, len(mix))), compactions=0)
+    total = sum(len(s.size) for s in S) * len(draws)
+    traces = np.empty(total)
+    prices = np.empty(total)
+    req_beta = np.empty(total)
+    requests = np.zeros(len(mix))
+    context = np.zeros(len(mix))
+    cost = 0.0
+    compactions = 0
+    pos = 0
     for i, s in enumerate(S):
+        n = len(s.size)
         if not judged:
-            _, trace, paid, made, _ = replay(
+            spent, trace, _, made, _ = replay(
                 s, p, c, threshold, ttl, every, idle, asks=asks
             )
         for draw in draws:
@@ -1941,58 +1983,71 @@ def mixed(
             if judged:
                 at = np.asarray(threshold, float)
                 idles = idle if np.ndim(idle) == 0 else np.asarray(idle, float)[said]
-                _, trace, paid, made, _ = replay(
+                spent, trace, _, made, _ = replay(
                     s, p, c, at[said], ttl, every, idles, asks=asks
                 )
-            out.cost += np.bincount(kind, paid, len(mix))
-            out.effectiveness += np.bincount(kind, eta(trace, betas[kind]), len(mix))
-            out.requests += np.bincount(kind, minlength=len(mix))
-            out.context += np.bincount(kind, trace, len(mix))
-            out.compactions += int((made > 0).sum())
-    return out
+            traces[pos : pos + n] = trace
+            prices[pos : pos + n] = work_price(s, trace, c)
+            req_beta[pos : pos + n] = betas[kind]
+            pos += n
+            cost += spent
+            requests += np.bincount(kind, minlength=len(mix))
+            context += np.bincount(kind, trace, len(mix))
+            compactions += int((made > 0).sum())
+    return Mixed(cost, traces, prices, req_beta, requests, context, compactions)
 
 
-def shared(m, mix=MIX):
-    """Cost per unit of work in `mixed`'s `m`, with each kind's share of the work fixed at its share
-    in `mix`: the shares' sum of each kind's cost per unit of its effectiveness, as under "Work that
-    differs in β"."""
-    return sum(
-        share * m.cost[k] / m.effectiveness[k] for k, (share, _) in enumerate(mix)
-    )
+def work_levels(arms):
+    """Each `Mixed` arm's work done, in a unit common to `arms` (`geks`), over the requests that
+    carry context in every arm."""
+    ok = np.all([m.trace > 0 for m in arms.values()], axis=0)
+    beta = next(iter(arms.values())).beta[ok]
+    work = {name: eta(m.trace[ok], beta) for name, m in arms.items()}
+    price = {name: m.price[ok] for name, m in arms.items()}
+    return geks(work, price)
+
+
+def per_dollar(arms):
+    """Each `Mixed` arm's GEKS work per cached read (`work_levels`), in a unit common to `arms`."""
+    levels = work_levels(arms)
+    return {name: levels[name] / m.cost for name, m in arms.items()}
 
 
 def judging(S, p, c, ttl, draws, start, asks, mix=MIX, every=True):
-    """The thresholds with the least cost per unit of work in `mixed`, one per kind of work the
-    judgment names after any request, or with `every` false at a turn end, then one per kind in an
-    idle session (`most_efficient`, from `start`, which holds both); and that cost. sparkjoy asks
-    at a turn end and in an idle session from `asks`, as `replay` takes it, and compacts nothing
-    below."""
+    """The thresholds with the least cost per unit of work in `mixed` against the full window
+    (`per_dollar`), one per kind of work the judgment names after any request, or with `every`
+    false at a turn end, then one per kind in an idle session (`most_efficient`, from `start`,
+    which holds both); and that policy's `Mixed` run. sparkjoy asks at a turn end and in an idle
+    session from `asks`, as `replay` takes it, and compacts nothing below."""
+    full_threshold, full_every = claude_code(AUTO)
+    full = mixed(S, p, c, ttl, draws, full_threshold, mix, every=full_every)
     seen = {}
     n = len(mix)
 
+    def run(at):
+        return mixed(
+            S,
+            p,
+            c,
+            ttl,
+            draws,
+            at[:n],
+            mix,
+            judged=True,
+            every=every,
+            idle=at[n:],
+            asks=asks,
+        )
+
     def J(at):
         if at not in seen:
-            seen[at] = shared(
-                mixed(
-                    S,
-                    p,
-                    c,
-                    ttl,
-                    draws,
-                    at[:n],
-                    mix,
-                    judged=True,
-                    every=every,
-                    idle=at[n:],
-                    asks=asks,
-                ),
-                mix,
-            )
+            e = per_dollar({"cand": run(at), "full": full})
+            seen[at] = e["full"] / e["cand"]
         return seen[at]
 
     turn, idle = asks
     at = most_efficient(J, start, (turn,) * n + (idle,) * n)
-    return at, J(at)
+    return at, run(at)
 
 
 def most_efficient(J, start, floors):

@@ -516,8 +516,9 @@ def mixed_work(S, p, c, ttl):
     kind of session it is in, so it compacts from the same thresholds in both. Every policy of
     sparkjoy's counts the cost of the questions it asks, from where it starts asking at turn ends
     (`fit.asks_from`) and in idle sessions (`fit.idle_start`), and compacts nowhere below them.
-    The replay runs at each of ACCURACIES, on each mix of SPREADS, and compacting only at turn
-    ends, as sparkjoy does."""
+    Work done across turns of differing β compares arms by the GEKS Fisher index (`fit.work_levels`),
+    matching `/sparkjoy report`. The replay runs at each of ACCURACIES, on each mix of SPREADS,
+    and compacting only at turn ends, as sparkjoy does."""
     asks = (fit.asks_from(p, c), fit.idle_start(p, c))
 
     def replay(stretch, right, mix=MIX, anywhere=True, compare=False):
@@ -536,23 +537,26 @@ def mixed_work(S, p, c, ttl):
         )
         at = (*turn, *idle)
 
-        def judgment(at, anywhere):
-            return fit.shared(
-                fit.mixed(
-                    S,
-                    p,
-                    c,
-                    ttl,
-                    draws,
-                    at[:n],
-                    mix,
-                    judged=True,
-                    every=anywhere,
-                    idle=at[n:],
-                    asks=asks,
-                ),
+        def run_judgment(at, anywhere):
+            return fit.mixed(
+                S,
+                p,
+                c,
+                ttl,
+                draws,
+                at[:n],
                 mix,
+                judged=True,
+                every=anywhere,
+                idle=at[n:],
+                asks=asks,
             )
+
+        judged = run_judgment(at, anywhere)
+        anywhere_gain = None
+        if not anywhere:
+            e = fit.per_dollar({"anywhere": run_judgment(at, True), "judgment": judged})
+            anywhere_gain = e["anywhere"] / e["judgment"] - 1
 
         entry = {
             "stretch": stretch,
@@ -565,7 +569,7 @@ def mixed_work(S, p, c, ttl):
             # The thresholds, at turn ends and in idle sessions, with the least cost per unit of
             # work in this replay, which needn't be the rule's, since the steady state the rule
             # comes from runs whole cycles from K.
-            best, J_best = fit.judging(
+            best, best_arm = fit.judging(
                 S,
                 p,
                 c,
@@ -577,7 +581,7 @@ def mixed_work(S, p, c, ttl):
                 every=anywhere,
             )
             entry["best"] = {"pair": list(best[:n]), "idle": list(best[n:])}
-            policies = {"best": J_best}
+            policies = {"best": best_arm}
         for where, claude in (("background", None), ("open", CC_IDLE)):
             full, default = (
                 fit.mixed(S, p, c, ttl, draws, threshold, mix, every=every, idle=claude)
@@ -587,39 +591,25 @@ def mixed_work(S, p, c, ttl):
             arms = {
                 "full_window": full,
                 "default": default,
-                "judgment": fit.mixed(
-                    S,
-                    p,
-                    c,
-                    ttl,
-                    draws,
-                    at[:n],
-                    mix,
-                    judged=True,
-                    every=anywhere,
-                    idle=at[n:],
-                    asks=asks,
-                ),
+                "judgment": judged,
             }
-            J = {arm: fit.shared(v, mix) for arm, v in arms.items()}
-            cost = {arm: v.cost.sum() for arm, v in arms.items()}
+            levels = fit.work_levels(arms)
+            e = {arm: levels[arm] / v.cost for arm, v in arms.items()}
             # How much more work per dollar each gets than each of the windows.
             entry[where] = {
                 "judgment": {
-                    "full_window": J["full_window"] / J["judgment"] - 1,
-                    "default": J["default"] / J["judgment"] - 1,
+                    "full_window": e["judgment"] / e["full_window"] - 1,
+                    "default": e["judgment"] / e["default"] - 1,
                 },
-                "default_against_full_window": J["full_window"] / J["default"] - 1,
-                # Each arm's sessions: what they cost, and the work they get done, its cost over its
-                # cost per unit of work, each as a share of the full window's; how many requests
-                # they make for each compaction; and a request's mean context, over all requests
-                # and in each kind of work in `mix`.
+                "default_against_full_window": e["default"] / e["full_window"] - 1,
+                # Each arm's sessions: what they cost, and the work they get done (GEKS index),
+                # each as a share of the full window's; how many requests they make for each
+                # compaction; and a request's mean context, over all requests and in each kind of
+                # work in `mix`.
                 "arms": {
                     arm: {
-                        "cost": cost[arm] / cost["full_window"],
-                        "work": cost[arm]
-                        / J[arm]
-                        / (cost["full_window"] / J["full_window"]),
+                        "cost": v.cost / full.cost,
+                        "work": levels[arm] / levels["full_window"],
                         "requests_per_compaction": v.requests.sum() / v.compactions,
                         "context": v.context.sum() / v.requests.sum(),
                         "context_by_kind": v.context / v.requests,
@@ -627,16 +617,18 @@ def mixed_work(S, p, c, ttl):
                     for arm, v in arms.items()
                 },
             }
-            if not anywhere:
-                entry[where]["anywhere"] = J["judgment"] / judgment(at, True) - 1
+            if anywhere_gain is not None:
+                entry[where]["anywhere"] = anywhere_gain
             if policies:
-                entry[where]["policies"] = {
-                    name: {
-                        "full_window": J["full_window"] / Ji - 1,
-                        "default": J["default"] / Ji - 1,
+                entry[where]["policies"] = {}
+                for name, arm_data in policies.items():
+                    ep = fit.per_dollar(
+                        {"full_window": full, "default": default, name: arm_data}
+                    )
+                    entry[where]["policies"][name] = {
+                        "full_window": ep[name] / ep["full_window"] - 1,
+                        "default": ep[name] / ep["default"] - 1,
                     }
-                    for name, Ji in policies.items()
-                }
         return entry
 
     by_accuracy = {f"{a:g}": replay(STRETCH, a, compare=a == RIGHT) for a in ACCURACIES}

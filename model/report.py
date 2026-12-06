@@ -134,47 +134,26 @@ class Arm:
 
 def priced_work(r):
     """A session's requests in each of ARMS, as `work_levels` counts them: each request's work at
-    its turn's β (fit.judged_betas, fit.eta), and the price of that work, what an ordinary request
-    at its context costs in dollars, its context read from the cache plus its input and output. A
-    compaction's summary and the cache write after it are cost, not work, so they stay out of the
-    price. Over the requests that carry context in every arm; returns which those are too."""
+    its turn's β (fit.judged_betas, fit.eta), and the price of that work (fit.work_price). Over the
+    requests that carry context in every arm; returns which those are too."""
     beta = fit.judged_betas(r.s)
     c = fit.prices(r.s.model, r.s.ttl)
     runs = {name: getattr(r, name) for name in ARMS}
     ok = np.all([run.trace > 0 for run in runs.values()], axis=0)
-    inp, extra = r.s.inp[ok], c.input * r.s.inp[ok] + c.output * r.s.out[ok]
     work = {name: fit.eta(run.trace[ok], beta[ok]) for name, run in runs.items()}
-    price = {
-        name: (np.maximum(run.trace[ok] - inp, 0) + extra) * c.read
-        for name, run in runs.items()
-    }
+    price = {name: fit.work_price(r.s, run.trace, c)[ok] for name, run in runs.items()}
     return ok, work, price
 
 
-def fisher(work, price, a, b):
-    """The Fisher index of arm a's work over arm b's: the geometric mean of the two comparisons at
-    each arm's prices, each request counting by what its work costs in that arm. The ratio of a
-    request's work in two arms needs no unit; the prices weigh the requests against each other."""
-    r = work[a] / work[b]
-    at_b = (price[b] * r).sum() / price[b].sum()
-    at_a = price[a].sum() / (price[a] / r).sum()
-    return float(np.sqrt(at_b * at_a))
-
-
 def work_levels(rows):
-    """Each of ARMS' work done over the sessions with a price, in a unit common to them, from the
-    Fisher index of each pair (`fisher`). Pairwise Fisher indexes don't chain, so each arm's level
-    is the geometric mean of its index against every arm (the GEKS index), and any two arms compare
-    as their levels do."""
+    """Each of ARMS' work done over the sessions with a price, in a unit common to them, by the
+    GEKS index (`fit.geks`)."""
     parts = [priced_work(r) for r in rows if r.ran.usd is not None]
     if not parts:
         return dict.fromkeys(ARMS, 0.0)
     work = {name: np.concatenate([w[name] for _, w, _ in parts]) for name in ARMS}
     price = {name: np.concatenate([q[name] for _, _, q in parts]) for name in ARMS}
-    return {
-        a: float(np.prod([fisher(work, price, a, b) for b in ARMS]) ** (1 / len(ARMS)))
-        for a in ARMS
-    }
+    return fit.geks(work, price)
 
 
 def arms(rows):
@@ -1929,7 +1908,7 @@ def against_default(rows, a, e):
     # 2002), in points of the full window's at the default's level. What the GEKS index adds to make
     # the three columns agree, the rest of the difference the cost table shows, is a row of its own.
     ratio = work["ran"] / work["default"]
-    F = fisher(work, price, "ran", "default")
+    F = fit.fisher(work, price, "ran", "default")
     v = (
         price["default"] / price["default"].sum()
         + F**2 * price["ran"] / price["ran"].sum() / ratio

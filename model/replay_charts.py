@@ -274,9 +274,9 @@ def work_chart(against, t, path):
             ax.annotate(
                 name,
                 (x, y),
-                xytext=(10, 0),
+                xytext=(-10, 0),
                 textcoords="offset points",
-                ha="left",
+                ha="right",
                 va="center",
                 fontsize=9.5,
                 color=t["ink"],
