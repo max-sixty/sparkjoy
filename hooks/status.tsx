@@ -480,8 +480,8 @@ function ago(ms: number) {
   const m = Math.round(ms / 60_000)
   if (m < 1) return 'just now'
   if (m < 60) return `${m} min ago`
-  const h = Math.round(m / 60)
-  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`
+  const hours = Math.round(m / 60)
+  return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`
 }
 
 // A count of tokens: 142k, 6.9k, 741.
