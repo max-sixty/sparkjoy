@@ -58,6 +58,10 @@ NEW_MESSAGE = 4_000
 # much done as one at 1M, and the sensitivity to β is reported beside the measured parameters'. The
 # threshold chart draws the most efficient threshold at each of CHART_BETAS.
 BASE = 0.5
+# Default β for the remainder of a turn interrupted by a mid-turn compaction, when higher than the
+# turn's own β; `/sparkjoy report` uses the user's own logged mid-turn samples when present
+# (`report.mid_turn_beta`).
+MID_BETA = 1.5
 CHART_BETAS = tuple(i / 20 for i in range(21))
 # The base case where work differs, as (share of the turns, β): three quarters of the turns gain
 # little from a larger context (β = 0.25), and a quarter gain much more (β = 1.25). Its mean β is
@@ -1660,11 +1664,11 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
 
 def arm(S, p, c, ttl, threshold, betas=(BASE,), **kw):
     """Each session's cost under one policy, `replay`'s with these arguments, and its effectiveness, the sum
-    of its requests' η, for each β in `betas`."""
+    of its requests' work (`request_work`), for each β in `betas`."""
     cost, effectiveness = np.empty(len(S)), np.empty((len(S), len(betas)))
     for i, s in enumerate(S):
-        cost[i], trace, *_ = replay(s, p, c, threshold, ttl, **kw)
-        effectiveness[i] = [eta(trace, b).sum() for b in betas]
+        cost[i], trace, _, compacted, _ = replay(s, p, c, threshold, ttl, **kw)
+        effectiveness[i] = [request_work(s, trace, compacted, b).sum() for b in betas]
     return cost, effectiveness
 
 
@@ -1751,7 +1755,7 @@ class Run:
 
     usd: float | None  # its cost in dollars, None for a model with no price here
     trace: np.ndarray  # the context each request carried
-    # The context each compaction Claude Code made compacted, at the request after it.
+    # The context each decided compaction (sparkjoy or Claude Code) compacted, at the request after it.
     compacted: np.ndarray
     # What each request cost in dollars, with a compaction before it and a question after it, or
     # None for a model with no price here.
@@ -1782,8 +1786,8 @@ def as_run(s, p, opened=None, model=None, windows=(AUTO, DEFAULT)):
     # compactions mostly do; `last` holds no threshold below inf anywhere else.
     cost, trace, paid, *_ = replay(logged, p, c, last, s.ttl, every=True, auto=np.inf)
     paid += questions
-    # Claude Code's compactions, each of the context the request before it carried.
-    compacted = np.where(np.isin(s.made, ("auto", "idle")), np.append(0, trace[:-1]), 0)
+    # Decided compactions (sparkjoy and Claude Code), each of the context the request before it carried.
+    compacted = np.where(np.isin(s.made, DECIDED), np.append(0, trace[:-1]), 0)
     ran = Run(
         usd(cost + questions.sum()), trace, compacted, usd(paid), len(s.compactions)
     )
@@ -1825,7 +1829,7 @@ def moments(S, p, c, ttl, betas, policies=MOMENTS):
                 s, p, c, threshold, ttl, every=True, idle=idle
             )
             cost, mid = cost + spent, mid + mid_turn(s, at > 0).sum()
-            effectiveness += [eta(trace, b).sum() for b in betas]
+            effectiveness += [request_work(s, trace, at, b).sum() for b in betas]
         out[turn, anywhere] = cost, mid, effectiveness
     return out
 
@@ -1870,6 +1874,27 @@ def judged_betas(s):
     return np.array(
         [BASE if v is None or v.beta is None else v.beta for v in judged(s)]
     )
+
+
+def request_work(s, trace, compacted, beta, mid_beta=MID_BETA):
+    """Each request's modeled work at context `trace` and turn exponent `beta`, pricing mid-turn
+    compactions in `compacted` over the remainder of each interrupted turn at
+    `max(beta, mid_beta)` relative to the pre-compaction context."""
+    trace = np.asarray(trace, float)
+    beta = np.broadcast_to(np.asarray(beta, float), trace.shape)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        w = np.where(trace > 0, eta(trace, beta), 0.0)
+    mt = mid_turn(s, np.asarray(compacted) > 0)
+    if mt.any():
+        turn = turn_of(s)
+        arange = np.arange(len(trace))
+        for j in np.flatnonzero(mt):
+            x_pre = float(compacted[j])
+            idx = (turn == turn[j]) & (arange >= j) & (trace > 0)
+            b_eff = np.maximum(beta[idx], mid_beta)
+            ratio = np.minimum(trace[idx] / x_pre, 1.0)
+            w[idx] = eta(trace[idx], beta[idx]) * (ratio ** (b_eff - beta[idx]))
+    return w
 
 
 def kinds(S, rng, mix=MIX, stretch=STRETCH, right=RIGHT):
@@ -1924,13 +1949,13 @@ def geks(work, price):
 @dataclass
 class Mixed:
     """What `mixed` collects over the sessions and draws under one policy: total cost in cached
-    reads, per-request context (`trace`), ordinary work price (`price`), and turn β (`beta`) for
-    `work_levels`, and per-kind request counts, carried context, and total compactions."""
+    reads, per-request context (`trace`), computed work (`work`), and ordinary work price (`price`)
+    for `work_levels`, and per-kind request counts, carried context, and total compactions."""
 
     cost: float
     trace: np.ndarray
+    work: np.ndarray
     price: np.ndarray
-    beta: np.ndarray
     requests: np.ndarray
     context: np.ndarray  # the context the requests carried, by kind of work
     # The policy's compactions and those at the end of the context window. `replay` marks each at
@@ -1952,9 +1977,10 @@ def mixed(
     idle=None,
     asks=None,
 ):
-    """One policy's total cost, per-request traces, ordinary work prices (`work_price`), and turn
-    βs over the sessions and `draws` of `kinds`, with the questions `asks` makes as `replay` counts
-    them, and each kind of work's requests, carried context, and total compactions (`Mixed`).
+    """One policy's total cost, per-request traces, modeled work (`request_work`), and ordinary
+    work prices (`work_price`) over the sessions and `draws` of `kinds`, with the questions `asks`
+    makes as `replay` counts them, and each kind of work's requests, carried context, and total
+    compactions (`Mixed`).
     With `judged`, a turn end, or with `every` any request, compacts from threshold[k] where the
     judgment names kind k for the work of the request after it, and an idle session from idle[k]
     where `idle` holds one threshold per kind. Otherwise every turn end compacts from `threshold`,
@@ -1962,8 +1988,8 @@ def mixed(
     betas = np.array([beta for _, beta in mix])
     total = sum(len(s.size) for s in S) * len(draws)
     traces = np.empty(total)
+    works = np.empty(total)
     prices = np.empty(total)
-    req_beta = np.empty(total)
     requests = np.zeros(len(mix))
     context = np.zeros(len(mix))
     cost = 0.0
@@ -1984,22 +2010,21 @@ def mixed(
                     s, p, c, at[said], ttl, every, idles, asks=asks
                 )
             traces[pos : pos + n] = trace
+            works[pos : pos + n] = request_work(s, trace, made, betas[kind])
             prices[pos : pos + n] = work_price(s, trace, c)
-            req_beta[pos : pos + n] = betas[kind]
             pos += n
             cost += spent
             requests += np.bincount(kind, minlength=len(mix))
             context += np.bincount(kind, trace, len(mix))
             compactions += int((made > 0).sum())
-    return Mixed(cost, traces, prices, req_beta, requests, context, compactions)
+    return Mixed(cost, traces, works, prices, requests, context, compactions)
 
 
 def work_levels(arms):
     """Each `Mixed` arm's work done, in a unit common to `arms` (`geks`), over the requests that
     carry context in every arm."""
     ok = np.all([m.trace > 0 for m in arms.values()], axis=0)
-    beta = next(iter(arms.values())).beta[ok]
-    work = {name: eta(m.trace[ok], beta) for name, m in arms.items()}
+    work = {name: m.work[ok] for name, m in arms.items()}
     price = {name: m.price[ok] for name, m in arms.items()}
     return geks(work, price)
 
@@ -2010,12 +2035,12 @@ def per_dollar(arms):
     return {name: levels[name] / m.cost for name, m in arms.items()}
 
 
-def judging(S, p, c, ttl, draws, start, asks, mix=MIX, every=True):
+def judging(S, p, c, ttl, draws, start, asks, mix=MIX):
     """The thresholds with the least cost per unit of work in `mixed` against the full window
-    (`per_dollar`), one per kind of work the judgment names after any request, or with `every`
-    false at a turn end, then one per kind in an idle session (`most_efficient`, from `start`,
-    which holds both); and that policy's `Mixed` run. sparkjoy asks at a turn end and in an idle
-    session from `asks`, as `replay` takes it, and compacts nothing below."""
+    (`per_dollar`), one per kind of work the judgment names at a turn end, then one per kind in an
+    idle session (`most_efficient`, from `start`, which holds both); and that policy's `Mixed` run.
+    sparkjoy asks at a turn end and in an idle session from `asks`, as `replay` takes it, and
+    compacts nothing below."""
     full_threshold, full_every = claude_code(AUTO)
     full = mixed(S, p, c, ttl, draws, full_threshold, mix, every=full_every)
     seen = {}
@@ -2031,7 +2056,6 @@ def judging(S, p, c, ttl, draws, start, asks, mix=MIX, every=True):
             at[:n],
             mix,
             judged=True,
-            every=every,
             idle=at[n:],
             asks=asks,
         )
