@@ -49,7 +49,7 @@ import {
   turnEnd,
   type Verdict,
   verdictLine,
-} from '../hooks/decision'
+} from '../hooks/decision.js'
 import {
   contextTokensOf,
   effectiveWindow,
@@ -59,7 +59,7 @@ import {
   missedCache,
   modelFigures,
   type TurnEnd,
-} from './shared'
+} from './shared.js'
 
 const ENTRY_TYPE = 'sparkjoy'
 
@@ -388,7 +388,7 @@ export function createSparkjoyExtension(
       ask: Ask,
       prompt: string,
       turnUsage: Usage | undefined,
-      thinkingLevel: ModelThinkingLevel | 'off',
+      thinkingLevel: ModelThinkingLevel | 'off' | undefined,
       settings: Settings,
     ): Promise<boolean> => {
       const sessionId = ctx.sessionManager.getSessionId()
@@ -556,7 +556,7 @@ export function createSparkjoyExtension(
       minutes: number,
       at: TurnEnd,
       contentEntryId: string | undefined,
-      thinkingLevel: ModelThinkingLevel | 'off',
+      thinkingLevel: ModelThinkingLevel | 'off' | undefined,
     ) => {
       watch.idleTimer = undefined
       const isUntouched = () => isUnchanged(ctx, changes, contentEntryId)
