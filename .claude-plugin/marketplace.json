@@ -1,5 +1,6 @@
 {
   "name": "sparkjoy",
+  "description": "Lets Claude decide when to compact.",
   "owner": { "name": "Maximilian Roos" },
   "plugins": [
     {
