@@ -2628,6 +2628,38 @@ test('dataDirOf matches Claude Code’s plugin data folder for marketplace and f
   expect(dataDirOf('/home/u/workspace/sparkjoy', {})).toBeNull()
 })
 
+test('dataDirOf matches Claude Code’s plugin data folder for synced installs', () => {
+  expect(
+    dataDirOf('/home/u/.claude/plugins/synced/bucket-1/sparkjoy', {
+      home: '/home/u',
+    }),
+  ).toBe('/home/u/.claude/plugins/data/sparkjoy-synced')
+  expect(
+    dataDirOf('c:\\Users\\u\\.claude\\plugins\\synced\\bucket-1\\sparkjoy', {
+      home: '/c/msys',
+      userProfile: 'C:\\Users\\u',
+    }),
+  ).toBe('C:\\Users\\u/.claude/plugins/data/sparkjoy-synced')
+  expect(
+    dataDirOf('/home/u/.claude-work/plugins/synced/bucket-1/sparkjoy', {
+      configDir: '~/.claude-work/',
+      home: '/home/u',
+    }),
+  ).toBe('/home/u/.claude-work/plugins/data/sparkjoy-synced')
+  expect(
+    dataDirOf('/home/u/.claude/plugins/synced/bucket-1/sparkjoy', {
+      cacheDir: '~/plugins/',
+      home: '/home/u',
+    }),
+  ).toBe('/home/u/plugins/data/sparkjoy-synced')
+  expect(dataDirOf('/home/u/synced/sparkjoy', { home: '/home/u' })).toBe(
+    '/home/u/.claude/plugins/data/sparkjoy-inline',
+  )
+  expect(
+    dataDirOf('/home/u/.claude/plugins/synced-other/sparkjoy', { home: '/home/u' }),
+  ).toBe('/home/u/.claude/plugins/data/sparkjoy-inline')
+})
+
 test('/sparkjoy with another word says what it takes', async ($, on) => {
   const { begin, sets, type } = engine(on)
   await begin($)
