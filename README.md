@@ -380,8 +380,55 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   managed settings, Claude Code prevents plugins from suppressing its built-in
   idle compaction, so Claude Code's idle compaction still runs even when the
   model decides to keep the context.
-- **Local logs.** sparkjoy writes session logs to
-  `~/.claude/plugins/data/sparkjoy-sparkjoy/log/` and does not prune old files.
+- **Local logs.** sparkjoy writes session logs inside Claude Code's plugin data
+  folder (see [Data and network access](#data-and-network-access)) and does not
+  prune old files.
+
+## Data and network access
+
+sparkjoy sends your conversation only to the model your session already uses,
+through your Claude Code account or model provider. Apart from that, it asks
+GitHub once a day whether a newer version is out, and files a bug report there
+only when you approve it. Both are described below.
+
+- **Model checks.** Turn-end checks, idle checks, and checks inside a turn ask
+  your session's own model through your Claude Code account or model provider.
+  During a turn, sparkjoy watches how large the context grows before each
+  request and occasionally runs a check; it never changes a request, a reply, or
+  a tool call.
+- **Local files.** sparkjoy keeps its logs and fitted figures in Claude Code's
+  plugin data folder, `~/.claude/plugins/data/sparkjoy-<marketplace>/`
+  (`sparkjoy-sparkjoy` for an install from this repository). The logs are JSONL
+  files holding timestamps, token counts, your settings including your
+  instructions, and each verdict with Claude's reason and its note on the work
+  ahead. The fitted figures are in `figures.json`. Running `/sparkjoy report`
+  reads your local Claude Code transcripts in `~/.claude/projects` (or
+  `$CLAUDE_CONFIG_DIR/projects`) to generate an HTML report in your temp folder
+  and save fitted parameters to `figures.json`. Both `/sparkjoy report` and
+  `/sparkjoy bug` run locally through `uv` (which may download Python and
+  `numpy` on first use) and do not upload your logs or transcripts unless you
+  approve a bug report.
+- **Commands and settings.** sparkjoy adds `/sparkjoy`: `on`, `classify`, and
+  `off` update sparkjoy's `mode` setting, while `report` and `bug` send Claude a
+  prompt to run that skill (`bug` includes the session ID and your current
+  `/sparkjoy` settings). sparkjoy also notices when you run `/compact` so an
+  in-flight check drops its verdict instead of compacting twice. Where sparkjoy
+  raises Claude Code's 400K auto-compact cap (see [Limits](#limits)), it uses
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `SPARKJOY_AUTO_COMPACT_WINDOW` in Claude
+  Code's process environment, and clears them while `/autocompact` or `/config` is
+  open so you can still change that setting.
+- **GitHub access.** When sparkjoy is installed from this repository's default
+  branch with auto-update off, it checks `api.github.com` once a day (an
+  unauthenticated `GET` to
+  `https://api.github.com/repos/max-sixty/sparkjoy/compare/<commit>...HEAD?per_page=1`,
+  sending only the installed commit hash and a `sparkjoy` user-agent) to notice
+  when a newer commit is out. Two sessions that start at the same moment can
+  both check. This is skipped when `DISABLE_UPDATES`, `DISABLE_AUTOUPDATER`, or
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is set, when auto-update is on or
+  controlled by managed settings or `--settings`, or when installed from a fork,
+  mirror, branch, tag, local folder, or versioned package. `/sparkjoy bug`
+  writes a local draft and files a public GitHub issue on `max-sixty/sparkjoy`
+  only after showing you the draft and getting your approval.
 
 ## FAQ
 
