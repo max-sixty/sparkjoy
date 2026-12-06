@@ -391,11 +391,11 @@ through your Claude Code account or model provider. Apart from that, it asks
 GitHub once a day whether a newer version is out, and files a bug report there
 only when you approve it. Both are described below.
 
-- **Model checks.** Turn-end checks, idle checks, and mid-turn samples ask your
-  session's own model on your Claude Code account or model provider. During a
-  turn, sparkjoy reads the context's size before each request (the `turn.step`
-  hook) and sometimes starts a check. It never changes a request, a reply, or a
-  tool call.
+- **Model checks.** Turn-end checks, idle checks, and checks inside a turn ask
+  your session's own model through your Claude Code account or model provider.
+  During a turn, sparkjoy watches how large the context grows before each
+  request and occasionally runs a check; it never changes a request, a reply, or
+  a tool call.
 - **Local files.** sparkjoy keeps its logs and fitted figures in Claude Code's
   plugin data folder, `~/.claude/plugins/data/sparkjoy-<marketplace>/`
   (`sparkjoy-sparkjoy` for an install from this repository). The logs are JSONL
@@ -408,25 +408,27 @@ only when you approve it. Both are described below.
   `/sparkjoy bug` run locally through `uv` (which may download Python and
   `numpy` on first use) and do not upload your logs or transcripts unless you
   approve a bug report.
-- **Commands, settings, and environment.** sparkjoy registers `/sparkjoy`,
-  tracks conversation changes on `/compact`, and takes away the auto-compact
-  window it set while `/autocompact` or `/config` is open, because Claude Code
-  locks those pickers while one is set. `/sparkjoy on`, `classify`, and `off`
-  update sparkjoy's `mode` option; `/sparkjoy report` and `/sparkjoy bug` submit
-  a prompt asking Claude to run the matching skill (adding the session ID and
-  current `/sparkjoy` settings for bug reports). Where Claude Code's 400K cap is
-  active, sparkjoy sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (see
-  [Limits](#limits)), with `SPARKJOY_AUTO_COMPACT_WINDOW` marking it as
-  sparkjoy's.
-- **GitHub access.** When installed from GitHub with auto-update off, sparkjoy
-  makes at most one unauthenticated `GET` request a day to `api.github.com`
-  (`https://api.github.com/repos/max-sixty/sparkjoy/compare/<commit>...HEAD?per_page=1`,
+- **Commands and settings.** sparkjoy adds `/sparkjoy`: `on`, `classify`, and
+  `off` update sparkjoy's `mode` setting, while `report` and `bug` send Claude a
+  prompt to run that skill (`bug` includes the session ID and your current
+  `/sparkjoy` settings). sparkjoy also notices when you run `/compact` so an
+  in-flight check drops its verdict instead of compacting twice. Where sparkjoy
+  raises Claude Code's 400K auto-compact cap (see [Limits](#limits)), it uses
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `SPARKJOY_AUTO_COMPACT_WINDOW` in Claude
+  Code's process environment, and clears them while `/autocompact` or `/config` is
+  open so you can still change that setting.
+- **GitHub access.** When sparkjoy is installed from this repository's default
+  branch with auto-update off, it checks `api.github.com` once a day (an
+  unauthenticated `GET` to
+  `https://api.github.com/repos/max-sixty/sparkjoy/compare/<commit>...HEAD?per_page=1`,
   sending only the installed commit hash and a `sparkjoy` user-agent) to notice
-  when a newer commit is out. This is skipped when `DISABLE_UPDATES`,
-  `DISABLE_AUTOUPDATER`, or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is set,
-  and on auto-updating or synced installs. `/sparkjoy bug` writes a local draft
-  and files a public GitHub issue on `max-sixty/sparkjoy` only after showing you
-  the draft and getting your approval.
+  when a newer commit is out. Two sessions that start at the same moment can
+  both check. This is skipped when `DISABLE_UPDATES`, `DISABLE_AUTOUPDATER`, or
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is set, when auto-update is on or
+  controlled by managed settings or `--settings`, or when installed from a fork,
+  mirror, branch, tag, local folder, or versioned package. `/sparkjoy bug`
+  writes a local draft and files a public GitHub issue on `max-sixty/sparkjoy`
+  only after showing you the draft and getting your approval.
 
 ## FAQ
 
