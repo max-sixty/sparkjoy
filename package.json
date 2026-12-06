@@ -16,10 +16,9 @@
     "url": "git+https://github.com/max-sixty/sparkjoy.git"
   },
   "files": [
-    "hooks/decision.ts",
-    "pi/durable.ts",
-    "pi/extension.ts",
-    "pi/shared.ts"
+    "pi",
+    "!pi/**/*.spec.ts",
+    "hooks/decision.ts"
   ],
   "type": "module",
   "exports": {
