@@ -110,18 +110,18 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
   could cost less than keeping the context (by default from ~260k tokens at a
   turn end and ~165k in an idle session). Claude Code keeps the session marked
   `Working` until compaction finishes, so it is ready for the next prompt.
-- **Prints each verdict** in the transcript as a dim line with its reason. In
-  the session plotted above, sparkjoy kept the context while a README move was
-  half done:
+- **Prints each verdict** in the transcript as a dim line showing how much the
+  next turn needs the context (β) against the threshold, and why. While a task
+  is half done, it keeps the context:
 
   ```
-  sparkjoy: Kept at 362k tokens: The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet
+  sparkjoy: Kept at 362k tokens, β 1.2 against 0.47: The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet
   ```
 
-  Once the changes landed on `main`, it compacted:
+  Once the task is done, it compacts:
 
   ```
-  sparkjoy: Compacting at 404k tokens: Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read
+  sparkjoy: Compacting at 404k tokens, β 0.1 against 0.54: Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read
   ```
 
 - **Fits its parameters to your sessions** and saves them for future checks.
@@ -209,7 +209,7 @@ To check whether to compact, sparkjoy forks the conversation for a single
 request at turn ends (where earlier context is most likely no longer needed) or
 just before an idle session's prompt cache expires. Because the conversation is
 already in the prompt cache, the fork reads it cheaply and returns a verdict and
-one-line reason in about 100 output tokens. The fork runs on the same model as
+one-line reason in a few hundred output tokens. The fork runs on the same model as
 the session, so the conversation never goes to another model or external
 service.
 
@@ -364,16 +364,20 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 - **Auto-compact window override.** Where Claude Code's 400K auto-compact cap is
   active, sparkjoy sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to the full 1M window
   in Claude Code's process environment without modifying any settings file. The
-  main session and subagents on the same model then compact at 967k, the end of
+  main session and subagents on the same model then compact at ~965k, the end of
   the full window, and `/context` and a status line show percentages of that
   window. Child processes inherit the variable (a nested Claude Code session
   with sparkjoy installed resets its own window; a nested `claude -p` without
   sparkjoy keeps the full window). Any window set via `/autocompact`, `/config`,
-  a settings file, or `CLAUDE_CODE_AUTO_COMPACT_WINDOW` takes precedence.
+  a settings file, or `CLAUDE_CODE_AUTO_COMPACT_WINDOW` takes precedence;
+  mid-turn, Claude Code refuses `/autocompact` and locks `/config`'s
+  Auto-compact window.
 - **Managed accounts.** On Team/Enterprise accounts and some machines with
   managed settings, Claude Code prevents plugins from suppressing its built-in
   idle compaction, so Claude Code's idle compaction still runs even when the
   model decides to keep the context.
+- **Local logs.** sparkjoy writes session logs to
+  `~/.claude/plugins/data/sparkjoy-sparkjoy/log/` and does not prune old files.
 
 ## FAQ
 
@@ -429,7 +433,7 @@ it the cost model's threshold for the current context size.
 <summary>Does sparkjoy work in subagents?</summary>
 
 No. sparkjoy only manages compaction in the main conversation; subagents keep
-Claude Code's built-in compaction (at 967k on a 1M model while sparkjoy is on).
+Claude Code's built-in compaction (at ~965k on a 1M model while sparkjoy is on).
 Claude Code's plugin APIs for reading usage, forking a conversation, and
 triggering compaction currently target only the main thread. Until subagents
 are exposed, you can set `autoCompactWindow` in a custom subagent
@@ -450,9 +454,9 @@ Continuing the session after its cache expires forces the next request to
 rewrite the entire uncompacted context to the cache: \$3.73 at 500k tokens, or
 \$2.89 more than resuming after a compaction. Compacting at the end of a task
 therefore costs less on average if at least 1 in 12 sessions resumes later.
-`/sparkjoy report` tracks both how many compactions had no further requests and
-how many resumed after cache expiry (across my sessions from November 18 to 22,
-7 of 470 had no further requests while 131 resumed after the cache expired).
+`/sparkjoy report` tracks how many of sparkjoy's compactions had no request
+since and how many were followed after cache expiry (across my November 18–22
+sessions, all 470 were followed by another request, 107 after cache expiry).
 
 </details>
 
