@@ -396,13 +396,13 @@ only when you approve it. Both are described below.
   turn, sparkjoy reads the context's size before each request (the `turn.step`
   hook) and sometimes starts a check. It never changes a request, a reply, or a
   tool call.
-- **Local files.** sparkjoy writes JSONL verdict and compaction logs
-  (timestamps, token counts, your settings including your instructions, and each
-  verdict with Claude's reason and its note on the work ahead) and reads fitted
-  figures (`figures.json`) in Claude Code's plugin data folder
-  (`~/.claude/plugins/data/sparkjoy-<marketplace>/`, such as `sparkjoy-sparkjoy`
-  for an install from this repository). Running `/sparkjoy report` reads your
-  local Claude Code transcripts in `~/.claude/projects` (or
+- **Local files.** sparkjoy keeps its logs and fitted figures in Claude Code's
+  plugin data folder, `~/.claude/plugins/data/sparkjoy-<marketplace>/`
+  (`sparkjoy-sparkjoy` for an install from this repository). The logs are JSONL
+  files holding timestamps, token counts, your settings including your
+  instructions, and each verdict with Claude's reason and its note on the work
+  ahead. The fitted figures are in `figures.json`. Running `/sparkjoy report`
+  reads your local Claude Code transcripts in `~/.claude/projects` (or
   `$CLAUDE_CONFIG_DIR/projects`) to generate an HTML report in your temp folder
   and save fitted parameters to `figures.json`. Both `/sparkjoy report` and
   `/sparkjoy bug` run locally through `uv` (which may download Python and
