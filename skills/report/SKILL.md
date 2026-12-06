@@ -88,12 +88,11 @@ shows, each section only where it has something to show:
 - **Mix of work**: a dotplot of Claude's β estimates (how much more a request gets
   done with more context) split across turn ends, idle sessions and mid-turn samples,
   showing each stream's stacked estimates, middle 50% (IQR) and median; the turn-end
-  summary and two-kind fit beside the cost model's base case; and the turn ends to
+  mean β, median β, and share of turns above β = 1; and the turn ends to
   check — the decisions to compact above or nearest to their β threshold and to keep
   below or nearest to it, with links to their sessions and Claude's reasons — so you
   can judge whether to adjust the bias toward compacting or your custom instructions. Turn-end estimates come only where
-  compacting can be worthwhile, each β is Claude's estimate, and nothing sparkjoy
-  decides uses the fit yet.
+  compacting can be worthwhile, and each β is Claude's estimate.
 - **Sessions**: every session, sortable and searchable, with its context per
   request, its compactions, sparkjoy's checks and its cost in each column.
   Opening one shows its context at each request, as it ran and replayed, and
