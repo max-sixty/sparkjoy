@@ -147,9 +147,10 @@ sparkjoy stores its verdicts and any per-conversation settings in `SparkjoyDoc`,
 
 </details>
 
-- **`/sparkjoy bug`** drafts a bug report from the session transcript, settings,
-  and a description of what went wrong, then files an issue here once you
-  approve it. A failed or unreadable check suggests this command.
+- **`/sparkjoy bug`** has Claude draft a bug report from sparkjoy's settings
+  and what it did in your session, without attaching the transcript. Claude
+  tries to leave out personal details, and shows you the draft to check before
+  filing a public issue here.
 
 ## Surprising facts about compactions
 
@@ -390,8 +391,55 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   managed settings, Claude Code prevents plugins from suppressing its built-in
   idle compaction, so Claude Code's idle compaction still runs even when the
   model decides to keep the context.
-- **Local logs.** sparkjoy writes session logs to
-  `~/.claude/plugins/data/sparkjoy-sparkjoy/log/` and does not prune old files.
+- **Local logs.** sparkjoy writes session logs inside Claude Code's plugin data
+  folder (see [Data and network access](#data-and-network-access)) and does not
+  prune old files.
+
+## Data and network access
+
+sparkjoy sends your conversation only to the model your session already uses,
+through your Claude Code account or model provider. Apart from that, it asks
+GitHub once a day whether a newer version is out, and files a bug report there
+only when you approve it. Both are described below.
+
+- **Model checks.** Turn-end checks, idle checks, and checks inside a turn ask
+  your session's own model through your Claude Code account or model provider.
+  During a turn, sparkjoy watches how large the context grows before each
+  request and occasionally runs a check; it never changes a request, a reply, or
+  a tool call.
+- **Local files.** sparkjoy keeps its logs and fitted figures in Claude Code's
+  plugin data folder, `~/.claude/plugins/data/sparkjoy-<marketplace>/`
+  (`sparkjoy-sparkjoy` for an install from this repository). The logs are JSONL
+  files holding timestamps, token counts, your settings including your
+  instructions, and each verdict with Claude's reason and its note on the work
+  ahead. The fitted figures are in `figures.json`. Running `/sparkjoy report`
+  reads your local Claude Code transcripts in `~/.claude/projects` (or
+  `$CLAUDE_CONFIG_DIR/projects`) to generate an HTML report in your temp folder
+  and save fitted parameters to `figures.json`. Both `/sparkjoy report` and
+  `/sparkjoy bug` run locally through `uv` (which may download Python and
+  `numpy` on first use) and never upload your transcripts; `/sparkjoy bug` files
+  a report only after you approve the draft.
+- **Commands and settings.** sparkjoy adds `/sparkjoy`: `on`, `classify`, and
+  `off` update sparkjoy's `mode` setting, while `report` and `bug` send Claude a
+  prompt to run that skill (`bug` includes the session ID and your current
+  `/sparkjoy` settings). sparkjoy also notices when you run `/compact` so an
+  in-flight check drops its verdict instead of compacting twice. Where sparkjoy
+  raises Claude Code's 400K auto-compact cap (see [Limits](#limits)), it uses
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `SPARKJOY_AUTO_COMPACT_WINDOW` in Claude
+  Code's process environment, and clears them while `/autocompact` or `/config` is
+  open so you can still change that setting.
+- **GitHub access.** When sparkjoy is installed from this repository's default
+  branch with auto-update off, it checks `api.github.com` once a day (an
+  unauthenticated `GET` to
+  `https://api.github.com/repos/max-sixty/sparkjoy/compare/<commit>...HEAD?per_page=1`,
+  sending only the installed commit hash and a `sparkjoy` user-agent) to notice
+  when a newer commit is out. Two sessions that start at the same moment can
+  both check. This is skipped when `DISABLE_UPDATES`, `DISABLE_AUTOUPDATER`, or
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is set, when auto-update is on or
+  controlled by managed settings or `--settings`, or when installed from a fork,
+  mirror, branch, tag, local folder, or versioned package. `/sparkjoy bug`
+  writes a local draft and files a public GitHub issue on `max-sixty/sparkjoy`
+  only after showing you the draft and getting your approval.
 
 ## FAQ
 
@@ -520,7 +568,7 @@ hours (skipped if Claude Code updates or nonessential traffic are disabled).
 
 </details>
 
-# Cost model
+## Cost model
 
 sparkjoy's defaults come from a model comparing the cost of keeping a growing
 context against the cost of compacting it, fitted to my sessions.
@@ -554,7 +602,7 @@ The model builds in steps, adding one piece at a time:
   verdicts and checks how results move with classifier accuracy and variation in
   $`\beta`$ on the 163 November 18–22 sessions.
 
-## Costs
+### Costs
 
 The analytical model treats a session as repeating cycles: after a compaction,
 context starts at $`K`$ and grows by $`g`$ tokens per request until the next
@@ -661,7 +709,7 @@ to \$0.084:
 
 $`\displaystyle X^*(0) = 138.7\text{k} + \sqrt{\frac{2 \cdot 1627 \cdot (4.75\text{M} + 138.7\text{k})}{1.107}} = 138.7\text{k} + 119.9\text{k} = 259\text{k}`$
 
-## Cost and effectiveness
+### Cost and effectiveness
 
 When a larger context makes requests more effective, compacting also lowers
 effectiveness on the smaller-context requests afterward. The cost model treats a
@@ -696,7 +744,7 @@ threshold from 311k to 476k stays within 1 percentage point:
   <img alt="Two panels against the compaction threshold from 139k to 965k, each relative to the full window, where the session compacts at its end, 965k. Top, a request's cost and its effectiveness, each averaged over a cycle. The cost, its share of the compaction included, is the same at any β: it falls steeply from 139k to its lowest, 56% at 259k, and rises to 100% at 965k. The effectiveness, for β of 0, 0.25, 0.5 and 1 on one blue ramp, the base case, β = 0.5, drawn thicker, is flat at 100% for β = 0, and for the others rises from 72%, 52% and 25% at 139k to 100% at 965k. The cost line drops below the lines for β of 0, 0.25 and 0.5 at 157k, 171k and 213k and stays below them to 965k, and it is above the line for β = 1 everywhere. Bottom, their ratio, cost per unit of effectiveness, for the same β. The first three fall steeply from 139k to a minimum and rise to 100% at 965k; dots mark the minima: 55.6% at 259k for β = 0, 69.9% at 295k for 0.25 and 86.2% at 380k for 0.5. β = 1 stays above 100% and falls to it at 965k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cost-light/ce1a043f57c3.svg">
 </picture>
 
-### The β threshold at a turn end
+#### The β threshold at a turn end
 
 Inverting $`X^*(\beta)`$ gives $`\beta^*(x)`$: the largest $`\beta`$ for which
 compacting at a turn end with context $`x`$ costs no more per unit of
@@ -736,7 +784,7 @@ at $`K`$.
 
 </details>
 
-## Varying β across turns
+### Varying β across turns
 
 A single threshold compacts every kind of work at the same size: the 400K
 default compacts context-heavy turns at 367k just like routine ones, and the
@@ -752,7 +800,7 @@ context-heavy work as routine compacts it early, so accuracy matters more as
 high-$`\beta`$ work becomes more sensitive to lost context.
 [My sessions](docs/cost-model.md#my-sessions) replays both.
 
-## Idle sessions
+### Idle sessions
 
 Once the prompt cache lapses, compacting must rewrite the full context to the
 cache first: at 500k tokens, compaction jumps from \$1.05 warm to \$4.69 cold,
@@ -824,7 +872,7 @@ within 0.1 percentage points of the replay's best start at 150k.
 
 </details>
 
-## My sessions
+### My sessions
 
 Direct transcript replay keeps every logged request fixed and moves only the
 compactions, capturing uneven turn growth, long turns, cache lapses, and
@@ -832,7 +880,7 @@ sessions that end early. In **agent view**, Claude Code's built-in idle
 compaction does not run[^idle]; interactive **terminal** sessions run it at 200k
 before the 1-hour cache expires, so baselines are reported for both.
 
-### Last 14 days
+#### Last 14 days
 
 The README's headline comparison replays my 234 sessions from November 22 to
 December 6, 2026 (125,891 requests; 207 in agent view, 1,834 verdicts, 1,007
@@ -881,7 +929,7 @@ gets 13% more work per dollar than 400K and 7% more than 1M (78% cost and 84%
 work done, versus 73% cost and 69% work for 400K; 18 mid-turn compactions
 against 655 and 72).
 
-### Mixed-β replays
+#### Mixed-β replays
 
 To test sensitivity to how widely $`\beta`$ varies across turns and how
 accurately the model classifies turns, I also replayed all 67,388 requests from
@@ -899,7 +947,7 @@ turn-end sparkjoy rarely hits 965k mid-turn. In
 terminal sessions, sparkjoy gets 24% more work per dollar than 400K and 15% more
 than 1M (88% cost and 101% work done, versus 74% cost and 68% work for 400K).
 
-### Across spreads of β
+#### Across spreads of β
 
 Holding mean $`\beta = 0.5`$, the agent-view replays vary, in 5-turn stretches,
 how far $`\beta`$ differs between the 75% of low- and 25% of high-$`\beta`$
@@ -919,7 +967,7 @@ than 400K. Even when all turn-end work has uniform $`\beta = 0.5`$, sparkjoy
 still gets 23% more work per dollar than 400K in agent view (and 18% more in
 terminal) because sparkjoy waits for turn ends while 400K compacts mid-turn.
 
-### Classifier accuracy
+#### Classifier accuracy
 
 On the same mix, a classifier right 90% of the time gets 22% to 28% more work
 per dollar than 400K and 13% to 33% more than 1M. Even one that guesses at
@@ -931,7 +979,7 @@ compacting only at turn ends keeps mid-turn compactions rare:
   <img alt="More work per dollar where work differs, against how often the model gives the next turn's β right, from 50% to 100%, each kind of work compacting at turn ends and when idle where the check's rule compacts the β it is given; each line is the mean of the replays without and with Claude Code's idle compaction, its band the two. Against the 400K default it rises from 16.0% at 50% to 27.1% at 100%; against the full window, from 14.4% at 50% to 24.9% at 100%." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-accuracy-light/0ce8ce4b33d3.svg">
 </picture>
 
-### Turn-end timing
+#### Turn-end timing
 
 Because long turns overshoot their threshold before ending and sessions often
 end before filling the window, the replay's most efficient turn-end threshold at
@@ -977,7 +1025,7 @@ compaction, and mid-turn compactions priced at $`\beta_{\text{mid}} = 1.5`$:
 
 </details>
 
-### Parameter values
+#### Parameter values
 
 Across parameters, $`\beta`$ moves $`X^*`$ most, from 295k at $`\beta = 0.25`$
 to the full window at $`\beta = 1`$, followed by $`K`$ and $`g`$: a [setup with
@@ -1024,7 +1072,7 @@ than a 10k-token span:
 
 </details>
 
-### Fitting it to your sessions
+#### Fitting it to your sessions
 
 `/sparkjoy report` fits this model to your last 14 days of transcripts and saves
 your parameters so sparkjoy uses them instead of mine. Turn-end checks then
@@ -1032,7 +1080,7 @@ start at your $`X^*(0)`$ and idle checks start where your $`\ell`$ and $`e`$
 first make compacting cheaper than keeping. Fitting needs at least a few compactions in the 14-day window to estimate $`K`$
 and $`N`$, and some idle sessions above $`K`$ to estimate $`\ell`$ and $`e`$.
 
-## Prices by model
+### Prices by model
 
 <details>
 <summary>Model prices, fixed compaction costs, and most efficient thresholds</summary>
@@ -1049,7 +1097,7 @@ replay in [My sessions](docs/cost-model.md#my-sessions), which uses each session
 
 </details>
 
-## Questions about the model
+### Questions about the model
 
 <details>
 <summary>Has anyone modeled this before?</summary>
