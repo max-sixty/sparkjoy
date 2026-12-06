@@ -105,19 +105,19 @@ export const MODES: Record<
   on: {
     set: 'On from the next turn end.',
     state: 'on',
-    status: starts => `On. It asks whether to compact ${starts}.`,
+    status: starts => `On. It checks whether to compact ${starts}.`,
   },
   classify: {
     set: 'Classifying from the next turn end: it shows each verdict and compacts nothing until /sparkjoy on.',
     state: 'classifying',
     status: starts =>
-      `Classifying. It asks whether to compact ${starts}, and shows each verdict without compacting.`,
+      `Classifying. It checks whether to compact ${starts}, and shows each verdict without compacting.`,
   },
   off: {
-    set: 'Off. It asks nothing and compacts nothing until /sparkjoy on.',
+    set: 'Off. It runs no checks and compacts nothing until /sparkjoy on.',
     state: 'off',
     status: starts =>
-      `Off, so it asks nothing and compacts nothing. When on, it asks ${starts}.`,
+      `Off, so it runs no checks and compacts nothing. When on, it checks ${starts}.`,
   },
 }
 
@@ -859,15 +859,15 @@ export function formatStatusLines(
     bias === 0
       ? []
       : [
-          `Its questions count a compaction at ${biasShare(bias)} of its cost, as your bias toward compacting, ${bias}, sets.`,
+          `Its checks count a compaction at ${biasShare(bias)} of its cost, as your bias toward compacting, ${bias}, sets.`,
         ]
   return [
     MODES[mode].status(asks),
     ...biasLine,
     ...sessionLines,
     instructions
-      ? `Its question carries your instructions: "${isWhole ? instructions : excerpt(instructions)}"`
-      : 'Its question carries no instructions of yours.',
+      ? `Its checks carry your instructions: "${isWhole ? instructions : excerpt(instructions)}"`
+      : 'Its checks carry no instructions of yours.',
   ]
 }
 

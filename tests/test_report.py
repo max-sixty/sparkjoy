@@ -251,7 +251,7 @@ def test_counts_questions_compactions_and_misses(tmp_path):
         "the full 1M window and 50% more than Claude Code's 400K default. By the cost model's "
         "estimate, for each dollar it got 50% less work done than at the full window and 33% less "
         "than at the 400K default.",
-        "7 questions: 4 compact, 1 keep, 2 failed or no answer; 2 compactions by sparkjoy.",
+        "7 checks: 4 compact, 1 keep, 2 failed or no verdict; 2 compactions by sparkjoy.",
     ]
     assert costs(page) == ("$11.30", "$7.51", "$5.95")
     # Each question, under its session, with what prompted it; the line that isn't a verdict isn't.
@@ -273,7 +273,7 @@ def test_counts_questions_compactions_and_misses(tmp_path):
     # Both misses are known from their lines alone, so they list but give no rate.
     assert '<td class="num">30k of 227k</td>' in page
     assert '<td class="num">30k of 262k</td>' in page
-    assert "Questions that missed the prompt cache" in page
+    assert "Checks that missed the prompt cache" in page
     assert "whose cache use sparkjoy logged" not in page
     # The lockup, its dots in the accent, and the icon as the favicon.
     assert '<svg class="logo"' in page and page.count('class="accent"') == 3
@@ -347,7 +347,7 @@ def test_a_miss_at_a_turn_end_counts_its_own_session_losing_its_cache(tmp_path):
         ],
     )
     assert summary[-1] == (
-        "1 question: 1 keep; 0 compactions by sparkjoy; 1 of 1 missed the "
+        "1 check: 1 keep; 0 compactions by sparkjoy; 1 of 1 missed the "
         "prompt cache, 0 while other sessions lost their cache too."
     )
     assert (
@@ -470,7 +470,7 @@ def test_lists_the_returns_to_a_large_context_sparkjoy_never_asked_about(tmp_pat
         ],
     )
     assert re.search(
-        r"with no idle question between</span><span class=\"count\">1</span>"
+        r"with no idle check between</span><span class=\"count\">1</span>"
         r"<span class=\"cost\">\$1\.31</span>",
         page,
     )
@@ -898,7 +898,7 @@ def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path
     ]
     assert "<b>$7.60</b>" in page
     # The return at 12:30 to 240k wrote the whole context again, with no idle question before it.
-    assert "with no idle question between" in page
+    assert "with no idle check between" in page
 
 
 def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
@@ -947,7 +947,7 @@ def test_a_session_below_where_sparkjoy_asks_had_nothing_to_ask(tmp_path):
         ],
     )
     assert summary == [
-        "No session reached where sparkjoy asks by default: 259k at a turn end, or 164k before the "
+        "No session reached where sparkjoy checks by default: 259k at a turn end, or 164k before the "
         "session sat idle."
     ]
 
@@ -985,7 +985,7 @@ def test_saves_the_figures_the_question_uses(tmp_path):
         "ENDED": 0,
     }
     assert summary[-1] == (
-        "Saved figures fitted to these sessions: sparkjoy now asks from 752k at turn ends "
+        "Saved figures fitted to these sessions: sparkjoy now checks from 752k at turn ends "
         "(default 259k) and 231k in idle sessions (default 164k)."
     )
     # Each figure beside sparkjoy's default.
@@ -997,7 +997,7 @@ def test_saves_the_figures_the_question_uses(tmp_path):
         '<tr><td>Context after a compaction <span class="small">(K)</span></td>'
         '<td class="num">139k</td><td class="num">225k</td>' in page
     )
-    assert "Saved: from the next turn end, sparkjoy asks from these starts" in page
+    assert "Saved: from the next turn end, sparkjoy checks from these starts" in page
 
 
 def test_keeps_to_sparkjoys_data_folder_whatever_plugins_shell_it_runs_in(tmp_path):
@@ -1111,7 +1111,7 @@ def test_reads_verdicts_and_compactions_from_sparkjoys_log_where_a_session_has_o
         ],
     )
     assert summary[-1] == (
-        "2 questions: 2 compact; 2 compactions by sparkjoy; 1 of 2 missed the "
+        "2 checks: 2 compact; 2 compactions by sparkjoy; 1 of 2 missed the "
         "prompt cache, 0 while other sessions lost their cache too."
     )
     assert '<td class="num">30k of 230k</td>' in page
@@ -1215,10 +1215,10 @@ def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
     assert re.findall(
         r'<polyline class="iso( mine)?" points="[^"]*"><title>([^<]*)</title>', section
     ) == [
-        ("", "bias −2: asks from 309k"),
-        ("", "bias 0: asks from 259k"),
-        (" mine", "bias 1, last used: asks from 240k"),
-        ("", "bias 2: asks from 224k"),
+        ("", "bias −2: checks from 309k"),
+        ("", "bias 0: checks from 259k"),
+        (" mine", "bias 1, last used: checks from 240k"),
+        ("", "bias 2: checks from 224k"),
     ]
 
 
@@ -1331,7 +1331,7 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
             line("12:00:59Z", "sparkjoy: Kept at 300k tokens: as the line said last"),
         ],
     )
-    assert summary[-1] == "4 questions: 4 keep; 0 compactions by sparkjoy."
+    assert summary[-1] == "4 checks: 4 keep; 0 compactions by sparkjoy."
     assert "the fix is half done" in page
     assert "as recorded first" in page and "as recorded last" in page
     assert "as the line said" not in page
@@ -1848,9 +1848,9 @@ def test_mix_of_work_shows_streams_and_turn_ends_to_check(tmp_path):
     )
     mix = page.split('<section id="mix-of-work">')[1].split("</section>")[0]
     assert "Turn ends" in mix and "Idle" in mix and "Mid-turn" in mix
-    assert "9 answers" in mix and "2 answers" in mix and "2 samples" in mix
+    assert "9 verdicts" in mix and "2 verdicts" in mix and "2 samples" in mix
     assert (
-        ", including 1 where the conversation moved on before the answer came," in mix
+        ", including 1 where the conversation moved on before the verdict came," in mix
     )
     assert ">−0.5<" in mix
     assert "compact, none followed" in mix

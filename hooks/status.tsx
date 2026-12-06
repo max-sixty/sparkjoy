@@ -28,7 +28,7 @@ export const WORDS = ['on', 'classify', 'off', 'report', 'bug'] as const
 
 // How to change the settings, the last line of the text.
 export const HOW =
-  '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off asks nothing. /config sets the bias toward compacting, the mid-turn samples and the instructions.'
+  '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the mid-turn samples and the instructions.'
 
 // The status's lines of text, quoting the user's instructions whole where
 // `isWhole`, as formatStatusLines says, then the mid-turn samples where they
@@ -48,7 +48,7 @@ function samplesLines({ mode, samples_per_million: n }: Status['settings']) {
   return [
     n === 0
       ? 'It samples nothing inside turns, as your mid-turn samples of 0 set.'
-      : `${mode === 'off' ? 'When on, inside' : 'Inside'} turns it asks about ${n} times for each 1M tokens the context grows, and logs the answer without acting on it, as your mid-turn samples of ${n} set.`,
+      : `${mode === 'off' ? 'When on, inside' : 'Inside'} turns it checks about ${n} times for each 1M tokens the context grows, and logs each verdict without acting on it, as your mid-turn samples of ${n} set.`,
   ]
 }
 
@@ -60,7 +60,7 @@ function sessionLines(status: Status) {
   const { tokens, window, compactsAt, last } = status
   if (window < WINDOW)
     return [
-      `This session's context window is ${size(window)}, and sparkjoy acts only in sessions with a 1M window, so it asks nothing here.`,
+      `This session's context window is ${size(window)}, and sparkjoy acts only in sessions with a 1M window, so it runs no checks here.`,
     ]
   const end =
     compactsAt === undefined
@@ -68,16 +68,16 @@ function sessionLines(status: Status) {
       : ` and compacts at ${thousands(compactsAt)}, the end of ${autoCompactWindow(status) ?? 'its context window'}.`
   const { idle, turn, isLive, isTurnFirst } = when(status)
   const next = [
-    ...(idle === undefined ? [] : [`its idle question ${idle}`]),
-    ...(turn === undefined ? [] : [`its turn-end question ${turn}`]),
+    ...(idle === undefined ? [] : [`its idle check ${idle}`]),
+    ...(turn === undefined ? [] : [`its turn-end check ${turn}`]),
   ]
   return [
     `This session holds about ${thousands(tokens)} tokens${end}`,
     last === undefined
-      ? 'sparkjoy has asked nothing in this session yet.'
+      ? 'sparkjoy has run no checks in this session yet.'
       : `sparkjoy's latest verdict, ${ago(last.agoMs)}: "${last.kind}${at(last)}: ${last.reason}"${last.cost === undefined ? '' : `. The cost model puts that compaction at ${dollars(last.cost)}, counting the cache write of the context after it.`}`,
     ...(isLive && next.length > 0
-      ? [`Next, sparkjoy asks ${(isTurnFirst ? next.reverse() : next).join(' and ')}.`]
+      ? [`Next, sparkjoy runs ${(isTurnFirst ? next.reverse() : next).join(' and ')}.`]
       : []),
   ]
 }
@@ -214,7 +214,7 @@ const LOOKS = {
     color: 'suggestion',
     does: 'shows Claude’s verdicts and compacts nothing',
   },
-  off: { mark: '○', color: MUTED, does: 'asks nothing and compacts nothing' },
+  off: { mark: '○', color: MUTED, does: 'runs no checks and compacts nothing' },
 } as const
 
 // The kinds of verdict drawn in a color, which a failure is; any other is
@@ -314,16 +314,16 @@ export function drawStatus(
       {aside && <Text dimColor>{aside}</Text>}
     </Text>
   )
-  const questions = [
+  const checks = [
     idle === undefined ? (
-      <Text dimColor>no idle question</Text>
+      <Text dimColor>no idle check</Text>
     ) : (
-      swatch('idle', `idle question ${idle}`)
+      swatch('idle', `idle check ${idle}`)
     ),
     turn === undefined ? (
-      <Text dimColor>no turn-end question</Text>
+      <Text dimColor>no turn-end check</Text>
     ) : (
-      swatch('turn', `turn-end question ${turn}`)
+      swatch('turn', `turn-end check ${turn}`)
     ),
   ]
   const compaction =
@@ -335,17 +335,17 @@ export function drawStatus(
         `compaction at ${thousands(compactsAt)}, the end of ${autoCompactWindow(status) ?? 'the context window'}`,
       )
     )
-  // While off, the questions are what sparkjoy would ask when on, and the
+  // While off, the checks are what sparkjoy would run when on, and the
   // compaction is where the session compacts now, so it comes first.
   const legend = isActing ? (
     settings.mode === 'off' ? (
-      items(compaction, <Text dimColor>when on:</Text>, ...questions)
+      items(compaction, <Text dimColor>when on:</Text>, ...checks)
     ) : (
-      items(...questions, compaction)
+      items(...checks, compaction)
     )
   ) : (
     <Text dimColor>
-      sparkjoy acts only in sessions with a 1M window, so it asks nothing here
+      sparkjoy acts only in sessions with a 1M window, so it runs no checks here
     </Text>
   )
 
@@ -373,7 +373,7 @@ export function drawStatus(
         {row(
           'latest',
           last === undefined ? (
-            <Text dimColor>no question yet in this session</Text>
+            <Text dimColor>no check yet in this session</Text>
           ) : (
             [
               <Text>

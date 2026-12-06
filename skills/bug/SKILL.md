@@ -28,7 +28,7 @@ Fill in its two sections in italics:
   words, and the line it concerns. If they gave no account, describe the latest
   line of sparkjoy's that `/sparkjoy bug` concerns, and ask whether that's the
   one: the line before one saying "That looks like a bug", or a line saying
-  its question missed the prompt cache.
+  a check missed the prompt cache.
 - **Settings**: the quoted settings, whole.
 
 Then show the user the draft's path, the title you'd give the issue, the
