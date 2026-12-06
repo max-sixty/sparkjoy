@@ -110,14 +110,16 @@ Verdicts and optional per-conversation overrides are persisted in `SparkjoyDoc`,
   could cost less than keeping the context (by default from ~260k tokens at a
   turn end and ~165k in an idle session). Claude Code keeps the session marked
   `Working` until compaction finishes, so it is ready for the next prompt.
-- **Prints each verdict** in the transcript as a dim line with its reason.
-  Higher [β](docs/cost-model.md#cost-and-effectiveness) means upcoming work
-  depends more on the context; below the threshold, sparkjoy compacts:
+- **Prints each verdict** in the transcript as a dim line with its reason:
 
   ```
   sparkjoy: Kept at 362k tokens, β 1.2 against 0.47: The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet
   sparkjoy: Compacting at 404k tokens, β 0.1 against 0.54: Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read
   ```
+
+  The `β` number estimates how much the work ahead needs this context; sparkjoy
+  compacts when it falls below the threshold beside it
+  ([how it decides](#how-it-decides)).
 
 - **Fits its parameters to your sessions** and saves them for future checks.
   Running **`/sparkjoy report`** fits the [cost model](docs/cost-model.md) to
