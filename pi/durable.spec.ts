@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type {
   Api,
@@ -20,6 +23,7 @@ import {
   ProviderDoc,
   UsageDoc,
 } from '@earendil-works/pi-durable'
+import { openNodeJsonlStorage } from '@earendil-works/pi-durable/storage/jsonl/node'
 import { createCodingTools } from '@earendil-works/pi-durable/tools'
 import {
   createSparkjoyDurableExtension,
@@ -625,6 +629,338 @@ describe('pi/durable', () => {
 
       expect(calls.length).toBe(1)
       expect(verdicts.length).toBe(0)
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT)
+    }
+  })
+
+  test('cancels superseded idle tasks via signal and survives JSONL close/reopen', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparkjoy-durable-disk-'))
+    const calls: RecordedCall[] = []
+    const verdicts: SparkjoyVerdictRecord[] = []
+    const clock = fakeClock()
+    let idx = 0
+    const replies: ScriptReply[] = [
+      // Turn 1: schedules 55m idle task #1
+      {
+        text: 'Turn 1.',
+        usage: {
+          input: 5_000,
+          cacheRead: 295_000,
+          cacheWrite: 3_000,
+          cacheWrite1h: 3_000,
+        },
+      },
+      {
+        text: '{"compact":false,"reason":"keep 1"}',
+        usage: { input: 200, cacheRead: 300_000 },
+      },
+      // Turn 2: must cancel idle task #1 and schedule only idle task #2
+      {
+        text: 'Turn 2.',
+        usage: {
+          input: 5_000,
+          cacheRead: 310_000,
+          cacheWrite: 3_000,
+          cacheWrite1h: 3_000,
+        },
+      },
+      {
+        text: '{"compact":false,"reason":"keep 2"}',
+        usage: { input: 200, cacheRead: 315_000 },
+      },
+      // Idle judge after disk reopen -> compacts
+      {
+        text: '{"compact":true,"reason":"idle compact"}',
+        usage: { input: 200, cacheRead: 315_000 },
+      },
+      {
+        text: '## Goal\nReopened summary.',
+        usage: { input: 5_000, output: 80 },
+      },
+    ]
+
+    const model: Model<Api> = {
+      id: 'test-model',
+      name: 'Test Model',
+      api: 'anthropic-messages',
+      provider: 'test-provider',
+      baseUrl: 'https://example.invalid',
+      reasoning: false,
+      input: ['text'],
+      cost: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8 },
+      contextWindow: 1_000_000,
+      maxTokens: 16_000,
+      promptCache: { short: 300, long: 3600 },
+    }
+    const openAt = async () => {
+      const models = createModels()
+      models.setProvider(
+        createProvider({
+          id: 'test-provider',
+          name: 'Test',
+          baseUrl: 'https://example.invalid',
+          auth: {
+            apiKey: { name: 't', resolve: async () => ({ auth: { apiKey: 't' } }) },
+          },
+          models: [model],
+          api: {
+            stream: () => {
+              throw new Error('Expected streamSimple()')
+            },
+            streamSimple: (m, context, options) => {
+              calls.push({ context, options })
+              const reply = replies[idx++]!
+              const stream = createAssistantMessageEventStream()
+              queueMicrotask(() => {
+                stream.push({
+                  type: 'done',
+                  reason: 'stop',
+                  message: {
+                    role: 'assistant',
+                    content: [{ type: 'text', text: reply.text }],
+                    api: m.api,
+                    provider: m.provider,
+                    model: m.id,
+                    usage: makeUsage(reply.usage),
+                    stopReason: 'stop',
+                    timestamp: clock.now(),
+                  },
+                })
+                stream.end()
+              })
+              return stream
+            },
+          },
+        }),
+      )
+      const registry = createRegistry()
+      registry.install(
+        createSparkjoyDurableExtension({
+          mode: 'on',
+          onVerdict: r => verdicts.push(r),
+        }),
+      )
+      const storage = await openNodeJsonlStorage(join(dir, 'store'), BACKGROUND_CONTEXT)
+      return Harness.open(
+        storage,
+        {
+          models,
+          registry,
+          now: clock.now,
+          setTimer: clock.setTimer,
+          settings: { compaction: { enabled: false, keepRecentTokens: 10 } },
+        },
+        BACKGROUND_CONTEXT,
+      )
+    }
+
+    try {
+      const h1 = await openAt()
+      const root1 = await h1.root(BACKGROUND_CONTEXT, {
+        agent: {
+          model: { provider: 'test-provider', modelId: 'test-model' },
+          thinkingLevel: 'off',
+        },
+      })
+      await (
+        await root1.submit(
+          { type: 'input', content: 'Turn 1 work. '.repeat(20) },
+          BACKGROUND_CONTEXT,
+        )
+      ).wait(BACKGROUND_CONTEXT)
+      await root1.waitForIdle(BACKGROUND_CONTEXT)
+
+      await clock.advance(5 * 60_000)
+      await (
+        await root1.submit(
+          { type: 'input', content: 'Turn 2 work. '.repeat(20) },
+          BACKGROUND_CONTEXT,
+        )
+      ).wait(BACKGROUND_CONTEXT)
+      await root1.waitForIdle(BACKGROUND_CONTEXT)
+
+      const snap = await h1.inspect(BACKGROUND_CONTEXT)
+      const sleepingIdle = snap.tasks.filter(
+        t => t.record.kind === 'sparkjoy.idle' && t.state.kind === 'sleeping',
+      )
+      expect(sleepingIdle.length).toBe(1)
+      await h1.close(BACKGROUND_CONTEXT)
+
+      const h2 = await openAt()
+      await h2.resume(BACKGROUND_CONTEXT)
+      const root2 = (await h2.conversation(root1.id, BACKGROUND_CONTEXT))!
+      await clock.advance(55 * 60_000)
+      await root2.waitForIdle(BACKGROUND_CONTEXT)
+
+      const doc = await h2.snapshot(SparkjoyDoc, root1.id, BACKGROUND_CONTEXT)
+      expect(doc?.verdicts.at(-1)?.compacted).toBe(true)
+      expect(doc?.verdicts.at(-1)?.idleMinutes).toBe(55)
+      const view = await root2.context(BACKGROUND_CONTEXT)
+      expect(view.entries.some(e => CompactionEntry.is(e))).toBe(true)
+      await h2.close(BACKGROUND_CONTEXT)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('records compacted: false and arms idle retry when CompactionTask finds nothing to compact', async () => {
+    const { harness, root, verdicts, clock } = await setupDurable({
+      keepRecentTokens: 20_000,
+      replies: [
+        {
+          text: 'Only turn.',
+          usage: {
+            input: 5_000,
+            cacheRead: 295_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 3_000,
+          },
+        },
+        {
+          text: '{"compact":true,"reason":"done"}',
+          usage: { input: 200, cacheRead: 300_000 },
+        },
+        {
+          text: '{"compact":false,"reason":"keep on idle"}',
+          usage: { input: 200, cacheRead: 300_000 },
+        },
+      ],
+    })
+    try {
+      const sub = await root.submit(
+        { type: 'input', content: 'Hi.' },
+        BACKGROUND_CONTEXT,
+      )
+      await sub.wait(BACKGROUND_CONTEXT)
+      await root.waitForIdle(BACKGROUND_CONTEXT)
+
+      const doc = await harness.snapshot(SparkjoyDoc, root.id, BACKGROUND_CONTEXT)
+      expect(doc?.verdicts[0]?.compacted).toBe(false)
+      expect(doc?.verdicts[0]?.kind).toBe("Didn't compact")
+      expect(doc?.verdicts[0]?.reason).toBe('Nothing to compact')
+
+      await clock.advance(55 * 60_000)
+      await root.waitForIdle(BACKGROUND_CONTEXT)
+      expect(verdicts.length).toBe(2)
+      expect(verdicts[1]?.idleMinutes).toBe(55)
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT)
+    }
+  })
+
+  test('skips task-owned subagent conversations, truncated turns, and configure() drift, and preserves overrides on fork', async () => {
+    const { harness, root, calls, verdicts, clock } = await setupDurable({
+      replies: [
+        // Root turn 1: truncated (`length`) -> skipped!
+        {
+          text: 'Cut off...',
+          stopReason: 'length',
+          usage: {
+            input: 5_000,
+            cacheRead: 295_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 3_000,
+          },
+        },
+        // Root turn 2: normal, kept -> arms 55m idle task
+        {
+          text: 'Finished turn 2.',
+          usage: {
+            input: 5_000,
+            cacheRead: 295_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 3_000,
+          },
+        },
+        {
+          text: '{"compact":false,"reason":"keep"}',
+          usage: { input: 200, cacheRead: 300_000 },
+        },
+        // Subagent turn (task-owned conversation) -> must not be judged or arm idle!
+        {
+          text: 'Subagent done.',
+          usage: {
+            input: 5_000,
+            cacheRead: 295_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 3_000,
+          },
+        },
+      ],
+    })
+    try {
+      // 1. Truncated (`stopReason: 'length'`) turn is skipped.
+      await (
+        await root.submit({ type: 'input', content: 'Truncate.' }, BACKGROUND_CONTEXT)
+      ).wait(BACKGROUND_CONTEXT)
+      await root.waitForIdle(BACKGROUND_CONTEXT)
+      expect(calls.length).toBe(1)
+      expect(verdicts.length).toBe(0)
+
+      // 2. Turn 2 runs judge (keep) and arms 55m idle task; then configure()
+      //    changes thinkingLevel so the idle task must skip rather than miss cache.
+      await (
+        await root.submit({ type: 'input', content: 'Turn 2.' }, BACKGROUND_CONTEXT)
+      ).wait(BACKGROUND_CONTEXT)
+      await root.waitForIdle(BACKGROUND_CONTEXT)
+      expect(calls.length).toBe(3)
+      expect(verdicts.length).toBe(1)
+
+      // 3. Fork preserves per-conversation `SparkjoyDoc` overrides set after Turn 2.
+      await root.commit(async tx => {
+        const doc = await tx.doc(SparkjoyDoc, root.id)
+        doc.mode = 'off'
+        doc.instructions = 'Keep branch context'
+      }, BACKGROUND_CONTEXT)
+      const view = await root.context(BACKGROUND_CONTEXT)
+      const forked = await root.fork(
+        view.entries.at(-1)!.id,
+        { ownership: { kind: 'ownerless' } },
+        BACKGROUND_CONTEXT,
+      )
+      const forkedDoc = await harness.snapshot(
+        SparkjoyDoc,
+        forked.id,
+        BACKGROUND_CONTEXT,
+      )
+      expect(forkedDoc?.mode).toBe('off')
+      expect(forkedDoc?.instructions).toBe('Keep branch context')
+
+      // Restore mode on root, then change thinkingLevel so idle task skips due to drift.
+      await root.commit(async tx => {
+        const doc = await tx.doc(SparkjoyDoc, root.id)
+        doc.mode = 'on'
+      }, BACKGROUND_CONTEXT)
+      await root.configure({ thinkingLevel: 'high' }, BACKGROUND_CONTEXT)
+
+      // 4. Task-owned subagent conversation is skipped completely (no judge, no idle).
+      const ownerTaskId = (await harness.inspect(BACKGROUND_CONTEXT)).tasks[0]!.record
+        .id
+      const subagent = await harness.createConversation(
+        {
+          ownership: { kind: 'task', taskId: ownerTaskId },
+          agent: {
+            model: { provider: 'test-provider', modelId: 'test-model' },
+            thinkingLevel: 'off',
+          },
+        },
+        BACKGROUND_CONTEXT,
+      )
+      await (
+        await subagent.submit(
+          { type: 'input', content: 'Subagent work.' },
+          BACKGROUND_CONTEXT,
+        )
+      ).wait(BACKGROUND_CONTEXT)
+      await subagent.waitForIdle(BACKGROUND_CONTEXT)
+      expect(calls.length).toBe(4)
+
+      // Advance 55m: neither root (thinkingLevel drifted) nor subagent (skipped) calls judge.
+      await clock.advance(55 * 60_000)
+      await root.waitForIdle(BACKGROUND_CONTEXT)
+      expect(calls.length).toBe(4)
+      expect(verdicts.length).toBe(1)
     } finally {
       await harness.close(BACKGROUND_CONTEXT)
     }

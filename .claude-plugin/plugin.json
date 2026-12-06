@@ -1,10 +1,14 @@
 {
   "name": "sparkjoy",
   "description": "Lets Claude decide when to compact. At each turn end, and before an idle session's prompt cache lapses, it asks the session's own model whether to compact.",
-  "author": { "name": "Maximilian Roos" },
+  "author": { "name": "Maximilian Roos", "url": "https://github.com/max-sixty" },
   "homepage": "https://github.com/max-sixty/sparkjoy",
-  "icon": "./assets/icon.png",
+  "icon": "./.claude-plugin/icon.png",
   "repository": "https://github.com/max-sixty/sparkjoy",
+  "documentationUrl": "https://github.com/max-sixty/sparkjoy#readme",
+  "supportUrl": "https://github.com/max-sixty/sparkjoy/issues",
+  "privacyPolicyUrl": "https://github.com/max-sixty/sparkjoy#data-and-network-access",
+  "termsOfServiceUrl": "https://github.com/max-sixty/sparkjoy/blob/main/LICENSE",
   "license": "MIT",
   "keywords": ["compaction", "context", "prompt-cache", "cost"],
   "types": "./types/index.d.ts",
@@ -12,26 +16,26 @@
     "mode": {
       "type": "string",
       "title": "Mode",
-      "description": "on lets Claude decide when to compact, asking at turn ends and in idle sessions; classify asks and shows Claude's verdicts but never compacts; off asks nothing.",
+      "description": "on lets Claude decide when to compact, checking at turn ends and in idle sessions; classify runs checks and shows Claude's verdicts without compacting; off runs no checks.",
       "options": ["on", "classify", "off"],
       "default": "on"
     },
     "compact_bias": {
       "type": "number",
       "title": "Bias toward compacting",
-      "description": "A positive bias compacts at more turn ends and starts asking earlier, and a negative one the opposite. A bias of 2 counts a compaction at half its cost, 4 at a quarter and -2 at twice. /sparkjoy report shows what each bias would have done at your turn ends. From -20 to 20.",
+      "description": "A positive bias compacts at more turn ends and starts checking earlier, and a negative one the opposite. A bias of 2 counts a compaction at half its cost, 4 at a quarter and -2 at twice. /sparkjoy report shows what each bias would have done at your turn ends. From -20 to 20.",
       "default": 0
     },
     "samples_per_million": {
       "type": "number",
       "title": "Mid-turn samples per 1M tokens",
-      "description": "sparkjoy can't compact inside a turn, so there it only asks, and logs the answer without acting on it. It asks about this many times for each 1M tokens the context grows inside turns where a turn end would be asked, and each question reads the context from the prompt cache. /sparkjoy report counts their cost. 0 asks none.",
+      "description": "sparkjoy can't compact inside a turn, so there it only runs checks and logs each verdict without acting on it. It checks about this many times for each 1M tokens the context grows inside turns above where it checks at turn ends, and each check reads the context from the prompt cache. /sparkjoy report counts their cost. 0 runs none.",
       "default": 1
     },
     "instructions": {
       "type": "string",
       "title": "Instructions",
-      "description": "Your own guidance for the decision, added to sparkjoy's question."
+      "description": "Your own guidance for the decision, added to sparkjoy's check."
     }
   }
 }

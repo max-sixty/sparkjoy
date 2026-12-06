@@ -13,12 +13,13 @@ import {
   type SimpleStreamOptions,
   type Usage,
 } from '@earendil-works/pi-ai'
-import { calculateContextTokens } from '@earendil-works/pi-ai/utils/estimate'
 import {
   AUTHOR,
   type CacheUsage,
   type Figures,
   IDLE_MS,
+  LATE_MS,
+  missing,
   WINDOW,
 } from '../hooks/decision'
 
@@ -109,6 +110,7 @@ export function idleWaitMs(
   model: Model<Api>,
   streamOptions?: SimpleStreamOptions,
 ): number | undefined {
+  if (streamOptions?.cacheRetention === 'none') return undefined
   if (usage) {
     const write = usage.cacheWrite
     const hour = usage.cacheWrite1h ?? 0
@@ -116,22 +118,29 @@ export function idleWaitMs(
       if (hour > 0 && hour === write) return IDLE_MS['1h']
       if (hour === 0 && model.api === 'anthropic-messages') return IDLE_MS['5m']
       if (hour > 0 && hour < write) return undefined
-    } else if (model.api === 'anthropic-messages' && usage.cacheRead === 0) {
+    } else if (model.api === 'anthropic-messages') {
       // Nothing was written to or read from Anthropic's prompt cache on this
       // turn, so there is no cache entry about to lapse.
-      return undefined
+      if (usage.cacheRead === 0) return undefined
+      const ttlMs = getPromptCacheTtlMs(model, streamOptions)
+      return ttlMs !== undefined && ttlMs >= 3_600_000 ? IDLE_MS['1h'] : IDLE_MS['5m']
     }
   }
   const ttlMs = getPromptCacheTtlMs(model, streamOptions)
-  if (ttlMs === undefined || ttlMs < 60_000) return undefined
-  return getCacheWarmingDelayMs(ttlMs)
+  if (ttlMs === undefined || ttlMs <= LATE_MS) return undefined
+  const delay = getCacheWarmingDelayMs(ttlMs)
+  if (delay === undefined) return undefined
+  return Math.min(delay, ttlMs - LATE_MS)
 }
 
 // The context a turn's last request leaves, its reply included, as pi-ai
-// counts it, or undefined where the request reported none.
+// counts it, or undefined where the request reported none. Inlined rather than
+// imported from `@earendil-works/pi-ai/utils/estimate`, which Pi's extension
+// loader does not alias or expose in `VIRTUAL_MODULES`.
 export function contextTokensOf(usage: Usage | undefined): number | undefined {
   if (!usage) return undefined
-  const total = calculateContextTokens(usage)
+  const total =
+    usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite
   return total > 0 ? total : undefined
 }
 
@@ -141,6 +150,29 @@ export function cacheUsageOf(usage: Usage): CacheUsage {
     cacheRead: usage.cacheRead,
     cacheWrite: usage.cacheWrite,
   }
+}
+
+// Clause added to a verdict line when the judge missed a prompt cache that
+// should have been warm, or "" when caching is disabled or unsupported for
+// this model/turn.
+export function missedCache(
+  turnUsage: Usage | undefined,
+  judgeUsage: Usage,
+  tokens: number,
+  model: Model<Api>,
+  streamOptions?: SimpleStreamOptions,
+): string {
+  if (streamOptions?.cacheRetention === 'none') return ''
+  if (!(model.cost.cacheRead > 0)) return ''
+  if (
+    model.api === 'anthropic-messages' &&
+    turnUsage !== undefined &&
+    turnUsage.cacheRead === 0 &&
+    turnUsage.cacheWrite === 0
+  ) {
+    return ''
+  }
+  return missing(cacheUsageOf(judgeUsage), tokens, '')
 }
 
 export function extractText(message: AssistantMessage): string {
@@ -153,8 +185,11 @@ export function extractText(message: AssistantMessage): string {
 // Options for a cache-warm side query on the active conversation: preserves
 // the session's `sessionId` (prompt_cache_key / thread routing) and cache
 // retention while setting `disableContinuation: true` so server-side thread
-// state is never overwritten by the judge request.
+// state is never overwritten by the judge request. For `openai-codex-responses`,
+// forces SSE transport because `pi-ai` ignores `disableContinuation` on its
+// cached WebSocket path and would overwrite the session's continuation state.
 export function judgeStreamOptions(
+  model: Model<Api>,
   base: SimpleStreamOptions | undefined,
   sessionId: string | undefined,
   thinkingLevel: ModelThinkingLevel | 'off' | undefined,
@@ -162,6 +197,7 @@ export function judgeStreamOptions(
 ): SimpleStreamOptions {
   return {
     ...base,
+    ...(model.api === 'openai-codex-responses' ? { transport: 'sse' as const } : {}),
     ...(sessionId !== undefined ? { sessionId } : {}),
     disableContinuation: true,
     ...(signal !== undefined ? { signal } : {}),

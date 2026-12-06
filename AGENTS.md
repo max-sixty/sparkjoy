@@ -9,6 +9,13 @@ model's vocabulary, and avoid sentences a user has to puzzle over. Matching the
 code is not enough: when reviewing a change to such text, judge whether it reads
 plainly, and raise wording that doesn't.
 
+In user-facing text and docs, call the request in which sparkjoy asks the model
+whether to compact a **check** (even where the code names it `question`) and the
+model's answer a **verdict**. Use plain "check" unless the text distinguishes a
+turn-end check from an idle check, and write "cost of checks", "including
+checks" or "cached reads for those checks" rather than noun stacks like "check
+costs" or "check reads".
+
 Run the evals in `evals/` only when the maintainer has asked for that run. Each
 run sends Claude a recorded session's context, often several hundred thousand
 tokens, so a round of them costs tens to hundreds of dollars (`evals/README.md`

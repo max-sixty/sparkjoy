@@ -135,7 +135,7 @@ def session_chart(traces, checks, made, t, path):
         ),
         (
             plt.Line2D([], [], ls="", **marker(t, False)),
-            "asked, kept going",
+            "checked, kept going",
         ),
         (
             plt.Line2D([], [], ls="", **replayed_marker(t["muted"], t)),

@@ -17,8 +17,9 @@ import type {
   AssistantMessage,
   Message,
   Model,
+  ModelThinkingLevel,
   SimpleStreamOptions,
-  Transport,
+  Usage,
 } from '@earendil-works/pi-ai'
 import {
   convertToLlm,
@@ -39,7 +40,6 @@ import {
   idleDue,
   idleStart,
   LATE_MS,
-  missing,
   type Mode,
   MODES,
   question,
@@ -51,12 +51,12 @@ import {
   verdictLine,
 } from '../hooks/decision'
 import {
-  cacheUsageOf,
   contextTokensOf,
   effectiveWindow,
   extractText,
   idleWaitMs,
   judgeStreamOptions,
+  missedCache,
   modelFigures,
   type TurnEnd,
 } from './shared'
@@ -114,14 +114,21 @@ function readSettingsFile(dataDir: string): Record<string, unknown> {
   }
 }
 
-function writeSettingsFile(dataDir: string, settings: Settings) {
+// Re-reads `settings.json` before applying `patch` so concurrent Pi sessions
+// editing different fields do not overwrite each other.
+function updateSettingsFile(
+  dataDir: string,
+  patch: Partial<Pick<Settings, 'mode' | 'compact_bias' | 'instructions'>>,
+): Settings {
+  const merged = settingsOf({ ...readSettingsFile(dataDir), ...patch })
   mkdirSync(dataDir, { recursive: true })
   const out: Record<string, unknown> = {
-    mode: settings.mode,
-    compact_bias: settings.compact_bias,
+    mode: merged.mode,
+    compact_bias: merged.compact_bias,
   }
-  if (settings.instructions) out.instructions = settings.instructions
+  if (merged.instructions) out.instructions = merged.instructions
   writeFileSync(join(dataDir, 'settings.json'), `${JSON.stringify(out, null, 2)}\n`)
+  return merged
 }
 
 function readSavedFigures(dataDir: string): Record<string, unknown> | undefined {
@@ -149,12 +156,33 @@ function appendLog(
   }
 }
 
+// Returns the latest assistant message after the most recent compaction on the
+// branch. Stops at a `compaction` entry so post-auto-compaction turn ends and
+// `/sparkjoy` never reuse stale pre-compaction usage.
 function lastAssistantMessage(ctx: ExtensionContext): AssistantMessage | undefined {
   const branch = ctx.sessionManager.getBranch()
   for (let i = branch.length - 1; i >= 0; i--) {
     const entry = branch[i]
+    if (entry.type === 'compaction') return undefined
     if (entry.type === 'message' && entry.message.role === 'assistant') {
       return entry.message
+    }
+  }
+  return undefined
+}
+
+// Entry types that never enter the model's context (`docs/extensions.md`).
+const NON_CONTEXT_ENTRIES = new Set(['custom', 'usage', 'label', 'session_info'])
+
+// Latest context-bearing entry ID on the branch, ignoring metadata/state
+// entries so turn-end and idle checks detect `!cmd`, custom messages, `/tree`,
+// and compaction without dropping verdicts when another extension appends state.
+function latestContentEntryId(ctx: ExtensionContext): string | undefined {
+  const branch = ctx.sessionManager.getBranch()
+  for (let i = branch.length - 1; i >= 0; i--) {
+    const entry = branch[i]
+    if (!NON_CONTEXT_ENTRIES.has(entry.type)) {
+      return entry.id
     }
   }
   return undefined
@@ -193,14 +221,19 @@ function applyBlockImages(messages: Message[], blockImages: boolean): Message[] 
 }
 
 // Resolves the physical model that answered the last turn when `ctx.model` is
-// a virtual/router model, so the judge hits the same provider cache and prices.
+// a virtual/router model (`api === 'pi-virtual'`), so the judge hits the same
+// provider cache and prices without reverting manual `/model` switches.
 function resolvePhysicalModel(
   ctx: ExtensionContext,
   last?: AssistantMessage,
 ): Model<Api> | undefined {
   const active = ctx.model
   if (!active) return undefined
-  if (last && (last.provider !== active.provider || last.model !== active.id)) {
+  if (
+    active.api === 'pi-virtual' &&
+    last &&
+    (last.provider !== active.provider || last.model !== active.id)
+  ) {
     const routed = ctx.modelRegistry.find(last.provider, last.model)
     if (routed) return routed
   }
@@ -216,14 +249,14 @@ export function createSparkjoyExtension(
   const clearTimer = options.clearTimer ?? (id => clearTimeout(id))
 
   return function sparkjoy(pi: ExtensionAPI) {
-    let settings: Settings = settingsOf({
-      ...readSettingsFile(dataDir),
-      ...options.settings,
-    })
+    const overrides: Partial<Settings> = { ...options.settings }
     const watch: Watch = { changes: 0, compactingSelf: false }
 
+    const currentSettings = (): Settings =>
+      settingsOf({ ...readSettingsFile(dataDir), ...overrides })
+
     const isActive = (ctx: ExtensionContext) =>
-      settings.mode !== 'off' && (ctx.hasUI || !!options.allowHeadless)
+      currentSettings().mode !== 'off' && (ctx.hasUI || !!options.allowHeadless)
 
     const clearIdle = () => {
       if (watch.idleTimer !== undefined) {
@@ -238,17 +271,21 @@ export function createSparkjoyExtension(
     }
 
     const emit = (
-      ctx: ExtensionContext,
+      sessionId: string,
+      sessionFile: string | null,
       text: string,
       isCurrent: boolean,
       record: SparkjoyPiVerdict & Record<string, unknown>,
     ) => {
       if (isCurrent) {
-        pi.appendEntry(ENTRY_TYPE, { text })
-        if (ctx.hasUI) ctx.ui.notify(`sparkjoy: ${text}`, 'info')
+        try {
+          pi.appendEntry(ENTRY_TYPE, { text })
+        } catch {
+          // Session runner was invalidated via `dispose()` without `session_shutdown`.
+        }
       }
-      appendLog(dataDir, ctx.sessionManager.getSessionId(), now(), {
-        transcript: ctx.sessionManager.getSessionFile() ?? null,
+      appendLog(dataDir, sessionId, now(), {
+        transcript: sessionFile,
         harness: 'pi',
         ...record,
       })
@@ -257,24 +294,26 @@ export function createSparkjoyExtension(
 
     const streamBaseOptions = (): SimpleStreamOptions => {
       const piSettings = pi.getSettings()
-      const transport: Transport | undefined =
-        piSettings.transport === 'websocket-cached' ? 'websocket' : piSettings.transport
       return {
         ...(piSettings.thinkingBudgets
           ? { thinkingBudgets: piSettings.thinkingBudgets }
           : {}),
-        ...(transport ? { transport } : {}),
+        ...(piSettings.transport ? { transport: piSettings.transport } : {}),
       }
     }
 
-    // The figures for `model`, priced at turn end `at` where there is one, its
-    // window, and where the session compacts at the end of its context window
-    // (`compactsAt`, absent where its automatic compaction is off), by its
-    // compaction settings as Pi resolves them: the model's override, then the
-    // general setting, then Pi's default.
-    const resolveFor = (model: Model<Api> | undefined, at?: TurnEnd) => {
+    // The figures for `physicalModel`, priced at turn end `at` where there is
+    // one, its window, and where the session compacts at the end of its context
+    // window (`compactsAt`, absent where its automatic compaction is off or the
+    // model reports no window). `modelOverrides` is keyed by `ctxModel`, as
+    // Pi's `SettingsManager.getCompactionSettings(this.model)` resolves it.
+    const resolveFor = (
+      ctxModel: Model<Api> | undefined,
+      physicalModel: Model<Api> | undefined,
+      at?: TurnEnd,
+    ) => {
       const compaction = pi.getSettings().compaction
-      const key = model ? `${model.provider}/${model.id}` : undefined
+      const key = ctxModel ? `${ctxModel.provider}/${ctxModel.id}` : undefined
       const override = key ? compaction?.modelOverrides?.[key] : undefined
       const keepRecent =
         override?.keepRecentTokens ??
@@ -285,25 +324,26 @@ export function createSparkjoyExtension(
         compaction?.reserveTokens ??
         DEFAULT_COMPACTION_SETTINGS.reserveTokens
       const isAuto = compaction?.enabled ?? DEFAULT_COMPACTION_SETTINGS.enabled
-      const defaults: Figures | undefined = model
-        ? modelFigures(model, keepRecent, at)
+      const defaults: Figures | undefined = physicalModel
+        ? modelFigures(physicalModel, keepRecent, at)
         : undefined
-      const window = effectiveWindow(model)
+      const window = effectiveWindow(physicalModel)
+      const hasWindow = physicalModel !== undefined && physicalModel.contextWindow > 0
       return {
         ...resolveFigures(readSavedFigures(dataDir), defaults, window),
         window,
-        compactsAt: isAuto ? window - reserve : undefined,
+        compactsAt:
+          isAuto && hasWindow && window > reserve ? window - reserve : undefined,
       }
     }
 
     pi.registerEntryRenderer<{ text?: string }>(ENTRY_TYPE, (entry, _opts, theme) => {
       const text = entry.data?.text
       if (!text) return undefined
-      return new Text(theme.fg('dim', `sparkjoy: ${text}`), 0, 0)
+      return new Text(theme.fg('dim', `sparkjoy: ${text}`), 1, 0)
     })
 
     pi.on('session_start', () => {
-      settings = settingsOf({ ...readSettingsFile(dataDir), ...options.settings })
       bump()
     })
 
@@ -347,13 +387,19 @@ export function createSparkjoyExtension(
       stands: () => boolean,
       ask: Ask,
       prompt: string,
+      turnUsage: Usage | undefined,
+      thinkingLevel: ModelThinkingLevel | 'off',
+      settings: Settings,
     ): Promise<boolean> => {
+      const sessionId = ctx.sessionManager.getSessionId()
+      const sessionFile = ctx.sessionManager.getSessionFile() ?? null
       const projection = ctx.sessionManager.buildSessionProjection()
       const blockImages = pi.getSettings().images?.blockImages ?? false
       const messages = [
         ...applyBlockImages(convertToLlm(projection.messages), blockImages),
         { role: 'user' as const, content: prompt, timestamp: now() },
       ]
+      const baseOpts = streamBaseOptions()
 
       let answer: AssistantMessage
       try {
@@ -364,16 +410,12 @@ export function createSparkjoyExtension(
           .streamSimple(
             model,
             { messages },
-            judgeStreamOptions(
-              streamBaseOptions(),
-              ctx.sessionManager.getSessionId(),
-              ctx.thinkingLevel,
-            ),
+            judgeStreamOptions(model, baseOpts, sessionId, thinkingLevel),
           )
           .result()
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
-        emit(ctx, `Failed: ${reason}`, stands(), {
+        emit(sessionId, sessionFile, `Failed: ${reason}`, stands(), {
           event: 'verdict',
           kind: 'Failed',
           reason,
@@ -386,7 +428,7 @@ export function createSparkjoyExtension(
       }
 
       const usage = answer.usage
-      const missed = missing(cacheUsageOf(usage), ask.tokens, '')
+      const missed = missedCache(turnUsage, usage, ask.tokens, model, baseOpts)
       const isAnswered =
         answer.stopReason !== 'error' && answer.stopReason !== 'aborted'
       const text = isAnswered ? extractText(answer) : ''
@@ -397,9 +439,23 @@ export function createSparkjoyExtension(
         answer.errorMessage || answer.stopReason,
       )
 
+      if (usage.totalTokens > 0 || usage.input > 0 || usage.cacheRead > 0) {
+        try {
+          // Optional chain preserves runtime compatibility with Pi < 1.8.0 (`peerDependencies: "*"`).
+          pi.appendUsage?.({
+            kind: 'sparkjoy',
+            provider: answer.provider,
+            model: answer.responseModel ?? answer.model,
+            usage,
+          })
+        } catch {
+          // Session runner was invalidated via `dispose()` without `session_shutdown`.
+        }
+      }
+
       const recordVerdict = (kind: string, reason: string) => {
         const line = verdictLine(kind, ask, missed, reason, outcome.verdict)
-        emit(ctx, line, stands(), {
+        emit(sessionId, sessionFile, line, stands(), {
           event: 'verdict',
           kind,
           reason,
@@ -423,7 +479,6 @@ export function createSparkjoyExtension(
       recordVerdict(outcome.kind, outcome.reason)
       if (!outcome.shouldCompact) return false
 
-      const sessionId = ctx.sessionManager.getSessionId()
       appendLog(dataDir, sessionId, now(), {
         event: 'compaction',
         phase: 'start',
@@ -453,40 +508,63 @@ export function createSparkjoyExtension(
             },
             onError: error => {
               const msg = error.message || String(error)
-              emit(ctx, `Didn't compact at ${ask.at}: ${msg}`, stands(), {
-                event: 'compaction',
-                phase: 'end',
-                error: msg,
-              })
+              emit(
+                sessionId,
+                sessionFile,
+                `Didn't compact at ${ask.at}: ${msg}`,
+                stands(),
+                {
+                  event: 'compaction',
+                  phase: 'end',
+                  error: msg,
+                },
+              )
               resolve()
             },
           })
         })
+      } catch {
+        // Ignore if `ctx.compact` threw because the session was disposed mid-flight.
       } finally {
         watch.compactingSelf = false
       }
       return succeeded
     }
 
+    const isUnchanged = (
+      ctx: ExtensionContext,
+      changes: number,
+      contentEntryId: string | undefined,
+    ) => {
+      if (watch.changes !== changes) return false
+      try {
+        return (
+          isActive(ctx) && ctx.isIdle() && latestContentEntryId(ctx) === contentEntryId
+        )
+      } catch {
+        return false
+      }
+    }
+
     const runIdle = async (
       ctx: ExtensionContext,
+      ctxModel: Model<Api>,
       model: Model<Api>,
       changes: number,
       tokens: number,
       due: number,
       minutes: number,
       at: TurnEnd,
+      contentEntryId: string | undefined,
+      thinkingLevel: ModelThinkingLevel | 'off',
     ) => {
       watch.idleTimer = undefined
-      const isUntouched = () =>
-        isActive(ctx) &&
-        watch.changes === changes &&
-        ctx.isIdle() &&
-        ctx.getContextUsage()?.tokens === tokens
+      const isUntouched = () => isUnchanged(ctx, changes, contentEntryId)
       if (now() > due + LATE_MS || !isUntouched()) return
+      const settings = currentSettings()
       // The figures as they stand now, priced at the turn end, as where the
       // idle question starts took them.
-      const { figures, compactsAt, window } = resolveFor(model, at)
+      const { figures, compactsAt, window } = resolveFor(ctxModel, model, at)
       // No later compaction comes past where the session compacts on its own,
       // as where the idle question starts (`idleStart`) takes it.
       const until = compactsAt ?? window
@@ -515,23 +593,40 @@ export function createSparkjoyExtension(
         until,
         ask.betaThreshold,
       )
-      await askJudge(ctx, model, isUntouched, ask, prompt)
+      await askJudge(
+        ctx,
+        model,
+        isUntouched,
+        ask,
+        prompt,
+        at.usage,
+        thinkingLevel,
+        settings,
+      )
     }
 
     const afterTurn = async (
       ctx: ExtensionContext,
       changes: number,
       last: AssistantMessage,
+      contentEntryId: string | undefined,
     ) => {
-      const isCurrent = () => watch.changes === changes && ctx.isIdle()
+      const isCurrent = () => isUnchanged(ctx, changes, contentEntryId)
+      if (!isCurrent()) return
+      const ctxModel = ctx.model
       const model = resolvePhysicalModel(ctx, last)
-      if (!model || !isCurrent()) return
+      if (!ctxModel || !model || !isCurrent()) return
 
+      const settings = currentSettings()
       const usage = last.usage
       const tokens = ctx.getContextUsage()?.tokens ?? contextTokensOf(usage)
       if (tokens == null || tokens <= 0) return
 
-      const { figures, window, compactsAt } = resolveFor(model, { tokens, usage })
+      const thinkingLevel = last.thinkingLevel ?? ctx.thinkingLevel
+      const { figures, window, compactsAt } = resolveFor(ctxModel, model, {
+        tokens,
+        usage,
+      })
       const wait = idleWaitMs(usage, model, streamBaseOptions())
       let compacted = false
 
@@ -560,7 +655,16 @@ export function createSparkjoyExtension(
           window,
           threshold,
         )
-        compacted = await askJudge(ctx, model, isCurrent, ask, prompt)
+        compacted = await askJudge(
+          ctx,
+          model,
+          isCurrent,
+          ask,
+          prompt,
+          usage,
+          thinkingLevel,
+          settings,
+        )
       }
 
       if (
@@ -573,11 +677,24 @@ export function createSparkjoyExtension(
         const due = now() + wait
         const minutes = Math.max(1, Math.round(wait / 60_000))
         clearIdle()
-        watch.idleTimer = setTimer(
+        const timer = setTimer(
           () =>
-            void runIdle(ctx, model, changes, tokens, due, minutes, { tokens, usage }),
+            void runIdle(
+              ctx,
+              ctxModel,
+              model,
+              changes,
+              tokens,
+              due,
+              minutes,
+              { tokens, usage },
+              contentEntryId,
+              thinkingLevel,
+            ),
           wait,
         )
+        ;(timer as { unref?: () => void })?.unref?.()
+        watch.idleTimer = timer
       }
     }
 
@@ -588,24 +705,29 @@ export function createSparkjoyExtension(
         !last ||
         last.stopReason === 'error' ||
         last.stopReason === 'aborted' ||
-        last.stopReason === 'toolUse'
+        last.stopReason === 'toolUse' ||
+        last.stopReason === 'length'
       ) {
         return
       }
       const changes = watch.changes
+      const contentEntryId = latestContentEntryId(ctx)
       // Run outside the settled notification dispatch so the turn finishes immediately.
-      setTimer(() => void afterTurn(ctx, changes, last), 0)
+      setTimer(() => void afterTurn(ctx, changes, last, contentEntryId), 0)
     })
 
     // Where sparkjoy first asks at a turn end, priced as a turn end with the
     // last turn's mix of cache writes would be, and in an idle session, priced
     // as the last turn end was, which set the idle question's timer.
     const formatStatus = (ctx: ExtensionContext) => {
+      const settings = currentSettings()
       const last = lastAssistantMessage(ctx)
+      const ctxModel = ctx.model
       const model = resolvePhysicalModel(ctx, last)
-      const { window, compactsAt } = resolveFor(model)
+      const { window, compactsAt } = resolveFor(ctxModel, model)
       const priced = (tokens: number | undefined) =>
         resolveFor(
+          ctxModel,
           model,
           tokens === undefined ? undefined : { tokens, usage: last?.usage },
         ).figures
@@ -644,12 +766,12 @@ export function createSparkjoyExtension(
           return
         }
         if (word === 'on' || word === 'classify' || word === 'off') {
-          settings = { ...settings, mode: word as Mode }
-          writeSettingsFile(dataDir, settings)
+          delete overrides.mode
+          const updated = updateSettingsFile(dataDir, { mode: word as Mode })
           // Cancel a pending idle question and drop any verdict still in
           // flight, so the new mode governs the next ask.
           bump()
-          notify(MODES[settings.mode].set)
+          notify(MODES[updated.mode].set)
           return
         }
         if (word === 'compact_bias') {
@@ -658,22 +780,19 @@ export function createSparkjoyExtension(
             notify('Usage: /sparkjoy compact_bias <number>')
             return
           }
-          // Held within the bounds `settingsOf` reads a bias with.
-          const { compact_bias } = settingsOf({ compact_bias: parsed })
-          settings = { ...settings, compact_bias }
-          writeSettingsFile(dataDir, settings)
-          notify(`Set compact_bias to ${compact_bias}.`)
+          delete overrides.compact_bias
+          const updated = updateSettingsFile(dataDir, { compact_bias: parsed })
+          notify(`Set compact_bias to ${updated.compact_bias}.`)
           return
         }
         if (word === 'instructions') {
-          settings = {
-            ...settings,
+          delete overrides.instructions
+          const updated = updateSettingsFile(dataDir, {
             instructions: value === 'clear' ? '' : value,
-          }
-          writeSettingsFile(dataDir, settings)
+          })
           notify(
-            settings.instructions
-              ? `Set instructions: "${settings.instructions}"`
+            updated.instructions
+              ? `Set instructions: "${updated.instructions}"`
               : 'Cleared custom instructions.',
           )
           return
