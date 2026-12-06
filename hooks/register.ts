@@ -244,7 +244,16 @@ type Facts = Record<string, unknown>
 // The records waiting to be written, in order, since each rewrites the file.
 let logging = Promise.resolve()
 
-type Stamp = ReturnType<typeof stamp>
+type AutoCompaction = {
+  tokens: number
+  window: number
+  autoWindow: number
+  threshold: number | undefined
+}
+
+type Stamp = Promise<
+  [number, string, { version: string } | undefined, AutoCompaction | undefined]
+>
 
 // `/sparkjoy`, registered at each session's start whether the mod is on or off.
 const COMMAND = {
@@ -315,7 +324,7 @@ export const register: Register = (on, options) => {
   })
 
   on('command.run', { command: 'sparkjoy' }, ($, e) =>
-    command($, e.args, settings, watch),
+    runCommand($, e.args, settings, watch),
   )
 
   on(
@@ -633,7 +642,7 @@ function holds(
   e: SessionCompactInput,
   watch: Watch,
   settings: Settings,
-  { tokens, window, threshold }: Awaited<ReturnType<typeof autoCompaction>>,
+  { tokens, window, threshold }: AutoCompaction,
 ) {
   const isIdle = e.trigger === 'auto' && watch.turn === undefined
   const isAsking = watch.isActive && settings.mode === 'on' && e.agentId === undefined
@@ -661,7 +670,7 @@ async function afterTurn(
   try {
     const { context } = await $.session.usage()
     const tokens = context.tokens
-    const { figures } = await fitted($)
+    const { figures } = await readFitted($)
     // No later compaction comes past where the conversation compacts on its own.
     const compactsAt = (await autoCompaction($).catch(() => undefined))?.threshold
     const idleFrom = idleStart(
@@ -713,7 +722,7 @@ async function afterTurn(
       watch.idle = pending
       $.clock.after(
         wait,
-        () => void idle($, settings, watch, pending, say, wait / 60_000),
+        () => void checkIdle($, settings, watch, pending, say, wait / 60_000),
       )
     }
     const { skipped, ask, prompt } = atTurnEnd(
@@ -754,7 +763,7 @@ async function isUntouched($: EngineInterface, watch: Watch, pending: Idle) {
 // Asks the session again, now that its prompt cache is about to lapse, where
 // nobody has touched it since the turn that set `pending` (`isUntouched`).
 // `minutes` is how long it has sat idle.
-async function idle(
+async function checkIdle(
   $: EngineInterface,
   settings: Settings,
   watch: Watch,
@@ -778,7 +787,7 @@ async function idle(
           ? 'moved on'
           : undefined
     if (early !== undefined) return log(early)
-    const { figures } = await fitted($)
+    const { figures } = await readFitted($)
     const { threshold: compactsAt, window } = await autoCompaction($)
     // No later compaction comes past where the conversation compacts on its
     // own, as where the idle question starts (`idleStart`) takes it.
@@ -890,7 +899,7 @@ async function sample(
   const asked = stamp($)
   const facts = { turn_id: step.turnId, step: step.index - 1, grew, chance }
   try {
-    const { figures } = await fitted($)
+    const { figures } = await readFitted($)
     const { skipped, ask, prompt } = atTurnEnd(
       tokens,
       figures,
@@ -997,7 +1006,7 @@ async function judge(
     // `$.session.compact` draws no `/compact` row, so neither the user nor
     // the model reads the compaction as one the user typed. A hook's veto
     // draws its own line.
-    await compact($, say, ask, false)
+    await runCompact($, say, ask, false)
   }
 }
 
@@ -1039,7 +1048,7 @@ type Announcement = { at: string; tokens: number; messages: string[] }
 // it from another by the time between them; `resumed` marks one a new process
 // finishes, `error` one the engine refused, and `skip` one a hook held off,
 // which draws its own line.
-async function compact(
+async function runCompact(
   $: EngineInterface,
   say: (text: string) => void,
   { at, tokens }: { at: string; tokens: number },
@@ -1086,7 +1095,7 @@ async function resume($: EngineInterface) {
     $.ui.log(
       `Finishing the compaction at ${announced.at}: Claude Code restarted before it landed`,
     )
-    await compact($, text => $.ui.log(text), announced, true)
+    await runCompact($, text => $.ui.log(text), announced, true)
   } catch (error) {
     sayBug(text => $.ui.log(text), `Failed: ${error}`)
     void writeLog(
@@ -1169,7 +1178,7 @@ async function autoCompaction($: EngineInterface) {
 // Read for each question, so a report run mid-session counts from the next one;
 // a data folder (`dataDir`) or file that can't be found or read leaves the
 // figures at `AUTHOR`'s.
-async function fitted($: EngineInterface) {
+async function readFitted($: EngineInterface) {
   let saved: Record<string, unknown> | undefined
   try {
     saved = JSON.parse(await $.fs.read(`${await dataDir($)}/${FIGURES}`))
@@ -1201,7 +1210,7 @@ async function fittedAt($: EngineInterface) {
 // would wait on that hook, so it goes on a timer. Claude Code shows each
 // answer's text after the plugin's name, `sparkjoy:`, so no text names it
 // again.
-async function command(
+async function runCommand(
   $: EngineInterface,
   args: string,
   settings: Settings,
@@ -1209,7 +1218,7 @@ async function command(
 ): Promise<CommandRunResult> {
   const word = args.trim().split(/\s+/)[0]
   if (word === '') {
-    const shown = await status($, settings, watch)
+    const shown = await readStatus($, settings, watch)
     const text = [...statusText(shown), HOW].join('\n')
     const { value = [] } = await $.state.get(STATUSES)
     await $.state.set(STATUSES, [...value, { text, status: shown }].slice(-20))
@@ -1225,7 +1234,7 @@ async function command(
     const context =
       word === 'bug'
         ? ` The session's id is ${await $.session.id()}. /sparkjoy states its settings as:\n${statusText(
-            await status($, settings, watch),
+            await readStatus($, settings, watch),
             true,
           )
             .map(line => `> ${line}`)
@@ -1253,8 +1262,8 @@ async function command(
 // idle session, with where that comes from, the figures its cost model takes,
 // which of them the report fitted and when, the session's context and where it
 // compacts, the latest verdict, and when the idle question comes.
-async function status($: EngineInterface, settings: Settings, watch: Watch) {
-  const { figures, fitted: fit } = await fitted($)
+async function readStatus($: EngineInterface, settings: Settings, watch: Watch) {
+  const { figures, fitted: fit } = await readFitted($)
   const savedAt = await fittedAt($)
   const { tokens, window, autoWindow, threshold } = await autoCompaction($)
   const now = await $.clock.now()
