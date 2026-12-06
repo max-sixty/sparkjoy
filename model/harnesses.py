@@ -35,7 +35,9 @@ class Harness:
     label: str
     subject: str  # "Claude" on Claude Code; "the model" on Pi / Pi Durable
     arms: dict  # {arm_key: display_label}, in column order
-    filter_cramped: bool  # whether 200k sessions are excluded as outside sparkjoy's scope
+    filter_cramped: (
+        bool  # whether 200k sessions are excluded as outside sparkjoy's scope
+    )
     baseline_short: str  # "the full window" / "without sparkjoy"
     baseline_at: str  # "at the full window" / "without sparkjoy"
     baseline_over: str  # "over the full window" / "over running without sparkjoy"
@@ -290,7 +292,9 @@ def derive_prices(usages, model, ttl):
     r_read = rate("cacheRead") or (known.read if known else rate("input"))
     if not (r_read and r_read > 0):
         return known
-    r_in = rate("input") or (known.input * known.read if known else rate("cacheWrite") or r_read)
+    r_in = rate("input") or (
+        known.input * known.read if known else rate("cacheWrite") or r_read
+    )
     r_write = rate("cacheWrite") or (known.write * known.read if known else r_in)
     r_out = rate("output") or (known.output * known.read if known else r_in)
     return fit.Prices(r_in / r_read, r_out / r_read, r_write / r_read, r_read)
@@ -313,9 +317,17 @@ def _infer_window_and_auto(raw_verdicts, comps):
     """Resolve `(window, auto)` from logged verdicts, observed auto-compactions, or defaults."""
     window = compacts_at = None
     for r in reversed(raw_verdicts):
-        if window is None and isinstance(r.get("window"), (int, float)) and r["window"] > 0:
+        if (
+            window is None
+            and isinstance(r.get("window"), (int, float))
+            and r["window"] > 0
+        ):
             window = int(r["window"])
-        if compacts_at is None and isinstance(r.get("compacts_at"), (int, float)) and r["compacts_at"] > 0:
+        if (
+            compacts_at is None
+            and isinstance(r.get("compacts_at"), (int, float))
+            and r["compacts_at"] > 0
+        ):
             compacts_at = int(r["compacts_at"])
         if window is not None and compacts_at is not None:
             break
@@ -323,12 +335,14 @@ def _infer_window_and_auto(raw_verdicts, comps):
     if window is not None:
         return window, compacts_at if compacts_at is not None else window
 
-    auto_befores = [before for _, _, by, before in comps if by == "auto" and before]
-    if auto_befores:
-        auto = int(min(auto_befores))
+    auto_before = [before for _, _, by, before in comps if by == "auto" and before]
+    if auto_before:
+        auto = int(min(auto_before))
         return max(auto + PI_RESERVE, 200_000 if auto < 200_000 else fit.WINDOW), auto
     if compacts_at is not None:
-        return max(compacts_at + PI_RESERVE, 200_000 if compacts_at < 200_000 else fit.WINDOW), compacts_at
+        return max(
+            compacts_at + PI_RESERVE, 200_000 if compacts_at < 200_000 else fit.WINDOW
+        ), compacts_at
     return fit.WINDOW, fit.AUTO
 
 
@@ -336,7 +350,9 @@ def _has_usage(msg):
     if not isinstance(msg, dict) or msg.get("stopReason") in ("error", "aborted"):
         return False
     u = msg.get("usage") or {}
-    return any((u.get(k) or 0) > 0 for k in ("input", "cacheRead", "cacheWrite", "output"))
+    return any(
+        (u.get(k) or 0) > 0 for k in ("input", "cacheRead", "cacheWrite", "output")
+    )
 
 
 def _new_collector():
@@ -388,7 +404,14 @@ def _collect_message(msg, req_t, done, state):
                 if b.get("name") in ("read", "Read") and fp:
                     reads.add(fp)
         state["reqs"].append(
-            [req_t, (inp, read, write, w5m, out, w1h), msg.get("stopReason") == "stop", reads, done, calls]
+            [
+                req_t,
+                (inp, read, write, w5m, out, w1h),
+                msg.get("stopReason") == "stop",
+                reads,
+                done,
+                calls,
+            ]
         )
 
 
@@ -462,7 +485,11 @@ def _pi_session_order(path):
                 if not raw:
                     continue
                 e = json.loads(raw)
-                if isinstance(e, dict) and e.get("type") == "session" and isinstance(e.get("timestamp"), str):
+                if (
+                    isinstance(e, dict)
+                    and e.get("type") == "session"
+                    and isinstance(e.get("timestamp"), str)
+                ):
                     return (fit.epoch(e["timestamp"]), str(path))
                 break
     except (OSError, json.JSONDecodeError, ValueError):
@@ -544,7 +571,11 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None):
         if entry_t >= hi_t:
             if etype == "message":
                 msg = e.get("message") or {}
-                if msg.get("role") == "assistant" and resumed is None and _has_usage(msg):
+                if (
+                    msg.get("role") == "assistant"
+                    and resumed is None
+                    and _has_usage(msg)
+                ):
                     resumed = entry_t
                 elif msg.get("role") == "user" and prompted is None:
                     prompted = entry_t
@@ -557,7 +588,11 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None):
 
         if etype == "message":
             msg = e.get("message") or {}
-            dur = (msg.get("durationMs") or 0) / 1000.0 if msg.get("role") == "assistant" else 0.0
+            dur = (
+                (msg.get("durationMs") or 0) / 1000.0
+                if msg.get("role") == "assistant"
+                else 0.0
+            )
             _collect_message(msg, entry_t - dur if dur > 0 else entry_t, entry_t, state)
         elif etype == "compaction":
             summary = e.get("summary") or ""
@@ -567,7 +602,9 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None):
                 summary_tokens.append(float(out_tok))
             elif summary:
                 summary_tokens.append(max(len(summary) / 4.0, 1.0))
-            bounds.append((entry_t, eid, bool(e.get("fromHook")), e.get("tokensBefore")))
+            bounds.append(
+                (entry_t, eid, bool(e.get("fromHook")), e.get("tokensBefore"))
+            )
         elif etype == "usage" and e.get("kind") == "subagent":
             usd = _subagent_cost(e.get("usage") or {})
             if usd is None:
@@ -642,7 +679,9 @@ def load_pi(root, data_dir, since, until=None):
 
 
 def _unwrap_durable_summary(text):
-    return text.removeprefix(DURABLE_SUMMARY_PREFIX).removesuffix(DURABLE_SUMMARY_SUFFIX)
+    return text.removeprefix(DURABLE_SUMMARY_PREFIX).removesuffix(
+        DURABLE_SUMMARY_SUFFIX
+    )
 
 
 def _durable_stores(root):
@@ -701,7 +740,13 @@ def _normalize_durable_verdict(r):
 
 
 def _verdict_dedup_key(r):
-    return (r.get("t"), r.get("kind"), r.get("tokens"), r.get("reason"), r.get("compactionTaskId"))
+    return (
+        r.get("t"),
+        r.get("kind"),
+        r.get("tokens"),
+        r.get("reason"),
+        r.get("compactionTaskId"),
+    )
 
 
 def durable_store(store_dir, since, until=None):
@@ -710,7 +755,14 @@ def durable_store(store_dir, since, until=None):
     if not main_path.is_file():
         return []
 
-    convs, entries_by_conv, entry_index, submissions, tasks, docs = {}, {}, {}, {}, {}, {}
+    convs, entries_by_conv, entry_index, submissions, tasks, docs = (
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+    )
     for raw in main_path.open(errors="replace"):
         raw = raw.strip()
         if not raw:
@@ -815,7 +867,9 @@ def durable_store(store_dir, since, until=None):
             if pid is None or pid in seen:
                 break
             seen.add(pid)
-            keys.update(_verdict_dedup_key(v) for v in raw_verdicts_by_conv.get(pid, ()))
+            keys.update(
+                _verdict_dedup_key(v) for v in raw_verdicts_by_conv.get(pid, ())
+            )
             cur = pid
         return keys
 
@@ -837,7 +891,9 @@ def durable_store(store_dir, since, until=None):
 
         inherited = ancestor_verdict_keys(cid)
         own_verdicts = [
-            v for v in raw_verdicts_by_conv.get(cid, ()) if _verdict_dedup_key(v) not in inherited
+            v
+            for v in raw_verdicts_by_conv.get(cid, ())
+            if _verdict_dedup_key(v) not in inherited
         ]
         sparkjoy_comp_tasks = {
             str(v["compactionTaskId"])
@@ -853,7 +909,9 @@ def durable_store(store_dir, since, until=None):
             if task.get("conversationId") != cid or task.get("kind") != "pi.compaction":
                 continue
             owner_tid = task.get("owner")
-            if owner_tid is not None and (tasks.get(str(owner_tid)) or {}).get("kind") in (
+            if owner_tid is not None and (tasks.get(str(owner_tid)) or {}).get(
+                "kind"
+            ) in (
                 "sparkjoy.judge",
                 "sparkjoy.idle",
             ):
@@ -869,13 +927,20 @@ def durable_store(store_dir, since, until=None):
             msg = (e.get("model") or [None])[0]
             ts_ms = (
                 msg.get("timestamp")
-                if isinstance(msg, dict) and isinstance(msg.get("timestamp"), (int, float))
+                if isinstance(msg, dict)
+                and isinstance(msg.get("timestamp"), (int, float))
                 else e.get("createdAt")
             )
             if not isinstance(ts_ms, (int, float)):
                 raw_tid = e.get("byTaskId")
-                comp_tid = str(raw_tid) if raw_tid is not None else sub_entry_to_comp_task.get(e.get("id"))
-                task_end = (tasks.get(comp_tid) or {}).get("endedAt") if comp_tid else None
+                comp_tid = (
+                    str(raw_tid)
+                    if raw_tid is not None
+                    else sub_entry_to_comp_task.get(e.get("id"))
+                )
+                task_end = (
+                    (tasks.get(comp_tid) or {}).get("endedAt") if comp_tid else None
+                )
                 ts_ms = task_end if isinstance(task_end, (int, float)) else last_ts_ms
             else:
                 last_ts_ms = ts_ms
@@ -911,7 +976,11 @@ def durable_store(store_dir, since, until=None):
                     summary_tokens.append(max(len(summary) / 4.0, 1.0))
 
                 raw_tid = e.get("byTaskId")
-                comp_tid = str(raw_tid) if raw_tid is not None else sub_entry_to_comp_task.get(e.get("id"))
+                comp_tid = (
+                    str(raw_tid)
+                    if raw_tid is not None
+                    else sub_entry_to_comp_task.get(e.get("id"))
+                )
                 task = tasks.get(comp_tid) if comp_tid else None
                 took = (
                     max((task["endedAt"] - task["startedAt"]) / 1000.0, 0.0)
@@ -951,9 +1020,15 @@ def durable_store(store_dir, since, until=None):
         all_verdicts_norm = (
             window_verdicts_raw
             if window_verdicts_raw
-            else [_normalize_durable_verdict(v) for v in own_verdicts if isinstance(v.get("t"), (int, float))]
+            else [
+                _normalize_durable_verdict(v)
+                for v in own_verdicts
+                if isinstance(v.get("t"), (int, float))
+            ]
         )
-        verdicts = sorted((fit.logged_verdict(v) for v in window_verdicts_raw), key=lambda v: v.t)
+        verdicts = sorted(
+            (fit.logged_verdict(v) for v in window_verdicts_raw), key=lambda v: v.t
+        )
 
         sessions.append(
             _finalize_session(
@@ -968,7 +1043,9 @@ def durable_store(store_dir, since, until=None):
                 version=None,
                 summaries=summaries,
                 summary_tokens=summary_tokens,
-                subagent_usd=None if cid in subagent_unpriced else float(subagent_usd[cid]),
+                subagent_usd=None
+                if cid in subagent_unpriced
+                else float(subagent_usd[cid]),
                 resumed=resumed,
                 prompted=prompted,
                 exits=[],
