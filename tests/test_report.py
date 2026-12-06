@@ -2668,6 +2668,133 @@ def test_pi_report_200k_implicit_cache_and_fork_dedup(tmp_path):
     assert "No Pi session of more than one request" in empty_summary[0]
 
 
+def test_pi_report_unlogged_compactions_distinguish_auto_and_manual(tmp_path):
+    """Pi compactions with no `session.compact` log record (pre-upgrade or pre-sparkjoy sessions)
+    still attribute Pi's threshold/mid-turn auto-compactions to Pi and infer a 200k window, while
+    keeping below-threshold turn-end compactions as `/compact`."""
+    sessions = tmp_path / "pi-unlogged"
+    data = tmp_path / "pi-unlogged-data"
+
+    # 1. Pre-sparkjoy 200k session: auto-compacts at 186k (turn end) and manual /compact at 120k.
+    pi_session_file(
+        sessions,
+        "pi-pre-200k",
+        [
+            pi_user("10:00:00.000Z", "pre-sparkjoy 200k work", "u1"),
+            pi_assistant(
+                "10:00:10.000Z",
+                pi_usage(50, 176_000, 10_000, write1h=10_000),
+                entry_id="a1",
+            ),
+            pi_compaction("10:00:15.000Z", 186_000, out_tokens=2000, entry_id="c-auto"),
+            pi_user("10:01:00.000Z", "after auto", "u2"),
+            pi_assistant(
+                "10:01:10.000Z",
+                pi_usage(50, 4_000, 26_000, write1h=26_000),
+                entry_id="a2",
+            ),
+            pi_assistant(
+                "10:01:20.000Z",
+                pi_usage(50, 110_000, 10_000, write1h=10_000),
+                entry_id="a3",
+            ),
+            # Non-turn message (`!cmd` between turns) must not make the following `/compact` look mid-turn.
+            {
+                "type": "message",
+                "id": "b1",
+                "timestamp": f"{DAY}10:01:22.000Z",
+                "message": {"role": "bashExecution", "command": "git status"},
+            },
+            pi_compaction("10:01:25.000Z", 120_000, out_tokens=2000, entry_id="c-user"),
+            pi_assistant(
+                "10:01:35.000Z",
+                pi_usage(50, 4_000, 26_000, write1h=26_000),
+                entry_id="a4",
+            ),
+        ],
+    )
+    # 2. Mid-turn auto-compaction (after toolUse + toolResult) with no log record at all.
+    pi_session_file(
+        sessions,
+        "pi-midturn",
+        [
+            pi_user("10:05:00.000Z", "mid-turn auto work", "mu1"),
+            pi_assistant(
+                "10:05:10.000Z",
+                pi_usage(50, 165_000, 10_000, write1h=10_000),
+                stop="toolUse",
+                entry_id="ma1",
+            ),
+            {
+                "type": "message",
+                "id": "mt1",
+                "timestamp": f"{DAY}10:05:12.000Z",
+                "message": {
+                    "role": "toolResult",
+                    "toolCallId": "tc1",
+                    "content": [{"type": "text", "text": "output"}],
+                },
+            },
+            pi_compaction("10:05:15.000Z", 175_000, out_tokens=2000, entry_id="mc1"),
+            pi_assistant(
+                "10:05:25.000Z",
+                pi_usage(50, 4_000, 26_000, write1h=26_000),
+                entry_id="ma2",
+            ),
+        ],
+        filename="2026-11-01T10-05-00_pi-midturn.jsonl",
+        header_time="10:05:00.000Z",
+    )
+    # 3. Pre-upgrade 1M session: verdict logged `compacts_at: 983_616` (no `session.compact`),
+    #    and user ran `/compact` at 190k (must stay `/compact`, not 200k auto).
+    pi_session_file(
+        sessions,
+        "pi-pre-1m",
+        [
+            pi_user("10:10:00.000Z", "pre-upgrade 1m work", "pu1"),
+            pi_assistant(
+                "10:10:10.000Z",
+                pi_usage(50, 180_000, 10_000, write1h=10_000),
+                entry_id="pa1",
+            ),
+            pi_compaction("10:10:25.000Z", 190_000, out_tokens=2000, entry_id="pc1"),
+            pi_assistant(
+                "10:10:35.000Z",
+                pi_usage(50, 4_000, 26_000, write1h=26_000),
+                entry_id="pa2",
+            ),
+        ],
+        filename="2026-11-01T10-10-00_pi-pre-1m.jsonl",
+        header_time="10:10:00.000Z",
+    )
+    pre_log = data / "log" / "pi-pre-1m"
+    pre_log.mkdir(parents=True)
+    (pre_log / "2026-11-01.jsonl").write_text(
+        json.dumps(
+            {
+                "t": f"{DAY}10:10:15.000Z",
+                "session": "pi-pre-1m",
+                "event": "verdict",
+                "kind": "Kept",
+                "reason": "still working",
+                "tokens": 190_000,
+                "compacts_at": 983_616,
+            }
+        )
+        + "\n"
+    )
+
+    _, page = run_harness_report(tmp_path, "pi", sessions, data_dir=data)
+    # 2 Pi auto compactions (186k threshold + 175k mid-turn, 1 of them mid-turn) and 2 /compact (120k + 190k).
+    assert (
+        '<tr><td>Pi, at its own threshold</td><td class="num">2</td><td class="num">1</td>'
+        in page
+    )
+    assert '<tr><td>/compact</td><td class="num">2</td><td class="num"></td>' in page
+    # The unlogged 200k session inferred its 200k window (`ymax: 200`), not 1M.
+    assert '"ymax":200' in page
+
+
 def test_durable_report_edge_cases(tmp_path):
     """Focused Pi Durable storage edge cases not covered by `pi/durable.spec.ts`: torn final
     `main.jsonl` line, unconfirmed `doc-*.jsonl` record, `Didn't compact` verdict, threshold/manual

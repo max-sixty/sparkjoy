@@ -1233,6 +1233,13 @@ describe('pi/durable', () => {
         await send(root, 'Pause after phase two.')
         // Advance 55m to trigger idle check + idle compaction via write submission.
         await clock.advance(55 * 60_000)
+        for (let i = 0; i < 40; i++) {
+          const active = (await h1.inspect(BACKGROUND_CONTEXT)).tasks.some(
+            t => t.record.kind === 'sparkjoy.idle' || t.record.kind === 'pi.compaction',
+          )
+          if (!active) break
+          await new Promise(r => setTimeout(r, 25))
+        }
         await root.waitForIdle(BACKGROUND_CONTEXT)
         await send(root, 'Begin phase three.')
 

@@ -15,6 +15,19 @@ import fit
 
 # Pi's default `reserveTokens` (`DEFAULT_COMPACTION_SETTINGS` in `@earendil-works/pi-coding-agent`).
 PI_RESERVE = 16_384
+# Standard context windows across Pi's built-in model catalogs, used only when a Pi session has no
+# `session.compact` log or verdict `window`/`compacts_at` record (e.g. sessions before sparkjoy was
+# installed or upgraded).
+PI_WINDOWS = (
+    200_000,
+    262_144,
+    272_000,
+    400_000,
+    500_000,
+    1_000_000,
+    1_048_576,
+    1_050_000,
+)
 # Pi Durable's summary wrapper (`SUMMARY_PREFIX` / `SUMMARY_SUFFIX` in `@earendil-works/pi-durable`).
 DURABLE_SUMMARY_PREFIX = (
     "The conversation history before this point was compacted into the following summary:\n\n"
@@ -313,8 +326,16 @@ def _normalize_implicit_cache(reqs, derived, primary_api):
         q[1] = (0, read, inp, 0, out, 0)
 
 
-def _infer_window_and_auto(raw_verdicts, comps):
-    """Resolve `(window, auto)` from logged verdicts, observed auto-compactions, or defaults."""
+def _pi_window_for(tokens):
+    """Smallest standard Pi model context window that fits `tokens`."""
+    for w in PI_WINDOWS:
+        if tokens <= w:
+            return w
+    return max(int(tokens), fit.WINDOW)
+
+
+def _logged_window_and_compacts_at(raw_verdicts):
+    """Latest logged `(window, compacts_at)` from verdict records, or `(None, None)`."""
     window = compacts_at = None
     for r in reversed(raw_verdicts):
         if (
@@ -331,18 +352,41 @@ def _infer_window_and_auto(raw_verdicts, comps):
             compacts_at = int(r["compacts_at"])
         if window is not None and compacts_at is not None:
             break
+    return window, compacts_at
 
+
+def _pi_unlogged_origin(
+    before, after_turn_end, logged_compacts_at, logged_window, max_ctx
+):
+    """Infer `"auto"` vs `"user"` for a Pi compaction with no `session.compact` log record.
+
+    Pi writes `reason` only on its `session_compact` hook event, not on the JSONL compaction entry,
+    so sessions recorded before sparkjoy logged `session.compact` (or before sparkjoy was installed)
+    lack it. A compaction mid-turn or after an error/overflow cannot be a user-typed `/compact`;
+    at a turn end, `tokensBefore` at or above the session's compaction threshold marks Pi's own
+    threshold compaction."""
+    if not after_turn_end:
+        return "auto"
+    if not isinstance(before, (int, float)) or before <= 0:
+        return "user"
+    if logged_compacts_at is not None:
+        return "auto" if before >= logged_compacts_at else "user"
+    if logged_window is not None:
+        return "auto" if before >= logged_window - PI_RESERVE else "user"
+    return "auto" if before >= _pi_window_for(max_ctx) - PI_RESERVE else "user"
+
+
+def _infer_window_and_auto(raw_verdicts, comps):
+    """Resolve `(window, auto)` from logged verdicts, observed auto-compactions, or defaults."""
+    window, compacts_at = _logged_window_and_compacts_at(raw_verdicts)
     if window is not None:
         return window, compacts_at if compacts_at is not None else window
-
+    if compacts_at is not None:
+        return _pi_window_for(compacts_at + PI_RESERVE), compacts_at
     auto_before = [before for _, _, by, before in comps if by == "auto" and before]
     if auto_before:
         auto = int(min(auto_before))
-        return max(auto + PI_RESERVE, 200_000 if auto < 200_000 else fit.WINDOW), auto
-    if compacts_at is not None:
-        return max(
-            compacts_at + PI_RESERVE, 200_000 if compacts_at < 200_000 else fit.WINDOW
-        ), compacts_at
+        return _pi_window_for(auto), auto
     return fit.WINDOW, fit.AUTO
 
 
@@ -514,7 +558,8 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None):
     hi_t = until.timestamp() if until else float("inf")
     session_id = version = title = first = fallback_first = None
     state = _new_collector()
-    bounds = []  # (t, entry_id, from_hook, before)
+    bounds = []  # (t, entry_id, from_hook, before, after_turn_end)
+    after_turn_end = False
     summaries = []
     summary_tokens = []
     subagent_usd = 0.0
@@ -557,7 +602,10 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None):
 
         if etype == "message":
             msg = e.get("message") or {}
-            if msg.get("role") == "user":
+            role = msg.get("role")
+            if entry_t < hi_t and role in ("user", "toolResult", "assistant"):
+                after_turn_end = role == "assistant" and msg.get("stopReason") == "stop"
+            if role == "user":
                 txt = fit.text_of(msg.get("content")).strip()
                 if txt:
                     if not fallback_first:
@@ -603,8 +651,15 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None):
             elif summary:
                 summary_tokens.append(max(len(summary) / 4.0, 1.0))
             bounds.append(
-                (entry_t, eid, bool(e.get("fromHook")), e.get("tokensBefore"))
+                (
+                    entry_t,
+                    eid,
+                    bool(e.get("fromHook")),
+                    e.get("tokensBefore"),
+                    after_turn_end,
+                )
             )
+            after_turn_end = False
         elif etype == "usage" and e.get("kind") == "subagent":
             usd = _subagent_cost(e.get("usage") or {})
             if usd is None:
@@ -630,8 +685,17 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None):
         if r.get("event") == "session.compact" and r.get("entry_id")
     }
 
+    logged_window, logged_compacts_at = _logged_window_and_compacts_at(raw_verdicts)
+    max_ctx = max(
+        [
+            *(q[1][0] + q[1][1] + q[1][2] for q in state["reqs"]),
+            *(b or 0 for _, _, _, b, _ in bounds),
+        ],
+        default=0,
+    )
+
     comps = []
-    for ct, entry_id, from_hook, before in bounds:
+    for ct, entry_id, from_hook, before, was_turn_end in bounds:
         took = 0.0
         span = next((s for s in comp_spans if s[0] - 2 <= ct <= s[1] + 2), None)
         reason = compact_reason.get(entry_id)
@@ -642,7 +706,9 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None):
         elif from_hook:
             by = "other"
         else:
-            by = "user"
+            by = _pi_unlogged_origin(
+                before, was_turn_end, logged_compacts_at, logged_window, max_ctx
+            )
         comps.append((ct, took, by, before))
 
     return _finalize_session(
