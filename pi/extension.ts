@@ -11,7 +11,7 @@
 // touching the conversation history.
 
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join, relative } from 'node:path'
 import type {
   Api,
   AssistantMessage,
@@ -50,6 +50,7 @@ import {
   type Verdict,
   verdictLine,
 } from '../hooks/decision'
+import { generateReport, readFiguresFile } from './report'
 import {
   contextTokensOf,
   effectiveWindow,
@@ -73,9 +74,11 @@ export interface SparkjoyPiVerdict {
   phase?: 'start' | 'end'
   error?: string
   line?: string
-  // Where the session compacts at the end of its context window, and the β
-  // below which the question said to compact; and the model's whole answer.
+  // Where the session compacts at the end of its context window, its context
+  // window, and the β below which the question said to compact; and the model's
+  // whole answer.
   compacts_at?: number
+  window?: number
   beta_threshold?: number
   answer?: Verdict
 }
@@ -85,6 +88,8 @@ export interface SparkjoyPiOptions {
   settings?: Partial<Settings>
   /** Directory for `settings.json` and `log/`. Defaults to `<agentDir>/sparkjoy`. */
   dataDir?: string
+  /** Override sessions directory scanned by `/sparkjoy report`. */
+  sessionsDir?: string
   /** Run even when `ctx.hasUI` is false (e.g. SDK or test sessions). */
   allowHeadless?: boolean
   /** Clock override for deterministic timer tests. */
@@ -132,11 +137,7 @@ function updateSettingsFile(
 }
 
 function readSavedFigures(dataDir: string): Record<string, unknown> | undefined {
-  try {
-    return JSON.parse(readFileSync(join(dataDir, 'figures.json'), 'utf8'))
-  } catch {
-    return undefined
-  }
+  return readFiguresFile(join(dataDir, 'figures.json'))
 }
 
 function appendLog(
@@ -357,8 +358,24 @@ export function createSparkjoyExtension(
       if (!watch.compactingSelf) bump()
     })
 
-    pi.on('session_compact', () => {
+    pi.on('session_compact', (event, ctx) => {
+      const isSelf = watch.compactingSelf
       bump()
+      // Sparkjoy's own compactions are already logged as compaction start/end
+      // spans; log other compactions so `/sparkjoy report` knows whether Pi
+      // compacted automatically (`threshold`/`overflow`) or via `/compact`.
+      if (!isSelf) {
+        const sessionId = ctx?.sessionManager?.getSessionId()
+        if (sessionId) {
+          appendLog(dataDir, sessionId, now(), {
+            event: 'session.compact',
+            harness: 'pi',
+            entry_id: event.compactionEntry.id,
+            reason: event.reason,
+            from_extension: event.fromExtension,
+          })
+        }
+      }
     })
 
     pi.on('session_before_tree', () => {
@@ -377,8 +394,15 @@ export function createSparkjoyExtension(
       bump()
     })
 
-    pi.on('session_shutdown', () => {
+    pi.on('session_shutdown', (_event, ctx) => {
       bump()
+      const sessionId = ctx?.sessionManager?.getSessionId()
+      if (sessionId) {
+        appendLog(dataDir, sessionId, now(), {
+          event: 'session.end',
+          harness: 'pi',
+        })
+      }
     })
 
     const askJudge = async (
@@ -422,6 +446,7 @@ export function createSparkjoyExtension(
           tokens: ask.tokens,
           idle_minutes: ask.idleMinutes,
           compacts_at: ask.compactsAt,
+          window: ask.window,
           beta_threshold: ask.betaThreshold,
         })
         return false
@@ -462,6 +487,7 @@ export function createSparkjoyExtension(
           tokens: ask.tokens,
           idle_minutes: ask.idleMinutes,
           compacts_at: ask.compactsAt,
+          window: ask.window,
           figures: ask.figures,
           beta_threshold: ask.betaThreshold,
           compact_bias: settings.compact_bias,
@@ -579,6 +605,7 @@ export function createSparkjoyExtension(
         at: askedAt(tokens, minutes),
         tokens,
         compactsAt,
+        window,
         idleMinutes: minutes,
         figures,
         betaThreshold: threshold,
@@ -642,6 +669,7 @@ export function createSparkjoyExtension(
           at: askedAt(tokens),
           tokens,
           compactsAt,
+          window,
           figures,
           betaThreshold: threshold,
         }
@@ -747,18 +775,59 @@ export function createSparkjoyExtension(
           [],
           true,
         ),
-        '/sparkjoy on | classify | off | compact_bias <n> | instructions <text|clear>',
+        '/sparkjoy on | classify | off | compact_bias <n> | instructions <text|clear> | report',
       ].join('\n')
     }
 
+    const resolveSessionsDir = (ctx: ExtensionContext) => {
+      if (options.sessionsDir) return options.sessionsDir
+      const defaultRoot = join(getAgentDir(), 'sessions')
+      const sessionDir = ctx.sessionManager.getSessionDir()
+      if (sessionDir) {
+        const rel = relative(defaultRoot, sessionDir)
+        if (rel.startsWith('..') || isAbsolute(rel)) return sessionDir
+      }
+      return defaultRoot
+    }
+
+    const SUBCOMMANDS = [
+      { value: 'on', label: 'on', description: 'Check and compact when worthwhile' },
+      {
+        value: 'classify',
+        label: 'classify',
+        description: 'Check and show verdicts without compacting',
+      },
+      { value: 'off', label: 'off', description: 'Stop running checks' },
+      {
+        value: 'compact_bias',
+        label: 'compact_bias',
+        description: 'Set bias toward compacting (number)',
+      },
+      {
+        value: 'instructions',
+        label: 'instructions',
+        description: 'Set or clear custom check instructions',
+      },
+      {
+        value: 'report',
+        label: 'report',
+        description: 'Open a page of what sparkjoy did, and tune it to your sessions',
+      },
+    ]
+
     pi.registerCommand('sparkjoy', {
-      description: "Show or change sparkjoy's compaction settings",
+      description: "Show or change sparkjoy's compaction settings, or build a report",
+      getArgumentCompletions: prefix => {
+        const trimmed = prefix.trimStart()
+        if (trimmed.includes(' ')) return null
+        return SUBCOMMANDS.filter(item => item.value.startsWith(trimmed))
+      },
       handler: async (args, ctx) => {
         const trimmed = args.trim()
         const [word = '', ...rest] = trimmed.split(/\s+/)
         const value = rest.join(' ').trim()
-        const notify = (msg: string) => {
-          if (ctx.hasUI) ctx.ui.notify(msg, 'info')
+        const notify = (msg: string, level: 'info' | 'warning' | 'error' = 'info') => {
+          if (ctx.hasUI) ctx.ui.notify(msg, level)
         }
 
         if (trimmed === '') {
@@ -797,8 +866,29 @@ export function createSparkjoyExtension(
           )
           return
         }
+        if (word === 'report') {
+          if (ctx.hasUI)
+            ctx.ui.setStatus?.('sparkjoy-report', 'Building sparkjoy report…')
+          try {
+            const { summary, htmlPath } = await generateReport({
+              harness: 'pi',
+              sourceDir: resolveSessionsDir(ctx),
+              dataDir,
+              figures: true,
+              extraArgs: rest,
+              signal: ctx.signal,
+            })
+            notify([summary, htmlPath].filter(Boolean).join('\n'))
+          } catch (error) {
+            const msg = error instanceof Error ? error.message : String(error)
+            notify(msg, 'error')
+          } finally {
+            if (ctx.hasUI) ctx.ui.setStatus?.('sparkjoy-report', undefined)
+          }
+          return
+        }
         notify(
-          `/sparkjoy takes on, classify, off, compact_bias, or instructions, not "${word}".`,
+          `/sparkjoy takes on, classify, off, compact_bias, instructions, or report, not "${word}".`,
         )
       },
     })

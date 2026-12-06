@@ -41,6 +41,7 @@ import {
 } from '@earendil-works/pi-durable'
 import {
   classifyVerdict,
+  type Figures,
   idleDue,
   idleStart,
   LATE_MS,
@@ -75,10 +76,13 @@ export type SparkjoyVerdictRecord = {
   cacheWrite?: number
   input?: number
   output?: number
-  // Where the conversation compacts at the end of its context window, and the
-  // β below which the question said to compact; and the model's whole answer,
-  // with its β there.
+  // Where the conversation compacts at the end of its context window, its
+  // context window, the figures and bias used, the β below which the question
+  // said to compact, and the model's whole answer.
   compactsAt?: number
+  window?: number
+  figures?: Figures
+  compactBias?: number
   betaThreshold?: number
   answer?: Verdict
 }
@@ -117,6 +121,8 @@ export interface SparkjoyDurableOptions {
   mode?: 'on' | 'classify' | 'off'
   compact_bias?: number
   instructions?: string
+  /** Fitted figures (or loader, e.g. `() => readFiguresFile(path)`) overriding defaults. */
+  figures?: Record<string, unknown> | (() => Record<string, unknown> | undefined)
   /** Optional observer invoked whenever a verdict is recorded. */
   onVerdict?: (record: SparkjoyVerdictRecord) => void
 }
@@ -184,6 +190,9 @@ type EvaluatedJudge = {
   usage?: Usage
   modelKey?: string
   compactsAt?: number
+  window?: number
+  figures?: Figures
+  compactBias?: number
   betaThreshold?: number
   answer?: Verdict
 }
@@ -372,11 +381,12 @@ async function resolveFor<I, S extends { phase: string }, R, H extends object>(
   context: Context,
   model: Model<Api>,
   at?: TurnEnd,
+  savedFigures?: Record<string, unknown>,
 ) {
   const policy = await resolveCompactionPolicy(runtime, context)
   const defaults = modelFigures(model, policy.keepRecentTokens, at)
   const window = effectiveWindow(model)
-  const { figures } = resolveFigures(undefined, defaults, window)
+  const { figures } = resolveFigures(savedFigures, defaults, window)
   const hasWindow = model.contextWindow > 0
   const compactsAt =
     policy.enabled &&
@@ -458,6 +468,9 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
       shouldCompact: false,
       missed: false,
       compactsAt,
+      window,
+      figures,
+      compactBias: settings.compact_bias,
       betaThreshold: threshold,
     }
   }
@@ -484,6 +497,9 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
     usage,
     modelKey: `${answer.provider}/${answer.model}`,
     compactsAt,
+    window,
+    figures,
+    compactBias: settings.compact_bias,
     betaThreshold: threshold,
     answer: outcome.verdict,
   }
@@ -521,6 +537,11 @@ function buildVerdictRecord(
         }
       : {}),
     ...(evaluated.compactsAt !== undefined ? { compactsAt: evaluated.compactsAt } : {}),
+    ...(evaluated.window !== undefined ? { window: evaluated.window } : {}),
+    ...(evaluated.figures !== undefined ? { figures: evaluated.figures } : {}),
+    ...(evaluated.compactBias !== undefined
+      ? { compactBias: evaluated.compactBias }
+      : {}),
     ...(evaluated.betaThreshold !== undefined
       ? { betaThreshold: evaluated.betaThreshold }
       : {}),
@@ -532,6 +553,8 @@ export function createSparkjoyDurableExtension(
   options: SparkjoyDurableOptions = {},
 ): Extension {
   const defaultSettings = settingsOf(options as Record<string, unknown>)
+  const readSavedFigures = () =>
+    typeof options.figures === 'function' ? options.figures() : options.figures
 
   const SparkjoyIdleTask = defineTask<IdleInput, IdleCheckpoint, IdleResult>({
     name: 'sparkjoy.idle',
@@ -654,7 +677,13 @@ export function createSparkjoyDurableExtension(
           return
         }
 
-        const resolved = await resolveFor(runtime, context, model, { tokens, usage })
+        const resolved = await resolveFor(
+          runtime,
+          context,
+          model,
+          { tokens, usage },
+          readSavedFigures(),
+        )
         // No later compaction comes past where the conversation compacts on its
         // own, as where the idle question starts (`idleStart`) takes it.
         const { threshold, skipped } = idleDue(
@@ -943,7 +972,13 @@ export function createSparkjoyDurableExtension(
 
         const anchorEntryId = tailEntryId
         const thinkingLevel = answerMsg?.thinkingLevel ?? agent.thinkingLevel
-        const resolved = await resolveFor(runtime, context, model, { tokens, usage })
+        const resolved = await resolveFor(
+          runtime,
+          context,
+          model,
+          { tokens, usage },
+          readSavedFigures(),
+        )
         const { figures } = resolved
         const wait = idleWaitMs(usage, model, runtime.settings.stream)
         const pendingIdle: IdleDraft | undefined =

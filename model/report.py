@@ -3,26 +3,27 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy>=2.1"]
 # ///
-"""Writes a page about what sparkjoy did in your Claude Code sessions, and opens it.
+"""Writes a page about what sparkjoy did in your sessions (Claude Code, Pi, or Pi Durable), and opens it.
 
-    uv run --script model/report.py                                  # the last 14 days
+    uv run --script model/report.py                                    # Claude Code, last 14 days
+    uv run --script model/report.py --harness pi                       # Pi sessions
+    uv run --script model/report.py --harness durable --projects DIR   # Pi Durable JSONL store
     uv run --script model/report.py --since 2026-11-01 --until 2026-11-08
-    uv run --script model/report.py --no-open                        # write it without opening it
+    uv run --script model/report.py --no-open                          # write it without opening it
 
 The page answers, in this order: what these sessions cost with sparkjoy and how often they
-compacted in the middle of a turn, against Claude Code's 400K default and against keeping the full
-1M window; how often they compacted, and who compacted them; where sparkjoy fell short, such as questions that missed
-the prompt cache; each session, which opens into its questions and compactions; and the figures
-fitted to these sessions beside sparkjoy's defaults. Before sparkjoy has compacted it opens on
-what compacting where it would ask, with figures fitted to these sessions, would have saved, or
-on why it had nothing to do.
+compacted in the middle of a turn, against running without sparkjoy (and on Claude Code against
+its 400K default); how often they compacted, and who compacted them; where sparkjoy fell short,
+such as checks that missed the prompt cache; each session, which opens into its checks and
+compactions; and the figures fitted to these sessions beside sparkjoy's defaults. Before sparkjoy
+has compacted it opens on what compacting where it would check, with figures fitted to these
+sessions, would have saved, or on why it had nothing to do.
 
-It leaves out the sessions Claude Code compacted before 200k, as in a 200k context window, where
-sparkjoy doesn't act. It reads, replays and fits with fit.py, so it opens only the transcripts
-modified since --since, with their subagents', at low priority on every core. With --figures it
-also saves, as JSON, the figures sparkjoy's question uses, fitted to the same sessions, to
-figures.json in sparkjoy's data folder, $SPARKJOY_DATA, where hooks/register.ts reads them, or
-to the file it names. It prints a short summary and the page's path.
+On Claude Code it leaves out sessions compacted before 200k, as in a 200k context window, where
+sparkjoy doesn't act; on Pi and Pi Durable sparkjoy acts on any context window. With --figures it
+also saves, as JSON, the figures sparkjoy's check uses, fitted to the same sessions, to
+figures.json in the harness's data folder or to the file it names. It prints a short summary and
+the page's path.
 """
 
 import argparse
@@ -38,7 +39,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import fit
+import harnesses
 import numpy as np
+
+CLAUDE = harnesses.HARNESSES["claude"]
+# Price keys left out of saved `figures.json` on Pi and Pi Durable so each model keeps live per-model
+# and per-tier pricing from `modelFigures()` in pi/shared.ts.
+PRICE_KEYS = ("INPUT", "WRITE", "OUTPUT", "PRICE")
 
 RETURN = (
     3600  # seconds a session sits idle before taking it up again counts as a return
@@ -50,7 +57,7 @@ ROWS = 20  # the sessions the list shows until the reader asks for the rest
 # about 165k in my sessions of January to March 2026, and Claude Code's idle compaction starts
 # here.
 SMALL = 200_000
-KINDS = list(fit.KINDS.values())
+KINDS = list(dict.fromkeys(fit.KINDS.values()))
 # How the page names each verdict, from `judge` in hooks/register.ts: what the model answered.
 ANSWER = {
     "compacted": "compact",
@@ -79,16 +86,10 @@ ANSWERS = (
     ("bad", ("failed", "unreadable", "no verdict"), "failed or no verdict"),
 )
 # How the page names who made a compaction, by its origin (fit.origin).
-MADE_BY = {
-    "sparkjoy": "sparkjoy",
-    "auto": "Claude Code",
-    "idle": "Claude Code",
-    "user": "/compact",
-    "other": "another tool",
-}
+MADE_BY = CLAUDE.made_by
 # The ways of running these sessions the page compares, in its columns' order: as they ran, and
 # replayed without sparkjoy's compactions at Claude Code's 400K default and at the full window.
-ARMS = {"ran": "With sparkjoy", "default": "400K default", "full": "Full 1M window"}
+ARMS = CLAUDE.arms
 # How docs/cost-model.md writes each measured figure.
 SYMBOLS = {
     "K": "K",
@@ -113,7 +114,7 @@ class Row:
     checks: float | None  # its questions' cost in dollars
     ran: fit.Run
     full: fit.Run
-    default: fit.Run
+    default: fit.Run | None
     subagents: (
         float | None
     )  # what its subagents cost in dollars, None if any used an unpriced model
@@ -132,37 +133,37 @@ class Arm:
     mid_turn: int  # of them, those in the middle of a turn
 
 
-def priced_work(r):
-    """A session's requests in each of ARMS, as `work_levels` counts them: each request's work at
+def priced_work(r, h=CLAUDE):
+    """A session's requests in each of `h.arms`, as `work_levels` counts them: each request's work at
     its turn's β (fit.judged_betas, fit.eta), and the price of that work (fit.work_price). Over the
     requests that carry context in every arm; returns which those are too."""
     beta = fit.judged_betas(r.s)
-    c = fit.prices(r.s.model, r.s.ttl)
-    runs = {name: getattr(r, name) for name in ARMS}
+    c = fit.session_prices(r.s)
+    runs = {name: getattr(r, name) for name in h.arms}
     ok = np.all([run.trace > 0 for run in runs.values()], axis=0)
     work = {name: fit.eta(run.trace[ok], beta[ok]) for name, run in runs.items()}
     price = {name: fit.work_price(r.s, run.trace, c)[ok] for name, run in runs.items()}
     return ok, work, price
 
 
-def work_levels(rows):
-    """Each of ARMS' work done over the sessions with a price, in a unit common to them, by the
+def work_levels(rows, h=CLAUDE):
+    """Each of `h.arms`' work done over the sessions with a price, in a unit common to them, by the
     GEKS index (`fit.geks`)."""
-    parts = [priced_work(r) for r in rows if r.ran.usd is not None]
+    parts = [priced_work(r, h) for r in rows if r.ran.usd is not None]
     if not parts:
-        return dict.fromkeys(ARMS, 0.0)
-    work = {name: np.concatenate([w[name] for _, w, _ in parts]) for name in ARMS}
-    price = {name: np.concatenate([q[name] for _, _, q in parts]) for name in ARMS}
+        return dict.fromkeys(h.arms, 0.0)
+    work = {name: np.concatenate([w[name] for _, w, _ in parts]) for name in h.arms}
+    price = {name: np.concatenate([q[name] for _, _, q in parts]) for name in h.arms}
     return fit.geks(work, price)
 
 
-def arms(rows):
-    """Each of ARMS, summed over the sessions, its cost and work done over those with a price. In
-    the middle of a turn, as they ran, are compactions sparkjoy and Claude Code made
-    (fit.DECIDED); replayed, Claude Code's own. A /compact comes at a turn's start."""
-    levels = work_levels(rows)
+def arms(rows, h=CLAUDE):
+    """Each of `h.arms`, summed over the sessions, its cost and work done over those with a price.
+    In the middle of a turn, as they ran, are compactions sparkjoy and the harness made
+    (fit.DECIDED); replayed, the harness's own. A /compact comes at a turn's start."""
+    levels = work_levels(rows, h)
     out = {}
-    for name in ARMS:
+    for name in h.arms:
         usd = 0.0
         requests = made = mid = 0
         for r in rows:
@@ -211,16 +212,11 @@ def made_at(s):
     return out
 
 
-def who(by, idle):
+def who(by, idle, h=CLAUDE):
     """The row of the compactions table a compaction counts in."""
     if by == "sparkjoy":
         return "sparkjoy, in an idle session" if idle else "sparkjoy, at a turn end"
-    return {
-        "auto": "Claude Code, at its own threshold",
-        "idle": "Claude Code, in an idle session",
-        "user": "/compact",
-        "other": "Another tool",
-    }[by]
+    return h.who_labels[by]
 
 
 def follows(S):
@@ -271,12 +267,12 @@ class Return:
     usd: float | None
 
 
-def returns(S, floor, p):
+def returns(S, floor, p, h=CLAUDE):
     """Each Return in these sessions to a context of `floor` or more, newest first, with what an
     idle compaction would have saved by the figures `p`."""
     rows = []
     for s in S:
-        c = fit.prices(s.model, s.ttl) if s.model in fit.PRICES else None
+        c = fit.session_prices(s)
         made = {
             int(np.searchsorted(s.t, t)): (by, idle) for t, by, _, _, idle in made_at(s)
         }
@@ -289,7 +285,7 @@ def returns(S, floor, p):
                 then = (
                     ("idle" if idle else "turn end")
                     if by == "sparkjoy"
-                    else MADE_BY[by]
+                    else h.made_by[by]
                 )
             else:
                 asked = [v for v in s.verdicts if v.idle and s.t[j - 1] < v.t < s.t[j]]
@@ -347,7 +343,7 @@ def misses(found, verdicts):
     rows = []
     for s, v in missed:
         read, total = v.missed
-        c = fit.prices(s.model, s.ttl) if s.model in fit.PRICES else None
+        c = fit.session_prices(s)
         usd = c and (total - read) * (c.write - 1) * c.read
         ends = np.flatnonzero(s.end & (s.t < v.t))
         if not len(ends):
@@ -386,16 +382,16 @@ def cramped(s):
     )
 
 
-def reached(s):
+def reached(s, h=CLAUDE):
     """sparkjoy would have asked in the session with its default figures within the window: at a
     turn end whose last request read where it starts asking at turn ends or more, or after a turn
     end at which it sets its idle timer (`fit.idle_turn_ends`), once the session had sat idle as
     long as it waits for that turn's cache lifetime (`fit.idle_asked`)."""
-    turn_end = s.end & (s.size >= fit.default_start()) & (s.done < s.until)
-    idle = any(
-        fit.idle_asked(s, j, ttl)
-        for j, ttl in fit.idle_turn_ends(s, fit.default_idle_start())
-    )
+    c = fit.session_prices(s)
+    turn_start = fit.default_start(h.name, s.window, c)
+    idle_s = fit.default_idle_start(h.name, s.window, c)
+    turn_end = s.end & (s.size >= turn_start) & (s.done < s.until)
+    idle = any(fit.idle_asked(s, j, ttl) for j, ttl in fit.idle_turn_ends(s, idle_s))
     return bool(turn_end.any() or idle)
 
 
@@ -403,12 +399,45 @@ def usual_model(S):
     """The model most of the sessions' requests used, of those with a price here, or Opus 5.5."""
     use = Counter()
     for s in S:
-        if s.model in fit.PRICES:
+        if fit.session_prices(s) is not None:
             use[s.model] += len(s.size)
     return use.most_common(1)[0][0] if use else "claude-opus-5-5"
 
 
-def thresholds(S, p, model, ttl):
+def usual_window(S):
+    """The context window most of the sessions' requests ran in, or fit.WINDOW."""
+    use = Counter()
+    for s in S:
+        use[s.window] += len(s.size)
+    return use.most_common(1)[0][0] if use else fit.WINDOW
+
+
+def usual_prices(S, model, ttl):
+    """The prices for `model` at `ttl` across `S`: a session's derived prices when present, else
+    `fit.prices(model, ttl)`."""
+    for s in S:
+        if s.model == model and s.ttl == ttl and s.prices is not None:
+            return s.prices
+    for s in S:
+        if s.model == model and s.prices is not None:
+            return s.prices
+    key = harnesses._model_key(model)
+    if key in fit.PRICES:
+        return fit.prices(key, ttl)
+    return fit.prices("claude-opus-5-5", ttl)
+
+
+def beta_points(window):
+    """Context sizes at which the figures table compares the β threshold."""
+    if window == fit.WINDOW:
+        return BETA_AT
+    step = 10_000 if window >= 200_000 else 5_000
+    return tuple(
+        max(step, round(window * f / step) * step) for f in (0.3, 0.4, 0.5, 0.7)
+    )
+
+
+def thresholds(S, p, model, ttl, c=None, h=CLAUDE, window=fit.WINDOW):
     """Where sparkjoy asks with the figures fitted to these sessions, at `model`'s prices, as it
     would use them: each it can use, and its default for the rest (`fit.resolved`). It asks at turn
     ends from where the β threshold its question states first rises above 0 (fit.asks_from),
@@ -417,30 +446,31 @@ def thresholds(S, p, model, ttl):
     its questions included, from there, from where it asks with its default figures and never, and
     what the first two save per unit of effectiveness against never compacting, at the base case
     for β."""
-    c = fit.prices(model, ttl)
-    used, taken = fit.resolved(figures(p, c), figures(*fit.defaults()))
+    c = fit.prices(model, ttl) if c is None else c
+    used, taken = fit.resolved(figures(p, c), figures(*fit.defaults(h.name, c)), window)
     q, cq = fit.priced(used)
-    starts = (fit.asks_from(q, cq), fit.idle_start(q, cq))
+    starts = (
+        fit.asks_from(q, cq, window=window),
+        fit.idle_start(q, cq, window=window),
+    )
+    author_starts = (
+        fit.default_start(h.name, window, c),
+        fit.default_idle_start(h.name, window, c),
+    )
     # Cost and effectiveness, summed over the sessions, for each policy.
     arms = {
         name: [v.sum() for v in fit.arm(S, p, c, ttl, threshold, idle=idle, asks=asks)]
         for name, (threshold, idle, asks) in (
             ("never", (np.inf, None, None)),
             ("fitted", (*starts, starts)),
-            (
-                "author",
-                (
-                    fit.default_start(),
-                    fit.default_idle_start(),
-                    (fit.default_start(), fit.default_idle_start()),
-                ),
-            ),
+            ("author", (*author_starts, author_starts)),
         )
     }
     unit = {name: cost / work for name, (cost, work) in arms.items()}
     return {
         "model": model,
         "ttl": ttl,
+        "window": window,
         # The figures sparkjoy would use, and the names of those it takes from these sessions.
         "figures": used,
         "taken": taken,
@@ -496,6 +526,7 @@ def recount(verdicts):
         "verdicts": len(asked),
         "matched": sum(rule(e, e.threshold) == e.compact for _, e, _ in each),
         "priced": (p, c, latest.window),
+        "compacts_at": latest.compacts_at,
         "answers": [(v.t, v.tokens, v.turn_end.beta, v.kind) for v in asked],
     }
 
@@ -661,8 +692,11 @@ def duration(seconds):
 def model_name(model):
     if not model:
         return "an unnamed model"
-    family, *version = model.removeprefix("claude-").split("-")
-    return f"{family.title()} {'.'.join(version)}"
+    bare = model.removeprefix("anthropic/")
+    if bare.startswith("claude-"):
+        family, *version = bare.removeprefix("claude-").split("-")
+        return f"{family.title()} {'.'.join(version)}"
+    return model
 
 
 def times(k):
@@ -685,16 +719,35 @@ def bold(text):
     )
 
 
-def lead(found, S, verdicts, saving, unpriced, fitted, projects, priced=0, a=None):
+def lead(
+    found,
+    S,
+    verdicts,
+    saving,
+    unpriced,
+    fitted,
+    projects,
+    priced=0,
+    a=None,
+    h=CLAUDE,
+    window=fit.WINDOW,
+    default_c=None,
+):
     """The page's headline and the summary's first line, with what reads in bold between **: what
-    these sessions cost with sparkjoy against the 400K default and the full window, the work they
-    got done for each dollar against both (`efficiency` of the arms `a`), and how many of their
-    compactions came in the middle of a turn with sparkjoy and at the default, where either made
-    any; or, where it made no compaction, what compacting where it would ask with the fitted
+    these sessions cost with sparkjoy against the comparison arms, the work they got done for each
+    dollar (`efficiency` of the arms `a`), and how many of their compactions came in the middle of
+    a turn; or, where it made no compaction, what compacting where it would ask with the fitted
     figures would have saved; or why it had nothing to do."""
     if not found:
+        what = (
+            "interactive Claude Code session"
+            if h.name == "claude"
+            else "Pi session"
+            if h.name == "pi"
+            else "Pi Durable conversation"
+        )
         return (
-            f"**No sessions to report.** No interactive Claude Code session of more than one "
+            f"**No sessions to report.** No {what} of more than one "
             f"request in {projects} ran in this window."
         )
     n, small = len(S), len(found) - len(S)
@@ -734,17 +787,33 @@ def lead(found, S, verdicts, saving, unpriced, fitted, projects, priced=0, a=Non
         )
         e = efficiency(a)
         per = lambda name, noun="": compare(e["ran"][1] / e[name][1], noun, bold=True)
-        mid = (a["ran"].mid_turn, a["default"].mid_turn)
+        subj = "it" if n == 1 and priced == n else "they"
+        poss = "its" if n == 1 and priced == n else "their"
+        if h.has_default:
+            mid = (a["ran"].mid_turn, a["default"].mid_turn)
+            return (
+                f"With sparkjoy, the main {'conversation' if n == 1 else 'conversations'} of {these} "
+                f"cost **{usd(ran)}**: "
+                f"{than(full)} keeping the full 1M window and {than(default)} "
+                "Claude Code's 400K default. By the cost model's estimate, for each dollar "
+                f"{subj} got {per('full', 'work done')} "
+                f"at the full window and {per('default')} at the 400K default."
+                + (
+                    f" **{mid[0]:,}** of {poss} compactions came in the middle of a turn, against "
+                    f"**{mid[1]:,}** at the 400K default."
+                    if any(mid)
+                    else ""
+                )
+            )
+        mid = (a["ran"].mid_turn, a["full"].mid_turn)
         return (
             f"With sparkjoy, the main {'conversation' if n == 1 else 'conversations'} of {these} "
             f"cost **{usd(ran)}**: "
-            f"{than(full)} keeping the full 1M window and {than(default)} "
-            "Claude Code's 400K default. By the cost model's estimate, for each dollar "
-            f"{'it' if n == 1 and priced == n else 'they'} got {per('full', 'work done')} "
-            f"at the full window and {per('default')} at the 400K default."
+            f"{than(full)} running without sparkjoy. By the cost model's estimate, for each dollar "
+            f"{subj} got {per('full', 'work done')} without sparkjoy."
             + (
-                f" **{mid[0]:,}** of {'its' if n == 1 and priced == n else 'their'} compactions came in the middle of a turn, against "
-                f"**{mid[1]:,}** at the 400K default."
+                f" **{mid[0]:,}** of {poss} compactions came in the middle of a turn, against "
+                f"**{mid[1]:,}** without sparkjoy."
                 if any(mid)
                 else ""
             )
@@ -777,10 +846,10 @@ def lead(found, S, verdicts, saving, unpriced, fitted, projects, priced=0, a=Non
         )
     if verdicts:
         return f"sparkjoy gave {plural(len(verdicts), 'verdict')} in this window and compacted nothing."
-    k = sum(map(reached, S))
+    k = sum(reached(s, h) for s in S)
     starts = (
-        f"{tokens(fit.default_start())} at a turn end, or {tokens(fit.default_idle_start())} before the "
-        "session sat idle"
+        f"{tokens(fit.default_start(h.name, window, default_c))} at a turn end, or "
+        f"{tokens(fit.default_idle_start(h.name, window, default_c))} before the session sat idle"
     )
     other = "the other" if small else "these"
     return (
@@ -870,11 +939,16 @@ def tile(value, label, sub=""):
     )
 
 
-def histogram(questions, marks):
+def histogram(questions, marks, window=fit.WINDOW):
     """Questions by the context they were asked at, each bar split by the answer, as an SVG, with
     the questions from HI on in one bar. `questions` is [(context, kind)]; `marks` is
     [(tokens, label)], each drawn as a line across."""
-    step, hi = 25_000, 800_000
+    if window >= 800_000:
+        step, hi, tick_every = 25_000, 800_000, 100_000
+    else:
+        step = 10_000 if window <= 300_000 else 25_000
+        hi = max(step * 4, int(window // step) * step)
+        tick_every = 50_000 if window <= 300_000 else 100_000
     lo = min(max(step * int(min(x for x, _ in questions) // step), 0), hi)
     edges = np.arange(lo, hi + step, step)
     groups = ANSWERS
@@ -918,7 +992,7 @@ def histogram(questions, marks):
                 f'height="{y(base) - y(base + k):.1f}" rx="1.5"><title>{label}: {tip}</title></rect>'
             )
             base += k
-        if start % 100_000 == 0 or start == hi:
+        if start % tick_every == 0 or start == hi:
             parts.append(
                 f'<text class="tick" x="{x(start) + (slot / 2 if start == hi else 0):.1f}" '
                 f'y="{H - bottom + 16}" text-anchor="middle">{label if start == hi else tokens(start)}</text>'
@@ -945,20 +1019,20 @@ def histogram(questions, marks):
 DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
 
 
-def daily(rows, since, until):
-    """Each of ARMS' cost in dollars on each local day of the window, by the day of the request it
-    counts at, over the sessions with a price, as [(day, {arm: dollars}, whether the window starts
-    or ends within the day)]."""
+def daily(rows, since, until, h=CLAUDE):
+    """Each of `h.arms`' cost in dollars on each local day of the window, by the day of the request
+    it counts at, over the sessions with a price, as [(day, {arm: dollars}, whether the window
+    starts or ends within the day)]."""
     first, last = since.astimezone(), until.astimezone()
     out = {
-        first.date() + timedelta(days=k): dict.fromkeys(ARMS, 0.0)
+        first.date() + timedelta(days=k): dict.fromkeys(h.arms, 0.0)
         for k in range((last.date() - first.date()).days + 1)
     }
     for r in rows:
         if r.ran.paid is None:
             continue
         days = [datetime.fromtimestamp(t).astimezone().date() for t in r.s.t]
-        for name in ARMS:
+        for name in h.arms:
             for d, x in zip(days, getattr(r, name).paid, strict=True):
                 if d in out:
                     out[d][name] += x
@@ -975,8 +1049,8 @@ def ticks(top, n=4):
     return np.arange(0, top + step, step)
 
 
-def lines(days):
-    """Each of ARMS' cost per day, as an SVG line chart."""
+def lines(days, h=CLAUDE):
+    """Each of `h.arms`' cost per day, as an SVG line chart."""
     W, H, left, bottom, top = 900, 210, 56, 26, 12
     peak = max(max(v.values()) for _, v, _ in days) or 1
     steps = ticks(peak)
@@ -995,7 +1069,7 @@ def lines(days):
             parts.append(
                 f'<text class="tick" x="{x(i):.1f}" y="{H - 6}" text-anchor="middle">{d:%b} {d.day}</text>'
             )
-    for name, label in ARMS.items():
+    for name, label in h.arms.items():
         points = " ".join(
             f"{x(i):.1f},{y(v[name]):.1f}" for i, (_, v, _) in enumerate(days)
         )
@@ -1006,17 +1080,19 @@ def lines(days):
             f"{' (partial day)' if part else ''}: {usd(v[name])}, {label}</title></circle>"
             for i, (d, v, part) in enumerate(days)
         ]
-    return (
-        f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="Cost per day with '
-        f'sparkjoy, at the 400K default and at the full window">{"".join(parts)}</svg>'
+    aria = (
+        "Cost per day with sparkjoy, at the 400K default and at the full window"
+        if h.has_default
+        else "Cost per day with sparkjoy and without sparkjoy"
     )
+    return f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="{aria}">{"".join(parts)}</svg>'
 
 
-def work_against_cost(a, e):
-    """Each of ARMS' work done against its cost, both in percent of the full window's, as a square
-    SVG scatter, so that the two shares read alike, as the README's chart draws them: the diagonal
-    through the full window along which work per dollar is the same, an arrow toward more work for
-    less cost, and a hollow point at the 400K default's cost with the full window's work."""
+def work_against_cost(a, e, h=CLAUDE):
+    """Each of `h.arms`' work done against its cost, both in percent of the baseline arm's, as a
+    square SVG scatter, so that the two shares read alike, as the README's chart draws them: the
+    diagonal along which work per dollar is the same, an arrow toward more work for less cost, and
+    on Claude Code a hollow point at the 400K default's cost with the full window's work."""
     full = as_shown(a["full"].usd)
     point = {
         name: (100 * as_shown(x.usd) / full, e[name][0], e[name][1])
@@ -1025,7 +1101,10 @@ def work_against_cost(a, e):
     side, left, bottom, top, right = 400, 52, 40, 12, 12
     W, H = left + side + right, top + side + bottom
     lo = 10 * np.floor(min(min(c, w) for c, w, _ in point.values()) / 10 - 0.5)
-    hi = 105
+    peak = max(max(c, w) for c, w, _ in point.values())
+    hi = 105 if peak <= 105 else 10 * np.ceil(peak / 10 + 0.5)
+    span = hi - lo
+    step = 10 if span <= 80 else 20 if span <= 160 else 50
     x = lambda v: left + (v - lo) / (hi - lo) * side
     y = lambda v: top + (hi - v) / (hi - lo) * side
     parts = [
@@ -1033,7 +1112,8 @@ def work_against_cost(a, e):
         'markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8" fill="none" '
         'class="head"/></marker></defs>'
     ]
-    for v in np.arange(lo, hi, 10):
+    first_tick = step * np.ceil(lo / step)
+    for v in np.arange(first_tick, hi, step):
         parts.append(
             f'<line class="grid" x1="{left}" x2="{left + side}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
             f'<line class="grid" x1="{x(v):.1f}" x2="{x(v):.1f}" y1="{top}" y2="{top + side}"/>'
@@ -1043,6 +1123,9 @@ def work_against_cost(a, e):
         )
     # The diagonal, labelled along it below its middle, clear of the points above it.
     at = lo + 0.3 * (hi - lo)
+    base_label = (
+        f"{h.baseline_short}'s" if h.has_default else "running without sparkjoy"
+    )
     parts.append(
         f'<line class="ref" x1="{x(lo):.1f}" y1="{y(lo):.1f}" x2="{x(hi):.1f}" y2="{y(hi):.1f}" '
         'stroke-dasharray="4 4"/>'
@@ -1050,9 +1133,9 @@ def work_against_cost(a, e):
         f'dominant-baseline="hanging" transform="rotate(-45 {x(at) + 5:.1f} {y(at) + 5:.1f})">'
         "equal work per dollar</text>"
         f'<text class="axis" x="{left + side / 2:.0f}" y="{H - 4}" text-anchor="middle">'
-        "cost, % of the full window's</text>"
+        f"cost, % of {base_label}</text>"
         f'<text class="axis" x="12" y="{top + side / 2:.0f}" text-anchor="middle" '
-        f'transform="rotate(-90 12 {top + side / 2:.0f})">work done, % of the full window\'s</text>'
+        f'transform="rotate(-90 12 {top + side / 2:.0f})">work done, % of {base_label}</text>'
     )
 
     def label(cx, cy, anchor, first, second, cls="tick"):
@@ -1072,38 +1155,41 @@ def work_against_cost(a, e):
         f'y2="{head[1]:.1f}" marker-end="url(#head)"/>'
         f'<text class="tick" x="{tail[0] + 6:.1f}" y="{tail[1] - 6:.1f}">more efficient</text>'
     )
-    cost, _, _ = point["default"]
-    parts.append(
-        f'<circle class="goal" cx="{x(cost):.1f}" cy="{y(100):.1f}" r="5">'
-        "<title>The 400K default's cost with the full window's work</title></circle>"
-        + label(
-            x(cost) + 10,
-            y(100) + 4,
-            "start",
-            "the 400K default's cost with the full",
-            f"window's work, {100 * 100 / cost:.1f}% per dollar",
+    if "default" in point:
+        cost, _, _ = point["default"]
+        parts.append(
+            f'<circle class="goal" cx="{x(cost):.1f}" cy="{y(100):.1f}" r="5">'
+            "<title>The 400K default's cost with the full window's work</title></circle>"
+            + label(
+                x(cost) + 10,
+                y(100) + 4,
+                "start",
+                "the 400K default's cost with the full",
+                f"window's work, {100 * 100 / cost:.1f}% per dollar",
+            )
         )
-    )
     # Each arm's label left of its point, clear of the diagonal right of and below them: the
     # default's below its point, sparkjoy's and the full window's above theirs.
     for name, (c, w, per) in point.items():
         parts.append(
             f'<circle class="pt {name}" cx="{x(c):.1f}" cy="{y(w):.1f}" r="5">'
-            f"<title>{ARMS[name]}: cost {c:.1f}%, work done {w:.1f}%, work per dollar "
+            f"<title>{h.arms[name]}: cost {c:.1f}%, work done {w:.1f}%, work per dollar "
             f"{per:.1f}%</title></circle>"
             + label(
                 x(c) - (10 if name != "full" else -4),
                 y(w) + (16 if name == "default" else -22),
                 "end",
-                ARMS[name],
+                h.arms[name],
                 f"{per:.1f}% per dollar",
                 "ref-label",
             )
         )
-    return (
-        f'<svg class="chart square" viewBox="0 0 {W} {H}" role="img" aria-label="Work done against '
-        f'cost with sparkjoy, at the 400K default and at the full window">{"".join(parts)}</svg>'
+    aria = (
+        "Work done against cost with sparkjoy, at the 400K default and at the full window"
+        if h.has_default
+        else "Work done against cost with sparkjoy and without sparkjoy"
     )
+    return f'<svg class="chart square" viewBox="0 0 {W} {H}" role="img" aria-label="{aria}">{"".join(parts)}</svg>'
 
 
 def squeeze(trace, n=180):
@@ -1134,10 +1220,10 @@ CODES = {
 }
 
 
-def chart_data(r, replayed):
+def chart_data(r, replayed, h=CLAUDE):
     """What the page's script draws for a session: its context as it ran, logged, and where the
-    sessions were `replayed`, at the 400K default and the full window; a dot for each question, at
-    the request before it; and a mark for each compaction that wasn't sparkjoy's."""
+    sessions were `replayed`, its comparison arms; a dot for each question, at the request before
+    it; and a mark for each compaction that wasn't sparkjoy's."""
     s = r.s
     answered = {id(v) for v in asking(s).values()}
     dots = []
@@ -1159,26 +1245,34 @@ def chart_data(r, replayed):
             j = max(int(np.searchsorted(s.t, t)) - 1, 0)
             y = before or int(s.size[j])
             dots.append(
-                [j, round(y / 1000), "x", f"{when(t)} · {tokens(y)} · {who(by, False)}"]
+                [
+                    j,
+                    round(y / 1000),
+                    "x",
+                    f"{when(t)} · {tokens(y)} · {who(by, False, h)}",
+                ]
             )
+    extra = {}
+    if replayed:
+        extra["full"] = squeeze(r.full.trace)
+        if h.has_default and r.default is not None:
+            extra["default"] = squeeze(r.default.trace)
+    if s.window != fit.WINDOW:
+        extra["ymax"] = max(1, round(s.window / 1000))
     return {
         "n": len(s.size),
         "ran": squeeze(s.size),
-        **(
-            {"default": squeeze(r.default.trace), "full": squeeze(r.full.trace)}
-            if replayed
-            else {}
-        ),
+        **extra,
         "dots": dots,
         "from": when(s.t[0]),
         "to": when(s.t[-1]),
     }
 
 
-def events(s):
+def events(s, h=CLAUDE):
     """The session's questions and compactions, newest first, as a table. Each answer to compact
     says whether a compaction followed it; a compaction of sparkjoy's that no answer asked for in
-    the window, as one it finished after Claude Code restarted, has a row of its own."""
+    the window, as one it finished after a restart, has a row of its own."""
     made = made_at(s)
     asked = asking(s)
     answered = {id(v) for v in asked.values()}
@@ -1208,13 +1302,7 @@ def events(s):
     for t, by, before, mid, idle in made:
         if by == "sparkjoy" and t in asked:
             continue
-        what = {
-            "sparkjoy": "sparkjoy compacted",
-            "auto": "Claude Code compacted",
-            "idle": "Claude Code compacted",
-            "user": "/compact ran",
-            "other": "another tool compacted",
-        }[by]
+        what = h.event_what[by]
         at = "mid-turn" if mid else "idle" if by == "idle" or idle else ""
         rows.append(
             (
@@ -1247,17 +1335,18 @@ def events(s):
     )
 
 
-def legend(replayed):
+def legend(replayed, h=CLAUDE):
     """The legend of an opened session's chart, naming the replayed lines where there are any."""
+    replayed_lines = (
+        '<span><i class="line default"></i>400K default</span>'
+        '<span><i class="line full"></i>full 1M window</span>'
+        if h.has_default
+        else '<span><i class="line full"></i>without sparkjoy</span>'
+    )
     return (
         '<span class="legend"><span><i class="line ran"></i>'
         + ("with sparkjoy</span>" if replayed else "context per request</span>")
-        + (
-            '<span><i class="line default"></i>400K default</span>'
-            '<span><i class="line full"></i>full 1M window</span>'
-            if replayed
-            else ""
-        )
+        + (replayed_lines if replayed else "")
         + MARKS
     )
 
@@ -1278,15 +1367,19 @@ MARKS = (
 )
 
 
-def sessions_list(rows, replayed):
+def sessions_list(rows, replayed, h=CLAUDE):
     """Every session, each a row that opens into its chart and its questions, sortable and
     searchable by the page's script."""
     data = {}
     items = []
     for i, r in enumerate(sorted(rows, key=lambda r: -(r.ran.usd or 0))):
         s = r.s
-        data[i] = chart_data(r, replayed)
-        model = "" if s.model == "claude-opus-5-5" else f" · {model_name(s.model)}"
+        data[i] = chart_data(r, replayed, h)
+        model = (
+            ""
+            if h.name == "claude" and s.model == "claude-opus-5-5"
+            else f" · {model_name(s.model)}"
+        )
         span = (
             day(s.t[0])
             if day(s.t[0]) == day(s.t[-1])
@@ -1300,7 +1393,11 @@ def sessions_list(rows, replayed):
             "compactions": len(s.compactions),
             "questions": len(s.verdicts),
             "ran": f"{r.ran.usd or 0:.2f}",
-            "default": f"{r.default.usd or 0:.2f}",
+            **(
+                {"default": f"{r.default.usd or 0:.2f}"}
+                if h.has_default and r.default is not None
+                else {}
+            ),
             "full": f"{r.full.usd or 0:.2f}",
             "subagents": f"{r.subagents or 0:.2f}",
         }
@@ -1315,14 +1412,20 @@ def sessions_list(rows, replayed):
             )
             + f'<div class="big" data-i="{i}"></div>'
             + (
-                events(s)
+                events(s, h)
                 if s.verdicts or s.compactions
                 else '<p class="note">sparkjoy decided nothing in this session.</p>'
             )
             + "</div>"
         )
+        default_col = (
+            f'<span class="num">{dollars(r.default.usd)}</span>'
+            if h.has_default and r.default is not None
+            else ""
+        )
+        sid = s.session_id or s.path.stem
         items.append(
-            f'<details class="session" id="s-{esc(s.path.stem)}" {attrs}'
+            f'<details class="session" id="s-{esc(sid)}" {attrs}'
             f"{' hidden="until-found"' if i >= ROWS else ''}>"
             f'<summary><span class="name"><span class="title">{esc(s.title)}</span>'
             f'<span class="meta">{span} · {len(s.size):,} requests{esc(model)}</span></span>'
@@ -1330,26 +1433,27 @@ def sessions_list(rows, replayed):
             f'<span class="num">{len(s.compactions) or ""}</span>'
             f'<span class="num">{len(s.verdicts) or ""}</span>'
             f'<span class="num strong">{dollars(r.ran.usd)}</span>'
-            f'<span class="num">{dollars(r.default.usd)}</span>'
+            f"{default_col}"
             f'<span class="num">{dollars(r.full.usd)}</span>'
             f'<span class="num">{dollars(r.subagents)}</span></summary>{body}</details>'
         )
+    cols = [
+        ("name", "Session", "name"),
+        (None, "Context per request", "spark-head"),
+        ("compactions", "Compactions", "num"),
+        ("questions", "Checks", "num"),
+        ("ran", h.arms["ran"], "num"),
+        *([("default", h.arms["default"], "num")] if h.has_default else []),
+        ("full", h.arms["full"], "num"),
+        ("subagents", "Subagents", "num"),
+    ]
     head = (
         '<div class="list-head" role="row">'
         + "".join(
             f'<button type="button" class="{cls}" data-sort="{key}">{label}</button>'
             if key
             else f'<span class="{cls}">{label}</span>'
-            for key, label, cls in (
-                ("name", "Session", "name"),
-                (None, "Context per request", "spark-head"),
-                ("compactions", "Compactions", "num"),
-                ("questions", "Checks", "num"),
-                ("ran", ARMS["ran"], "num"),
-                ("default", ARMS["default"], "num"),
-                ("full", ARMS["full"], "num"),
-                ("subagents", "Subagents", "num"),
-            )
+            for key, label, cls in cols
         )
         + "</div>"
     )
@@ -1357,6 +1461,9 @@ def sessions_list(rows, replayed):
     total = lambda f: sum(getattr(r, f).usd for r in priced)
     unpriced = len(rows) - len(priced)
     subs = [r.subagents for r in rows if r.subagents is not None]
+    default_foot = (
+        f'<span class="num">{dollars(total("default"))}</span>' if h.has_default else ""
+    )
     foot = (
         f'<div class="list-foot"><span class="name">All {plural(len(rows), "session")}'
         + (f", costs of the {len(priced):,} with a price" if unpriced else "")
@@ -1364,7 +1471,7 @@ def sessions_list(rows, replayed):
         f'<span></span><span class="num">{sum(len(r.s.compactions) for r in rows):,}</span>'
         f'<span class="num">{sum(len(r.s.verdicts) for r in rows):,}</span>'
         f'<span class="num strong">{dollars(total("ran"))}</span>'
-        f'<span class="num">{dollars(total("default"))}</span>'
+        f"{default_foot}"
         f'<span class="num">{dollars(total("full"))}</span>'
         f'<span class="num">{dollars(sum(subs)) if subs else "—"}</span></div>'
     )
@@ -1374,16 +1481,18 @@ def sessions_list(rows, replayed):
         else ""
     )
     foot = more + foot
+    full_legend = "at the full 1M window" if h.has_default else "without sparkjoy"
     search = (
         '<div class="list-tools"><input type="search" class="find" placeholder="Find a session" '
         'aria-label="Find a session"><span class="matches small" aria-live="polite"></span>'
         '<span class="legend"><span><i class="line ran"></i>context with sparkjoy</span>'
-        '<span><i class="line full"></i>at the full 1M window</span></span></div>'
+        f'<span><i class="line full"></i>{full_legend}</span></span></div>'
     )
+    list_cls = "list" if h.has_default else "list two-arms"
     return (
         search
-        + f'<template id="legend">{legend(replayed)}</template>'
-        + f'<div class="list">{head}{"".join(items)}{foot}</div>',
+        + f'<template id="legend">{legend(replayed, h)}</template>'
+        + f'<div class="{list_cls}">{head}{"".join(items)}{foot}</div>',
         data,
     )
 
@@ -1406,7 +1515,7 @@ h1 { margin: 0; line-height: 0; }
 .logo { height: 30px; width: auto; }
 .logo .accent { fill: var(--ran); }
 .window { color: var(--muted); order: 3; flex-basis: 100%; margin-top: -8px; }
-nav { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; }
+nav { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: 13px; }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
 h2 { font-size: 19px; margin: 44px 0 2px; letter-spacing: -0.01em; }
@@ -1441,6 +1550,8 @@ table.fit td:first-child { color: var(--ink); }
 tr.group td { color: var(--muted); font-size: 12px; padding-top: 16px; border-bottom: 0; }
 table.arms td:first-child, table.arms th:first-child { width: 46%; }
 table.arms td.num, table.arms th.num { width: 18%; }
+table.arms.two-arms td:first-child, table.arms.two-arms th:first-child { width: 56%; }
+table.arms.two-arms td.num, table.arms.two-arms th.num { width: 22%; }
 table.arms :is(td, th) { padding: 9px 12px; }
 table.arms :is(td, th):first-child { padding-left: 0; } table.arms :is(td, th):last-child { padding-right: 0; }
 table.arms :is(td, th):nth-child(2) { background: var(--tile); }
@@ -1503,6 +1614,8 @@ details[open] > summary .chev { transform: rotate(90deg); }
   color: var(--ink); width: 220px; }
 .list-head, .list summary, .list-foot { display: grid; gap: 10px; align-items: center;
   grid-template-columns: minmax(0, 1fr) 110px repeat(6, 66px); padding: 6px 0 6px 26px; }
+.list.two-arms :is(.list-head, summary, .list-foot) {
+  grid-template-columns: minmax(0, 1fr) 110px repeat(5, 66px); }
 .list-head { align-items: end; border-bottom: 1px solid var(--rule); position: sticky; top: 0; background: var(--page); z-index: 1; }
 .list-head button { font: inherit; font-size: 12.5px; color: var(--muted); background: none; border: 0; padding: 0;
   cursor: pointer; text-align: left; }
@@ -1528,14 +1641,18 @@ details.session { border-bottom: 1px solid var(--rule); }
 .list-foot[hidden] { display: none; }
 /* On a narrow screen the list keeps the name and the costs with and without sparkjoy. */
 @media (max-width: 920px) {
-  .list-head, .list summary, .list-foot { grid-template-columns: minmax(120px, 1fr) 64px 84px 84px 84px; }
-  :is(.list-head, .list summary, .list-foot) > :is(:nth-child(2), :nth-child(4), :nth-child(8)) { display: none; }
+  .list:not(.two-arms) :is(.list-head, summary, .list-foot) { grid-template-columns: minmax(120px, 1fr) 64px 84px 84px 84px; }
+  .list:not(.two-arms) :is(.list-head, summary, .list-foot) > :is(:nth-child(2), :nth-child(4), :nth-child(8)) { display: none; }
+  .list.two-arms :is(.list-head, summary, .list-foot) { grid-template-columns: minmax(120px, 1fr) 64px 84px 84px; }
+  .list.two-arms :is(.list-head, summary, .list-foot) > :is(:nth-child(2), :nth-child(4), :nth-child(7)) { display: none; }
   .list-tools .legend { display: none; }
 }
-/* On a phone, the name and the costs with sparkjoy and at the full window. */
+/* On a phone, the name and the costs with sparkjoy and without. */
 @media (max-width: 600px) {
-  .list-head, .list summary, .list-foot { grid-template-columns: minmax(0, 1fr) 72px 72px; }
-  :is(.list-head, .list summary, .list-foot) > :is(:nth-child(3), :nth-child(6)) { display: none; }
+  .list:not(.two-arms) :is(.list-head, summary, .list-foot) { grid-template-columns: minmax(0, 1fr) 72px 72px; }
+  .list:not(.two-arms) :is(.list-head, summary, .list-foot) > :is(:nth-child(3), :nth-child(6)) { display: none; }
+  .list.two-arms :is(.list-head, summary, .list-foot) { grid-template-columns: minmax(0, 1fr) 72px 72px; }
+  .list.two-arms :is(.list-head, summary, .list-foot) > :is(:nth-child(3), :nth-child(7)) { display: none; }
 }
 .spark svg { display: block; }
 .detail { padding: 4px 0 18px 26px; }
@@ -1543,6 +1660,10 @@ details.session { border-bottom: 1px solid var(--rule); }
 .events { font-size: 12.5px; }
 .events td:nth-child(-n+4) { white-space: nowrap; }
 :is(.events, .boundary) td:last-child { min-width: 260px; }
+@media (max-width: 600px) {
+  details.problem .body, .detail { padding-left: 12px; }
+  :is(.events, .boundary) td:last-child { min-width: 140px; }
+}
 .chart .iqr { fill: var(--rule); fill-opacity: 0.85; }
 .chart .med { stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
 .chart text.stream { fill: var(--ink); font-weight: 600; font-size: 12px; }
@@ -1586,12 +1707,15 @@ function draw(d, W, H, pad, lines, full) {
   const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Context per request',
     ...(full ? {} : { width: W, height: H }) })
   const [l, r, t, b] = pad
+  const ymax = d.ymax || 1000
   const x = (i, n) => l + (n > 1 ? i / (n - 1) : 0) * (W - l - r)
-  const y = k => H - b - Math.min(k, 1000) / 1000 * (H - t - b)
+  const y = k => H - b - Math.min(k, ymax) / ymax * (H - t - b)
   if (full) {
-    for (const k of [0, 250, 500, 750, 1000]) {
+    for (let i = 0; i <= 4; i++) {
+      const k = Math.round(ymax * i / 4)
       el('line', { class: 'g', x1: l, x2: W - r, y1: y(k), y2: y(k) }, svg)
-      el('text', { class: 't', x: l - 6, y: y(k) + 4, 'text-anchor': 'end' }, svg).textContent = k ? (k === 1000 ? '1M' : k + 'k') : '0'
+      const label = !k ? '0' : k >= 1000 ? (k % 1000 ? (k / 1000).toFixed(1) : k / 1000) + 'M' : k + 'k'
+      el('text', { class: 't', x: l - 6, y: y(k) + 4, 'text-anchor': 'end' }, svg).textContent = label
     }
     el('text', { class: 't', x: l, y: H - 4 }, svg).textContent = d.from
     el('text', { class: 't', x: W - r, y: H - 4, 'text-anchor': 'end' }, svg).textContent = d.to + ` · ${d.n.toLocaleString()} requests`
@@ -1694,29 +1818,37 @@ def cache_lost(S):
     return lost, sum(int(d.sum()) for d in due)
 
 
-def glance(S, rows, misses_, verdicts, saving):
+def glance(S, rows, misses_, verdicts, saving, h=CLAUDE):
     """Tiles for what these sessions did beside their cost, which the headline gives: how often they
     compacted in the middle of a turn and at all, what sparkjoy's questions cost, and how often they
     missed the prompt cache against the main conversations' requests."""
-    a = arms(rows)
-    ran, default = a["ran"], a["default"]
-    tiles = [
-        tile(
-            f"{ran.mid_turn:,}",
-            "Mid-turn compactions",
+    a = arms(rows, h)
+    ran = a["ran"]
+    if h.has_default:
+        default = a["default"]
+        mid_sub = (
             f"{default.mid_turn:,} at the 400K default, {a['full'].mid_turn:,} at the full window; "
-            "fewer is better",
-        ),
+            "fewer is better"
+        )
+        comp_other = (
+            f"; the 400K default would compact every {default.requests / default.compactions:,.0f}"
+            if default.compactions
+            else ""
+        )
+    else:
+        full = a["full"]
+        mid_sub = f"{full.mid_turn:,} without sparkjoy; fewer is better"
+        comp_other = (
+            f"; without sparkjoy, every {full.requests / full.compactions:,.0f}"
+            if full.compactions
+            else ""
+        )
+    tiles = [
+        tile(f"{ran.mid_turn:,}", "Mid-turn compactions", mid_sub),
         tile(
             f"{ran.compactions:,}",
             "Compactions",
-            f"one every {ran.requests / ran.compactions:,.0f} requests"
-            + (
-                f"; the 400K default would compact every "
-                f"{default.requests / default.compactions:,.0f}"
-                if default.compactions
-                else ""
-            )
+            f"one every {ran.requests / ran.compactions:,.0f} requests{comp_other}"
             if ran.compactions
             else "none",
         ),
@@ -1752,10 +1884,10 @@ def glance(S, rows, misses_, verdicts, saving):
     return f'<div class="tiles">{"".join(tiles)}</div>'
 
 
-def cost_section(rows, since, until):
-    """What the sessions cost and got done in each of ARMS, side by side, with which way each row
-    is better, and their cost per day."""
-    a = arms(rows)
+def cost_section(rows, since, until, h=CLAUDE):
+    """What the sessions cost and got done in each of `h.arms`, side by side, with which way each
+    row is better, and their cost per day."""
+    a = arms(rows, h)
     e = efficiency(a)
     # Only the sessions whose own cost the Cost row adds.
     subs = [
@@ -1771,12 +1903,15 @@ def cost_section(rows, since, until):
     kept = Counter(
         by for r in rows for _, by, _ in r.s.compactions if by not in fit.DECIDED
     )
+    user_noun = "manual compaction" if h.name == "durable" else "typed /compact"
+    other_noun = (
+        "compaction by another tool"
+        if h.name == "claude"
+        else "compaction by another extension"
+    )
     kept = " and ".join(
         plural(kept[by], noun)
-        for by, noun in (
-            ("user", "typed /compact"),
-            ("other", "compaction by another tool"),
-        )
+        for by, noun in (("user", user_noun), ("other", other_noun))
         if kept[by]
     )
 
@@ -1798,12 +1933,12 @@ def cost_section(rows, since, until):
     body += [
         row(
             "Work done",
-            "higher is better; more where Claude said the work needed the context",
+            f"higher is better; more where {h.subject} said the work needed the context",
             [f"{work:.1f}%" for work, _ in e.values()],
         ),
         row(
             "Work per dollar",
-            "higher is better; work done ÷ the Cost row, relative to the full window",
+            f"higher is better; work done ÷ the Cost row, relative to {h.baseline_short}",
             [f"{per:.1f}%" for _, per in e.values()],
         ),
         row(
@@ -1826,42 +1961,64 @@ def cost_section(rows, since, until):
         ),
     ]
     head = [""] + [
-        f'<span class="key {name}"></span>{label}' for name, label in ARMS.items()
+        f'<span class="key {name}"></span>{label}' for name, label in h.arms.items()
     ]
-    note = (
-        f"The same {a['ran'].requests:,} requests as they ran with sparkjoy, and replayed without "
-        "its compactions: at Claude Code's 400K default, which compacts after any request from "
-        f"{tokens(fit.DEFAULT)}, and at the full 1M window, which compacts at about "
-        f"{tokens(fit.AUTO)}."
+    if h.has_default:
+        note = (
+            f"The same {a['ran'].requests:,} requests as they ran with sparkjoy, and replayed without "
+            "its compactions: at Claude Code's 400K default, which compacts after any request from "
+            f"{tokens(fit.DEFAULT)}, and at the full 1M window, which compacts at about "
+            f"{tokens(fit.AUTO)}."
+        )
+    else:
+        note = (
+            f"The same {a['ran'].requests:,} requests as they ran with sparkjoy, and replayed without "
+            f"sparkjoy's compactions, letting {h.label} compact on its own as the context nears its limit."
+        )
+    cols_note = (
+        "Each pair of columns compares by the Fisher index of those prices, made consistent across "
+        "the three columns as the GEKS index does."
+        if h.has_default
+        else "The two columns compare by the Fisher index of those prices."
     )
     out = (
-        table(head, body, numeric=(1, 2, 3), cls="arms")
+        table(
+            head,
+            body,
+            numeric=tuple(range(1, 1 + len(h.arms))),
+            cls="arms" if h.has_default else "arms two-arms",
+        )
         + '<p class="small">Work done is what the <a href="'
         + DOC
-        + "\">cost model</a> estimates the requests got done, as a share of the full window's: "
+        + '">cost model</a> estimates the requests got done, as a share of '
+        + (f"{h.baseline_short}'s" if h.has_default else "running without sparkjoy")
+        + ": "
         "a request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what it would with 1M, "
         "where β says how much the work gains from context. A turn after a verdict that gave β "
-        "counts at that β, as if Claude's estimates were always right; every other turn counts at "
+        f"counts at that β, as if {h.possessive} estimates were always right; every other turn counts at "
         f"{fit.BASE:g}. Requests add up by what an ordinary request at their "
         "context costs, the context read from the cache plus input and output, so a compaction's "
-        "summary and the cache write after it count as cost but not as work. Each pair of columns "
-        "compares by the Fisher index of those prices, made consistent across the three columns as "
-        "the GEKS index does.</p>"
+        f"summary and the cache write after it count as cost but not as work. {cols_note}</p>"
         + "<h3>Work done against cost</h3>"
-        + work_against_cost(a, e)
-        + against_default(rows, a, e)
+        + work_against_cost(a, e, h)
+        + (against_default(rows, a, e) if h.has_default else "")
     )
-    days = daily(rows, since, until)
+    days = daily(rows, since, until, h)
     if len(days) > 1:
+        line_legend = (
+            '<p class="legend"><span><i class="line ran"></i>with sparkjoy</span>'
+            + (
+                '<span><i class="line default"></i>400K default</span>'
+                '<span><i class="line full"></i>full 1M window</span></p>'
+                if h.has_default
+                else '<span><i class="line full"></i>without sparkjoy</span></p>'
+            )
+        )
         out += (
             "<h3>Cost per day</h3>"
             + '<p class="small">Main conversations, checks included, subagents left out, each '
             "request on the day it was made. A hollow point marks a day the window starts or ends "
-            "within.</p>"
-            + lines(days)
-            + '<p class="legend"><span><i class="line ran"></i>with sparkjoy</span>'
-            '<span><i class="line default"></i>400K default</span>'
-            '<span><i class="line full"></i>full 1M window</span></p>'
+            "within.</p>" + lines(days, h) + line_legend
         )
     return section("cost", "Cost and effectiveness", note, out)
 
@@ -2021,20 +2178,22 @@ def against_default(rows, a, e):
     )
 
 
-def compactions_section(S, verdicts, fitted):
+def compactions_section(
+    S, verdicts, fitted, h=CLAUDE, window=fit.WINDOW, default_c=None
+):
     """How often the sessions compacted and who compacted them, what sparkjoy's questions
     answered, by what prompted them, and what came after its compactions."""
     made = [m for s in S for m in made_at(s)]
     by = {}
     for _, origin, before, mid, idle in made:
-        by.setdefault(who(origin, idle), []).append((before, mid))
+        by.setdefault(who(origin, idle, h), []).append((before, mid))
     order = [
         "sparkjoy, at a turn end",
         "sparkjoy, in an idle session",
-        "Claude Code, at its own threshold",
-        "Claude Code, in an idle session",
-        "/compact",
-        "Another tool",
+        h.who_labels["auto"],
+        h.who_labels["idle"],
+        h.who_labels["user"],
+        h.who_labels["other"],
     ]
     rows = [
         [
@@ -2119,32 +2278,32 @@ def compactions_section(S, verdicts, fitted):
     if q_rows:
         asked += (
             '<p class="small">A verdict is dropped when the conversation moved on before it came. '
-            "A check failed or got no verdict when an error stopped it, or when Claude's reply "
+            f"A check failed or got no verdict when an error stopped it, or when {h.possessive} reply "
             "was missing or not in the form the check asks for."
             + (
-                f" {said:,} verdicts said compact and {ran:,} compactions followed: Claude Code "
-                "refuses a compaction once a new turn has started, as when a notification arrives "
-                "during the check, and sparkjoy checks again at the next turn end."
+                f" {said:,} verdicts said compact and {ran:,} compactions followed: {h.refusal_hint}"
                 if said > ran
                 else ""
             )
             + "</p>"
         )
-    defaults = (fit.default_start(), fit.default_idle_start())
+    defaults = (
+        fit.default_start(h.name, window, default_c),
+        fit.default_idle_start(h.name, window, default_c),
+    )
     starts = fitted["starts"] if fitted else defaults
     whose = "fitted" if fitted else "default"
     sizes = [(v.tokens, v.kind) for _, v in verdicts if v.tokens]
     unsized = len(verdicts) - len(sizes)
+    marks = [
+        (starts[1], f"idle, {whose}: {tokens(starts[1])}"),
+        (starts[0], f"turn ends, {whose}: {tokens(starts[0])}"),
+    ]
+    if h.has_default:
+        marks.append((fit.DEFAULT, f"400K default compacts at {tokens(fit.DEFAULT)}"))
     chart = (
         '<div class="hist"><h3>Checks by the context they ran at</h3>'
-        + histogram(
-            sizes,
-            [
-                (starts[1], f"idle, {whose}: {tokens(starts[1])}"),
-                (starts[0], f"turn ends, {whose}: {tokens(starts[0])}"),
-                (fit.DEFAULT, f"400K default compacts at {tokens(fit.DEFAULT)}"),
-            ],
-        )
+        + histogram(sizes, marks, window=window)
         + '<p class="legend">'
         + "".join(
             f'<span><i class="sw {cls}"></i>{name}</span>' for cls, _, name in ANSWERS
@@ -2238,23 +2397,23 @@ def cents(x):
 
 def link(s):
     """The session's title, linking to its row in the list of sessions."""
-    return f'<a href="#s-{esc(s.path.stem)}">{esc(s.title)}</a>'
+    sid = s.session_id or s.path.stem
+    return f'<a href="#s-{esc(sid)}">{esc(s.title)}</a>'
 
 
 def asked_cost(s, v):
     """What a question cost in dollars, at its session's model's list prices, or 0 for a model
     with no price here or a question that names no context."""
-    if s.model not in fit.PRICES or not v.tokens:
+    c = fit.session_prices(s)
+    if c is None or not v.tokens:
         return 0.0
-    c = fit.prices(s.model, s.ttl)
     return fit.check(v, c) * c.read
 
 
-def problems_section(S, verdicts, missed, rows, returned, floor):
+def problems_section(S, verdicts, missed, rows, returned, floor, h=CLAUDE):
     """Where sparkjoy fell short, each a row that opens into its cases: questions that missed the
     prompt cache or failed, answers that came too late, returns to a large context of `floor` or
-    more with no idle question between, and sessions that cost more with it than at the full
-    window.
+    more with no idle question between, and sessions that cost more with it than without.
     Each row's cost is what the cases cost over what they would have, as its rows say."""
     out = []
     measured = sum(v.measured for _, v in verdicts)
@@ -2265,10 +2424,8 @@ def problems_section(S, verdicts, missed, rows, returned, floor):
             "<p>A check reads the context from the prompt cache that its turn, or the session "
             "before it sat idle, left behind. Beside each miss are the sessions that sent a request "
             "between that turn's end and the check, this one included, and how many of them "
-            "wrote their whole context to the cache again within its lifetime. Where other "
-            "sessions did too, the cause was likely shared, as when Claude Code signs in to "
-            "another account. If misses keep coming with no other session losing its cache, "
-            "run <code>/sparkjoy bug</code> in one of their sessions. The cost is what reading the "
+            f"wrote their whole context to the cache again within its lifetime. {h.miss_hint} "
+            "The cost is what reading the "
             "rest of the context from a cache write cost over reading it from the cache.</p>"
             + (
                 f'<p class="small">For comparison, {lost:,} of the {due:,} requests these '
@@ -2403,9 +2560,7 @@ def problems_section(S, verdicts, missed, rows, returned, floor):
                 "<p>Each return wrote its whole context to the cache again. The cost is what "
                 "compacting while the session sat idle would have saved: that write, less the "
                 "compaction's summary and the write of the smaller context after it. "
-                f"{tokens(floor)} is where sparkjoy checks idle sessions by default. It checks only "
-                "while its session's Claude Code is running and awake, so a session closed, or a "
-                "machine asleep, through the wait gets no check.</p>"
+                f"{tokens(floor)} is where sparkjoy checks idle sessions by default. {h.unasked_hint}</p>"
                 + table(
                     ["When", "Session", "Idle", "Left at", "Wrote", "Cost"],
                     [
@@ -2435,10 +2590,10 @@ def problems_section(S, verdicts, missed, rows, returned, floor):
         shown = sorted(worse, key=lambda r: r.full.usd - r.ran.usd)[:12]
         out.append(
             problem(
-                "Sessions that cost more with sparkjoy than at the full window",
+                f"Sessions that cost more with sparkjoy than {h.baseline_at}",
                 f"{len(worse):,}",
                 cents(sum(round(r.ran.usd, 2) - round(r.full.usd, 2) for r in worse)),
-                "<p>The cost is what these sessions cost with sparkjoy over the full window. A "
+                f"<p>The cost is what these sessions cost with sparkjoy {h.baseline_over}. A "
                 "compaction costs its summary and the cache write after it, so it costs more than "
                 "it saves where the session ends, or moves on to other work, soon after; sparkjoy's "
                 "checks, and any that missed the cache, add to it. "
@@ -2452,8 +2607,8 @@ def problems_section(S, verdicts, missed, rows, returned, floor):
                     [
                         "Session",
                         "Compactions",
-                        "With sparkjoy",
-                        "Full 1M window",
+                        h.arms["ran"],
+                        h.arms["full"],
                         "Difference",
                     ],
                     [
@@ -2486,12 +2641,17 @@ def problems_section(S, verdicts, missed, rows, returned, floor):
     )
 
 
-def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
+def figures_section(
+    S, p, c, fitted, saved, kept_reason, saved_to, h=CLAUDE, default_figures_path=None
+):
     """The figures fitted to these sessions beside sparkjoy's defaults, and whether they were
     saved for the question to use."""
-    dp, dc = fit.defaults()
+    window = fitted.get("window", fit.WINDOW)
+    dp, dc = fit.defaults(h.name, c)
     q, cq = fit.priced(fitted["figures"])
     turn, idle = fitted["starts"]
+    default_turn = fit.default_start(h.name, window, c)
+    default_idle = fit.default_idle_start(h.name, window, c)
     default_figures = figures(dp, dc)
     mine = figures(p, c)
     # Measured here, but not a figure sparkjoy can use, so it keeps its default.
@@ -2541,21 +2701,25 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
     rows = [
         [
             "At turn ends, from",
-            tokens(fit.default_start()),
+            tokens(default_turn),
             tokens(turn),
-            moved(fit.default_start(), turn),
+            moved(default_turn, turn),
         ],
         [
             "In idle sessions, from",
-            tokens(fit.default_idle_start()),
+            tokens(default_idle),
             tokens(idle),
-            moved(fit.default_idle_start(), idle),
+            moved(default_idle, idle),
         ],
     ]
     rows.insert(0, "Where sparkjoy checks")
-    rows.append("At a turn end, compact when Claude puts the work ahead's β below this")
-    for x in BETA_AT:
-        a, b = fit.beta_threshold(dp, dc, x), fit.beta_threshold(q, cq, x)
+    points = beta_points(window)
+    rows.append(
+        f"At a turn end, compact when {h.subject} puts the work ahead's β below this"
+    )
+    for x in points:
+        a = fit.beta_threshold(dp, dc, x, window=window)
+        b = fit.beta_threshold(q, cq, x, window=window)
         rows.append(
             [
                 f"at {tokens(x)}",
@@ -2565,11 +2729,12 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
             ]
         )
     rows.append(
-        "In an idle session, compact when Claude puts the work ahead's β below this"
+        f"In an idle session, compact when {h.subject} puts the work ahead's β below this"
     )
-    for x in BETA_AT:
+    for x in points:
         # As the idle question states it, to two decimals.
-        a, b = round(fit.idle_beta(dp, dc, x), 2), round(fit.idle_beta(q, cq, x), 2)
+        a = round(fit.idle_beta(dp, dc, x, window=window), 2)
+        b = round(fit.idle_beta(q, cq, x, window=window), 2)
         rows.append(
             [
                 f"at {tokens(x)}",
@@ -2606,7 +2771,9 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
         f"{mine['OUTPUT']:g} cache reads, a cache write {mine['WRITE']:g} and an uncached input token "
         f"{mine['INPUT']:g}"
         + (
-            ", as the defaults do."
+            ". Prices are left out of the saved file so each model keeps its own."
+            if h.name != "claude"
+            else ", as the defaults do."
             if all(mine[k] == default_figures[k] for k in ("OUTPUT", "WRITE", "INPUT"))
             else f" (the defaults: {default_figures['OUTPUT']:g}, {default_figures['WRITE']:g} and "
             f"{default_figures['INPUT']:g})."
@@ -2621,19 +2788,29 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
         "The idle start is the size at which that replay costs least: compacting an idle session "
         "saves writing its context again, which work done doesn't change."
     )
-    status = (
-        "Saved: from the next turn end, sparkjoy checks from these starts using these figures "
-        "in place of its defaults"
-        + (
-            ", but for those marked “default used”, which it can't use."
-            if unused
-            else "."
-        )
-        if saved and saved_to == fit.DATA / "figures.json"
-        else f"Saved to {esc(saved_to)}, which sparkjoy doesn't read."
-        if saved
-        else f"Not saved, so sparkjoy keeps the figures it has: {esc(kept_reason)}."
+    live_path = (
+        fit.DATA / "figures.json"
+        if default_figures_path is None
+        else default_figures_path
     )
+    unused_clause = (
+        ", but for those marked “default used”, which it can't use." if unused else "."
+    )
+    if saved and h.name == "durable":
+        status = (
+            f"Saved to {esc(saved_to)}: pass these figures to "
+            "<code>createSparkjoyDurableExtension({ figures })</code> so checks use them in "
+            f"place of the defaults{unused_clause}"
+        )
+    elif saved and saved_to == live_path:
+        status = (
+            "Saved: from the next turn end, sparkjoy checks from these starts using these figures "
+            f"in place of its defaults{unused_clause}"
+        )
+    elif saved:
+        status = f"Saved to {esc(saved_to)}, which sparkjoy doesn't read."
+    else:
+        status = f"Not saved, so sparkjoy keeps the figures it has: {esc(kept_reason)}."
     note = (
         f"Fitted to {'this session' if len(S) == 1 else f'these {len(S):,} sessions'}. The "
         f'<a href="{DOC}">cost model</a> explains each figure.'
@@ -2652,16 +2829,37 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
 DRAWN = (-2, 0, 2)
 
 
-def bias_chart(biases):
-    """The β below which sparkjoy's question tells Claude to compact at a turn end, against the
+def bias_chart(biases, h=CLAUDE):
+    """The β below which sparkjoy's question tells the model to compact at a turn end, against the
     context the session holds there, as an SVG line for each bias in DRAWN and the one last used,
     with the figures and window of the latest question; and a dot for each turn-end answer in the
-    window that gave β, filled where Claude compacted."""
+    window that gave β, filled where it compacted."""
     p, c, window = biases["priced"]
+    compacts_at = biases.get("compacts_at")
     mine = biases["bias"]
     answers = biases["answers"]
     W, H, left, right, top, bottom = 900, 250, 52, 96, 10, 36
-    x0, x1 = 100_000, window
+    drawn = sorted({*DRAWN, mine})
+    drawn_starts = {bias: fit.asks_from(p, c, bias, window) for bias in drawn}
+    x1 = window
+    if window >= 500_000:
+        min_x = min(
+            [100_000]
+            + [s for s in drawn_starts.values() if np.isfinite(s)]
+            + [at for _, at, _, _ in answers]
+        )
+        x0 = 0 if min_x < 100_000 else 100_000
+        x_tick, x_step = 100_000, 5_000
+    else:
+        x0 = 0
+        x_tick = 50_000 if window >= 150_000 else 25_000
+        x_step = 2_000
+    if compacts_at and x0 + x_step <= compacts_at < window:
+        end = compacts_at
+    elif h.has_default and window == fit.WINDOW:
+        end = fit.AUTO
+    else:
+        end = max(x0 + x_step, window - harnesses.PI_RESERVE)
     top_beta = max([1.0, *(np.ceil(b * 4) / 4 for _, _, b, _ in answers)])
     top_beta = min(top_beta, fit.BETA_TOP)
     bot_beta = min([0.0, *(np.floor(b * 4) / 4 for _, _, b, _ in answers)])
@@ -2681,30 +2879,31 @@ def bias_chart(biases):
             f'<line class="{cls}" x1="{left}" x2="{W - right}" y1="{y(b):.1f}" y2="{y(b):.1f}"/>'
             f'<text class="tick" x="{left - 6}" y="{y(b) + 4:.1f}" text-anchor="end">{tick}</text>'
         )
-    for v in range(x0, x1 + 1, 100_000):
+    for v in range(x0, x1 + 1, x_tick):
         parts.append(
             f'<text class="tick" x="{x(v):.1f}" y="{H - bottom + 16}" text-anchor="middle">'
             f"{tokens(v) if v < 1_000_000 else '1M'}</text>"
         )
+    subj = h.subject
     parts.append(
         f'<text class="axis" x="{(left + W - right) / 2:.0f}" y="{H - 4}" text-anchor="middle">'
         "context at a turn end</text>"
         f'<text class="axis" x="12" y="{(top + H - bottom) / 2:.0f}" text-anchor="middle" '
         f'transform="rotate(-90 12 {(top + H - bottom) / 2:.0f})">β</text>'
         # Which side of a line is which: work whose β lies below it compacts.
-        f'<text class="axis" x="{x(0.8 * x1):.0f}" y="{y(0.1):.0f}" text-anchor="middle">'
-        "β below the line: Claude compacts</text>"
-        f'<text class="axis" x="{x(0.6 * x1):.0f}" y="{y(0.92 * top_beta):.0f}" '
-        'text-anchor="middle">β above the line: Claude keeps the context</text>'
+        f'<text class="axis" x="{x(x0 + 0.8 * (x1 - x0)):.0f}" y="{y(0.1):.0f}" text-anchor="middle">'
+        f"β below the line: {subj} compacts</text>"
+        f'<text class="axis" x="{x(x0 + 0.6 * (x1 - x0)):.0f}" y="{y(0.92 * top_beta):.0f}" '
+        f'text-anchor="middle">β above the line: {subj} keeps the context</text>'
     )
     ends = []
     # Each line from where sparkjoy starts asking at that bias, where its β threshold leaves 0, to
     # the end of the context window, where the session compacts whatever the work.
-    for bias in sorted({*DRAWN, mine}):
-        start = fit.asks_from(p, c, bias, window)
-        if not np.isfinite(start):
+    for bias in drawn:
+        start = drawn_starts[bias]
+        if not np.isfinite(start) or start >= end:
             continue
-        xs = [start, *range(int(start // 5_000 + 1) * 5_000, fit.AUTO, 5_000)]
+        xs = [start, *range(int(start // x_step + 1) * x_step, int(end), x_step)]
         bs = [fit.beta_below(p, c, v, bias, window) for v in xs]
         points = " ".join(f"{x(v):.1f},{y(b):.1f}" for v, b in zip(xs, bs, strict=True))
         cls = "iso mine" if bias == mine else "iso"
@@ -2716,27 +2915,28 @@ def bias_chart(biases):
         ends.append((y(bs[-1]), name, bias == mine))
     # The lines end close together, so their labels stack in the lines' order, 13px apart, around
     # where the lines end.
-    ends.sort()
-    middle = np.mean([at for at, _, _ in ends])
-    for i, (_, name, is_mine) in enumerate(ends):
-        parts.append(
-            f'<text class="tick{" mine" if is_mine else ""}" x="{x(fit.AUTO) + 6:.1f}" '
-            f'y="{middle + 13 * (i - (len(ends) - 1) / 2) + 4:.1f}">{name}</text>'
-        )
+    if ends:
+        ends.sort()
+        middle = np.mean([at for at, _, _ in ends])
+        for i, (_, name, is_mine) in enumerate(ends):
+            parts.append(
+                f'<text class="tick{" mine" if is_mine else ""}" x="{x(end) + 6:.1f}" '
+                f'y="{middle + 13 * (i - (len(ends) - 1) / 2) + 4:.1f}">{name}</text>'
+            )
     for t, at, b, kind in answers:
         code = "k" if kind == "kept" else "c"
         parts.append(
-            f'<circle class="d {code}" cx="{x(min(at, x1)):.1f}" cy="{y(max(bot_beta, min(b, top_beta))):.1f}" '
+            f'<circle class="d {code}" cx="{x(max(x0, min(at, x1))):.1f}" cy="{y(max(bot_beta, min(b, top_beta))):.1f}" '
             f'r="4"><title>{when(t)} · {tokens(at)} · β {beta_text(b, "g")} · {ANSWER[kind]}</title></circle>'
         )
     return (
         f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="The β below which '
-        f'Claude compacts at a turn end, against the context, at each bias toward compacting">'
+        f'{subj} compacts at a turn end, against the context, at each bias toward compacting">'
         f"{''.join(parts)}</svg>"
     )
 
 
-def bias_section(biases):
+def bias_section(biases, h=CLAUDE):
     """At each bias toward compacting in BIASES and the one last used, where sparkjoy starts asking at a turn
     end and how many of the window's turn-end verdicts would have compacted (`recount`)."""
     n = biases["verdicts"]
@@ -2752,17 +2952,17 @@ def bias_section(biases):
         for bias, start, compacted in biases["rows"]
     ]
     answers = biases["answers"]
+    subj = h.subject
     note = (
-        "The bias toward compacting sets how readily Claude compacts at a turn end. Each check asks "
-        "Claude for β, how much the work ahead gains from context, and tells it to compact where "
-        "β is below the line for the context the session holds. A higher bias raises the line, so "
-        "Claude compacts at more turn ends and sparkjoy starts checking at a smaller context; a "
-        "lower one does the opposite, and 0 is the default. Set it under sparkjoy in "
-        "<code>/config</code>."
+        f"The bias toward compacting sets how readily {subj} compacts at a turn end. Each check asks "
+        f"{subj} for β, how much the work ahead gains from context, and tells it to compact where "
+        f"β is below the line for the context the session holds. A higher bias raises the line, so "
+        f"{subj} compacts at more turn ends and sparkjoy starts checking at a smaller context; a "
+        f"lower one does the opposite, and 0 is the default. {h.config_bias_hint}"
     )
     dots = (
         f'<p class="small">Each dot is one of the {plural(len(answers), "turn-end verdict")} in '
-        "this window, filled where Claude compacted. The lines take the figures of the latest "
+        f"this window, filled where {subj} compacted. The lines take the figures of the latest "
         "check.</p>"
         if answers
         else ""
@@ -2771,7 +2971,7 @@ def bias_section(biases):
         "compact-bias",
         "Bias toward compacting",
         note,
-        bias_chart(biases)
+        bias_chart(biases, h)
         + dots
         + table(
             ["Bias", "Starts checking at", "Would have compacted"],
@@ -2779,13 +2979,13 @@ def bias_section(biases):
             numeric=(1, 2),
         ),
         f'<p class="small">The table replays at each bias the {plural(n, "turn end")} in this '
-        "window where Claude estimated β for the work ahead, and the conversation waited for its "
+        f"window where {subj} estimated β for the work ahead, and the conversation waited for its "
         "verdict. A bias of 2 counts each compaction at half its cost, 4 at a quarter and -2 at "
         "twice, so every two steps halve or double it, which moves the line. The replay compacts "
-        "where Claude's β is below the line at that bias, as the check tells it to; at the "
-        "thresholds those checks stated, this rule matches what Claude decided at "
-        f"{biases['matched']:,} of the {n:,} turn ends. It holds each β as Claude gave it, at any "
-        "bias, and a bias that starts checking earlier would also check at turn ends where Claude gave "
+        f"where {h.possessive} β is below the line at that bias, as the check tells it to; at the "
+        f"thresholds those checks stated, this rule matches what {subj} decided at "
+        f"{biases['matched']:,} of the {n:,} turn ends. It holds each β as {subj} gave it, at any "
+        f"bias, and a bias that starts checking earlier would also check at turn ends where {subj} gave "
         "no β to replay. Where sparkjoy starts checking takes the figures of the latest check.</p>",
     )
 
@@ -2801,8 +3001,8 @@ def beta_text(b, fmt=".2f"):
 STACK_ORDER = {"c": 0, "w": 1, "k": 2, "o": 3, "f": 4}
 
 
-def beta_chart(streams):
-    """Horizontal dotplot of Claude's β estimates across non-empty `streams`, each
+def beta_chart(streams, h=CLAUDE):
+    """Horizontal dotplot of the model's β estimates across non-empty `streams`, each
     `(label, noun, [(s, v)])`. Equal β values stack upward from each stream's baseline
     in non-overlapping columns, with the middle 50% (IQR) band and median tick in a separate strip
     below the baseline."""
@@ -2858,7 +3058,7 @@ def beta_chart(streams):
         )
     parts.append(
         f'<text class="axis" x="{(left + W - right) / 2:.0f}" y="{H - 4}" text-anchor="middle">'
-        "Claude's β estimate</text>"
+        f"{h.possessive[0].upper() + h.possessive[1:]} β estimate</text>"
     )
     codes_seen = set()
     has_iqr = False
@@ -2927,7 +3127,7 @@ def beta_chart(streams):
         y_cursor = y_base + strip_below + row_gap
     chart = (
         f'<svg class="chart dotplot" viewBox="0 0 {W} {H:.0f}" role="img" aria-label="Distribution '
-        f"of Claude's β estimates across turn ends, idle sessions and mid-turn samples\">"
+        f'of {h.possessive} β estimates across turn ends, idle sessions and mid-turn samples">'
         f"{''.join(parts)}</svg>"
     )
     keys = [
@@ -2949,7 +3149,7 @@ def beta_chart(streams):
 BOUNDARY = 3
 
 
-def turn_ends_to_check(turn_ends):
+def turn_ends_to_check(turn_ends, h=CLAUDE):
     """Up to BOUNDARY turn-end compactions and BOUNDARY decisions to keep closest to their β
     threshold (with any decision that went against its stated threshold listed first)."""
     priced = [(s, v) for s, v in turn_ends if v.turn_end]
@@ -2995,15 +3195,12 @@ def turn_ends_to_check(turn_ends):
             numeric=(0, 1, 2),
             cls="boundary",
         )
-        + '<p class="small">If Claude compacted context you still needed at these turn ends, '
-        "lower the bias toward compacting or add a rule under Instructions in "
-        "<code>/config</code>. If Claude kept finished work, raise the bias or add a rule for "
-        "when to compact.</p>"
+        + f'<p class="small">{h.boundary_hint}</p>'
     )
 
 
-def work_mix(S, verdicts):
-    """Claude's β estimates across turn ends, idle sessions and mid-turn samples: a dotplot of
+def work_mix(S, verdicts, h=CLAUDE):
+    """The model's β estimates across turn ends, idle sessions and mid-turn samples: a dotplot of
     every stream with data, the turn-end summary and two-kind fit (`fit.mix_of`) beside the cost
     model's base case (`fit.MIX`), and the turn-end verdicts closest to the threshold; "" where no
     answer or sample gave β. Idle questions and mid-turn samples stay out of the turn-end fit so
@@ -3036,7 +3233,7 @@ def work_mix(S, verdicts):
             if items
         ]
         also = (
-            f" The chart also shows Claude's β in {' and '.join(extra)}, which the table leaves "
+            f" The chart also shows {h.possessive} β in {' and '.join(extra)}, which the table leaves "
             "out so that no turn end counts twice."
             if extra
             else ""
@@ -3050,11 +3247,11 @@ def work_mix(S, verdicts):
         )
         also = ""
     note = (
-        f"{lead_text}, Claude estimated β for the work ahead: how much more a request gets done "
+        f"{lead_text}, {h.subject} estimated β for the work ahead: how much more a request gets done "
         f"with more context, where doubling the context makes a request 2<sup>β</sup> times as "
         f"effective.{also}"
     )
-    body = [beta_chart(streams)]
+    body = [beta_chart(streams, h)]
     if turn_ends:
         betas = np.array([v.beta for _, v in turn_ends])
         sized = [v.tokens for _, v in turn_ends if v.tokens is not None]
@@ -3094,10 +3291,10 @@ def work_mix(S, verdicts):
             "measures, splits the turns into two kinds of work, each with its own β. The last two "
             "rows give the two kinds with the same mean, spread and skew as these turn-end "
             "estimates: they are fitted, not counted, so no estimate need lie at either kind's β."
-            f"{range_note} Each β is Claude's estimate rather than a measurement, and nothing "
+            f"{range_note} Each β is {h.possessive} estimate rather than a measurement, and nothing "
             "sparkjoy decides uses this fit yet.</p>"
         )
-        if edges := turn_ends_to_check(turn_ends):
+        if edges := turn_ends_to_check(turn_ends, h):
             body.append(edges)
     return section("mix-of-work", "Mix of work", note, *body)
 
@@ -3148,27 +3345,66 @@ def page(S, since, until, headline, sections, data, notes):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    fit.window_args(ap)
+    ap.add_argument(
+        "--harness",
+        choices=tuple(harnesses.HARNESSES),
+        default="claude",
+        help="harness whose sessions to report on (default: %(default)s)",
+    )
+    ap.add_argument(
+        "--since",
+        help="ISO time; a bound with no offset is local (default: 14 days ago)",
+    )
+    ap.add_argument("--until", help="ISO time (default: now)")
+    ap.add_argument(
+        "--projects",
+        type=Path,
+        default=None,
+        help="where the harness stores sessions or JSONL storage (defaults to the harness's own)",
+    )
+    ap.add_argument(
+        "--data",
+        type=Path,
+        default=None,
+        help="where sparkjoy keeps its logs and figures.json (defaults to the harness's own)",
+    )
     ap.add_argument(
         "--no-open", action="store_true", help="write the page without opening it"
     )
-    # The file hooks/register.ts reads (FIGURES there), in sparkjoy's data folder.
     ap.add_argument(
         "--figures",
         type=Path,
         nargs="?",
-        const=fit.DATA / "figures.json",
+        const=True,
         help="also save the figures sparkjoy's checks use, fitted to these sessions, to this "
-        "JSON file; with no file named, to the one the plugin reads",
+        "JSON file; with no file named, to the harness's default figures file",
     )
     a = ap.parse_args()
-    found, since, until = fit.read(a)
-    # The page leaves out the sessions sparkjoy can't act in, for which the replay doesn't hold:
-    # those that compacted as in a 200k window, and all of them where the others show no
-    # sign of a larger one, as a verdict or a context past SMALL would.
-    S = [s for s in found if not cramped(s)]
-    if len(S) < len(found) and not any(s.verdicts or s.size.max() >= SMALL for s in S):
-        S = []
+    h = harnesses.HARNESSES[a.harness]
+    source_dir = a.projects if a.projects is not None else h.default_projects()
+    if source_dir is None:
+        ap.error(
+            f"--harness {h.name} requires --projects pointing to the JSONL storage directory"
+        )
+    data_dir = a.data if a.data is not None else h.default_data()
+    default_figures_path = h.default_figures(source_dir, data_dir)
+    figures_path = default_figures_path if a.figures is True else a.figures
+
+    since, until = fit.parse_window(a)
+    found = harnesses.load(h.name, source_dir, data_dir, since, until)
+
+    # On Claude Code, leave out sessions sparkjoy can't act in (200k windows); on Pi and Pi
+    # Durable sparkjoy acts on any context window.
+    if h.filter_cramped:
+        S = [s for s in found if not cramped(s)]
+        if len(S) < len(found) and not any(
+            s.verdicts or s.size.max() >= SMALL for s in S
+        ):
+            S = []
+    else:
+        S = list(found)
+
+    window = usual_window(S)
     verdicts = sorted(((s, v) for s in S for v in s.verdicts), key=lambda sv: -sv[1].t)
     p = c = fitted = saved = None
     unfit = (
@@ -3178,26 +3414,28 @@ def main():
     # Why the question keeps the figures it has.
     kept = (
         "the window holds no compactions to fit them to"
-        if a.figures
+        if figures_path
         else "the report ran without --figures"
     )
     if any(((s.kind == fit.USER) | (s.kind == fit.POLICY)).any() for s in S):
         ttl = fit.usual(s.ttl for s in S)
         model = usual_model(S)
-        c = fit.prices(model, ttl)
+        c = usual_prices(S, model, ttl)
         with (
             warnings.catch_warnings()
         ):  # a short window leaves some parameters without data
             warnings.simplefilter("ignore", RuntimeWarning)
             p = fit.measure(S, ttl, c)
         if np.isfinite([p.K, p.P, p.N, p.g, p.out, p.h]).all():
-            fitted = thresholds(S, p, model, ttl)
+            fitted = thresholds(S, p, model, ttl, c=c, h=h, window=window)
         unfit = "The window holds too few requests to fit the cost model."
-        if a.figures:
+        if figures_path:
             values = figures(p, c)
+            if h.name != "claude":
+                values = {k: v for k, v in values.items() if k not in PRICE_KEYS}
             try:
-                a.figures.parent.mkdir(parents=True, exist_ok=True)
-                a.figures.write_text(json.dumps(values))
+                figures_path.parent.mkdir(parents=True, exist_ok=True)
+                figures_path.write_text(json.dumps(values))
                 saved = values
             except (
                 OSError
@@ -3208,41 +3446,59 @@ def main():
     unreplayed = lambda s: fit.Run(
         None, s.size, np.zeros(len(s.size)), None, len(s.compactions)
     )
-    used = fit.each(fit.subagents, [s.path for s in S], since, until) if S else []
+    if h.name == "claude":
+        used = fit.each(fit.subagents, [s.path for s in S], since, until) if S else []
+    else:
+        used = [None] * len(S)
     rows = []
     for s, sub in zip(S, used, strict=True):
-        checks, ran, (full, default) = (
-            fit.as_run(s, p) if replays else (None, unreplayed(s), [unreplayed(s)] * 2)
-        )
-        prices_ = [fit.dollars(m, u) for m, u in sub.items()]
-        rows.append(
-            Row(
-                s, checks, ran, full, default, None if None in prices_ else sum(prices_)
-            )
-        )
+        if replays:
+            checks, ran, without = fit.as_run(s, p)
+            full = without[0]
+            default = without[1] if len(without) > 1 else None
+        else:
+            checks, ran, full = None, unreplayed(s), unreplayed(s)
+            default = unreplayed(s) if h.has_default else None
+        if h.name == "claude":
+            prices_ = [fit.dollars(m, u) for m, u in sub.items()]
+            sub_usd = None if None in prices_ else sum(prices_)
+        else:
+            sub_usd = s.subagent_usd
+        rows.append(Row(s, checks, ran, full, default, sub_usd))
     compacted = [s for s in S if (s.made == "sparkjoy").any()]
     priced = [r for r in rows if r.ran.usd is not None]
-    # As they ran, at the full window and at the default, and the checks, summed over the sessions
-    # with a price.
+    # As they ran, at the full window (and at the default on Claude Code), and the checks, summed
+    # over the sessions with a price.
     saving = (
         (
             sum(r.ran.usd for r in priced),
             sum(r.full.usd for r in priced),
-            sum(r.default.usd for r in priced),
+            sum(r.default.usd for r in priced) if h.has_default else None,
             sum(r.checks for r in priced),
         )
-        if replays and any(s.model in fit.PRICES for s in compacted)
+        if replays and any(fit.session_prices(s) is not None for s in compacted)
         else None
     )
     unpriced = Counter(
-        model_name(s.model) for s in compacted if s.model not in fit.PRICES
+        model_name(s.model) for s in compacted if fit.session_prices(s) is None
     )
     # Where sparkjoy asks idle sessions from by default: where it asked during the window is
     # unknown where it asked nothing.
-    floor = fit.default_idle_start()
-    returned = returns(S, floor, p if replays else fit.defaults()[0])
+    default_c = (
+        None
+        if h.name == "claude"
+        else c
+        if c is not None
+        else usual_prices(S, usual_model(S), fit.usual(s.ttl for s in S))
+        if S
+        else None
+    )
+    floor = fit.default_idle_start(h.name, window, default_c)
+    returned = returns(
+        S, floor, p if replays else fit.defaults(h.name, default_c)[0], h
+    )
     missed = misses(found, verdicts)
-    x = arms(rows) if saving else None
+    x = arms(rows, h) if saving else None
     headline = lead(
         found,
         S,
@@ -3250,34 +3506,41 @@ def main():
         saving,
         unpriced,
         fitted,
-        a.projects,
+        source_dir,
         len(priced),
         x,
+        h,
+        window,
+        default_c,
     )
 
     sections, data = [], {}
     if saving:
-        sections.append(glance(S, rows, missed, verdicts, saving))
-        sections.append(cost_section(rows, since, until))
+        sections.append(glance(S, rows, missed, verdicts, saving, h))
+        sections.append(cost_section(rows, since, until, h))
     if verdicts or any(s.compactions for s in S):
-        sections.append(compactions_section(S, verdicts, fitted))
-    sections.append(problems_section(S, verdicts, missed, rows, returned, floor))
+        sections.append(compactions_section(S, verdicts, fitted, h, window, default_c))
+    sections.append(problems_section(S, verdicts, missed, rows, returned, floor, h))
     if fitted:
-        sections.append(figures_section(S, p, c, fitted, saved, kept, a.figures))
+        sections.append(
+            figures_section(
+                S, p, c, fitted, saved, kept, figures_path, h, default_figures_path
+            )
+        )
     elif S:
         sections.append(section("figures", "Fitted figures", "", f"<p>{unfit}</p>"))
     if biases := recount(verdicts):
-        sections.append(bias_section(biases))
-    if mix := work_mix(S, verdicts):
+        sections.append(bias_section(biases, h))
+    if mix := work_mix(S, verdicts, h):
         sections.append(mix)
     if rows:
-        listing, data = sessions_list(rows, replays)
+        listing, data = sessions_list(rows, replays, h)
         sections.append(
             section(
                 "sessions",
                 "Sessions",
-                "Open a session for its context at each request and each of sparkjoy's checks "
-                "and Claude Code's compactions in it. Costs replay its requests at its model's "
+                f"Open a session for its context at each request and each of sparkjoy's checks "
+                f"and {h.label}'s compactions in it. Costs replay its requests at its model's "
                 "list prices.",
                 listing,
             )
@@ -3285,17 +3548,26 @@ def main():
 
     notes = []
     if saving:
-        notes.append(
-            "Costs replay each session's logged requests at the list prices of its model: as they "
-            "ran, with every compaction where it ran and sparkjoy's checks included "
-            f"({usd(saving[3])} of the total); and without sparkjoy's compactions, with each "
-            f"session compacting after any request from {tokens(fit.DEFAULT)}, Claude Code's 400K "
-            "default since "
-            f"2.1.334, or at about {tokens(fit.AUTO)}, the end of the full window. In both, Claude "
-            f"Code also compacts an idle context from {tokens(fit.CC_IDLE)} in a session someone "
-            "had open. On a subscription the same tokens count against usage limits "
-            "rather than a bill."
-        )
+        if h.has_default:
+            notes.append(
+                "Costs replay each session's logged requests at the list prices of its model: as they "
+                "ran, with every compaction where it ran and sparkjoy's checks included "
+                f"({usd(saving[3])} of the total); and without sparkjoy's compactions, with each "
+                f"session compacting after any request from {tokens(fit.DEFAULT)}, Claude Code's 400K "
+                "default since "
+                f"2.1.334, or at about {tokens(fit.AUTO)}, the end of the full window. In both, Claude "
+                f"Code also compacts an idle context from {tokens(fit.CC_IDLE)} in a session someone "
+                "had open. On a subscription the same tokens count against usage limits "
+                "rather than a bill."
+            )
+        else:
+            notes.append(
+                "Costs replay each session's logged requests at the prices recorded for its model: "
+                "as they ran, with every compaction where it ran and sparkjoy's checks included "
+                f"({usd(saving[3])} of the total); and without sparkjoy's compactions, letting "
+                f"{h.label} compact on its own as the context nears its limit. On a subscription "
+                "the same tokens count against usage limits rather than a bill."
+            )
     if (small := len(found) - len(S)) and S:
         notes.append(
             f"{small:,} of these {len(found):,} sessions compacted before {tokens(SMALL)}, at the "
@@ -3352,22 +3624,28 @@ def main():
         )
     if saved and fitted:
         turn, idle = fitted["starts"]
-        print(
-            (
-                "Saved figures fitted to these sessions: sparkjoy now checks"
-                if a.figures == fit.DATA / "figures.json"
-                else f"Saved figures fitted to these sessions to {a.figures}, which would check"
+        def_turn = fit.default_start(h.name, window, default_c)
+        def_idle = fit.default_idle_start(h.name, window, default_c)
+        if h.name == "durable":
+            prefix = (
+                f"Saved figures fitted to these sessions to {figures_path}. "
+                "Passed to createSparkjoyDurableExtension, they start checks"
             )
-            + f" from {tokens(turn)} at turn ends (default {tokens(fit.default_start())}) and "
-            f"{tokens(idle)} in idle sessions (default {tokens(fit.default_idle_start())})."
+        elif figures_path == default_figures_path:
+            prefix = "Saved figures fitted to these sessions: sparkjoy now checks"
+        else:
+            prefix = f"Saved figures fitted to these sessions to {figures_path}, which would check"
+        print(
+            f"{prefix} from {tokens(turn)} at turn ends (default {tokens(def_turn)}) and "
+            f"{tokens(idle)} in idle sessions (default {tokens(def_idle)})."
         )
     elif saved:
         print(
-            "Saved the figures these sessions measured; the plugin keeps its own for the rest: "
+            "Saved the figures these sessions measured; sparkjoy keeps its defaults for the rest: "
             + ", ".join(sorted(saved))
             + "."
         )
-    elif a.figures:
+    elif figures_path:
         print(f"sparkjoy keeps the figures it has: {kept}")
     print(path)
     if not a.no_open:  # with no desktop to open it on, the path above is the way to it

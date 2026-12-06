@@ -15,7 +15,8 @@
   "type": "module",
   "exports": {
     "./pi": "./pi/extension.ts",
-    "./durable": "./pi/durable.ts"
+    "./durable": "./pi/durable.ts",
+    "./report": "./pi/report.ts"
   },
   "devDependencies": {
     "@earendil-works/chord": "1.8.0",

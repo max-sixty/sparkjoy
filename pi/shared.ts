@@ -172,7 +172,7 @@ export function missedCache(
   ) {
     return ''
   }
-  return missing(cacheUsageOf(judgeUsage), tokens, '')
+  return missing(cacheUsageOf(judgeUsage), tokens)
 }
 
 export function extractText(message: AssistantMessage): string {

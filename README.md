@@ -86,7 +86,7 @@ Or try it for one session:
 pi -e git:github.com/max-sixty/sparkjoy
 ```
 
-Use `/sparkjoy` inside Pi to view or change settings (`on`, `classify`, `off`, `compact_bias`, `instructions`). Settings and logs are stored in `~/.pi/agent/sparkjoy/`. Pi keeps less of the conversation after compacting than Claude Code does, so sparkjoy starts checking sooner: at about 75k tokens at a turn end and 50k in an idle session with Pi's default settings. `/sparkjoy` shows the sizes for the model in use. sparkjoy runs in interactive and RPC sessions, not in `pi -p`.
+Use `/sparkjoy` inside Pi to view or change settings (`on`, `classify`, `off`, `compact_bias`, `instructions`, `report`). Settings, logs, and fitted parameters are stored in `~/.pi/agent/sparkjoy/`. Run `/sparkjoy report` (requires [uv](https://docs.astral.sh/uv/)) to open a page of what sparkjoy did in your Pi sessions and what it cost. It also tunes where sparkjoy checks to how your sessions run, and saves the result to `figures.json`. Pi keeps less of the conversation after compacting than Claude Code does, so sparkjoy starts checking sooner: at about 75k tokens at a turn end and 50k in an idle session with Pi's default settings. `/sparkjoy` shows the sizes for the model in use. sparkjoy runs in interactive and RPC sessions, not in `pi -p`.
 
 #### Pi Durable (`@earendil-works/pi-durable`)
 
@@ -98,15 +98,27 @@ bun add github:max-sixty/sparkjoy
 
 ```ts
 import { createSparkjoyDurableExtension } from 'sparkjoy/durable'
+import { generateReport, readFiguresFile } from 'sparkjoy/report'
+
+const figuresPath = './storage/sparkjoy-figures.json'
 
 registry.install(
   createSparkjoyDurableExtension({
     mode: 'on', // 'on' | 'classify' | 'off'
+    figures: () => readFiguresFile(figuresPath),
   }),
 )
+
+// Open a page of what sparkjoy did from a Pi Durable JSONL storage directory
+// (requires uv) and save fitted parameters:
+await generateReport({
+  harness: 'durable',
+  sourceDir: './storage',
+  figures: figuresPath,
+})
 ```
 
-sparkjoy stores its verdicts and any per-conversation settings in `SparkjoyDoc`, and a forked conversation starts with its parent's settings. Turn-end checks run in `GenerationTask`'s `afterRun` hook, so `waitForIdle()` returns once the check and any compaction it starts have finished. Idle checks run in a background task that `waitForIdle()` does not wait for. sparkjoy skips conversations that belong to a task, such as subagents.
+`generateReport` requires [uv](https://docs.astral.sh/uv/). sparkjoy stores its verdicts and any per-conversation settings in `SparkjoyDoc`, and a forked conversation starts with its parent's settings. Turn-end checks run in `GenerationTask`'s `afterRun` hook, so `waitForIdle()` returns once the check and any compaction it starts have finished. Idle checks run in a background task that `waitForIdle()` does not wait for. sparkjoy skips conversations that belong to a task, such as subagents.
 
 </details>
 

@@ -1,15 +1,16 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
-import type {
-  Api,
-  AssistantMessage,
-  Model,
-  SimpleStreamOptions,
-  TranscriptContext,
-  Usage,
+import {
+  type Api,
+  type AssistantMessage,
+  calculateCost,
+  type Model,
+  type SimpleStreamOptions,
+  type TranscriptContext,
+  type Usage,
 } from '@earendil-works/pi-ai'
 import { createModels, createProvider } from '@earendil-works/pi-ai/models'
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
@@ -31,6 +32,7 @@ import {
   type SparkjoyDurableOptions,
   type SparkjoyVerdictRecord,
 } from './durable'
+import { generateReport, readFiguresFile } from './report'
 
 type RecordedCall = {
   context: TranscriptContext
@@ -68,6 +70,9 @@ function fakeClock() {
 
   return {
     now: () => time,
+    tick: (ms: number) => {
+      time += ms
+    },
     setTimer: (fn: () => void, ms: number) => {
       const entry = { due: time + Math.max(0, ms), fn, canceled: false }
       timers.add(entry)
@@ -965,4 +970,384 @@ describe('pi/durable', () => {
       await harness.close(BACKGROUND_CONTEXT)
     }
   })
+
+  test('generateReport reads JSONL storage (turn-end + idle compaction, miss, subagent, fork dedup) and saved figures apply on reopen', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparkjoy-durable-report-e2e-'))
+    const storeDir = join(dir, 'store')
+    const figuresPath = join(dir, 'sparkjoy-figures.json')
+    const clock = fakeClock()
+    // Start inside a crisp UTC window so `--since`/`--until` cover the test deterministically.
+    const startMs = Date.parse('2026-11-02T10:00:00.000Z')
+    await clock.advance(startMs - clock.now())
+
+    const model: Model<Api> = {
+      id: 'claude-opus-5-5',
+      name: 'Claude Opus 5.5',
+      api: 'anthropic-messages',
+      provider: 'anthropic',
+      baseUrl: 'https://example.invalid',
+      reasoning: false,
+      input: ['text'],
+      cost: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8 },
+      contextWindow: 1_000_000,
+      maxTokens: 16_000,
+      promptCache: { short: 300, long: 3600 },
+    }
+
+    const replies: ScriptReply[] = [
+      // 1. Root turn 1: above idleStart (~22k), below turn-end start (~60k for keepRecentTokens=10)
+      {
+        text: 'Reading files and planning. '.repeat(30),
+        usage: {
+          input: 100,
+          output: 500,
+          cacheRead: 30_000,
+          cacheWrite: 5_000,
+          cacheWrite1h: 5_000,
+        },
+      },
+      // 2-3. Subagent turns (spawned while turn 1's idle task is alive; cost rolled up into root)
+      {
+        text: 'Subagent step 1.',
+        usage: {
+          input: 2_000,
+          output: 500,
+          cacheRead: 20_000,
+          cacheWrite: 10_000,
+          cacheWrite1h: 10_000,
+        },
+      },
+      {
+        text: 'Subagent step 2.',
+        usage: {
+          input: 1_000,
+          output: 500,
+          cacheRead: 30_000,
+          cacheWrite: 5_000,
+          cacheWrite1h: 5_000,
+        },
+      },
+      // 4. Root turn 2: crosses turn-end start -> judge misses cache and compacts
+      {
+        text: 'Implemented the durable report. '.repeat(30),
+        usage: {
+          input: 100,
+          output: 600,
+          cacheRead: 340_000,
+          cacheWrite: 10_000,
+          cacheWrite1h: 10_000,
+        },
+      },
+      // 5. Judge 1 (turn-end, cache miss, compact)
+      {
+        text: '{"compact":true,"beta":0.1,"reason":"milestone done"}',
+        usage: {
+          input: 200,
+          output: 80,
+          cacheRead: 30_000,
+          cacheWrite: 320_000,
+          cacheWrite1h: 320_000,
+        },
+      },
+      // 6. Compaction 1 summary
+      {
+        text: 'Summary of milestone one. '.repeat(40),
+        usage: { input: 500, output: 1_200, cacheRead: 349_000, cacheWrite: 0 },
+      },
+      // 7. Root turn 3 (post-compaction)
+      {
+        text: 'Starting phase two. '.repeat(30),
+        usage: {
+          input: 100,
+          output: 400,
+          cacheRead: 4_000,
+          cacheWrite: 24_000,
+          cacheWrite1h: 24_000,
+        },
+      },
+      // 8. Root turn 4: above idleStart (~22k), below turn-end start (~60k for keepRecentTokens=10)
+      {
+        text: 'Wrapped up phase two notes. '.repeat(30),
+        usage: {
+          input: 100,
+          output: 400,
+          cacheRead: 30_000,
+          cacheWrite: 5_000,
+          cacheWrite1h: 5_000,
+        },
+      },
+      // 9. Idle judge -> compacts via conversation-owned write submission
+      {
+        text: '{"compact":true,"beta":0.1,"reason":"idle wrap-up"}',
+        usage: {
+          input: 150,
+          output: 70,
+          cacheRead: 34_500,
+          cacheWrite: 500,
+          cacheWrite1h: 500,
+        },
+      },
+      // 10. Compaction 2 (idle) summary
+      {
+        text: 'Summary of phase two. '.repeat(40),
+        usage: { input: 500, output: 1_100, cacheRead: 34_500, cacheWrite: 0 },
+      },
+      // 11. Root turn 5 (after idle compaction)
+      {
+        text: 'Phase three started.',
+        usage: {
+          input: 100,
+          output: 300,
+          cacheRead: 4_000,
+          cacheWrite: 20_000,
+          cacheWrite1h: 20_000,
+        },
+      },
+      // 12-13. Forked conversation turns (inherits parent's verdicts in SparkjoyDoc)
+      {
+        text: 'Forked branch turn 1.',
+        usage: {
+          input: 100,
+          output: 400,
+          cacheRead: 40_000,
+          cacheWrite: 2_000,
+          cacheWrite1h: 2_000,
+        },
+      },
+      {
+        text: 'Forked branch turn 2.',
+        usage: {
+          input: 100,
+          output: 400,
+          cacheRead: 42_000,
+          cacheWrite: 2_000,
+          cacheWrite1h: 2_000,
+        },
+      },
+    ]
+
+    const altModel: Model<Api> = {
+      ...model,
+      id: 'claude-haiku-test',
+      name: 'Claude Haiku Test',
+      cost: { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 2 },
+    }
+    let idx = 0
+    const openHarness = async (extOpts: SparkjoyDurableOptions) => {
+      const models = createModels()
+      models.setProvider(
+        createProvider({
+          id: 'anthropic',
+          name: 'Anthropic',
+          baseUrl: 'https://example.invalid',
+          auth: {
+            apiKey: { name: 't', resolve: async () => ({ auth: { apiKey: 't' } }) },
+          },
+          models: [model, altModel],
+          api: {
+            stream: () => {
+              throw new Error('Expected streamSimple()')
+            },
+            streamSimple: (m, _context) => {
+              const reply = replies[idx++]!
+              const usage = makeUsage(reply.usage)
+              usage.cost = calculateCost(m, usage)
+              const startTs = clock.now()
+              clock.tick(100)
+              const stream = createAssistantMessageEventStream()
+              queueMicrotask(() => {
+                stream.push({
+                  type: 'done',
+                  reason: 'stop',
+                  message: {
+                    role: 'assistant',
+                    content: [{ type: 'text', text: reply.text }],
+                    api: m.api,
+                    provider: m.provider,
+                    model: m.id,
+                    usage,
+                    stopReason: 'stop',
+                    durationMs: 100,
+                    timestamp: startTs,
+                  },
+                })
+                stream.end()
+              })
+              return stream
+            },
+          },
+        }),
+      )
+      const registry = createRegistry()
+      registry.install(createSparkjoyDurableExtension(extOpts))
+      const storage = await openNodeJsonlStorage(storeDir, BACKGROUND_CONTEXT)
+      return Harness.open(
+        storage,
+        {
+          models,
+          registry,
+          now: clock.now,
+          setTimer: clock.setTimer,
+          settings: { compaction: { enabled: false, keepRecentTokens: 10 } },
+        },
+        BACKGROUND_CONTEXT,
+      )
+    }
+
+    let htmlPath = ''
+    try {
+      const h1 = await openHarness({ mode: 'on' })
+      try {
+        const root = await h1.root(BACKGROUND_CONTEXT, {
+          agent: {
+            model: { provider: 'anthropic', modelId: 'claude-opus-5-5' },
+            thinkingLevel: 'off',
+          },
+        })
+        const send = async (conv: typeof root, text: string) => {
+          await clock.advance(10_000)
+          await (
+            await conv.submit({ type: 'input', content: text }, BACKGROUND_CONTEXT)
+          ).wait(BACKGROUND_CONTEXT)
+          await conv.waitForIdle(BACKGROUND_CONTEXT)
+        }
+
+        await send(root, 'Durable report workflow.')
+        // Spawn a task-owned subagent conversation while turn 1's idle task is still live.
+        const ownerTaskId = (await h1.inspect(BACKGROUND_CONTEXT)).tasks[0]!.record.id
+        const sub = await h1.createConversation(
+          {
+            ownership: { kind: 'task', taskId: ownerTaskId },
+            agent: {
+              model: { provider: 'anthropic', modelId: 'claude-opus-5-5' },
+              thinkingLevel: 'off',
+            },
+          },
+          BACKGROUND_CONTEXT,
+        )
+        await send(sub, 'Subagent research.')
+        await send(sub, 'Subagent summary.')
+
+        await send(root, 'Finish milestone one.')
+        await send(root, 'Begin phase two.')
+        await send(root, 'Pause after phase two.')
+        // Advance 55m to trigger idle check + idle compaction via write submission.
+        await clock.advance(55 * 60_000)
+        await root.waitForIdle(BACKGROUND_CONTEXT)
+        await send(root, 'Begin phase three.')
+
+        // Fork root; SparkjoyDoc inherits root's 2 verdicts, which the report must NOT double-count.
+        const view = await root.context(BACKGROUND_CONTEXT)
+        const forked = await root.fork(
+          view.entries.at(-1)!.id,
+          { ownership: { kind: 'ownerless' } },
+          BACKGROUND_CONTEXT,
+        )
+        await send(forked, 'Explore alternative branch.')
+        await send(forked, 'Wrap up branch.')
+      } finally {
+        await h1.close(BACKGROUND_CONTEXT)
+      }
+
+      const result = await generateReport({
+        harness: 'durable',
+        sourceDir: storeDir,
+        since: '2026-11-01T00:00Z',
+        until: '2026-11-03T00:00Z',
+        figures: figuresPath,
+        open: false,
+      })
+      htmlPath = result.htmlPath
+      expect(result.summary).toContain(
+        '2 checks: 2 compact; 2 compactions by sparkjoy; 1 of 2 missed the prompt cache',
+      )
+      const html = readFileSync(htmlPath, 'utf8')
+      expect(html).toContain('Durable report workflow.')
+      expect(html).toContain('Explore alternative branch.')
+      expect(html).not.toContain('Subagent research.')
+      expect(html).toContain('With subagents')
+      expect(html).toContain('sparkjoy, at a turn end')
+      expect(html).toContain('sparkjoy, in an idle session')
+      expect(html).toContain('Checks that missed the prompt cache')
+      expect(html).toContain('id="compact-bias"')
+      expect(html).not.toContain('400K default')
+
+      const saved = readFiguresFile(figuresPath)
+      expect(saved).toBeDefined()
+      expect(typeof saved?.K).toBe('number')
+      expect(typeof saved?.SUMMARY).toBe('number')
+      // Price keys are omitted so another model keeps its own live pricing on reopen.
+      expect(saved?.INPUT).toBeUndefined()
+      expect(saved?.WRITE).toBeUndefined()
+      expect(saved?.OUTPUT).toBeUndefined()
+      expect(saved?.PRICE).toBeUndefined()
+
+      // Reopen harness on a differently-priced model (`altModel`) passing
+      // `figures: () => readFiguresFile(figuresPath)`: saved K/SUMMARY apply while
+      // `altModel`'s own live prices stay in effect.
+      const reopenedVerdicts: SparkjoyVerdictRecord[] = []
+      replies.push(
+        {
+          text: 'Reopened turn.',
+          usage: {
+            input: 100,
+            output: 400,
+            cacheRead: 640_000,
+            cacheWrite: 10_000,
+            cacheWrite1h: 10_000,
+          },
+        },
+        {
+          text: '{"compact":false,"beta":1.5,"reason":"keeping"}',
+          usage: {
+            input: 150,
+            output: 70,
+            cacheRead: 649_000,
+            cacheWrite: 500,
+            cacheWrite1h: 500,
+          },
+        },
+      )
+      const h2 = await openHarness({
+        mode: 'classify',
+        figures: () => readFiguresFile(figuresPath),
+        onVerdict: r => reopenedVerdicts.push(r),
+      })
+      try {
+        const conv = await h2.createConversation(
+          {
+            ownership: { kind: 'ownerless' },
+            agent: {
+              model: { provider: 'anthropic', modelId: 'claude-haiku-test' },
+              thinkingLevel: 'off',
+            },
+          },
+          BACKGROUND_CONTEXT,
+        )
+        await clock.advance(10_000)
+        await (
+          await conv.submit(
+            { type: 'input', content: 'Check saved figures.' },
+            BACKGROUND_CONTEXT,
+          )
+        ).wait(BACKGROUND_CONTEXT)
+        await conv.waitForIdle(BACKGROUND_CONTEXT)
+        expect(reopenedVerdicts.length).toBe(1)
+        expect(reopenedVerdicts[0]!.figures?.K).toBeCloseTo(saved!.K as number, 4)
+        expect(reopenedVerdicts[0]!.figures?.SUMMARY).toBeCloseTo(
+          saved!.SUMMARY as number,
+          4,
+        )
+        expect(reopenedVerdicts[0]!.figures?.PRICE).toBeCloseTo(0.1e-6, 12)
+        expect(reopenedVerdicts[0]!.figures?.WRITE).toBeCloseTo(20, 6)
+        expect(reopenedVerdicts[0]!.window).toBe(1_000_000)
+        expect(reopenedVerdicts[0]!.compactBias).toBe(0)
+      } finally {
+        await h2.close(BACKGROUND_CONTEXT)
+      }
+    } finally {
+      if (htmlPath) rmSync(htmlPath, { force: true })
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 30_000)
 })
