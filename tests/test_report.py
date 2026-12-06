@@ -623,16 +623,15 @@ def test_adds_up_requests_by_the_price_of_their_work_whatever_its_unit(tmp_path)
     assert loaded(tmp_path, expr) == [pytest.approx(1.125**0.5)] * 2
 
 
-def test_mixed_and_replays_penalize_mid_turn_compactions(tmp_path):
-    """`fit.mixed`, `fit.arm`, and `fit.moments` all pass each replay's compactions through
-    `fit.request_work` (lowering work below plain `eta` in a mid-turn compaction), and
-    `fit.judging` runs end-to-end on `fit.mixed`."""
+def test_replays_penalize_mid_turn_compactions(tmp_path):
+    """`fit.arm` and `fit.moments` pass each replay's compactions through `fit.request_work`,
+    lowering work below plain `eta` when a compaction lands mid-turn."""
     rows = [
         prompt("10:00:00Z", "routine task"),
         request("10:00:10Z", 290_000, 10_000),
         line(
             "10:00:20Z",
-            "sparkjoy: Compacting at 300k tokens, β 0.25 against 0.30: done",
+            "sparkjoy: Compacting at 300k tokens, β 0.2 against 0.30: done",
         ),
         compact_summary("10:00:30Z"),
         prompt("10:01:00Z", "deep task"),
@@ -640,7 +639,7 @@ def test_mixed_and_replays_penalize_mid_turn_compactions(tmp_path):
         request("10:01:20Z", 220_000, 180_000, stop="tool_use"),
         request("10:01:30Z", 400_000, 100_000, stop="tool_use"),
         request("10:01:40Z", 500_000, 50_000),
-        line("10:01:50Z", "sparkjoy: Kept at 550k tokens, β 1.25 against 0.64: active"),
+        line("10:01:50Z", "sparkjoy: Kept at 550k tokens, β 1.4 against 0.64: active"),
         prompt("10:02:00Z", "finish"),
         request("10:02:10Z", 550_000, 100_000),
     ]
@@ -649,33 +648,20 @@ def test_mixed_and_replays_penalize_mid_turn_compactions(tmp_path):
         p := fit.defaults()[0],
         s := S[0],
         c := fit.prices(s.model, s.ttl),
-        # Uniform β = 0.5 draw so we can compare fit.mixed's work against plain eta on the same trace.
-        flat := ((1.0, fit.BASE),),
-        flat_draws := [(fit.np.zeros(len(s.size), int), fit.np.zeros(len(s.size), int))],
         cc := fit.claude_code(fit.DEFAULT),
-        m_def := fit.mixed(S, p, c, s.ttl, [flat_draws], cc[0], flat, every=cc[1]),
-        eta_def := float(fit.eta(m_def.trace, fit.BASE).sum()),
+        rep := fit.replay(s, p, c, cc[0], s.ttl, every=cc[1]),
+        eta_def := float(fit.eta(rep[1], fit.BASE).sum()),
         arm_eff := fit.arm(S, p, c, s.ttl, cc[0], (fit.BASE,), every=cc[1])[1],
         mo := fit.moments(S, p, c, s.ttl, (fit.BASE,), policies=[(fit.DEFAULT, fit.DEFAULT)]),
-        draws := [fit.kinds(S, fit.np.random.default_rng(0), fit.MIX, 2, 1.0)],
-        j_res := fit.judging(S, p, c, s.ttl, draws, (400_000, 800_000, 160_000, 160_000), (250_000, 160_000)),
         [
-            float(m_def.work.sum()),
             eta_def,
             float(arm_eff[0, 0]),
             float(mo[fit.DEFAULT, fit.DEFAULT][2][0]),
-            len(j_res[0]),
-            j_res[1].cost > 0,
         ]
     )[-1])()"""
-    mixed_work, eta_work, arm_work, moments_work, n_at, has_cost = loaded(
-        tmp_path, expr
-    )
-    assert mixed_work < eta_work
-    assert arm_work == pytest.approx(mixed_work)
+    eta_work, arm_work, moments_work = loaded(tmp_path, expr)
+    assert arm_work < eta_work
     assert moments_work < eta_work
-    assert n_at == 4
-    assert has_cost
 
 
 def test_request_work_penalizes_mid_turn_compactions_over_turn_remainder(tmp_path):
@@ -1443,8 +1429,8 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
     """A session whose log records the first and last of three verdicts to keep at turn ends, then
     one in the idle session after them: the middle one's record was lost, as when its process exited
     with the write still queued. All four count, the recorded ones as their records give them. The
-    mix of work comes from the β of the three at turn ends, the middle one's from its line, and
-    matches their two values exactly; the idle question's β is left out."""
+    mix-of-work summary comes from the β of the three at turn ends, the middle one's from its line;
+    the idle question's β is left out."""
     log(
         tmp_path,
         [
@@ -1454,7 +1440,7 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
                 kind="Kept",
                 reason="as recorded first",
                 tokens=301_000,
-                answer={"beta": 0.25, "compact": False, "reason": "as recorded first"},
+                answer={"beta": 0.2, "compact": False, "reason": "as recorded first"},
             ),
             logged(
                 "12:00:59",
@@ -1462,7 +1448,7 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
                 kind="Kept",
                 reason="as recorded last",
                 tokens=301_000,
-                answer={"beta": 1.25, "compact": False, "reason": "as recorded last"},
+                answer={"beta": 1.5, "compact": False, "reason": "as recorded last"},
             ),
             logged(
                 "13:00:59",
@@ -1485,7 +1471,7 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
             request("11:00:10Z", 290_000, 10_000),
             line(
                 "11:00:59Z",
-                "sparkjoy: Kept at 300k tokens, β 0.25 against 0.17: the fix is half done",
+                "sparkjoy: Kept at 300k tokens, β 0.4 against 0.17: the fix is half done",
             ),
             prompt("12:00:00Z", "and on"),
             request("12:00:10Z", 290_000, 10_000),
@@ -1499,13 +1485,12 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
     mix = page.split('<section id="mix-of-work">')[1].split("</section>")[0]
     assert "At 3 turn ends in 1 session," in mix
     assert re.findall(
-        r'<tr><td>(.*?)</td><td class="num">(.*?)</td><td class="num">(.*?)</td></tr>',
+        r'<tr><td>(.*?)</td><td class="num">(.*?)</td></tr>',
         mix,
     ) == [
-        ("Mean β", "0.58", "0.50"),
-        ("Turns above β = 1", "33%", "25%"),
-        ("Kind of work that gains less", "67% at β = 0.25", "75% at β = 0.25"),
-        ("Kind of work that gains more", "33% at β = 1.25", "25% at β = 1.25"),
+        ("Mean β", "0.70"),
+        ("Median β", "0.40"),
+        ("Turns above β = 1", "33%"),
     ]
     assert "from contexts of 300k to 301k" in mix
 
@@ -2042,7 +2027,7 @@ def test_mix_of_work_shows_streams_and_turn_ends_to_check(tmp_path):
 
 def test_mix_of_work_renders_with_mid_turn_samples_only(tmp_path):
     """When only mid-turn samples recorded β, Mix of work renders that stream alone and omits the
-    turn-end fit and check tables."""
+    turn-end summary and check tables."""
     usage = {
         "input_tokens": 100,
         "cache_read_input_tokens": 300_000,
@@ -2075,7 +2060,7 @@ def test_mix_of_work_renders_with_mid_turn_samples_only(tmp_path):
     assert "Mid-turn" in mix
     assert "Turn ends" not in mix
     assert "Idle" not in mix
-    assert "The cost model's base case" not in mix
+    assert "Mean β" not in mix
     assert "Turn ends to check" not in mix
 
 
