@@ -33,10 +33,10 @@ Fill in its two sections in italics:
 
 Then show the user the draft's path, the title you'd give the issue, the
 "What happened" and "Settings" sections, and the lines of sparkjoy's it quotes.
-Tell them that filing opens a public GitHub issue in `max-sixty/sparkjoy` that
-anyone can read, and that the reasons in those lines and the instructions in
-the settings can describe their work. Ask them to cut anything private. File it
-only once they agree, with the repository the script printed:
+Name the repository the script printed and tell them that filing opens a public
+GitHub issue there that anyone can read, and that the reasons in those lines
+and the instructions in the settings can describe their work. Ask them to cut
+anything private. File it there only once they agree:
 
 ```
 gh issue create --repo <owner>/<repository> --title "<title>" --body-file <draft>
