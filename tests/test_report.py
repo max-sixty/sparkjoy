@@ -1999,12 +1999,12 @@ def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
         "at the full window and **as much** as at the 400K default."
     )
     assert (
-        "gets as much work per dollar as compacting only at the end of the full window; "
-        "replaying with the default starts gets 16.7% less than compacting only at the end of the "
-        "full window." in fig_first_eq
+        "With your figures' starts, it gets as much work per dollar as compacting only at the end "
+        "of the full window; with the default starts, it gets 16.7% less work per dollar than at "
+        "the full window." in fig_first_eq
     )
     assert (
-        "gets 5.3% more work per dollar than compacting only at the end of the full window; "
-        "replaying with the default starts gets as much as compacting only at the end of the full "
-        "window." in fig_second_near
+        "With your figures' starts, it gets 5.3% more work per dollar than compacting only at the "
+        "end of the full window; with the default starts, it gets as much work per dollar as at "
+        "the full window." in fig_second_near
     )

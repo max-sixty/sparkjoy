@@ -2612,15 +2612,14 @@ def figures_section(S, p, c, fitted, saved, kept_reason, saved_to):
             f"{default_figures['INPUT']:g})."
         )
     )
-    more = lambda saved, noun="": compare(1 / (1 - saved), noun, digits=1)
+    more = lambda saved: compare(1 / (1 - saved), "work per dollar", digits=1)
     replay = (
-        "Replaying these sessions at those prices with your figures' starts, compacting wherever "
-        "sparkjoy asks as if every question said compact, gets "
-        f"{more(fitted['saved'], 'work per dollar')} compacting only at the end of the full "
-        f"window; replaying with the default starts gets {more(fitted['saved_author'])} "
-        "compacting only at the end of the full window. The idle start is the size at which that "
-        "replay costs least: compacting an idle session saves writing its context again, which "
-        "work done doesn't change."
+        "A replay of these sessions at those prices compacts wherever sparkjoy asks, as if every "
+        "question said compact. With your figures' starts, it gets "
+        f"{more(fitted['saved'])} compacting only at the end of the full window; with the default "
+        f"starts, it gets {more(fitted['saved_author'])} at the full window. "
+        "The idle start is the size at which that replay costs least: compacting an idle session "
+        "saves writing its context again, which work done doesn't change."
     )
     status = (
         "Saved: from the next turn end, sparkjoy asks from these starts and its question uses "
