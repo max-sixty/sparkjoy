@@ -2971,8 +2971,8 @@ def turn_ends_to_check(turn_ends):
         return ""
     rows = []
     for title, group in (
-        (f"{mark('compacted')}Compacted closest to the threshold", compacted),
-        (f"{mark('kept')}Kept closest to the threshold", kept),
+        (f"{mark('compacted')}Compacted above or nearest the threshold", compacted),
+        (f"{mark('kept')}Kept below or nearest the threshold", kept),
     ):
         if not group:
             continue
