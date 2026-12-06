@@ -213,6 +213,35 @@ async function scheduleCompaction(
   return taskId
 }
 
+// Reads the conversation fields that determine whether a check or retry is
+// still at the same turn end with no queued input or running compaction.
+async function conversationState(tx: Tx, conversationId: ConversationId) {
+  const latest = await tx.latestEntryId(conversationId)
+  const inbox = await tx.doc(InboxDoc, conversationId)
+  const live = await tx.doc(LiveDoc, conversationId)
+  return {
+    latest,
+    hasRun: live.run !== undefined,
+    hasQueuedInput: inbox.items.length > 0,
+    hasRunningCompaction: (live.compactions?.length ?? 0) > 0,
+  }
+}
+
+async function isStillCurrent(
+  tx: Tx,
+  conversationId: ConversationId,
+  tailEntryId: EntryId,
+  requireIdle = false,
+) {
+  const state = await conversationState(tx, conversationId)
+  return (
+    state.latest === tailEntryId &&
+    !state.hasQueuedInput &&
+    !state.hasRunningCompaction &&
+    (!requireIdle || !state.hasRun)
+  )
+}
+
 // Finds sleeping `sparkjoy.idle` tasks for `conversationId` before any table
 // write; `cancelSleeping` then signals them in parallel before other writes
 // (`ReadAfterWrite`).
@@ -605,21 +634,9 @@ export function createSparkjoyDurableExtension(
               ? runtime.models.getModel(agent.model.provider, agent.model.modelId)
               : undefined
 
-        const isUntouched = async (tx: Tx) => {
-          const latest = await tx.latestEntryId(conversationId)
-          const live = await tx.doc(LiveDoc, conversationId)
-          const inbox = await tx.doc(InboxDoc, conversationId)
-          return (
-            latest === tailEntryId &&
-            live.run === undefined &&
-            inbox.items.length === 0 &&
-            (live.compactions?.length ?? 0) === 0
-          )
-        }
-
         let untouched = false
         await runtime.commit(async tx => {
-          untouched = await isUntouched(tx)
+          untouched = await isStillCurrent(tx, conversationId, tailEntryId, true)
           return undefined
         }, context)
 
@@ -677,6 +694,12 @@ export function createSparkjoyDurableExtension(
         let record: SparkjoyVerdictRecord | undefined
         let waitingCompaction = false
         await runtime.commit(async tx => {
+          const stillUntouched = await isStillCurrent(
+            tx,
+            conversationId,
+            tailEntryId,
+            true,
+          )
           if (evaluated.usage && evaluated.modelKey) {
             await recordModelUsage(
               tx,
@@ -686,7 +709,6 @@ export function createSparkjoyDurableExtension(
             )
           }
 
-          const stillUntouched = await isUntouched(tx)
           if (stillUntouched && evaluated.shouldCompact) {
             const compactionTaskId = await scheduleCompaction(tx, conversationId)
             const pendingRecord = buildVerdictRecord(
@@ -778,18 +800,13 @@ export function createSparkjoyDurableExtension(
     const { finalRecord, compacted } = finalizeVerdict(record, outcome)
 
     await runtime.commit(async tx => {
+      const stillCurrent =
+        !compacted && pendingIdle
+          ? await isStillCurrent(tx, conversationId, pendingIdle.tailEntryId)
+          : false
       appendVerdict(await tx.doc(SparkjoyDoc, conversationId), finalRecord)
-      if (!compacted && pendingIdle) {
-        const latest = await tx.latestEntryId(conversationId)
-        const inbox = await tx.doc(InboxDoc, conversationId)
-        const live = await tx.doc(LiveDoc, conversationId)
-        const stillCurrent =
-          latest === pendingIdle.tailEntryId &&
-          inbox.items.length === 0 &&
-          (live.compactions?.length ?? 0) === 0
-        if (stillCurrent) {
-          await scheduleIdle(tx, conversationId, runtime.now(), pendingIdle)
-        }
+      if (stillCurrent && pendingIdle) {
+        await scheduleIdle(tx, conversationId, runtime.now(), pendingIdle)
       }
       return {
         status: 'terminal',
@@ -844,10 +861,10 @@ export function createSparkjoyDurableExtension(
           const entry = await tx.entry(AssistantEntry, answerEntryId)
           const msg = entry?.model?.[0]
           if (msg?.role === 'assistant') answerMsg = msg
-          tailEntryId = await tx.latestEntryId(conversationId)
-          hasQueuedInput = (await tx.doc(InboxDoc, conversationId)).items.length > 0
-          hasRunningCompaction =
-            ((await tx.doc(LiveDoc, conversationId)).compactions?.length ?? 0) > 0
+          const state = await conversationState(tx, conversationId)
+          tailEntryId = state.latest
+          hasQueuedInput = state.hasQueuedInput
+          hasRunningCompaction = state.hasRunningCompaction
           return undefined
         }, context)
 
@@ -979,14 +996,8 @@ export function createSparkjoyDurableExtension(
         let record: SparkjoyVerdictRecord | undefined
         let waitingCompaction = false
         await runtime.commit(async tx => {
-          const latest = await tx.latestEntryId(conversationId)
+          const stillCurrent = await isStillCurrent(tx, conversationId, anchorEntryId)
           const prevIdle = await sleepingIdleIds(tx, conversationId)
-          const inbox = await tx.doc(InboxDoc, conversationId)
-          const live = await tx.doc(LiveDoc, conversationId)
-          const stillCurrent =
-            latest === anchorEntryId &&
-            inbox.items.length === 0 &&
-            (live.compactions?.length ?? 0) === 0
 
           // Cancel any prior sleeping idle tasks after table reads and before
           // other table writes (`ReadAfterWrite`).

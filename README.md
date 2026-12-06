@@ -90,7 +90,7 @@ Use `/sparkjoy` inside Pi to view or change settings (`on`, `classify`, `off`, `
 
 #### Pi Durable (`@earendil-works/pi-durable`)
 
-Install from GitHub (exports TypeScript source, so run under Bun, `tsx`, or a TypeScript bundler):
+Install sparkjoy from GitHub. It ships as TypeScript source, so your app needs to run under Bun or `tsx`, or go through a bundler that compiles TypeScript.
 
 ```bash
 bun add github:max-sixty/sparkjoy
