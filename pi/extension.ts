@@ -441,6 +441,7 @@ export function createSparkjoyExtension(
 
       if (usage.totalTokens > 0 || usage.input > 0 || usage.cacheRead > 0) {
         try {
+          // Optional chain preserves runtime compatibility with Pi < 1.8.0 (`peerDependencies: "*"`).
           pi.appendUsage?.({
             kind: 'sparkjoy',
             provider: answer.provider,
