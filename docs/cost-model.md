@@ -231,8 +231,8 @@ inputs: how widely $`\beta`$ varies across turns, and how accurately the
 session's model separates routine from context-heavy work. Misclassifying
 context-heavy work as routine compacts it early, so accuracy matters more as
 high-$`\beta`$ work becomes more sensitive to lost context. The [Last 14
-days](#last-14-days) replay values each judged turn at the $`\beta`$ the model
-gave for it, so it counts every verdict as right.
+days](#last-14-days) replay values the work of each turn after a verdict at the
+$`\beta`$ that verdict gave, so it counts every verdict as right.
 
 ## Idle sessions
 
