@@ -107,6 +107,7 @@ import {
   installationOf,
   isOwnRepository,
   type MarketplaceEntry,
+  REPOSITORY,
 } from './update'
 
 // Set while this process compacts. `$.state` outlives a reload of the mod but
@@ -314,7 +315,7 @@ export const register: Register = (on, options) => {
     // sends its first request on its own window.
     await setWindow($, false)
     if (e.isInteractive) {
-      void writeLog($, { event: 'session.start', settings }, undefined)
+      void writeLog($, { event: 'session.start', settings })
       $.clock.after(0, () => void setWindow($, isSetting()))
     }
     if (watch.isActive && settings.mode === 'on') $.clock.after(0, () => void resume($))
@@ -412,21 +413,17 @@ export const register: Register = (on, options) => {
     const held = auto && holds(e, watch, settings, auto)
     const isMain = e.agentId === undefined
     const log = (outcome: Facts) =>
-      void writeLog(
-        $,
-        {
-          event: 'session.compact',
-          trigger: e.trigger,
-          agent_id: e.agentId,
-          // The main conversation's, which a subagent's compaction leaves as
-          // they were.
-          tokens: isMain ? (auto?.tokens ?? null) : undefined,
-          between_turns: isMain ? watch.turn === undefined : undefined,
-          held: held !== undefined,
-          ...outcome,
-        },
-        undefined,
-      )
+      void writeLog($, {
+        event: 'session.compact',
+        trigger: e.trigger,
+        agent_id: e.agentId,
+        // The main conversation's, which a subagent's compaction leaves as
+        // they were.
+        tokens: isMain ? (auto?.tokens ?? null) : undefined,
+        between_turns: isMain ? watch.turn === undefined : undefined,
+        held: held !== undefined,
+        ...outcome,
+      })
     if (held !== undefined) {
       log({ skip: held })
       return { skip: held }
@@ -448,7 +445,7 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     watch.changes++
     if (watch.isInteractive)
-      void writeLog($, { event: 'session.end', reason: e.reason }, undefined)
+      void writeLog($, { event: 'session.end', reason: e.reason })
     if (e.reason === 'unload') await setWindow($, false)
     return next(e)
   })
@@ -509,7 +506,7 @@ function stamp($: EngineInterface) {
 // its turn to be written comes, such as the session a `session.end` record
 // ends. A failure goes to the debug log, since the transcript's line already
 // says what happened.
-async function writeLog($: EngineInterface, facts: Facts, asked: Stamp | undefined) {
+async function writeLog($: EngineInterface, facts: Facts, asked?: Stamp) {
   const stamped = asked ?? stamp($)
   const previous = logging
   let release = () => {}
@@ -584,11 +581,10 @@ async function setWindow($: EngineInterface, isOn: boolean) {
     const mark = await $.env.get('SPARKJOY_AUTO_COMPACT_WINDOW')
     if (held !== undefined && held !== mark) return
     const isMarked = held !== undefined
-    if (!isOn) return isMarked ? await putWindow($, mark, undefined) : undefined
+    if (!isOn) return isMarked ? await putWindow($, mark) : undefined
     const { context } = await $.session.usage(isMarked ? {} : { breakdown: 'summary' })
     const window = `${context.window}`
-    if (context.window < WINDOW)
-      return isMarked ? await putWindow($, mark, undefined) : undefined
+    if (context.window < WINDOW) return isMarked ? await putWindow($, mark) : undefined
     if (isMarked) return held === window ? undefined : await putWindow($, mark, window)
     const source = context.breakdown?.autocompactSource
     if (source === 'clientdata' || source === 'experiment')
@@ -607,7 +603,7 @@ async function setWindow($: EngineInterface, isOn: boolean) {
 async function putWindow(
   $: EngineInterface,
   mark: string | undefined,
-  window: string | undefined,
+  window?: string,
 ) {
   const lands = async (
     write: Promise<{ deny?: string }>,
@@ -689,8 +685,7 @@ async function afterTurn(
       idle_from: idleFrom ?? null,
       idle_wait_minutes: null as number | null,
     }
-    const skip = (why: string) =>
-      void writeLog($, { ...facts, skipped: why }, undefined)
+    const skip = (why: string) => void writeLog($, { ...facts, skipped: why })
     if (!watch.isActive) return skip('off')
     if (turn.reason !== 'answer') return skip(turn.reason)
     if (tokens === undefined) return skip('no size')
@@ -733,19 +728,13 @@ async function afterTurn(
       compactsAt,
     )
     if (skipped !== undefined) return skip(skipped)
-    void writeLog($, { ...facts, skipped: null }, undefined)
+    void writeLog($, { ...facts, skipped: null })
     await judge($, settings, say, async () => isCurrent(), ask, prompt)
   } catch (error) {
     // At a turn end the mod asks nothing about, it only logs, so a failure
     // there is the log's (`writeLog`).
-    if (watch.isActive && turn.reason === 'answer') {
-      sayBug(say, `Failed: ${error}`)
-      void writeLog(
-        $,
-        { event: 'verdict', kind: 'Failed', reason: `${error}` },
-        undefined,
-      )
-    } else $.ui.log(`Logging failed: ${error}`, { to: 'debug' })
+    if (watch.isActive && turn.reason === 'answer') fail($, say, error)
+    else $.ui.log(`Logging failed: ${error}`, { to: 'debug' })
   }
 }
 
@@ -775,11 +764,7 @@ async function checkIdle(
   const stands = () => isUntouched($, watch, pending)
   try {
     const log = (skipped: string | null) =>
-      void writeLog(
-        $,
-        { event: 'idle', tokens, idle_minutes: minutes, skipped },
-        undefined,
-      )
+      void writeLog($, { event: 'idle', tokens, idle_minutes: minutes, skipped })
     const early =
       (await $.clock.now()) > due + LATE_MS
         ? 'late'
@@ -821,12 +806,7 @@ async function checkIdle(
     )
     await judge($, settings, say, stands, ask, prompt)
   } catch (error) {
-    sayBug(say, `Failed: ${error}`)
-    void writeLog(
-      $,
-      { event: 'verdict', kind: 'Failed', reason: `${error}` },
-      undefined,
-    )
+    fail($, say, error)
   }
 }
 
@@ -911,12 +891,7 @@ async function sample(
     if (skipped !== undefined) return
     void runSample($, settings, ask, prompt, facts, asked)
   } catch (error) {
-    $.ui.log(`Failed to sample mid-turn: ${error}`, { to: 'debug' })
-    void writeLog(
-      $,
-      { event: 'sample', kind: 'Failed', reason: `${error}`, ...facts },
-      asked,
-    )
+    failSample($, facts, asked, error)
   }
 }
 
@@ -934,13 +909,17 @@ async function runSample(
     const kind = { event: 'sample', kind: outcome.kind, reason: outcome.reason }
     void writeLog($, { ...kind, ...facts, ...read }, asked)
   } catch (error) {
-    $.ui.log(`Failed to sample mid-turn: ${error}`, { to: 'debug' })
-    void writeLog(
-      $,
-      { event: 'sample', kind: 'Failed', reason: `${error}`, ...facts },
-      asked,
-    )
+    failSample($, facts, asked, error)
   }
+}
+
+function failSample($: EngineInterface, facts: Facts, asked: Stamp, error: unknown) {
+  $.ui.log(`Failed to sample mid-turn: ${error}`, { to: 'debug' })
+  void writeLog(
+    $,
+    { event: 'sample', kind: 'Failed', reason: `${error}`, ...facts },
+    asked,
+  )
 }
 
 // Reads the fork's `answer` to a question at `ask`: what it comes to in `mode`
@@ -998,7 +977,7 @@ async function judge(
     const text = verdictLine(kind, ask, missed, reason, outcome.verdict)
     if (isBug) sayBug(say, text)
     else say(text)
-    void writeLog($, { event: 'verdict', kind, reason, ...facts }, undefined)
+    void writeLog($, { event: 'verdict', kind, reason, ...facts })
   }
   if (!(await stands())) return line('Dropped the verdict', 'the conversation moved on')
   line(outcome.kind, outcome.reason, outcome.isBug)
@@ -1006,7 +985,7 @@ async function judge(
     // `$.session.compact` draws no `/compact` row, so neither the user nor
     // the model reads the compaction as one the user typed. A hook's veto
     // draws its own line.
-    await runCompact($, say, ask, false)
+    await runCompact($, say, ask)
   }
 }
 
@@ -1052,18 +1031,14 @@ async function runCompact(
   $: EngineInterface,
   say: (text: string) => void,
   { at, tokens }: { at: string; tokens: number },
-  resumed: boolean,
+  resumed = false,
 ) {
   const key = `compacting:${await $.session.id()}`
   await $.state.set(COMPACTING, true)
   try {
     const announcement: Announcement = { at, tokens, messages: await messageKeys($) }
     await $.store.set(key, announcement)
-    void writeLog(
-      $,
-      { event: 'compaction', phase: 'start', tokens, resumed },
-      undefined,
-    )
+    void writeLog($, { event: 'compaction', phase: 'start', tokens, resumed })
     const end = await $.session.compact().then(
       result => ({ skip: result.skip }),
       error => {
@@ -1071,7 +1046,7 @@ async function runCompact(
         return { error: `${error}` }
       },
     )
-    void writeLog($, { event: 'compaction', phase: 'end', ...end }, undefined)
+    void writeLog($, { event: 'compaction', phase: 'end', ...end })
   } finally {
     await $.store.delete(key)
     await $.state.set(COMPACTING, false)
@@ -1097,12 +1072,7 @@ async function resume($: EngineInterface) {
     )
     await runCompact($, text => $.ui.log(text), announced, true)
   } catch (error) {
-    sayBug(text => $.ui.log(text), `Failed: ${error}`)
-    void writeLog(
-      $,
-      { event: 'verdict', kind: 'Failed', reason: `${error}` },
-      undefined,
-    )
+    fail($, text => $.ui.log(text), error)
   }
 }
 
@@ -1110,6 +1080,12 @@ async function resume($: EngineInterface) {
 function sayBug(say: (text: string) => void, text: string) {
   say(text)
   say(BUG)
+}
+
+// Says that the mod failed with `error`, as a bug, and records it.
+function fail($: EngineInterface, say: (text: string) => void, error: unknown) {
+  sayBug(say, `Failed: ${error}`)
+  void writeLog($, { event: 'verdict', kind: 'Failed', reason: `${error}` })
 }
 
 // The keys of the conversation's messages, of the newest 4096, the most
@@ -1392,10 +1368,15 @@ async function isQuiet($: EngineInterface) {
 }
 
 // Whether the installation comes from sparkjoy's own marketplace on its default
-// branch, with auto-update off where the user can turn it on. False where
-// Claude Code may install a commit other than the default branch's (a fork,
-// mirror, or pinned ref) or where managed settings or `--settings` set
-// `autoUpdate`, which `/plugin` can't change.
+// branch, with auto-update off where the user can turn it on. Claude Code takes
+// `autoUpdate` from the marketplace's entry in the settings, then from its entry
+// in known_marketplaces.json, which the item in /plugin writes, and otherwise
+// leaves it off (https://code.claude.com/docs/en/plugins/loading.md, "Which
+// marketplaces and plugins auto-update"). It is false where Claude Code may
+// install a commit other than the default branch's: a marketplace from another
+// repository, such as a fork or a mirror, or one that names a branch or tag. It
+// is false too where managed settings or `--settings` set `autoUpdate`, which
+// /plugin can't change.
 async function isUpdatedByHand(
   $: EngineInterface,
   { plugins, marketplace }: Installation,
@@ -1423,7 +1404,7 @@ async function isUpdatedByHand(
 // oldest first, so a page of one holds the first.
 async function firstNewerCommit($: EngineInterface, commit: string) {
   const response = await $.http.fetch(
-    `https://api.github.com/repos/max-sixty/sparkjoy/compare/${commit}...HEAD?per_page=1`,
+    `https://api.github.com/repos/${REPOSITORY}/compare/${commit}...HEAD?per_page=1`,
     { headers: { accept: 'application/vnd.github+json', 'user-agent': 'sparkjoy' } },
   )
   if (!response.ok)

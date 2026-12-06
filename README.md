@@ -386,29 +386,38 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 
 ## Data and network access
 
-sparkjoy runs locally and sends no prompts, transcripts, or logs to any external
-service.
+sparkjoy sends your conversation only to the model your session already uses,
+through your Claude Code account or model provider. Apart from that, it asks
+GitHub once a day whether a newer version is out, and files a bug report there
+only when you approve it. Both are described below.
 
-- **Model checks.** Turn-end checks, idle checks, and mid-turn samples fork your
-  session's own model on your Claude Code account or model provider. Mid-turn
-  sampling hooks `turn.step` only to read context growth and launch a sample
-  check; it never alters requests, replies, or tool calls.
+- **Model checks.** Turn-end checks, idle checks, and mid-turn samples ask your
+  session's own model on your Claude Code account or model provider. During a
+  turn, sparkjoy reads the context's size before each request (the `turn.step`
+  hook) and sometimes starts a check. It never changes a request, a reply, or a
+  tool call.
 - **Local files.** sparkjoy writes JSONL verdict and compaction logs
-  (timestamps, token counts, settings, and Claude's short verdict reasons) and
-  reads fitted figures (`figures.json`) in Claude Code's plugin data folder
-  (`~/.claude/plugins/data/<plugin-id>/`). Running `/sparkjoy report` reads your
+  (timestamps, token counts, your settings including your instructions, and each
+  verdict with Claude's reason and its note on the work ahead) and reads fitted
+  figures (`figures.json`) in Claude Code's plugin data folder
+  (`~/.claude/plugins/data/sparkjoy-<marketplace>/`, such as `sparkjoy-sparkjoy`
+  for an install from this repository). Running `/sparkjoy report` reads your
   local Claude Code transcripts in `~/.claude/projects` (or
   `$CLAUDE_CONFIG_DIR/projects`) to generate an HTML report in your temp folder
-  and save fitted parameters to `figures.json`. Nothing leaves your machine.
-- **Commands, settings, and environment.** sparkjoy registers `/sparkjoy` and
-  listens to `/compact`, `/autocompact`, and `/config` to track conversation
-  changes and temporarily restore Claude Code's auto-compact window picker.
-  `/sparkjoy on`, `classify`, and `off` update sparkjoy's `mode` option;
-  `/sparkjoy report` and `/sparkjoy bug` submit a prompt asking Claude to run
-  the matching skill (adding the session ID and current `/sparkjoy` settings for
-  bug reports). While on, sparkjoy sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and
-  `SPARKJOY_AUTO_COMPACT_WINDOW` in Claude Code's process environment as
-  described under [Limits](#limits).
+  and save fitted parameters to `figures.json`. Both `/sparkjoy report` and
+  `/sparkjoy bug` run locally through `uv` (which may download Python and
+  `numpy` on first use) and do not upload your logs or transcripts unless you
+  approve a bug report.
+- **Commands, settings, and environment.** sparkjoy registers `/sparkjoy`,
+  tracks conversation changes on `/compact`, and takes away the auto-compact
+  window it set while `/autocompact` or `/config` is open, because Claude Code
+  locks those pickers while one is set. `/sparkjoy on`, `classify`, and `off`
+  update sparkjoy's `mode` option; `/sparkjoy report` and `/sparkjoy bug` submit
+  a prompt asking Claude to run the matching skill (adding the session ID and
+  current `/sparkjoy` settings for bug reports). Where Claude Code's 400K cap is
+  active, sparkjoy sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (see
+  [Limits](#limits)), with `SPARKJOY_AUTO_COMPACT_WINDOW` marking it as
+  sparkjoy's.
 - **GitHub access.** When installed from GitHub with auto-update off, sparkjoy
   makes at most one unauthenticated `GET` request a day to `api.github.com`
   (`https://api.github.com/repos/max-sixty/sparkjoy/compare/<commit>...HEAD?per_page=1`,
@@ -418,8 +427,6 @@ service.
   and on auto-updating or synced installs. `/sparkjoy bug` writes a local draft
   and files a public GitHub issue on `max-sixty/sparkjoy` only after showing you
   the draft and getting your approval.
-- **Support.** Report bugs or security concerns with `/sparkjoy bug` or on
-  [GitHub Issues](https://github.com/max-sixty/sparkjoy/issues).
 
 ## FAQ
 

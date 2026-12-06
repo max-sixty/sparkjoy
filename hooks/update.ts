@@ -1,7 +1,7 @@
 // Pure path and marketplace-source helpers for sparkjoy's installation and
 // update check (`checkForUpdate` in hooks/register.ts).
 
-const REPOSITORY = 'max-sixty/sparkjoy'
+export const REPOSITORY = 'max-sixty/sparkjoy'
 
 // Where Claude Code installs a plugin from a marketplace:
 // <plugins>/cache/<marketplace>/<plugin>/<version>
