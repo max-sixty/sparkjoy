@@ -3057,10 +3057,9 @@ def turn_ends_to_check(turn_ends):
 
 def work_mix(S, verdicts):
     """Claude's β estimates across turn ends, idle sessions and mid-turn samples: a dotplot of
-    every stream with data, the turn-end summary and two-kind fit (`fit.mix_of`) beside the cost
-    model's base case (`fit.MIX`), and the turn-end verdicts closest to the threshold; "" where no
-    answer or sample gave β. Idle questions and mid-turn samples stay out of the turn-end fit so
-    turn ends are not double-counted."""
+    every stream with data, the turn-end summary, and the turn-end verdicts closest to the
+    threshold; "" where no answer or sample gave β. Idle checks and mid-turn samples stay out of
+    the turn-end summary so turn ends are not double-counted."""
     turn_ends = [(s, v) for s, v in verdicts if v.beta is not None and v.idle is None]
     idle = [(s, v) for s, v in verdicts if v.beta is not None and v.idle is not None]
     mid_turn = mid_turn_samples(S)
@@ -3111,44 +3110,27 @@ def work_mix(S, verdicts):
     if turn_ends:
         betas = np.array([v.beta for _, v in turn_ends])
         sized = [v.tokens for _, v in turn_ends if v.tokens is not None]
-        fitted, base = fit.mix_of(betas), fit.MIX
-        kind = lambda share, beta: f"{share:.0%} at β = {beta_text(beta)}"
-        fitted_kind = lambda i: kind(*fitted[i]) if fitted else "—"
         range_note = ""
         if sized:
             lo, hi = tokens(min(sized)), tokens(max(sized))
             range_note = (
-                " sparkjoy checks at a turn end only where compacting can be worthwhile, so these "
+                "sparkjoy checks at a turn end only where compacting can be worthwhile, so these "
                 f"estimates come from contexts of {lo if lo == hi else f'{lo} to {hi}'} and miss "
-                "the work at smaller ones."
+                "the work at smaller ones. "
             )
         body.append(
             table(
-                ["", "These turn ends", "The cost model's base case"],
+                ["", "These turn ends"],
                 [
-                    [
-                        "Mean β",
-                        beta_text(betas.mean()),
-                        beta_text(sum(w * b for w, b in base)),
-                    ],
-                    [
-                        "Turns above β = 1",
-                        f"{(betas > 1).mean():.0%}",
-                        f"{sum(w for w, b in base if b > 1):.0%}",
-                    ],
-                    ["Kind of work that gains less", fitted_kind(0), kind(*base[0])],
-                    ["Kind of work that gains more", fitted_kind(1), kind(*base[1])],
+                    ["Mean β", beta_text(betas.mean())],
+                    ["Median β", beta_text(float(np.median(betas)))],
+                    ["Turns above β = 1", f"{(betas > 1).mean():.0%}"],
                 ],
-                numeric=(1, 2),
+                numeric=(1,),
             )
         )
         body.append(
-            '<p class="small">The cost model\'s base case where work differs, which no session '
-            "measures, splits the turns into two kinds of work, each with its own β. The last two "
-            "rows give the two kinds with the same mean, spread and skew as these turn-end "
-            "estimates: they are fitted, not counted, so no estimate need lie at either kind's β."
-            f"{range_note} Each β is Claude's estimate rather than a measurement, and nothing "
-            "sparkjoy decides uses this fit yet.</p>"
+            f'<p class="small">{range_note}Each β is Claude\'s estimate rather than a measurement.</p>'
         )
         if edges := turn_ends_to_check(turn_ends):
             body.append(edges)
