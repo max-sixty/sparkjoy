@@ -173,8 +173,11 @@ const trimSlash = (path: string | undefined) =>
 // `$.process.hookEnv()`. For a marketplace install, the plugins folder is the
 // one in `root`, as Claude Code resolved it, except where `root` is in a
 // folder `CLAUDE_CODE_PLUGIN_SEED_DIR` names: a seeded plugin keeps its data
-// in the user's own plugins folder. Null for a plugin loaded from a folder
-// where no home, configuration or cache directory is set.
+// in the user's own plugins folder. A plugin synced from claude.ai lives under
+// `<config>/plugins/synced/` even when `CLAUDE_CODE_PLUGIN_CACHE_DIR` moves
+// the plugins root, and keeps its data in `<plugins>/data/sparkjoy-synced`.
+// Null for a plugin loaded from a folder where no home, configuration or cache
+// directory is set.
 // TODO: read `(await $.process.hookEnv()).CLAUDE_PLUGIN_DATA` once every
 // release CI tests has `process.hookEnv`.
 export function dataDirOf(
@@ -188,6 +191,8 @@ export function dataDirOf(
   },
 ) {
   const isWindows = root.includes('\\')
+  const norm = (path: string) =>
+    (isWindows ? path.toLowerCase() : path).replaceAll('\\', '/')
   const home = trimSlash(
     isWindows ? env.userProfile || env.home : env.home || env.userProfile,
   )
@@ -198,16 +203,23 @@ export function dataDirOf(
         : path,
     )
   const config =
-    trimSlash(env.configDir) ?? (home !== undefined ? `${home}/.claude` : undefined)
+    expand(env.configDir) ?? (home !== undefined ? `${home}/.claude` : undefined)
   const fromEnv =
     expand(env.cacheDir) ?? (config !== undefined ? `${config}/plugins` : undefined)
+  if (
+    config !== undefined &&
+    fromEnv !== undefined &&
+    norm(trimSlash(root) ?? '').startsWith(`${norm(config)}/plugins/synced/`)
+  )
+    return `${fromEnv}/data/sparkjoy-synced`
   const cached = cachedPluginOf(root)
   if (cached !== null) {
     const seeds = (env.seedDir ?? '')
       .split(isWindows ? ';' : ':')
       .map(expand)
       .filter((dir): dir is string => dir !== undefined)
-    const plugins = seeds.includes(trimSlash(cached.plugins) ?? '')
+      .map(norm)
+    const plugins = seeds.includes(norm(trimSlash(cached.plugins) ?? ''))
       ? (fromEnv ?? cached.plugins)
       : cached.plugins
     const id = `${cached.plugin}@${cached.marketplace}`.replace(/[^a-zA-Z0-9\-_]/g, '-')
