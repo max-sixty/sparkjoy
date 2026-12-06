@@ -650,19 +650,16 @@ def test_replays_penalize_mid_turn_compactions(tmp_path):
         cc := fit.claude_code(fit.DEFAULT),
         rep := fit.replay(s, p, c, cc[0], s.ttl, every=cc[1]),
         eta_def := float(fit.eta(rep[1], fit.BASE).sum()),
-        req_def := float(fit.request_work(s, rep[1], rep[3], fit.BASE).sum()),
         arm_eff := fit.arm(S, p, c, s.ttl, cc[0], (fit.BASE,), every=cc[1])[1],
         mo := fit.moments(S, p, c, s.ttl, (fit.BASE,), policies=[(fit.DEFAULT, fit.DEFAULT)]),
         [
-            req_def,
             eta_def,
             float(arm_eff[0, 0]),
             float(mo[fit.DEFAULT, fit.DEFAULT][2][0]),
         ]
     )[-1])()"""
-    req_work, eta_work, arm_work, moments_work = loaded(tmp_path, expr)
-    assert req_work < eta_work
-    assert arm_work == pytest.approx(req_work)
+    eta_work, arm_work, moments_work = loaded(tmp_path, expr)
+    assert arm_work < eta_work
     assert moments_work < eta_work
 
 

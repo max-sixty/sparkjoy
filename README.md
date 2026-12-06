@@ -798,7 +798,9 @@ How much classification gains over a single cap depends on two unmeasured
 inputs: how widely $`\beta`$ varies across turns, and how accurately the
 session's model separates routine from context-heavy work. Misclassifying
 context-heavy work as routine compacts it early, so accuracy matters more as
-high-$`\beta`$ work becomes more sensitive to lost context.
+high-$`\beta`$ work becomes more sensitive to lost context. The [Last 14
+days](docs/cost-model.md#last-14-days) replay values each judged turn at the $`\beta`$ the model
+gave for it, so it counts every verdict as right.
 
 ### Idle sessions
 
@@ -946,10 +948,10 @@ $`\beta`$ passes about 0.65. The replay's optimum is 460k at 0.7 and 620k at 0.8
   <img alt="Most efficient threshold against β from 0 to 1, with 90% bands. The steady-state model's, compacting after any request (grey), rises from 259k at β = 0 to 380k at 0.5, crosses 400k at 0.53 and reaches 965k, the end of the context window, from 0.81. The replay's most efficient turn-end threshold (black) stays lower: 210k from β = 0 to 0.15, 220k from 0.2 to 0.3, 260k at 0.35, 280k from 0.4 to 0.5, 310k from 0.55 to 0.6, 400k at 0.65, 460k at 0.7, 470k at 0.75, 620k from 0.8 to 0.85, then 860k from 0.9 to 1. A vertical line marks the base case, β = 0.5; horizontal lines mark 259k (where sparkjoy starts checking at turn ends), 367k (Claude Code's 400K default, dashed blue), and 965k (the window limit)." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-light/b7ef17029263.svg">
 </picture>
 
-Even so, the optimum is flat: in the replay at $`\beta = 0.5`$, any turn-end
-threshold from 210k to 410k stays within 1 percentage point of the 280k optimum
-(which includes the steady-state 380k), so sparkjoy computes thresholds from
-the steady-state formulas rather than replaying transcripts.
+Even so, at $`\beta = 0.5`$ every turn-end threshold from 210k to 410k, the
+steady-state 380k among them, saves within 1 percentage point of the replay's
+best, so sparkjoy computes thresholds from the steady-state formulas rather than
+replaying transcripts.
 
 <details>
 <summary>Mid-turn timing breakdown and unmeasured inputs</summary>

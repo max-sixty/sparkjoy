@@ -54,9 +54,10 @@ SPAN = 20  # requests over which re-reads after a compaction are counted
 NEW_MESSAGE = 4_000
 # β, the exponent of a request's effectiveness at context x, (x / WINDOW)^β: each doubling of the
 # context makes a request 2^β times as effective, and at 0 every request is equally effective. No
-# session measures it, so every figure takes this base case, where a request at 250k gets half as
-# much done as one at 1M, and the sensitivity to β is reported beside the measured parameters'. The
-# threshold chart draws the most efficient threshold at each of CHART_BETAS.
+# session measures it, so the cost model takes this base case (where a request at 250k gets half as
+# much done as one at 1M), and the replays use it for turns with no logged β; sensitivity to β is
+# reported beside the measured parameters'. The threshold chart draws the most efficient threshold
+# at each of CHART_BETAS.
 BASE = 0.5
 # Default β for the remainder of a turn interrupted by a mid-turn compaction, when higher than the
 # turn's own β; `/sparkjoy report` uses the user's own logged mid-turn samples when present
