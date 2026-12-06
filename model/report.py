@@ -1821,7 +1821,7 @@ def cost_section(rows, since, until):
         "a request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what it would with 1M, "
         "where β says how much the work gains from context. A turn after a verdict that gave β "
         "counts at that β, as if Claude's answers were always right; every other turn counts at "
-        f"{fit.BASE:g}. Requests add up by what an ordinary request at their context costs, the "
+        f"{fit.BASE:g}. Requests add up by what an ordinary request at their "
         "context costs, the context read from the cache plus input and output, so a compaction's "
         "summary and the cache write after it count as cost but not as work. Each pair of columns "
         "compares by the Fisher index of those prices, made consistent across the three columns as "
