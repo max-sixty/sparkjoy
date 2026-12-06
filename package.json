@@ -11,7 +11,16 @@
   ],
   "homepage": "https://github.com/max-sixty/sparkjoy",
   "license": "MIT",
-  "repository": "https://github.com/max-sixty/sparkjoy",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/max-sixty/sparkjoy.git"
+  },
+  "files": [
+    "hooks/decision.ts",
+    "pi/durable.ts",
+    "pi/extension.ts",
+    "pi/shared.ts"
+  ],
   "type": "module",
   "exports": {
     "./pi": "./pi/extension.ts",
