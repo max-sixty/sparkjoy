@@ -137,11 +137,18 @@ def mid_turn_samples(S):
     return [(s, v) for s in S for v in s.samples if v.beta is not None]
 
 
+# Fewest mid-turn samples before `/sparkjoy report` replaces `fit.MID_BETA` with the user's
+# median: at 5 samples, one or two noisy estimates cannot swing the median.
+MIN_MID_SAMPLES = 5
+
+
 def mid_turn_beta(rows):
-    """Median β of logged mid-turn samples in `rows`, or `fit.MID_BETA` when none exist; returns
-    `(mid_beta, sample_count)`."""
+    """Median β of logged mid-turn samples in `rows` once at least `MIN_MID_SAMPLES` exist, or
+    `fit.MID_BETA` otherwise; returns `(mid_beta, sample_count)`."""
     betas = [v.beta for _, v in mid_turn_samples(r.s for r in rows)]
-    return (float(np.median(betas)), len(betas)) if betas else (fit.MID_BETA, 0)
+    if len(betas) >= MIN_MID_SAMPLES:
+        return float(np.median(betas)), len(betas)
+    return fit.MID_BETA, len(betas)
 
 
 def priced_work(r, mid_beta):
@@ -161,10 +168,11 @@ def priced_work(r, mid_beta):
     return ok, work, price
 
 
-def work_levels(rows):
+def work_levels(rows, mid_beta=None):
     """Each of ARMS' work done over the sessions with a price, in a unit common to them, by the
     GEKS index (`fit.geks`)."""
-    mid_beta, _ = mid_turn_beta(rows)
+    if mid_beta is None:
+        mid_beta, _ = mid_turn_beta(rows)
     parts = [priced_work(r, mid_beta) for r in rows if r.ran.usd is not None]
     if not parts:
         return dict.fromkeys(ARMS, 0.0)
@@ -173,11 +181,11 @@ def work_levels(rows):
     return fit.geks(work, price)
 
 
-def arms(rows):
+def arms(rows, mid_beta=None):
     """Each of ARMS, summed over the sessions, its cost and work done over those with a price. In
     the middle of a turn are decided compactions (sparkjoy and Claude Code, `Run.compacted`). A
     /compact comes at a turn's start."""
-    levels = work_levels(rows)
+    levels = work_levels(rows, mid_beta)
     out = {}
     for name in ARMS:
         usd = 0.0
@@ -1889,11 +1897,22 @@ def cost_section(rows, since, until):
         f"{tokens(fit.AUTO)}."
     )
     mid_beta, mid_samples = mid_turn_beta(rows)
-    mid_note = (
-        f"{beta_text(mid_beta)} is the median of your {plural(mid_samples, 'mid-turn sample')}."
-        if mid_samples
-        else f"{beta_text(mid_beta)} is sparkjoy's default until it logs a mid-turn sample."
-    )
+    if mid_samples >= MIN_MID_SAMPLES:
+        mid_note = (
+            f"Here {beta_text(mid_beta)} is the median of your "
+            f"{plural(mid_samples, 'mid-turn sample')}."
+        )
+    elif mid_samples:
+        mid_note = (
+            f"Here {beta_text(mid_beta)} is sparkjoy's default until at least "
+            f"{MIN_MID_SAMPLES} mid-turn samples are logged "
+            f"(these sessions have {mid_samples})."
+        )
+    else:
+        mid_note = (
+            f"Here {beta_text(mid_beta)} is sparkjoy's default until at least "
+            f"{MIN_MID_SAMPLES} mid-turn samples are logged."
+        )
     out = (
         table(head, body, numeric=(1, 2, 3), cls="arms")
         + '<p class="small">Work done is what the <a href="'
@@ -1902,10 +1921,11 @@ def cost_section(rows, since, until):
         "a request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what it would with 1M, "
         "where β says how much the work gains from context. A turn after a verdict that gave β "
         "counts at that β, as if Claude's estimates were always right; every other turn counts at "
-        f"{fit.BASE:g}. After a compaction in the middle of a turn, each later request in that "
-        f"turn does (x&nbsp;/&nbsp;x<sub>before</sub>)<sup>{beta_text(mid_beta)}</sup> of what a "
-        "request at the context before the compaction would have done, until the context grows "
-        f"back to that size, or uses the turn's own β where that is higher. {mid_note} "
+        f"{fit.BASE:g}. After a compaction in the middle of a turn, while the context stays "
+        "below its size before the compaction (x<sub>before</sub>), each later request in that "
+        "turn does (x&nbsp;/&nbsp;x<sub>before</sub>)<sup>b</sup> of what a request at "
+        f"x<sub>before</sub> would have done, where b is the larger of {beta_text(mid_beta)} "
+        f"and the turn's own β. {mid_note} "
         "Requests add up by what an ordinary request at their "
         "context costs, the context read from the cache plus input and output, so a compaction's "
         "summary and the cache write after it count as cost but not as work. Each pair of columns "

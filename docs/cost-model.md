@@ -332,7 +332,8 @@ $`(x / x_{\text{pre}})^{\max(\beta, \beta_{\text{mid}})}`$ of what a request at
 $`x_{\text{pre}}`$ would have done, returning to $`\eta(x)`$ if context grows
 past $`x_{\text{pre}}`$. Across the 11 mid-turn samples logged in this window,
 the median is $`\beta_{\text{mid}} = 1.50`$; `/sparkjoy report` uses the median
-of your own logged mid-turn samples when present, falling back to `1.5`.
+of your own logged mid-turn samples once at least 5 are logged, falling back to
+`1.5`.
 
 Work at different values of $`\beta`$ cannot be added directly, because $`\eta`$
 measures each $`\beta`$'s work against a 1M request at that same $`\beta`$. So

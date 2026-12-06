@@ -688,16 +688,7 @@ def recent_report(projects):
     rows, as_ran = summarize(None)
     _, open_ = summarize(True)
     # Without the mid-turn penalty (each request at its turn's β alone), backing the README caveat.
-    priced = [r for r in rows if r.ran.usd is not None]
-    parts = [report.priced_work(r, -np.inf) for r in priced]
-    plain_work = fit.geks(
-        {name: np.concatenate([w[name] for _, w, _ in parts]) for name in report.ARMS},
-        {name: np.concatenate([q[name] for _, _, q in parts]) for name in report.ARMS},
-    )
-    plain_per = {
-        name: plain_work[name] / sum(getattr(r, name).usd for r in priced)
-        for name in report.ARMS
-    }
+    plain = report.efficiency(report.arms(rows, -np.inf))
     mid_beta, mid_samples = report.mid_turn_beta(rows)
     judged_beta_turns = len(
         {
@@ -723,8 +714,8 @@ def recent_report(projects):
         "mid_beta": mid_beta,
         "mid_turn_samples": mid_samples,
         "without_mid_turn_penalty": {
-            "default": plain_per["ran"] / plain_per["default"] - 1,
-            "full_window": plain_per["ran"] / plain_per["full"] - 1,
+            arm: plain["ran"][1] / plain[key][1] - 1
+            for arm, key in (("default", "default"), ("full_window", "full"))
         },
         "as_ran": as_ran,
         "open": open_,

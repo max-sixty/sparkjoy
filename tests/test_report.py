@@ -758,8 +758,8 @@ def test_request_work_penalizes_mid_turn_compactions_over_turn_remainder(tmp_pat
 
 
 def test_report_uses_logged_mid_turn_sample_median_for_work_done(tmp_path):
-    """When mid-turn samples exist in the window, the report prices mid-turn compactions at their
-    median β rather than fit.MID_BETA (1.5), and states which source was used."""
+    """The report keeps fit.MID_BETA (1.5) until at least MIN_MID_SAMPLES (5) mid-turn samples are
+    logged, then prices mid-turn compactions at their median β, stating which source was used."""
     entries = [
         prompt("10:00:00Z", "fix the parser"),
         request("10:00:10Z", 290_000, 10_000),
@@ -776,34 +776,46 @@ def test_report_uses_logged_mid_turn_sample_median_for_work_done(tmp_path):
     d_default = tmp_path / "default"
     d_default.mkdir()
     _, page_default = report(d_default, entries)
-    assert "<sup>1.50</sup>" in page_default
-    assert "1.50 is sparkjoy's default until it logs a mid-turn sample." in page_default
+    assert "where b is the larger of 1.50 and the turn's own β." in page_default
+    assert (
+        "Here 1.50 is sparkjoy's default until at least 5 mid-turn samples are logged."
+        in page_default
+    )
 
-    d_sampled = tmp_path / "sampled"
-    d_sampled.mkdir()
     usage = {
         "input_tokens": 100,
         "cache_read_input_tokens": 300_000,
         "cache_creation_input_tokens": 0,
     }
-    log(
-        d_sampled,
-        [
-            logged(
-                f"10:0{i}:00",
-                event="sample",
-                kind="Kept",
-                reason="mid-turn work",
-                tokens=310_000,
-                usage=usage,
-                answer={"beta": b, "compact": False, "reason": "mid-turn work"},
-            )
-            for i, b in enumerate((0.5, 2.2, 2.5), start=4)
-        ],
+    sample_events = lambda betas: [
+        logged(
+            f"10:0{i}:00",
+            event="sample",
+            kind="Kept",
+            reason="mid-turn work",
+            tokens=310_000,
+            usage=usage,
+            answer={"beta": b, "compact": False, "reason": "mid-turn work"},
+        )
+        for i, b in enumerate(betas, start=4)
+    ]
+
+    # Fewer than 5 samples keep the 1.50 default so a few noisy estimates cannot swing the report.
+    d_few = tmp_path / "few"
+    d_few.mkdir()
+    log(d_few, sample_events((0.25, 0.3, 0.4)))
+    _, page_few = report(d_few, entries)
+    assert (
+        "Here 1.50 is sparkjoy's default until at least 5 mid-turn samples are logged "
+        "(these sessions have 3)." in page_few
     )
+
+    d_sampled = tmp_path / "sampled"
+    d_sampled.mkdir()
+    log(d_sampled, sample_events((0.5, 2.0, 2.2, 2.5, 2.8)))
     _, page_sampled = report(d_sampled, entries)
-    assert "<sup>2.20</sup>" in page_sampled
-    assert "2.20 is the median of your 3 mid-turn samples." in page_sampled
+    assert "where b is the larger of 2.20 and the turn's own β." in page_sampled
+    assert "Here 2.20 is the median of your 5 mid-turn samples." in page_sampled
 
     work_row = lambda p: tuple(
         float(v)
@@ -814,6 +826,7 @@ def test_report_uses_logged_mid_turn_sample_median_for_work_done(tmp_path):
             )[1],
         )
     )
+    assert work_row(page_few) == work_row(page_default)
     # Higher mid-turn β (2.20 vs 1.50) reduces the 400K default's work done (which cuts mid-turn)
     # and raises sparkjoy's work done relative to the default.
     ran_def, cc_def, _ = work_row(page_default)

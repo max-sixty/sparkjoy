@@ -21,7 +21,7 @@ Code compacts once context passes ~367k tokens[^window], almost always mid-turn.
 Because sparkjoy waits for turn ends and compacts routine work earlier, you get
 near-1M effectiveness at roughly the cost of a 400K window: [19% more work per
 dollar](#work-per-dollar) than the 400K default and 23% more than the full 1M
-window across 14 days of sessions.
+window in the cost model, replayed across 14 days of sessions.
 
 |                    | When it compacts                                                                       |
 | ------------------ | -------------------------------------------------------------------------------------- |
@@ -849,7 +849,8 @@ $`(x / x_{\text{pre}})^{\max(\beta, \beta_{\text{mid}})}`$ of what a request at
 $`x_{\text{pre}}`$ would have done, returning to $`\eta(x)`$ if context grows
 past $`x_{\text{pre}}`$. Across the 11 mid-turn samples logged in this window,
 the median is $`\beta_{\text{mid}} = 1.50`$; `/sparkjoy report` uses the median
-of your own logged mid-turn samples when present, falling back to `1.5`.
+of your own logged mid-turn samples once at least 5 are logged, falling back to
+`1.5`.
 
 Work at different values of $`\beta`$ cannot be added directly, because $`\eta`$
 measures each $`\beta`$'s work against a 1M request at that same $`\beta`$. So

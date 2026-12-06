@@ -2104,8 +2104,8 @@
     "mid_beta": 1.5,
     "mid_turn_samples": 11,
     "without_mid_turn_penalty": {
-      "default": 0.001584845164148252,
-      "full_window": 0.10796687443179676
+      "default": 0.0018066847335140857,
+      "full_window": 0.10899999999999999
     },
     "as_ran": {
       "checks_usd": 132.38916419999998,
