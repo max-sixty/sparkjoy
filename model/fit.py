@@ -1861,17 +1861,12 @@ def judged(s):
     return out
 
 
-def judged_betas(s, mix=MIX):
-    """Each request's β, for the work it does: in a turn a verdict judged (`judged`), the β its
-    answer gave, or where it gave none, as before sparkjoy asked for one, the β of the kind of work
-    its answer named in `mix`, the smaller for compact and the larger for keep; BASE in every other
-    turn. Like `kinds` at RIGHT, it counts each answer as right about the work ahead."""
-    named = lambda v: mix[1][1] if v.kind == "kept" else mix[0][1]
+def judged_betas(s):
+    """Each request's β, for the work it does: in a turn a verdict gave β for (`judged`), that β;
+    BASE in every other turn. Like `kinds` at RIGHT, it counts each answer as right about the work
+    ahead."""
     return np.array(
-        [
-            BASE if v is None else named(v) if v.beta is None else v.beta
-            for v in judged(s)
-        ]
+        [BASE if v is None or v.beta is None else v.beta for v in judged(s)]
     )
 
 
