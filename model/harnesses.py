@@ -396,19 +396,14 @@ def _infer_window_and_auto(raw_verdicts, comps, catalog_entry=None):
         return window, compacts_at if compacts_at is not None else window
     if compacts_at is not None:
         return (
-            cat_window
-            if cat_window is not None
-            else max(
-                compacts_at + PI_RESERVE,
-                200_000 if compacts_at < 200_000 else fit.WINDOW,
-            )
+            cat_window if cat_window is not None else compacts_at + PI_RESERVE
         ), compacts_at
     if cat_window is not None:
         return cat_window, cat_auto if cat_auto is not None else cat_window
     auto_before = [before for _, _, by, before in comps if by == "auto" and before]
     if auto_before:
         auto = int(min(auto_before))
-        return max(auto + PI_RESERVE, 200_000 if auto < 200_000 else fit.WINDOW), auto
+        return auto + PI_RESERVE, auto
     return fit.WINDOW, fit.AUTO
 
 
