@@ -541,9 +541,10 @@ def test_compares_with_claude_codes_400k_default_beside_the_full_window(tmp_path
 def test_breaks_the_difference_from_the_400k_default_down_by_turn(tmp_path):
     """The same session: the turn after sparkjoy's compaction is one Claude said compact before,
     and the default compacts in the middle of it. The breakdown's All row is the difference between
-    the costs the table shows. Each row above it is rounded on its own, to the cent when the table
-    shows either cost in cents (below $100) and to the dollar otherwise, so they add up to it only
-    within half that unit each."""
+    the costs the table shows, each rounded as the table shows it: to the cent below $100 and to the
+    dollar from there. Each row above it is rounded on its own, to the cent when the table shows
+    either cost in cents and to the dollar otherwise. So the rows add up to it only within half
+    that unit each, plus half of each cost's own unit."""
     _, page = report(
         tmp_path,
         [
@@ -574,7 +575,8 @@ def test_breaks_the_difference_from_the_400k_default_down_by_turn(tmp_path):
     *body, total = map(signed, rows)
     assert round(total, 2) == round(ran - default, 2)
     half_unit = 0.005 if ran < 100 or default < 100 else 0.5
-    assert abs(sum(body) - total) <= half_unit * len(body)
+    shown = lambda cost: 0.005 if cost < 100 else 0.5
+    assert abs(sum(body) - total) <= half_unit * len(body) + shown(ran) + shown(default)
 
 
 def test_counts_each_turn_at_the_beta_its_verdict_gave(tmp_path):
