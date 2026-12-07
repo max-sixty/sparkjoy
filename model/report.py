@@ -2030,10 +2030,10 @@ def cost_section(rows, since, until, h=CLAUDE):
             f"sparkjoy's compactions, letting {h.label} compact on its own as the context nears its limit."
         )
     cols_note = (
-        "Each pair of columns compares by the Fisher index of those prices, made consistent across "
-        "the three columns as the GEKS index does."
+        "Each pair of columns compares request by request using those costs as weights, adjusted "
+        "so all three columns agree."
         if h.has_default
-        else "The two columns compare by the Fisher index of those prices."
+        else "The two columns compare request by request using those costs as weights."
     )
     mid_beta, mid_samples = mid_turn_beta(rows)
     if mid_samples >= MIN_MID_SAMPLES:
@@ -2186,7 +2186,7 @@ def against_default(rows, a, e, mid_beta):
     if round(agree, 1):
         body.append(
             [
-                "Making the three columns agree (the GEKS index)",
+                "Making the three columns agree",
                 *[""] * 4,
                 signed(agree, f"{abs(agree):.1f}"),
             ]
@@ -2215,8 +2215,8 @@ def against_default(rows, a, e, mid_beta):
             numeric=(1, 2, 3, 4, 5),
             foot=foot,
         )
-        + "<p class=\"small\">Work done is in points of the full window's, each row's its "
-        "requests' part of the Fisher index of sparkjoy's work over the default's. With sparkjoy the "
+        + '<p class="small">Work done is in percentage points of the full window, showing each '
+        "group's share of the difference between sparkjoy and the 400K default. With sparkjoy the "
         f"requests carry {tokens(total[1] / total[0])} on average, against "
         f"{tokens(total[2] / total[0])} at the default, which is why they cost more. sparkjoy "
         "keeps more context than the default in the turns after Claude said keep, and in long turns that "
