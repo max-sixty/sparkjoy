@@ -28,7 +28,7 @@ import type {
   Storage,
   TaskId,
 } from '@earendil-works/pi-durable'
-import type { SparkjoyDocState, SparkjoyVerdictRecord } from './durable'
+import type { SparkjoyDocState, SparkjoyVerdictRecord } from './durable.js'
 
 const REPORT_SCRIPT = ['../model/report.py', '../../model/report.py']
   .map(rel => fileURLToPath(new URL(rel, import.meta.url)))
@@ -72,7 +72,7 @@ async function scanAll<T>(
   fetch: (cursor: Cursor | undefined) => Promise<Page<T, Cursor>>,
 ): Promise<T[]> {
   const out: T[] = []
-  for (let cursor: Cursor | undefined; ; ) {
+  for (let cursor: Cursor | undefined; ;) {
     const page = await fetch(cursor)
     out.push(...page.items)
     if (!page.next) return out
@@ -133,8 +133,7 @@ function unwrapSummary(content: unknown): string {
 }
 
 function normalizeVerdict(v: SparkjoyVerdictRecord, session: string) {
-  const hasCounts =
-    (v.cacheRead ?? v.cacheWrite ?? v.input ?? v.output) !== undefined
+  const hasCounts = (v.cacheRead ?? v.cacheWrite ?? v.input ?? v.output) !== undefined
   return {
     t: iso(v.t),
     session,
@@ -180,7 +179,7 @@ async function exportDurableStorage(
   ])
 
   const convById = new Map(convs.map(c => [c.id, c]))
-  const taskById = new Map(tasks.map(t => [t.id, t]))
+  const taskById = new Map<TaskId, (typeof tasks)[number]>(tasks.map(t => [t.id, t]))
   const subEntryToCompTask = new Map<EntryId, TaskId>()
   for (const sub of subs) {
     if (
@@ -242,7 +241,7 @@ async function exportDurableStorage(
 
     const sessionId = `${idPrefix}${conv.id}`
     const inherited = new Set<string>()
-    for (let cur = conv; cur.parent; ) {
+    for (let cur = conv; cur.parent;) {
       const parent = convById.get(cur.parent.conversationId)
       if (!parent) break
       for (const v of verdictsByConv.get(parent.id) ?? []) inherited.add(verdictKey(v))
@@ -367,12 +366,15 @@ async function exportDurableStorage(
   }
 }
 
-async function openDurableStorages(sourcePath: string, ctx: Context): Promise<Storage[]> {
+async function openDurableStorages(
+  sourcePath: string,
+  ctx: Context,
+): Promise<Storage[]> {
   if (!existsSync(sourcePath)) return []
   if (statSync(sourcePath).isFile()) {
     const { openNodeSqliteStorage } =
       await import('@earendil-works/pi-durable/storage/sqlite/node')
-    return [await openNodeSqliteStorage(sourcePath, { mode: 'read-only' })]
+    return [await openNodeSqliteStorage(sourcePath)]
   }
   const dirs = existsSync(join(sourcePath, 'main.jsonl'))
     ? [sourcePath]

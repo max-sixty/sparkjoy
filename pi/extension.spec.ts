@@ -1,12 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import {
-  copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -1066,20 +1068,25 @@ describe('pi/extension', () => {
     }
   })
 
-  test('loads cleanly in Pi CLI from a standalone package directory with no node_modules', () => {
+  test('loads cleanly in Pi CLI and plain Node.js from a packed tarball', () => {
     const repoRoot = join(import.meta.dir, '..')
     const dir = mkdtempSync(join(tmpdir(), 'sparkjoy-pi-clean-'))
-    const pkg = join(dir, 'sparkjoy')
     const agentDir = join(dir, 'agent')
-    mkdirSync(join(pkg, 'pi'), { recursive: true })
-    mkdirSync(join(pkg, 'hooks'), { recursive: true })
-    copyFileSync(join(repoRoot, 'package.json'), join(pkg, 'package.json'))
-    for (const file of ['extension.ts', 'shared.ts', 'report.ts']) {
-      copyFileSync(join(repoRoot, 'pi', file), join(pkg, 'pi', file))
-    }
-    copyFileSync(join(repoRoot, 'hooks/decision.ts'), join(pkg, 'hooks/decision.ts'))
     try {
-      const piBin = join(process.cwd(), 'node_modules/.bin/pi')
+      const pack = spawnSync(
+        process.execPath,
+        ['pm', 'pack', '--destination', dir, '--quiet'],
+        { cwd: repoRoot, encoding: 'utf8' },
+      )
+      expect(pack.status).toBe(0)
+      const tarball = pack.stdout.trim()
+      const untar = spawnSync('tar', ['-xzf', tarball, '-C', dir], {
+        encoding: 'utf8',
+      })
+      expect(untar.status).toBe(0)
+      const pkg = join(dir, 'package')
+
+      const piBin = join(repoRoot, 'node_modules/.bin/pi')
       const res = spawnSync(
         piBin,
         [
@@ -1088,7 +1095,7 @@ describe('pi/extension', () => {
           '--no-skills',
           '--no-extensions',
           '-e',
-          join(pkg, 'pi/extension.ts'),
+          pkg,
           '--mode',
           'rpc',
         ],
@@ -1101,6 +1108,50 @@ describe('pi/extension', () => {
       expect(res.status).toBe(0)
       expect(res.stderr).not.toContain('Failed to load extension')
       expect(res.stdout).toContain('"name":"sparkjoy"')
+
+      const manifest = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')) as {
+        name: string
+        exports: Record<string, { types: string; default: string }>
+      }
+      for (const entry of Object.values(manifest.exports)) {
+        expect(existsSync(join(pkg, entry.types))).toBe(true)
+      }
+      for (const asset of [
+        'model/report.py',
+        'model/report.py.lock',
+        'model/fit.py',
+        'model/harnesses.py',
+        'docs/figures.json',
+        'assets/logo-light.svg',
+        'assets/icon.svg',
+      ]) {
+        expect(existsSync(join(pkg, asset))).toBe(true)
+      }
+
+      // Import every declared export via its package specifier in plain Node.js
+      // from inside `node_modules/` (where Node refuses raw `.ts` stripping).
+      const consumer = join(dir, 'consumer')
+      const pkgMount = join(consumer, 'node_modules', ...manifest.name.split('/'))
+      mkdirSync(join(pkgMount, '..'), { recursive: true })
+      renameSync(pkg, pkgMount)
+      symlinkSync(
+        join(repoRoot, 'node_modules', '@earendil-works'),
+        join(consumer, 'node_modules', '@earendil-works'),
+      )
+      const specifiers = Object.keys(manifest.exports).map(
+        sub => `${manifest.name}/${sub.slice(2)}`,
+      )
+      const nodeRes = spawnSync(
+        'node',
+        [
+          '--input-type=module',
+          '-e',
+          `for (const s of ${JSON.stringify(specifiers)}) { const m = await import(s); if (!Object.keys(m).length) process.exit(1); }`,
+        ],
+        { cwd: consumer, encoding: 'utf8' },
+      )
+      expect(nodeRes.stderr).toBe('')
+      expect(nodeRes.status).toBe(0)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
