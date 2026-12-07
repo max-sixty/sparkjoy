@@ -48,7 +48,7 @@
 // engine's own compaction, so sparkjoy never adds a judge's request to a
 // script's cost or changes its conversation.
 //
-// The user's settings (`userConfig` in .claude-plugin/plugin.json) set the
+// The user's settings (`userConfig` in the plugin manifest) set the
 // mod's mode, its bias toward compacting, and instructions of their own
 // for the question. In the mode `classify` the mod asks as it does when on and
 // shows each verdict, but compacts nothing, so a user can watch what it would
@@ -101,7 +101,14 @@ import {
   WINDOW,
 } from './decision'
 import { drawStatus, HOW, statusText, WORDS } from './status'
-import { cachedPluginOf, checkForUpdate, installationOf } from './update'
+import {
+  cachedPluginOf,
+  type Installation,
+  installationOf,
+  isOwnRepository,
+  type MarketplaceEntry,
+  REPOSITORY,
+} from './update'
 
 // Set while this process compacts. `$.state` outlives a reload of the mod but
 // not the process, so a reload that finds a compaction announced leaves it to
@@ -228,27 +235,6 @@ export function dataDirOf(
   return fromEnv !== undefined ? `${fromEnv}/data/sparkjoy-inline` : null
 }
 
-// Rejects for a plugin loaded from a folder where no home, configuration or
-// cache directory is set.
-async function dataDir($: EngineInterface) {
-  const [cacheDir, configDir, home, userProfile, seedDir] = await Promise.all([
-    $.env.get('CLAUDE_CODE_PLUGIN_CACHE_DIR'),
-    $.env.get('CLAUDE_CONFIG_DIR'),
-    $.env.get('HOME'),
-    $.env.get('USERPROFILE'),
-    $.env.get('CLAUDE_CODE_PLUGIN_SEED_DIR'),
-  ])
-  const dir = dataDirOf($.plugin.root, {
-    cacheDir,
-    configDir,
-    home,
-    userProfile,
-    seedDir,
-  })
-  if (dir === null) throw new Error('no home or configuration directory')
-  return dir
-}
-
 // What a record says beside when, which session, which release, where the
 // main conversation compacts at the end of its context window
 // (`auto_compact_threshold`, null where Claude Code's automatic compaction is
@@ -259,48 +245,16 @@ type Facts = Record<string, unknown>
 // The records waiting to be written, in order, since each rewrites the file.
 let logging = Promise.resolve()
 
-// What a record says beside its facts (`Facts`), as it holds now. Where reading
-// one fails, as it can while a session ends, its field is null; the promise
-// rejects when the record is written, not before.
-function stamp($: EngineInterface) {
-  const optional = <T>(read: Promise<T>) => read.catch(() => undefined)
-  const asked = Promise.all([
-    $.clock.now(),
-    $.session.id(),
-    optional($.session.version()),
-    optional(autoCompaction($)),
-  ])
-  asked.catch(() => undefined)
-  return asked
+type AutoCompaction = {
+  tokens: number
+  window: number
+  autoWindow: number
+  threshold: number | undefined
 }
 
-// Appends a record of `facts` to the session's log, with what held when it was
-// asked for (`asked`, by default now) rather than when its turn to be written
-// came, such as the session a `session.end` record ends, or the moment a
-// sample was asked about. A failure goes to the debug log, since the
-// transcript's line already says what happened.
-function record($: EngineInterface, facts: Facts, asked = stamp($)) {
-  logging = logging
-    .then(async () => {
-      const [now, session, version, auto] = await asked
-      const data = await dataDir($)
-      const t = new Date(now).toISOString()
-      const path = `${data}/${LOG}/${session}/${t.slice(0, 10)}.jsonl`
-      const line = JSON.stringify({
-        t,
-        session,
-        version: installationOf($.plugin.root)?.commit ?? null,
-        claude_code: version?.version ?? null,
-        auto_compact_threshold: auto?.threshold ?? null,
-        auto_compact_window: auto?.autoWindow ?? null,
-        ...facts,
-      })
-      const before = (await $.fs.exists(path)) ? await $.fs.read(path) : ''
-      await $.fs.write(path, `${before}${line}\n`)
-    })
-    .catch(error => $.ui.log(`Logging failed: ${error}`, { to: 'debug' }))
-  return logging
-}
+type Stamp = Promise<
+  [number, string, { version: string } | undefined, AutoCompaction | undefined]
+>
 
 // `/sparkjoy`, registered at each session's start whether the mod is on or off.
 const COMMAND = {
@@ -361,7 +315,7 @@ export const register: Register = (on, options) => {
     // sends its first request on its own window.
     await setWindow($, false)
     if (e.isInteractive) {
-      void record($, { event: 'session.start', settings })
+      void writeLog($, { event: 'session.start', settings })
       $.clock.after(0, () => void setWindow($, isSetting()))
     }
     if (watch.isActive && settings.mode === 'on') $.clock.after(0, () => void resume($))
@@ -371,7 +325,7 @@ export const register: Register = (on, options) => {
   })
 
   on('command.run', { command: 'sparkjoy' }, ($, e) =>
-    command($, e.args, settings, watch),
+    runCommand($, e.args, settings, watch),
   )
 
   on(
@@ -381,8 +335,8 @@ export const register: Register = (on, options) => {
       // The row's text is the answer's after the plugin's name.
       const { value = [] } = await $.state.get(STATUSES)
       const shown = value.filter(one => e.props.text.endsWith(one.text))
-      const status = shown.at(-1)?.status
-      return status === undefined ? next(e) : drawStatus($, e, status)
+      const current = shown.at(-1)?.status
+      return current === undefined ? next(e) : drawStatus($.ui.resolve(e), e, current)
     },
   )
 
@@ -459,7 +413,7 @@ export const register: Register = (on, options) => {
     const held = auto && holds(e, watch, settings, auto)
     const isMain = e.agentId === undefined
     const log = (outcome: Facts) =>
-      void record($, {
+      void writeLog($, {
         event: 'session.compact',
         trigger: e.trigger,
         agent_id: e.agentId,
@@ -490,7 +444,8 @@ export const register: Register = (on, options) => {
   // will.
   on('session.end', async ($, e, next) => {
     watch.changes++
-    if (watch.isInteractive) void record($, { event: 'session.end', reason: e.reason })
+    if (watch.isInteractive)
+      void writeLog($, { event: 'session.end', reason: e.reason })
     if (e.reason === 'unload') await setWindow($, false)
     return next(e)
   })
@@ -508,6 +463,78 @@ export const register: Register = (on, options) => {
     }
     return result
   })
+}
+
+// Rejects for a plugin loaded from a folder where no home, configuration or
+// cache directory is set.
+async function dataDir($: EngineInterface) {
+  const [cacheDir, configDir, home, userProfile, seedDir] = await Promise.all([
+    $.env.get('CLAUDE_CODE_PLUGIN_CACHE_DIR'),
+    $.env.get('CLAUDE_CONFIG_DIR'),
+    $.env.get('HOME'),
+    $.env.get('USERPROFILE'),
+    $.env.get('CLAUDE_CODE_PLUGIN_SEED_DIR'),
+  ])
+  const dir = dataDirOf($.plugin.root, {
+    cacheDir,
+    configDir,
+    home,
+    userProfile,
+    seedDir,
+  })
+  if (dir === null) throw new Error('no home or configuration directory')
+  return dir
+}
+
+// What a record says beside its facts (`Facts`), as it holds now. Where reading
+// one fails, as it can while a session ends, its field is null; the promise
+// rejects when the record is written, not before.
+function stamp($: EngineInterface) {
+  const optional = <T>(read: Promise<T>) => read.catch(() => undefined)
+  const asked = Promise.all([
+    $.clock.now(),
+    $.session.id(),
+    optional($.session.version()),
+    optional(autoCompaction($)),
+  ])
+  asked.catch(() => undefined)
+  return asked
+}
+
+// Appends a record of `facts` to the session's log, stamped now (or with
+// `asked`, such as when a mid-turn sample was asked about) rather than when
+// its turn to be written comes, such as the session a `session.end` record
+// ends. A failure goes to the debug log, since the transcript's line already
+// says what happened.
+async function writeLog($: EngineInterface, facts: Facts, asked?: Stamp) {
+  const stamped = asked ?? stamp($)
+  const previous = logging
+  let release = () => {}
+  logging = new Promise<void>(resolve => {
+    release = resolve
+  })
+  try {
+    await previous
+    const [now, session, version, auto] = await stamped
+    const data = await dataDir($)
+    const t = new Date(now).toISOString()
+    const path = `${data}/${LOG}/${session}/${t.slice(0, 10)}.jsonl`
+    const line = JSON.stringify({
+      t,
+      session,
+      version: installationOf($.plugin.root)?.commit ?? null,
+      claude_code: version?.version ?? null,
+      auto_compact_threshold: auto?.threshold ?? null,
+      auto_compact_window: auto?.autoWindow ?? null,
+      ...facts,
+    })
+    const before = (await $.fs.exists(path)) ? await $.fs.read(path) : ''
+    await $.fs.write(path, `${before}${line}\n`)
+  } catch (error) {
+    $.ui.log(`Logging failed: ${error}`, { to: 'debug' })
+  } finally {
+    release()
+  }
 }
 
 // Sets Claude Code's auto-compact window to the model's whole window where
@@ -611,7 +638,7 @@ function holds(
   e: SessionCompactInput,
   watch: Watch,
   settings: Settings,
-  { tokens, window, threshold }: Awaited<ReturnType<typeof autoCompaction>>,
+  { tokens, window, threshold }: AutoCompaction,
 ) {
   const isIdle = e.trigger === 'auto' && watch.turn === undefined
   const isAsking = watch.isActive && settings.mode === 'on' && e.agentId === undefined
@@ -639,7 +666,7 @@ async function afterTurn(
   try {
     const { context } = await $.session.usage()
     const tokens = context.tokens
-    const { figures } = await fitted($)
+    const { figures } = await readFitted($)
     // No later compaction comes past where the conversation compacts on its own.
     const compactsAt = (await autoCompaction($).catch(() => undefined))?.threshold
     const idleFrom = idleStart(
@@ -658,7 +685,7 @@ async function afterTurn(
       idle_from: idleFrom ?? null,
       idle_wait_minutes: null as number | null,
     }
-    const skip = (why: string) => void record($, { ...facts, skipped: why })
+    const skip = (why: string) => void writeLog($, { ...facts, skipped: why })
     if (!watch.isActive) return skip('off')
     if (turn.reason !== 'answer') return skip(turn.reason)
     if (tokens === undefined) return skip('no size')
@@ -690,7 +717,7 @@ async function afterTurn(
       watch.idle = pending
       $.clock.after(
         wait,
-        () => void idle($, settings, watch, pending, say, wait / 60_000),
+        () => void checkIdle($, settings, watch, pending, say, wait / 60_000),
       )
     }
     const { skipped, ask, prompt } = atTurnEnd(
@@ -701,11 +728,11 @@ async function afterTurn(
       compactsAt,
     )
     if (skipped !== undefined) return skip(skipped)
-    void record($, { ...facts, skipped: null })
+    void writeLog($, { ...facts, skipped: null })
     await judge($, settings, say, async () => isCurrent(), ask, prompt)
   } catch (error) {
     // At a turn end the mod asks nothing about, it only logs, so a failure
-    // there is the log's (`record`).
+    // there is the log's (`writeLog`).
     if (watch.isActive && turn.reason === 'answer') fail($, say, error)
     else $.ui.log(`Logging failed: ${error}`, { to: 'debug' })
   }
@@ -725,7 +752,7 @@ async function isUntouched($: EngineInterface, watch: Watch, pending: Idle) {
 // Asks the session again, now that its prompt cache is about to lapse, where
 // nobody has touched it since the turn that set `pending` (`isUntouched`).
 // `minutes` is how long it has sat idle.
-async function idle(
+async function checkIdle(
   $: EngineInterface,
   settings: Settings,
   watch: Watch,
@@ -737,7 +764,7 @@ async function idle(
   const stands = () => isUntouched($, watch, pending)
   try {
     const log = (skipped: string | null) =>
-      void record($, { event: 'idle', tokens, idle_minutes: minutes, skipped })
+      void writeLog($, { event: 'idle', tokens, idle_minutes: minutes, skipped })
     const early =
       (await $.clock.now()) > due + LATE_MS
         ? 'late'
@@ -745,7 +772,7 @@ async function idle(
           ? 'moved on'
           : undefined
     if (early !== undefined) return log(early)
-    const { figures } = await fitted($)
+    const { figures } = await readFitted($)
     const { threshold: compactsAt, window } = await autoCompaction($)
     // No later compaction comes past where the conversation compacts on its
     // own, as where the idle question starts (`idleStart`) takes it.
@@ -851,16 +878,8 @@ async function sample(
   if (!(Math.random() < chance)) return
   const asked = stamp($)
   const facts = { turn_id: step.turnId, step: step.index - 1, grew, chance }
-  const fail = (error: unknown) => {
-    $.ui.log(`Failed to sample mid-turn: ${error}`, { to: 'debug' })
-    void record(
-      $,
-      { event: 'sample', kind: 'Failed', reason: `${error}`, ...facts },
-      asked,
-    )
-  }
   try {
-    const { figures } = await fitted($)
+    const { figures } = await readFitted($)
     const { skipped, ask, prompt } = atTurnEnd(
       tokens,
       figures,
@@ -870,17 +889,37 @@ async function sample(
       true,
     )
     if (skipped !== undefined) return
-    void $.model
-      .fork({ prompt })
-      .then(answer => {
-        const { outcome, facts: read } = reading(answer, 'classify', settings, ask)
-        const kind = { event: 'sample', kind: outcome.kind, reason: outcome.reason }
-        void record($, { ...kind, ...facts, ...read }, asked)
-      })
-      .catch(fail)
+    void runSample($, settings, ask, prompt, facts, asked)
   } catch (error) {
-    fail(error)
+    failSample($, facts, asked, error)
   }
+}
+
+async function runSample(
+  $: EngineInterface,
+  settings: Settings,
+  ask: Ask,
+  prompt: string,
+  facts: Facts,
+  asked: Stamp,
+) {
+  try {
+    const answer = await $.model.fork({ prompt })
+    const { outcome, facts: read } = reading(answer, 'classify', settings, ask)
+    const kind = { event: 'sample', kind: outcome.kind, reason: outcome.reason }
+    void writeLog($, { ...kind, ...facts, ...read }, asked)
+  } catch (error) {
+    failSample($, facts, asked, error)
+  }
+}
+
+function failSample($: EngineInterface, facts: Facts, asked: Stamp, error: unknown) {
+  $.ui.log(`Failed to sample mid-turn: ${error}`, { to: 'debug' })
+  void writeLog(
+    $,
+    { event: 'sample', kind: 'Failed', reason: `${error}`, ...facts },
+    asked,
+  )
 }
 
 // Reads the fork's `answer` to a question at `ask`: what it comes to in `mode`
@@ -938,7 +977,7 @@ async function judge(
     const text = verdictLine(kind, ask, missed, reason, outcome.verdict)
     if (isBug) sayBug(say, text)
     else say(text)
-    void record($, { event: 'verdict', kind, reason, ...facts })
+    void writeLog($, { event: 'verdict', kind, reason, ...facts })
   }
   if (!(await stands())) return line('Dropped the verdict', 'the conversation moved on')
   line(outcome.kind, outcome.reason, outcome.isBug)
@@ -946,7 +985,7 @@ async function judge(
     // `$.session.compact` draws no `/compact` row, so neither the user nor
     // the model reads the compaction as one the user typed. A hook's veto
     // draws its own line.
-    await compact($, say, ask)
+    await runCompact($, say, ask)
   }
 }
 
@@ -988,7 +1027,7 @@ type Announcement = { at: string; tokens: number; messages: string[] }
 // it from another by the time between them; `resumed` marks one a new process
 // finishes, `error` one the engine refused, and `skip` one a hook held off,
 // which draws its own line.
-async function compact(
+async function runCompact(
   $: EngineInterface,
   say: (text: string) => void,
   { at, tokens }: { at: string; tokens: number },
@@ -999,7 +1038,7 @@ async function compact(
   try {
     const announcement: Announcement = { at, tokens, messages: await messageKeys($) }
     await $.store.set(key, announcement)
-    void record($, { event: 'compaction', phase: 'start', tokens, resumed })
+    void writeLog($, { event: 'compaction', phase: 'start', tokens, resumed })
     const end = await $.session.compact().then(
       result => ({ skip: result.skip }),
       error => {
@@ -1007,7 +1046,7 @@ async function compact(
         return { error: `${error}` }
       },
     )
-    void record($, { event: 'compaction', phase: 'end', ...end })
+    void writeLog($, { event: 'compaction', phase: 'end', ...end })
   } finally {
     await $.store.delete(key)
     await $.state.set(COMPACTING, false)
@@ -1031,7 +1070,7 @@ async function resume($: EngineInterface) {
     $.ui.log(
       `Finishing the compaction at ${announced.at}: Claude Code restarted before it landed`,
     )
-    await compact($, text => $.ui.log(text), announced, true)
+    await runCompact($, text => $.ui.log(text), announced, true)
   } catch (error) {
     fail($, text => $.ui.log(text), error)
   }
@@ -1046,7 +1085,7 @@ function sayBug(say: (text: string) => void, text: string) {
 // Says that the mod failed with `error`, as a bug, and records it.
 function fail($: EngineInterface, say: (text: string) => void, error: unknown) {
   sayBug(say, `Failed: ${error}`)
-  void record($, { event: 'verdict', kind: 'Failed', reason: `${error}` })
+  void writeLog($, { event: 'verdict', kind: 'Failed', reason: `${error}` })
 }
 
 // The keys of the conversation's messages, of the newest 4096, the most
@@ -1115,7 +1154,7 @@ async function autoCompaction($: EngineInterface) {
 // Read for each question, so a report run mid-session counts from the next one;
 // a data folder (`dataDir`) or file that can't be found or read leaves the
 // figures at `AUTHOR`'s.
-async function fitted($: EngineInterface) {
+async function readFitted($: EngineInterface) {
   let saved: Record<string, unknown> | undefined
   try {
     saved = JSON.parse(await $.fs.read(`${await dataDir($)}/${FIGURES}`))
@@ -1147,7 +1186,7 @@ async function fittedAt($: EngineInterface) {
 // would wait on that hook, so it goes on a timer. Claude Code shows each
 // answer's text after the plugin's name, `sparkjoy:`, so no text names it
 // again.
-async function command(
+async function runCommand(
   $: EngineInterface,
   args: string,
   settings: Settings,
@@ -1155,7 +1194,7 @@ async function command(
 ): Promise<CommandRunResult> {
   const word = args.trim().split(/\s+/)[0]
   if (word === '') {
-    const shown = await status($, settings, watch)
+    const shown = await readStatus($, settings, watch)
     const text = [...statusText(shown), HOW].join('\n')
     const { value = [] } = await $.state.get(STATUSES)
     await $.state.set(STATUSES, [...value, { text, status: shown }].slice(-20))
@@ -1171,7 +1210,7 @@ async function command(
     const context =
       word === 'bug'
         ? ` The session's id is ${await $.session.id()}. /sparkjoy states its settings as:\n${statusText(
-            await status($, settings, watch),
+            await readStatus($, settings, watch),
             true,
           )
             .map(line => `> ${line}`)
@@ -1199,8 +1238,8 @@ async function command(
 // idle session, with where that comes from, the figures its cost model takes,
 // which of them the report fitted and when, the session's context and where it
 // compacts, the latest verdict, and when the idle question comes.
-async function status($: EngineInterface, settings: Settings, watch: Watch) {
-  const { figures, fitted: fit } = await fitted($)
+async function readStatus($: EngineInterface, settings: Settings, watch: Watch) {
+  const { figures, fitted: fit } = await readFitted($)
   const savedAt = await fittedAt($)
   const { tokens, window, autoWindow, threshold } = await autoCompaction($)
   const now = await $.clock.now()
@@ -1252,14 +1291,14 @@ async function lastVerdict($: EngineInterface, now: number): Promise<Last | unde
       ...lines.filter(line => line !== '').map(line => JSON.parse(line)),
       ...records,
     ]
-    const i = records.map(record => record.event).lastIndexOf('verdict')
+    const i = records.map(entry => entry.event).lastIndexOf('verdict')
     if (i === -1) continue
     const verdict = records[i]!
     const end =
       verdict.kind === 'Compacting'
         ? records
             .slice(i + 1)
-            .find(record => record.event === 'compaction' && record.phase === 'end')
+            .find(entry => entry.event === 'compaction' && entry.phase === 'end')
         : undefined
     const failure = end?.error ?? end?.skip
     const isCompacted = end !== undefined && !failure
@@ -1276,4 +1315,105 @@ async function lastVerdict($: EngineInterface, now: number): Promise<Last | unde
       cost: Number.isFinite(cost) ? cost : undefined,
     }
   }
+}
+
+// When sparkjoy last asked GitHub for a newer commit, in `$.store`, as
+// milliseconds since the epoch. A request that fails is not tried again until
+// the next day either.
+const UPDATE_CHECK = 'update-check'
+
+const DAY = 24 * 60 * 60_000
+
+// Says when a newer sparkjoy is out that Claude Code won't install on its own,
+// once a day. Claude Code leaves auto-update off by default for a marketplace
+// added from GitHub, so an installation with auto-update off stays at the
+// commit it was installed at
+// (https://code.claude.com/docs/en/plugins/loading.md, "When auto-update runs").
+// When an interactive session starts on such an install, sparkjoy asks GitHub
+// for the first commit on the default branch that the installed commit lacks;
+// if it is at least a day old, it logs a notice with the update command. Two
+// sessions starting within a few milliseconds can both ask, as `$.store` has no
+// write that only one can win.
+async function checkForUpdate($: EngineInterface) {
+  try {
+    const installation = installationOf($.plugin.root)
+    if (installation === null || (await isQuiet($))) return
+    if (!(await isUpdatedByHand($, installation))) return
+    const now = await $.clock.now()
+    const asked = await $.store.get(UPDATE_CHECK)
+    if (typeof asked === 'number' && now - asked < DAY) return
+    await $.store.set(UPDATE_CHECK, now)
+    const since = await firstNewerCommit($, installation.commit)
+    if (since === null) return
+    const days = Math.floor((now - since) / DAY)
+    if (days === 0) return
+    $.ui.log(
+      `This version is ${days === 1 ? '1 day' : `${days} days`} out of date. /plugin marketplace update ${installation.marketplace} updates it. To keep it up to date, ask Claude to turn on auto-update for sparkjoy.`,
+    )
+  } catch (error) {
+    $.ui.log(`Checking for a newer version failed: ${error}`, { to: 'debug' })
+  }
+}
+
+// Whether the user has told Claude Code not to look for updates
+// (DISABLE_UPDATES, DISABLE_AUTOUPDATER) or not to make requests it doesn't need
+// (CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC). Claude Code reads the last as set
+// at any value; sparkjoy reads all three that way.
+async function isQuiet($: EngineInterface) {
+  return Boolean(
+    (await $.env.get('DISABLE_UPDATES')) ||
+    (await $.env.get('DISABLE_AUTOUPDATER')) ||
+    (await $.env.get('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC')),
+  )
+}
+
+// Whether the installation comes from sparkjoy's own marketplace on its default
+// branch, with auto-update off where the user can turn it on. Claude Code takes
+// `autoUpdate` from the marketplace's entry in the settings, then from its entry
+// in known_marketplaces.json, which the item in /plugin writes, and otherwise
+// leaves it off (https://code.claude.com/docs/en/plugins/loading.md, "Which
+// marketplaces and plugins auto-update"). It is false where Claude Code may
+// install a commit other than the default branch's: a marketplace from another
+// repository, such as a fork or a mirror, or one that names a branch or tag. It
+// is false too where managed settings or `--settings` set `autoUpdate`, which
+// /plugin can't change.
+async function isUpdatedByHand(
+  $: EngineInterface,
+  { plugins, marketplace }: Installation,
+) {
+  const entry = (marketplaces: unknown) =>
+    (marketplaces as Record<string, MarketplaceEntry> | undefined)?.[marketplace]
+  const autoUpdate = (e: MarketplaceEntry) =>
+    typeof e?.autoUpdate === 'boolean' ? e.autoUpdate : undefined
+  for (const source of ['policy', 'flag'] as const) {
+    const settings = await $.settings.read({ source })
+    if (autoUpdate(entry(settings.extraKnownMarketplaces)) !== undefined) return false
+  }
+  const declared = entry(await $.settings.read({ key: 'extraKnownMarketplaces' }))
+  const known = entry(JSON.parse(await $.fs.read(`${plugins}/known_marketplaces.json`)))
+  return (
+    isOwnRepository(known?.source) &&
+    (declared === undefined || isOwnRepository(declared.source)) &&
+    !(autoUpdate(declared) ?? autoUpdate(known) ?? false)
+  )
+}
+
+// When the first commit on the repository's default branch that `commit` lacks
+// was made, in milliseconds since the epoch. Null when it lacks none. GitHub's
+// API refuses a request with no User-Agent, and it lists a comparison's commits
+// oldest first, so a page of one holds the first.
+async function firstNewerCommit($: EngineInterface, commit: string) {
+  const response = await $.http.fetch(
+    `https://api.github.com/repos/${REPOSITORY}/compare/${commit}...HEAD?per_page=1`,
+    { headers: { accept: 'application/vnd.github+json', 'user-agent': 'sparkjoy' } },
+  )
+  if (!response.ok)
+    throw new Error(
+      `GitHub answered ${response.status}: ${response.text.slice(0, 200)}`,
+    )
+  const { commits } = JSON.parse(response.text) as {
+    commits: { commit: { committer: { date: string } } }[]
+  }
+  const first = commits[0]
+  return first === undefined ? null : Date.parse(first.commit.committer.date)
 }

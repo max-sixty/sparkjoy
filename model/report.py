@@ -132,23 +132,48 @@ class Arm:
     mid_turn: int  # of them, those in the middle of a turn
 
 
-def priced_work(r):
+def mid_turn_samples(S):
+    """Each mid-turn sample in `S` that recorded β, as `(session, verdict)`."""
+    return [(s, v) for s in S for v in s.samples if v.beta is not None]
+
+
+# Fewest mid-turn samples before `/sparkjoy report` replaces `fit.MID_BETA` with the user's
+# median: at 5 samples, one or two noisy estimates cannot swing the median.
+MIN_MID_SAMPLES = 5
+
+
+def mid_turn_beta(rows):
+    """Median β of logged mid-turn samples in `rows` once at least `MIN_MID_SAMPLES` exist, or
+    `fit.MID_BETA` otherwise; returns `(mid_beta, sample_count)`."""
+    betas = [v.beta for _, v in mid_turn_samples(r.s for r in rows)]
+    if len(betas) >= MIN_MID_SAMPLES:
+        return float(np.median(betas)), len(betas)
+    return fit.MID_BETA, len(betas)
+
+
+def priced_work(r, mid_beta):
     """A session's requests in each of ARMS, as `work_levels` counts them: each request's work at
-    its turn's β (fit.judged_betas, fit.eta), and the price of that work (fit.work_price). Over the
-    requests that carry context in every arm; returns which those are too."""
+    its turn's β (fit.judged_betas, fit.request_work, pricing mid-turn compactions at `mid_beta`),
+    and the price of that work (fit.work_price). Over the requests that carry context in every arm;
+    returns which those are too."""
     beta = fit.judged_betas(r.s)
     c = fit.prices(r.s.model, r.s.ttl)
     runs = {name: getattr(r, name) for name in ARMS}
     ok = np.all([run.trace > 0 for run in runs.values()], axis=0)
-    work = {name: fit.eta(run.trace[ok], beta[ok]) for name, run in runs.items()}
+    work = {
+        name: fit.request_work(r.s, run.trace, run.compacted, beta, mid_beta)[ok]
+        for name, run in runs.items()
+    }
     price = {name: fit.work_price(r.s, run.trace, c)[ok] for name, run in runs.items()}
     return ok, work, price
 
 
-def work_levels(rows):
+def work_levels(rows, mid_beta=None):
     """Each of ARMS' work done over the sessions with a price, in a unit common to them, by the
     GEKS index (`fit.geks`)."""
-    parts = [priced_work(r) for r in rows if r.ran.usd is not None]
+    if mid_beta is None:
+        mid_beta, _ = mid_turn_beta(rows)
+    parts = [priced_work(r, mid_beta) for r in rows if r.ran.usd is not None]
     if not parts:
         return dict.fromkeys(ARMS, 0.0)
     work = {name: np.concatenate([w[name] for _, w, _ in parts]) for name in ARMS}
@@ -156,25 +181,22 @@ def work_levels(rows):
     return fit.geks(work, price)
 
 
-def arms(rows):
+def arms(rows, mid_beta=None):
     """Each of ARMS, summed over the sessions, its cost and work done over those with a price. In
-    the middle of a turn, as they ran, are compactions sparkjoy and Claude Code made
-    (fit.DECIDED); replayed, Claude Code's own. A /compact comes at a turn's start."""
-    levels = work_levels(rows)
+    the middle of a turn are decided compactions (sparkjoy and Claude Code, `Run.compacted`). A
+    /compact comes at a turn's start."""
+    levels = work_levels(rows, mid_beta)
     out = {}
     for name in ARMS:
         usd = 0.0
         requests = made = mid = 0
         for r in rows:
             run = getattr(r, name)
-            mask = (
-                np.isin(r.s.made, fit.DECIDED) if name == "ran" else run.compacted > 0
-            )
             if r.ran.usd is not None:
                 usd += run.usd
             requests += len(run.trace)
             made += run.compactions
-            mid += int(fit.mid_turn(r.s, mask).sum())
+            mid += int(fit.mid_turn(r.s, run.compacted > 0).sum())
         out[name] = Arm(usd, levels[name], requests, made, mid)
     return out
 
@@ -406,6 +428,46 @@ def usual_model(S):
         if s.model in fit.PRICES:
             use[s.model] += len(s.size)
     return use.most_common(1)[0][0] if use else "claude-opus-5-5"
+
+
+def prepare(found):
+    """The sessions of `found` sparkjoy can act in, leaving out those that compacted as in a 200k
+    window (and all of them where the others show no sign of a larger one, as a verdict or a
+    context past SMALL would), with the cost-model parameters `p`, prices `c`, usual `model` and
+    cache lifetime `ttl` fitted to them (all None when the sessions hold no compactions)."""
+    S = [s for s in found if not cramped(s)]
+    if len(S) < len(found) and not any(s.verdicts or s.size.max() >= SMALL for s in S):
+        S = []
+    if not any(((s.kind == fit.USER) | (s.kind == fit.POLICY)).any() for s in S):
+        return S, None, None, None, None
+    ttl = fit.usual(s.ttl for s in S)
+    model = usual_model(S)
+    c = fit.prices(model, ttl)
+    with (
+        warnings.catch_warnings()
+    ):  # a short window leaves some parameters without data
+        warnings.simplefilter("ignore", RuntimeWarning)
+        p = fit.measure(S, ttl, c)
+    return S, p, c, model, ttl
+
+
+def replayed(S, p, *, opened=None, subagents=None):
+    """Replay `S` with `fit.as_run` at `p`, returning `(replays, rows)` where `replays` is False
+    when `p` lacks finite K, P and N and each row carries unreplayed runs instead."""
+    replays = p is not None and np.isfinite([p.K, p.P, p.N]).all()
+    unreplayed = lambda s: fit.Run(
+        None, s.size, np.zeros(len(s.size)), None, len(s.compactions)
+    )
+    subs = subagents if subagents is not None else [None] * len(S)
+    rows = []
+    for s, sub in zip(S, subs, strict=True):
+        checks, ran, (full, default) = (
+            fit.as_run(s, p, opened=opened)
+            if replays
+            else (None, unreplayed(s), [unreplayed(s)] * 2)
+        )
+        rows.append(Row(s, checks, ran, full, default, sub))
+    return replays, rows
 
 
 def thresholds(S, p, model, ttl):
@@ -1834,6 +1896,23 @@ def cost_section(rows, since, until):
         f"{tokens(fit.DEFAULT)}, and at the full 1M window, which compacts at about "
         f"{tokens(fit.AUTO)}."
     )
+    mid_beta, mid_samples = mid_turn_beta(rows)
+    if mid_samples >= MIN_MID_SAMPLES:
+        mid_note = (
+            f"Here {beta_text(mid_beta)} is the median of your "
+            f"{plural(mid_samples, 'mid-turn sample')}."
+        )
+    elif mid_samples:
+        mid_note = (
+            f"Here {beta_text(mid_beta)} is sparkjoy's default until at least "
+            f"{MIN_MID_SAMPLES} mid-turn samples are logged "
+            f"(these sessions have {mid_samples})."
+        )
+    else:
+        mid_note = (
+            f"Here {beta_text(mid_beta)} is sparkjoy's default until at least "
+            f"{MIN_MID_SAMPLES} mid-turn samples are logged."
+        )
     out = (
         table(head, body, numeric=(1, 2, 3), cls="arms")
         + '<p class="small">Work done is what the <a href="'
@@ -1842,14 +1921,19 @@ def cost_section(rows, since, until):
         "a request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what it would with 1M, "
         "where β says how much the work gains from context. A turn after a verdict that gave β "
         "counts at that β, as if Claude's estimates were always right; every other turn counts at "
-        f"{fit.BASE:g}. Requests add up by what an ordinary request at their "
+        f"{fit.BASE:g}. After a compaction in the middle of a turn, while the context stays "
+        "below its size before the compaction (x<sub>before</sub>), each later request in that "
+        "turn does (x&nbsp;/&nbsp;x<sub>before</sub>)<sup>b</sup> of what a request at "
+        f"x<sub>before</sub> would have done, where b is the larger of {beta_text(mid_beta)} "
+        f"and the turn's own β. {mid_note} "
+        "Requests add up by what an ordinary request at their "
         "context costs, the context read from the cache plus input and output, so a compaction's "
         "summary and the cache write after it count as cost but not as work. Each pair of columns "
         "compares by the Fisher index of those prices, made consistent across the three columns as "
         "the GEKS index does.</p>"
         + "<h3>Work done against cost</h3>"
         + work_against_cost(a, e)
-        + against_default(rows, a, e)
+        + against_default(rows, a, e, mid_beta)
     )
     days = daily(rows, since, until)
     if len(days) > 1:
@@ -1866,7 +1950,7 @@ def cost_section(rows, since, until):
     return section("cost", "Cost and effectiveness", note, out)
 
 
-def against_default(rows, a, e):
+def against_default(rows, a, e, mid_beta):
     """Where the sessions with sparkjoy cost more or less than at the 400K default, and got more or
     less done, by the turns the difference came in: those a verdict judged, by its answer; those
     the default cuts in the middle; the rest; the request after each compaction in either; and
@@ -1882,12 +1966,8 @@ def against_default(rows, a, e):
     }
     # Requests, the context they carried with sparkjoy and at the default, and dollars.
     acc = {key: np.zeros(4) for key in labels}
-    # Each request's row, its work and the price of its work in each arm (`priced_work`), and
-    # whether it came just after one of the default's compactions in the middle of a turn; and
-    # over the same sessions, the compactions in the middle of a turn with sparkjoy and at the
-    # default.
+    # Each request's row, its work and the price of its work in each arm (`priced_work`).
     parts = []
-    cuts = {"ran": 0, "default": 0}
     for r in rows:
         if r.ran.usd is None:
             continue
@@ -1902,11 +1982,7 @@ def against_default(rows, a, e):
         for j, v in enumerate(fit.judged(s)):
             if v is not None:
                 label[j] = "keep" if v.kind == "kept" else "compact"
-        after = (
-            np.isin(s.made, fit.DECIDED)
-            | (s.kind == fit.USER)
-            | (default.compacted > 0)
-        )
+        after = (ran.compacted > 0) | (s.kind == fit.USER) | (default.compacted > 0)
         label[after] = "compaction"
         cost = ran.paid - asked - default.paid
         for key in labels:
@@ -1918,17 +1994,14 @@ def against_default(rows, a, e):
                 cost[m].sum(),
             )
         acc["questions"][3] += asked.sum()
-        ok, work, price = priced_work(r)
-        parts.append((label[ok], mid[ok], work, price))
-        cuts["ran"] += int(fit.mid_turn(s, np.isin(s.made, fit.DECIDED)).sum())
-        cuts["default"] += int(mid.sum())
+        ok, work, price = priced_work(r, mid_beta)
+        parts.append((label[ok], work, price))
     r, d, full = a["ran"], a["default"], a["full"]
     if not full.work:
         return ""
-    label = np.concatenate([x for x, _, _, _ in parts])
-    mid = np.concatenate([x for _, x, _, _ in parts])
-    work = {name: np.concatenate([w[name] for _, _, w, _ in parts]) for name in ARMS}
-    price = {name: np.concatenate([q[name] for _, _, _, q in parts]) for name in ARMS}
+    label = np.concatenate([x for x, _, _ in parts])
+    work = {name: np.concatenate([w[name] for _, w, _ in parts]) for name in ARMS}
+    price = {name: np.concatenate([q[name] for _, _, q in parts]) for name in ARMS}
     # Each row's part of the difference in work: its requests' terms in the exact additive split of
     # the Fisher index of sparkjoy's work over the default's, F - 1 = sum of v (ratio - 1) (Diewert,
     # 2002), in points of the full window's at the default's level. What the GEKS index adds to make
@@ -1976,25 +2049,6 @@ def against_default(rows, a, e):
             round(e["ran"][0] - e["default"][0], 1),
         ),
     ]
-    # The work L each compaction in the middle of a turn would have to cost for sparkjoy's work per
-    # dollar to match the default's: (W - m L) / U alike for both, in requests like the ones after
-    # the default's, each worth the price of its work at the default, in the default's level.
-    spent = d.usd / r.usd
-    fewer = cuts["default"] - cuts["ran"] * spent
-    lost = (d.work - r.work * spent) / fewer if fewer > 0 else 0
-    after_cut = (
-        d.work * price["default"][mid].mean() / price["default"].sum()
-        if mid.any()
-        else 0
-    )
-    breakeven = (
-        f" sparkjoy would match the 400K default's work per dollar if each compaction in the "
-        f"middle of a turn, the default's {cuts['default']:,} and sparkjoy's {cuts['ran']:,}, "
-        f"cost the work of about {plural(round(lost / after_cut), 'request')} like the request "
-        "after a compaction."
-        if after_cut and lost > 0
-        else ""
-    )
     return (
         "<h3>Against the 400K default</h3>"
         + table(
@@ -2016,8 +2070,7 @@ def against_default(rows, a, e):
         f"{tokens(total[2] / total[0])} at the default, which is why they cost more. sparkjoy "
         "keeps more context than the default in the turns after Claude said keep, and in long turns that "
         "start below where it checks, which the default cuts in the middle and sparkjoy leaves to "
-        "end. Work done counts only the context those turns kept, and nothing for a turn going "
-        "uncut, which no session measures." + breakeven + "</p>"
+        "end.</p>"
     )
 
 
@@ -3004,13 +3057,12 @@ def turn_ends_to_check(turn_ends):
 
 def work_mix(S, verdicts):
     """Claude's β estimates across turn ends, idle sessions and mid-turn samples: a dotplot of
-    every stream with data, the turn-end summary and two-kind fit (`fit.mix_of`) beside the cost
-    model's base case (`fit.MIX`), and the turn-end verdicts closest to the threshold; "" where no
-    answer or sample gave β. Idle questions and mid-turn samples stay out of the turn-end fit so
-    turn ends are not double-counted."""
+    every stream with data, the turn-end summary, and the turn-end verdicts closest to the
+    threshold; "" where no answer or sample gave β. Idle checks and mid-turn samples stay out of
+    the turn-end summary so turn ends are not double-counted."""
     turn_ends = [(s, v) for s, v in verdicts if v.beta is not None and v.idle is None]
     idle = [(s, v) for s, v in verdicts if v.beta is not None and v.idle is not None]
-    mid_turn = [(s, v) for s in S for v in s.samples if v.beta is not None]
+    mid_turn = mid_turn_samples(S)
     streams = [
         (label, noun, items)
         for label, noun, items in (
@@ -3058,44 +3110,27 @@ def work_mix(S, verdicts):
     if turn_ends:
         betas = np.array([v.beta for _, v in turn_ends])
         sized = [v.tokens for _, v in turn_ends if v.tokens is not None]
-        fitted, base = fit.mix_of(betas), fit.MIX
-        kind = lambda share, beta: f"{share:.0%} at β = {beta_text(beta)}"
-        fitted_kind = lambda i: kind(*fitted[i]) if fitted else "—"
         range_note = ""
         if sized:
             lo, hi = tokens(min(sized)), tokens(max(sized))
             range_note = (
-                " sparkjoy checks at a turn end only where compacting can be worthwhile, so these "
+                "sparkjoy checks at a turn end only where compacting can be worthwhile, so these "
                 f"estimates come from contexts of {lo if lo == hi else f'{lo} to {hi}'} and miss "
-                "the work at smaller ones."
+                "the work at smaller ones. "
             )
         body.append(
             table(
-                ["", "These turn ends", "The cost model's base case"],
+                ["", "These turn ends"],
                 [
-                    [
-                        "Mean β",
-                        beta_text(betas.mean()),
-                        beta_text(sum(w * b for w, b in base)),
-                    ],
-                    [
-                        "Turns above β = 1",
-                        f"{(betas > 1).mean():.0%}",
-                        f"{sum(w for w, b in base if b > 1):.0%}",
-                    ],
-                    ["Kind of work that gains less", fitted_kind(0), kind(*base[0])],
-                    ["Kind of work that gains more", fitted_kind(1), kind(*base[1])],
+                    ["Mean β", beta_text(betas.mean())],
+                    ["Median β", beta_text(float(np.median(betas)))],
+                    ["Turns above β = 1", f"{(betas > 1).mean():.0%}"],
                 ],
-                numeric=(1, 2),
+                numeric=(1,),
             )
         )
         body.append(
-            '<p class="small">The cost model\'s base case where work differs, which no session '
-            "measures, splits the turns into two kinds of work, each with its own β. The last two "
-            "rows give the two kinds with the same mean, spread and skew as these turn-end "
-            "estimates: they are fitted, not counted, so no estimate need lie at either kind's β."
-            f"{range_note} Each β is Claude's estimate rather than a measurement, and nothing "
-            "sparkjoy decides uses this fit yet.</p>"
+            f'<p class="small">{range_note}Each β is Claude\'s estimate rather than a measurement.</p>'
         )
         if edges := turn_ends_to_check(turn_ends):
             body.append(edges)
@@ -3163,14 +3198,9 @@ def main():
     )
     a = ap.parse_args()
     found, since, until = fit.read(a)
-    # The page leaves out the sessions sparkjoy can't act in, for which the replay doesn't hold:
-    # those that compacted as in a 200k window, and all of them where the others show no
-    # sign of a larger one, as a verdict or a context past SMALL would.
-    S = [s for s in found if not cramped(s)]
-    if len(S) < len(found) and not any(s.verdicts or s.size.max() >= SMALL for s in S):
-        S = []
+    S, p, c, model, ttl = prepare(found)
     verdicts = sorted(((s, v) for s in S for v in s.verdicts), key=lambda sv: -sv[1].t)
-    p = c = fitted = saved = None
+    fitted = saved = None
     unfit = (
         "Where to check idle sessions from can be fitted once these sessions include a compaction, "
         "which shows how large the context is after one."
@@ -3181,15 +3211,7 @@ def main():
         if a.figures
         else "the report ran without --figures"
     )
-    if any(((s.kind == fit.USER) | (s.kind == fit.POLICY)).any() for s in S):
-        ttl = fit.usual(s.ttl for s in S)
-        model = usual_model(S)
-        c = fit.prices(model, ttl)
-        with (
-            warnings.catch_warnings()
-        ):  # a short window leaves some parameters without data
-            warnings.simplefilter("ignore", RuntimeWarning)
-            p = fit.measure(S, ttl, c)
+    if p is not None:
         if np.isfinite([p.K, p.P, p.N, p.g, p.out, p.h]).all():
             fitted = thresholds(S, p, model, ttl)
         unfit = "The window holds too few requests to fit the cost model."
@@ -3203,23 +3225,14 @@ def main():
                 OSError
             ) as e:  # such as a sandbox that keeps writes to the working directory
                 kept = f"saving them failed: {e}"
-    # The replay prices each compaction from K, P and N.
-    replays = p is not None and np.isfinite([p.K, p.P, p.N]).all()
-    unreplayed = lambda s: fit.Run(
-        None, s.size, np.zeros(len(s.size)), None, len(s.compactions)
-    )
     used = fit.each(fit.subagents, [s.path for s in S], since, until) if S else []
-    rows = []
-    for s, sub in zip(S, used, strict=True):
-        checks, ran, (full, default) = (
-            fit.as_run(s, p) if replays else (None, unreplayed(s), [unreplayed(s)] * 2)
-        )
-        prices_ = [fit.dollars(m, u) for m, u in sub.items()]
-        rows.append(
-            Row(
-                s, checks, ran, full, default, None if None in prices_ else sum(prices_)
-            )
-        )
+    sub_usd = [
+        None
+        if None in (prices_ := [fit.dollars(m, u) for m, u in sub.items()])
+        else sum(prices_)
+        for sub in used
+    ]
+    replays, rows = replayed(S, p, subagents=sub_usd)
     compacted = [s for s in S if (s.made == "sparkjoy").any()]
     priced = [r for r in rows if r.ran.usd is not None]
     # As they ran, at the full window and at the default, and the checks, summed over the sessions
