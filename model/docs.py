@@ -93,7 +93,6 @@ def parameters(S, p, c, boot):
                 "h",
                 "turn",
                 "turn_median",
-                "turn_growth",
                 "idle_turns",
                 "idle_lapsed",
                 "idle_ended",

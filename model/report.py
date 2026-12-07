@@ -68,15 +68,6 @@ ANSWER = {
     "dropped": "dropped",
     "failed": "failed",
 }
-MEANING = {
-    "compacted": "The model said to compact, and sparkjoy began compacting.",
-    "would compact": "The model said to compact, and sparkjoy, set to classify, left the context as it was.",
-    "kept": "The model said to keep going.",
-    "unreadable": "The model's reply wasn't the JSON the check asks for.",
-    "no verdict": "The model gave no reply.",
-    "dropped": "The conversation moved on before the reply came, so sparkjoy set it aside.",
-    "failed": "An error stopped the check.",
-}
 # How the page groups the verdicts wherever it counts them (the checks table, the histogram and
 # the printed summary): each group's swatch class, the verdicts in it, and its name.
 ANSWERS = (
