@@ -7,7 +7,7 @@
 
     uv run --script model/report.py                                    # Claude Code, last 14 days
     uv run --script model/report.py --harness pi                       # Pi sessions
-    uv run --script model/report.py --harness durable --projects DIR   # Pi Durable JSONL store
+    uv run --script model/report.py --harness durable --projects DIR   # Pi Durable, as generateReport exports it
     uv run --script model/report.py --since 2026-11-01 --until 2026-11-08
     uv run --script model/report.py --no-open                          # write it without opening it
 
@@ -812,9 +812,12 @@ def lead(
             if h.name == "pi"
             else "Pi Durable conversation"
         )
+        # Pi Durable's storage arrives as a temporary export that generateReport deletes, so
+        # naming its folder would point the reader at a path they never chose and can't open.
+        where = "" if h.name == "durable" else f" in {projects}"
         return (
             f"**No sessions to report.** No {what} of more than one "
-            f"request in {projects} ran in this window."
+            f"request{where} ran in this window."
         )
     n, small = len(S), len(found) - len(S)
     these = "this session" if n == 1 else f"these {n:,} sessions"

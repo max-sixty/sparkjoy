@@ -2814,3 +2814,15 @@ def test_pi_report_200k_implicit_cache_and_fork_dedup(tmp_path):
     empty.mkdir()
     empty_summary, _ = run_harness_report(tmp_path, "pi", empty, data_dir=data)
     assert "No Pi session of more than one request" in empty_summary[0]
+
+
+def test_empty_durable_report_names_no_temporary_folder(tmp_path):
+    """Pi Durable's storage reaches report.py as a temporary export that generateReport deletes,
+    so an empty report doesn't name that folder."""
+    exported = tmp_path / "sparkjoy-durable-report-x" / "sessions"
+    exported.mkdir(parents=True)
+    summary, _ = run_harness_report(tmp_path, "durable", exported)
+    assert summary[0] == (
+        "No sessions to report. No Pi Durable conversation of more than one request "
+        "ran in this window."
+    )
