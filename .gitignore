@@ -2,5 +2,6 @@
 .DS_Store
 __pycache__/
 bun.lock
+dist/
 node_modules/
 .tmp/

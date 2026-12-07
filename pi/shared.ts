@@ -21,7 +21,7 @@ import {
   LATE_MS,
   missing,
   WINDOW,
-} from '../hooks/decision'
+} from '../hooks/decision.js'
 
 // Effective context window for a Pi model, falling back to `WINDOW` when the
 // catalog omits or zeroes `contextWindow`, since the figures, the question's

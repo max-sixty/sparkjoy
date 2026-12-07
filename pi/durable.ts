@@ -50,7 +50,7 @@ import {
   settingsOf,
   turnEnd,
   type Verdict,
-} from '../hooks/decision'
+} from '../hooks/decision.js'
 import {
   contextTokensOf,
   effectiveWindow,
@@ -60,7 +60,7 @@ import {
   missedCache,
   modelFigures,
   type TurnEnd,
-} from './shared'
+} from './shared.js'
 
 export type SparkjoyVerdictRecord = {
   t: number

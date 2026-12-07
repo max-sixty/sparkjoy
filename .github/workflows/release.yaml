@@ -1,0 +1,43 @@
+name: release
+
+# Publishes @max-sixty/sparkjoy to npm when a `vX.Y.Z` tag is pushed.
+#
+# Auth uses npm Trusted Publishing (GitHub Actions OIDC): configure a Trusted
+# Publisher for `@max-sixty/sparkjoy` on npmjs.com scoped to this repo,
+# `release.yaml`, and the `release` environment, and tick `npm publish` under
+# Allowed actions (new publishers allow only `npm stage publish` by default, and
+# expire if their first publish does not succeed within 2 days).
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  publish-npm:
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+      - name: Check tag matches package.json version
+        run: |
+          expected="v$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$expected" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version ($expected)" >&2
+            exit 1
+          fi
+      - run: bun install
+      # `prepack` builds `dist/`; npm 11 OIDC enables provenance automatically on
+      # public repos, and `publishConfig.access` sets public access.
+      - name: Publish to npm
+        run: npm publish

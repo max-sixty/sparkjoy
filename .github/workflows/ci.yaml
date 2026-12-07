@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
-      - run: bun install && bun test pi/
+      - run: bun install && bun run build && bun test pi/
 
   lint:
     runs-on: ubuntu-latest
