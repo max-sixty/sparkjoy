@@ -987,7 +987,6 @@ class Params:
     lapse_turn_end: float  # share of the cache's lapses that come at a turn end
     turn: float  # requests per turn, mean
     turn_median: float
-    turn_growth: float  # tokens per turn, mean
     idle_turns: (
         float  # share of turn ends followed by a gap longer than the cache lives
     )
@@ -1026,7 +1025,6 @@ def priced(figures):
         lapse_turn_end=0,
         turn=1,
         turn_median=1,
-        turn_growth=1,
         idle_turns=0,
         idle_lapsed=f.get("LAPSED", np.nan),
         idle_ended=f.get("ENDED", np.nan),
@@ -1106,7 +1104,6 @@ def measure(S, ttl, c):
         lapse_turn_end=float(cat(lambda s: np.roll(s.end, 1))[outlived].mean()),
         turn=float(m.mean()),
         turn_median=float(np.median(m)),
-        turn_growth=float(np.mean([sum(t[1]) for t in turns])),
         idle_turns=float((gaps > ttl).mean()),
         idle_lapsed=returns["after"],
         idle_ended=returns["never"],

@@ -92,8 +92,11 @@ export interface SparkjoyPiOptions {
   allowHeadless?: boolean
   /** Clock override for deterministic timer tests. */
   now?: () => number
-  /** Timer override for deterministic timer tests. */
-  setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>
+  /**
+   * Timer override for deterministic timer tests. `fn` returns the promise of
+   * the work it starts, so a test can wait for that work to finish.
+   */
+  setTimer?: (fn: () => Promise<void>, ms: number) => ReturnType<typeof setTimeout>
   clearTimer?: (id: ReturnType<typeof setTimeout>) => void
   /** Observer called on every logged verdict/compaction record. */
   onEvent?: (record: SparkjoyPiVerdict) => void
@@ -739,7 +742,7 @@ export function createSparkjoyExtension(
         clearIdle()
         const timer = setTimer(
           () =>
-            void runIdle(
+            runIdle(
               ctx,
               ctxModel,
               model,
@@ -773,7 +776,7 @@ export function createSparkjoyExtension(
       const changes = watch.changes
       const contentEntryId = latestContentEntryId(ctx)
       // Run outside the settled notification dispatch so the turn finishes immediately.
-      setTimer(() => void afterTurn(ctx, changes, last, contentEntryId), 0)
+      setTimer(() => afterTurn(ctx, changes, last, contentEntryId), 0)
     })
 
     // Where sparkjoy first asks at a turn end, priced as a turn end with the

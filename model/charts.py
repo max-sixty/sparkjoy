@@ -13,8 +13,8 @@ draws each of these as model-<name>-{light,dark}.svg, from one read of the sessi
                  of inputs' compaction panel
   average        a request's mean cost over a cycle against the compaction threshold, with the marginal cost,
                  as a schematic
-  idle           against the context, the cache write that keeping an idle session's context risks, and
-                 what compacting it gives up at four β, with where each β's idle session first compacts
+  idle           against the context, the expected cost of a cold write if an idle session keeps its
+                 context, and what compacting it gives up at four β, with where each β's idle session first compacts
   effectiveness  a request's effectiveness against its context, at the base case for β (fit.BASE),
                  at half and twice it, and at β = 0
   beta-threshold the turn-end β threshold β*(x) against the context, below which compacting costs no
@@ -614,7 +614,7 @@ def lapse(out, p, c, parts):
         ax.set_xlabel(
             "Context x (tokens) before the compaction", color=t["muted"], fontsize=10
         )
-        axis_name(ax, "Cost per compaction after a lapse by part ($)", t)
+        axis_name(ax, "Cost per compaction by part, after a cache lapse ($)", t)
         ax.text(
             1,
             1.04,
@@ -636,17 +636,18 @@ NEAR = 250_000
 
 
 def idle(out, p, c):
-    """The model of an idle session: against the context x, the cache write that keeping the context
-    risks, ℓ (w - 1)(x - P), and what compacting gives up, (1 - e) V(x) + e (x + oN), at each of
-    IDLE_BETAS, in dollars (fit.gives_up), valued to the session's own compaction at AUTO, the end of
-    its context window, as the hook values it to where the session compacts. An idle session
-    compacts work at a β where the line is above that β's curve, and a dot marks where each curve
-    first falls below the line, where compacting an idle session first costs less than keeping it
-    (fit.idle_compacts). Two panels: on the left the contexts up to NEAR, where the crossings that
-    set where sparkjoy starts asking sit close together, named above the line with leaders in a
-    muted ink, so the leaders can't be taken for curves; on the right the whole window, with that
-    range shaded, each curve that rises above the line named at its peak and its crossing beside its
-    dot. The line is coloured as a cost, apart from the β ramp. Returns the crossings, by β."""
+    """The model of an idle session: against the context x, the expected cost of a cold write if
+    the session keeps its context, ℓ (w - 1)(x - P), and what compacting gives up,
+    (1 - e) V(x) + e (x + oN), at each of IDLE_BETAS, in dollars (fit.gives_up), valued to the
+    session's own compaction at AUTO, the end of its context window, as the hook values it to where
+    the session compacts. An idle session compacts work at a β where the line is above that β's
+    curve, and a dot marks where each curve first falls below the line, where compacting an idle
+    session first costs less than keeping it (fit.idle_compacts). Two panels: on the left the
+    contexts up to NEAR, where the crossings that set where sparkjoy starts asking sit close
+    together, named above the line with leaders in a muted ink, so the leaders can't be taken for
+    curves; on the right the whole window, with that range shaded and each remaining crossing named
+    below its dot. The line is coloured as a cost, apart from the β ramp. Returns the crossings, by
+    β."""
     x = np.append(np.arange(p.K, fit.AUTO, 2_000.0), fit.AUTO)
     risk = lambda v: p.idle_lapsed * (c.write - 1) * (v - p.P) * c.read
     worth = {
@@ -704,34 +705,39 @@ def idle(out, p, c):
                 color=t["ink"],
                 arrowprops=leader,
             )
-        # A key to the line and to each β's curve, in the space the falling curves leave.
+        # A key to each β's curve and the cold-write line, in the space the falling curves leave:
+        # shorter β labels sit higher where the β = 0 curve is closer, and the longer cold-write
+        # label sits at the bottom where the triangle is widest.
         left.legend(
             handles=[
-                plt.Line2D([], [], color=t["cost"], lw=2.2),
                 *(
                     plt.Line2D(
                         [], [], color=shade(t, b), lw=2.6 if b == fit.BASE else 1.6
                     )
                     for b in IDLE_BETAS
                 ),
+                plt.Line2D([], [], color=t["cost"], lw=2.2),
             ],
             labels=[
-                "keeping risks",
                 *(
                     f"β = {b:g}" + (" (base case)" if b == fit.BASE else "")
                     for b in IDLE_BETAS
                 ),
+                "expected cost of a cold write",
             ],
             loc="lower left",
             frameon=False,
             fontsize=8.5,
             labelcolor=t["ink"],
             handlelength=1.6,
+            labelspacing=0.36,
         )
         left.set_xlim(p.K, NEAR)
         left.set_ylim(0, 1.3)
         left.set_xticks([p.K, 175_000, 200_000, 225_000, NEAR])
-        axis_name(left, "What compacting gives up, by β, and keeping risks ($)", t)
+        axis_name(
+            left, "What compacting gives up vs. expected cost of a cold write ($)", t
+        )
         # Right: the whole window, the left panel's range shaded.
         right.axvspan(p.K, NEAR, color=t["grid"], alpha=0.6, lw=0, zorder=0)
         right.text(
@@ -746,7 +752,7 @@ def idle(out, p, c):
         right.text(
             280_000,
             risk(280_000) - 0.35,
-            "cache write that keeping risks, ℓ(w − 1)(x − P)",
+            "expected cost of a cold write, ℓ(w − 1)(x − P)",
             ha="left",
             va="top",
             fontsize=9,
@@ -1005,7 +1011,7 @@ def beta_threshold(out, p, c):
         ax.set_yticks([0, 0.25, 0.5, 0.75, 1])
         ax.yaxis.set_major_formatter(lambda v, _: f"{v:g}")
         ax.set_xlabel("Context x at a turn end (tokens)", color=t["muted"], fontsize=10)
-        axis_name(ax, "β*(x), compact when β is below", t)
+        axis_name(ax, "Turn-end β threshold, β*(x)", t)
         save(fig, out / f"model-beta-threshold-{theme}.svg")
     return {tokens(xm): round(ym, 2) for xm, ym, *_ in marks}
 
