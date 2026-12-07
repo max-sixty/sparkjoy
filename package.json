@@ -1,6 +1,6 @@
 {
   "name": "@max-sixty/sparkjoy",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Lets Claude decide when to compact. Works with Claude Code, Pi, and Pi Durable.",
   "keywords": [
     "compaction",
