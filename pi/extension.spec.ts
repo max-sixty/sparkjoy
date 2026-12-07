@@ -27,6 +27,7 @@ import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/utils/e
 import {
   createAgentSession,
   DefaultResourceLoader,
+  ModelRegistry,
   ModelRuntime,
   SessionManager,
   SettingsManager,
@@ -125,6 +126,7 @@ async function setupPi({
   api = 'anthropic-messages',
   keepRecentTokens = 100,
   reserveTokens,
+  router = false,
 }: {
   replies: ScriptReply[]
   sparkjoy?: SparkjoyPiOptions
@@ -134,6 +136,9 @@ async function setupPi({
   keepRecentTokens?: number
   // Turns Pi's own compaction on, reserving this many tokens of the window.
   reserveTokens?: number
+  // Selects a router (virtual) model with no declared window, which routes
+  // every request to the test model.
+  router?: boolean
 }) {
   const dir = mkdtempSync(join(tmpdir(), 'sparkjoy-pi-'))
   const dataDir = join(dir, 'data')
@@ -221,6 +226,17 @@ async function setupPi({
     refreshOnCreate: false,
   })
   modelRuntime.registerNativeProvider(provider)
+  if (router) {
+    // A router dispatches only to a provider Pi has found credentials for.
+    await modelRuntime.refresh()
+    modelRuntime.registerVirtualModel({
+      provider: 'router',
+      id: 'auto',
+      name: 'Auto',
+      route: () => ({ model, thinkingLevel: 'off' }),
+    })
+  }
+  const selected = router ? modelRuntime.getModel('router', 'auto')! : model
 
   const sessionManager = SessionManager.inMemory()
   const settingsManager = SettingsManager.inMemory({
@@ -257,7 +273,7 @@ async function setupPi({
   const { session } = await createAgentSession({
     cwd: dir,
     agentDir,
-    model,
+    model: selected,
     thinkingLevel: 'off',
     modelRuntime,
     sessionManager,
@@ -581,6 +597,44 @@ describe('pi/extension', () => {
     }
   })
 
+  test("on a router model, /compact and the session's end log the routed model's window", async () => {
+    const ctx = await setupPi({
+      router: true,
+      contextWindow: 400_000,
+      reserveTokens: 50_000,
+      sparkjoy: { settings: { mode: 'off' } },
+      replies: [
+        { text: 'Turn 1 details. '.repeat(120), usage: { input: 30_000 } },
+        { text: 'Turn 2.', usage: { input: 31_000 } },
+        { text: '## Goal\nSummary.', usage: { input: 5_000, output: 80 } },
+      ],
+    })
+    try {
+      expect(ctx.session.model?.api).toBe('pi-virtual')
+      await ctx.session.prompt('First prompt. '.repeat(80))
+      await ctx.session.prompt('Second prompt.')
+      await ctx.session.compact()
+      await ctx.session.extensionRunner!.emit({
+        type: 'session_shutdown',
+        reason: 'quit',
+      } as never)
+
+      const logDir = join(ctx.dataDir, 'log', ctx.sessionManager.getSessionId())
+      const records = readdirSync(logDir).flatMap(f =>
+        readFileSync(join(logDir, f), 'utf8')
+          .trim()
+          .split('\n')
+          .map(line => JSON.parse(line)),
+      )
+      const logged = (event: string) => records.find(r => r.event === event)
+      for (const event of ['session.compact', 'session.end']) {
+        expect(logged(event)).toMatchObject({ window: 400_000, compacts_at: 350_000 })
+      }
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
   test('classify mode records verdicts without compacting', async () => {
     const ctx = await setupPi({
       sparkjoy: { settings: { mode: 'classify' } },
@@ -750,7 +804,7 @@ describe('pi/extension', () => {
       model: ctx.session.model,
       thinkingLevel: ctx.session.thinkingLevel,
       sessionManager: ctx.sessionManager,
-      modelRegistry: ctx.session.modelRuntime,
+      modelRegistry: new ModelRegistry(ctx.session.modelRuntime),
       isIdle: () => true,
       getContextUsage: () => undefined,
       compact: () => {},
@@ -822,6 +876,30 @@ describe('pi/extension', () => {
       expect(await status(ctx)).toContain(
         'at no turn end, as its cost model finds compacting at one never worthwhile, and in an idle session from 25k, where compacting can first be worthwhile.',
       )
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
+  test("on a router model, /sparkjoy just after a compaction works from the routed model's window", async () => {
+    const ctx = await setupPi({
+      router: true,
+      contextWindow: 50_000,
+      replies: [
+        { text: 'Turn 1 details. '.repeat(120), usage: { input: 30_000 } },
+        { text: 'Turn 2.', usage: { input: 31_000 } },
+        { text: '## Goal\nSummary.', usage: { input: 5_000, output: 80 } },
+      ],
+    })
+    try {
+      await ctx.session.prompt('First prompt. '.repeat(80))
+      await ctx.session.prompt('Second prompt.')
+      await ctx.session.compact()
+      expect(ctx.sessionManager.getBranch().at(-1)?.type).toBe('compaction')
+
+      // As on the 50k window above, not the 1M fallback a router's own
+      // undeclared window would give.
+      expect(await status(ctx)).toContain('at no turn end,')
     } finally {
       ctx.cleanup()
     }

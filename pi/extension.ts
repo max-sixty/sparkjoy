@@ -170,6 +170,26 @@ function lastAssistantMessage(ctx: ExtensionContext): AssistantMessage | undefin
   return undefined
 }
 
+// Returns the latest successful assistant message on the branch, looking past
+// compactions, so a router model resolves to the model that answered last even
+// right after a compaction, as Pi's own context limits do (`virtual-models.md`).
+// Pick models with it, not usage: that is `lastAssistantMessage`'s job.
+function lastResponse(ctx: ExtensionContext): AssistantMessage | undefined {
+  const branch = ctx.sessionManager.getBranch()
+  for (let i = branch.length - 1; i >= 0; i--) {
+    const entry = branch[i]
+    if (
+      entry.type === 'message' &&
+      entry.message.role === 'assistant' &&
+      entry.message.stopReason !== 'error' &&
+      entry.message.stopReason !== 'aborted'
+    ) {
+      return entry.message
+    }
+  }
+  return undefined
+}
+
 // Entry types that never enter the model's context (`docs/extensions.md`).
 const NON_CONTEXT_ENTRIES = new Set(['custom', 'usage', 'label', 'session_info'])
 
@@ -360,7 +380,7 @@ export function createSparkjoyExtension(
       if (!ctx.model) return {}
       const { window, compactsAt } = resolveFor(
         ctx.model,
-        resolvePhysicalModel(ctx, lastAssistantMessage(ctx)),
+        resolvePhysicalModel(ctx, lastResponse(ctx)),
       )
       return {
         window,
@@ -763,7 +783,7 @@ export function createSparkjoyExtension(
       const settings = currentSettings()
       const last = lastAssistantMessage(ctx)
       const ctxModel = ctx.model
-      const model = resolvePhysicalModel(ctx, last)
+      const model = resolvePhysicalModel(ctx, lastResponse(ctx))
       const { window, compactsAt } = resolveFor(ctxModel, model)
       const priced = (tokens: number | undefined) =>
         resolveFor(
