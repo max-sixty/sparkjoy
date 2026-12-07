@@ -11,7 +11,7 @@ The repo has no `pyproject.toml`, so `uv run pytest` and `python -m pytest` both
 uvx pytest tests              # or: uvx pytest tests/test_report.py
 ```
 
-The entry-point scripts under `model/` (`bug.py`, `docs.py`, `report.py`, `sparkjoy_assets.py`) declare their dependencies inline (`# /// script`), so run them with `uv run --script model/<name>.py`. The rest (`fit.py`, `charts.py`, `context.py`, `replay_charts.py`) are modules those scripts import and declare nothing, so don't run them directly. For an ad hoc check that imports numpy or scipy, use `uv run --with numpy python -c '...'`, not the system `python3`.
+The entry-point scripts under `model/` (`bug.py`, `docs.py`, `report.py`, `sparkjoy_assets.py`) declare their dependencies inline (`# /// script`), so run them with `uv run --script model/<name>.py`. The rest (`fit.py`, `charts.py`, `context.py`, `harnesses.py`, `replay_charts.py`) are modules those scripts import and declare nothing, so don't run them directly. For an ad hoc check that imports numpy or scipy, use `uv run --with numpy python -c '...'`, not the system `python3`.
 
 The mod's tests (`tests/*.test.ts`) run under `claude plugin test`, which CI runs on Claude Code's `latest` and `stable` releases and on 2.1.321, the oldest release sparkjoy supports. The `claude` on the sandbox's PATH is the harness's own. Where it is older than the release the mod's hooks need, it fails to load the mod and almost every test errors, which says nothing about the change. Then install a current release under `$TMPDIR` and run the tests with its binary:
 
@@ -20,10 +20,10 @@ mkdir -p "$TMPDIR/cc" && npm install --prefix "$TMPDIR/cc" --silent @anthropic-a
 "$TMPDIR/cc/node_modules/.bin/claude" plugin test
 ```
 
-The Pi adapters' tests (`pi/*.spec.ts`) run under bun, as CI's `pi` job runs them:
+The Pi adapters' tests (`pi/*.spec.ts`) run under bun, as CI's `pi` job runs them. `bun run build` type-checks the published entry points with `tsc`, which `bun test` doesn't, so run it too:
 
 ```bash
-bun install && bun test pi/
+bun install && bun run build && bun test pi/
 ```
 
 ## Filing in other repositories
