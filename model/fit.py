@@ -797,8 +797,7 @@ def _usage_counts(u):
 
 
 def logged_verdict(r):
-    """A verdict from its record in sparkjoy's log (Claude Code or Pi; Pi Durable normalizes to
-    this shape in `harnesses.py`)."""
+    """A verdict from its record in sparkjoy's log (Claude Code or Pi)."""
     counts = _usage_counts(r.get("usage"))
     inp, read, write = counts if counts is not None else (0, 0, 0)
     a = r.get("answer") or {}

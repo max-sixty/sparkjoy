@@ -72,6 +72,7 @@ export type SparkjoyVerdictRecord = {
   missed: boolean
   compacted: boolean
   compactionTaskId?: TaskId
+  summaryTokens?: number
   cacheRead?: number
   cacheWrite?: number
   input?: number
@@ -115,8 +116,6 @@ const SparkjoyIdleCancel = defineSignal({
 })
 const IDLE_CANCEL_KEY = SparkjoyIdleCancel.key('cancel')
 
-const MAX_STORED_VERDICTS = 100
-
 export interface SparkjoyDurableOptions {
   mode?: 'on' | 'classify' | 'off'
   compact_bias?: number
@@ -158,6 +157,8 @@ type JudgeCheckpoint =
       phase: 'afterCompact'
       compactionTaskId: TaskId<CompactionResult>
       record: SparkjoyVerdictRecord
+      anchorEntryId: EntryId
+      usageOutputBefore: number
       pendingIdle?: IdleDraft
     }
 
@@ -174,6 +175,8 @@ type IdleCheckpoint =
       phase: 'afterCompact'
       compactionTaskId: TaskId<CompactionResult>
       record: SparkjoyVerdictRecord
+      anchorEntryId: EntryId
+      usageOutputBefore: number
     }
 
 type IdleResult = {
@@ -325,11 +328,13 @@ async function recordModelUsage(
   total.cost.total += usage.cost.total
 }
 
-function appendVerdict(doc: SparkjoyDocState, record: SparkjoyVerdictRecord) {
-  doc.verdicts.push(record)
-  if (doc.verdicts.length > MAX_STORED_VERDICTS) {
-    doc.verdicts.splice(0, doc.verdicts.length - MAX_STORED_VERDICTS)
-  }
+function totalOutputTokens(
+  doc: { readonly models: Record<string, { readonly output?: number }> } | undefined,
+): number {
+  if (!doc) return 0
+  let sum = 0
+  for (const usage of Object.values(doc.models)) sum += usage.output ?? 0
+  return sum
 }
 
 function effectiveSettings(
@@ -739,6 +744,9 @@ export function createSparkjoyDurableExtension(
           }
 
           if (stillUntouched && evaluated.shouldCompact) {
+            const usageOutputBefore = totalOutputTokens(
+              await tx.doc(UsageDoc, conversationId),
+            )
             const compactionTaskId = await scheduleCompaction(tx, conversationId)
             const pendingRecord = buildVerdictRecord(
               runtime.now(),
@@ -756,6 +764,8 @@ export function createSparkjoyDurableExtension(
                 phase: 'afterCompact',
                 compactionTaskId,
                 record: pendingRecord,
+                anchorEntryId: tailEntryId,
+                usageOutputBefore,
               },
             }
           }
@@ -764,7 +774,7 @@ export function createSparkjoyDurableExtension(
             dropped: !stillUntouched,
             compacted: false,
           })
-          appendVerdict(await tx.doc(SparkjoyDoc, conversationId), record)
+          ;(await tx.doc(SparkjoyDoc, conversationId)).verdicts.push(record)
 
           return {
             status: 'terminal',
@@ -778,8 +788,16 @@ export function createSparkjoyDurableExtension(
         if (!waitingCompaction && record) options.onVerdict?.(record)
       },
       afterCompact: async (task, runtime, context) => {
-        const { compactionTaskId, record } = task.state.checkpoint
-        await finishCompaction(runtime, context, compactionTaskId, record)
+        const { compactionTaskId, record, anchorEntryId, usageOutputBefore } =
+          task.state.checkpoint
+        await finishCompaction(
+          runtime,
+          context,
+          compactionTaskId,
+          record,
+          anchorEntryId,
+          usageOutputBefore,
+        )
       },
     },
     abort: (_task, runtime, context) =>
@@ -822,18 +840,40 @@ export function createSparkjoyDurableExtension(
     context: Context,
     compactionTaskId: TaskId<CompactionResult>,
     record: SparkjoyVerdictRecord,
+    anchorEntryId: EntryId,
+    usageOutputBefore: number,
     pendingIdle?: IdleDraft,
   ) => {
     const { conversationId } = runtime
     const [outcome] = await runtime.outcomes([compactionTaskId], context)
     const { finalRecord, compacted } = finalizeVerdict(record, outcome)
+    let storedRecord = finalRecord
 
     await runtime.commit(async tx => {
       const stillCurrent =
         !compacted && pendingIdle
           ? await isStillCurrent(tx, conversationId, pendingIdle.tailEntryId)
           : false
-      appendVerdict(await tx.doc(SparkjoyDoc, conversationId), finalRecord)
+      let summaryTokens: number | undefined
+      if (compacted) {
+        const after = await tx.scanEntries(
+          {
+            conversationId,
+            minEntryId: (anchorEntryId + 1) as EntryId,
+            order: 'ascending',
+          },
+          10,
+        )
+        if (!after.items.some(e => e.kind === 'pi.assistant')) {
+          const delta =
+            totalOutputTokens(await tx.doc(UsageDoc, conversationId)) -
+            usageOutputBefore
+          if (delta > 0) summaryTokens = delta
+        }
+      }
+      storedRecord =
+        summaryTokens !== undefined ? { ...finalRecord, summaryTokens } : finalRecord
+      ;(await tx.doc(SparkjoyDoc, conversationId)).verdicts.push(storedRecord)
       if (stillCurrent && pendingIdle) {
         await scheduleIdle(tx, conversationId, runtime.now(), pendingIdle)
       }
@@ -842,7 +882,7 @@ export function createSparkjoyDurableExtension(
         outcome: {
           status: 'completed',
           result: {
-            kind: finalRecord.kind,
+            kind: storedRecord.kind,
             compacted,
             compactionTaskId,
           } as R,
@@ -850,7 +890,7 @@ export function createSparkjoyDurableExtension(
       }
     }, context)
 
-    options.onVerdict?.(finalRecord)
+    options.onVerdict?.(storedRecord)
   }
 
   const SparkjoyJudgeTask = defineTask<JudgeInput, JudgeCheckpoint, JudgeResult>({
@@ -1048,6 +1088,9 @@ export function createSparkjoyDurableExtension(
           }
 
           if (evaluated && stillCurrent && evaluated.shouldCompact) {
+            const usageOutputBefore = totalOutputTokens(
+              await tx.doc(UsageDoc, conversationId),
+            )
             const compactionTaskId = await scheduleCompaction(
               tx,
               conversationId,
@@ -1069,6 +1112,8 @@ export function createSparkjoyDurableExtension(
                 phase: 'afterCompact',
                 compactionTaskId,
                 record: pendingRecord,
+                anchorEntryId,
+                usageOutputBefore,
                 pendingIdle,
               },
             }
@@ -1081,7 +1126,7 @@ export function createSparkjoyDurableExtension(
               dropped: !stillCurrent,
               compacted: false,
             })
-            appendVerdict(await tx.doc(SparkjoyDoc, conversationId), record)
+            ;(await tx.doc(SparkjoyDoc, conversationId)).verdicts.push(record)
             result = { kind: record.kind, compacted: false }
           }
 
@@ -1101,8 +1146,22 @@ export function createSparkjoyDurableExtension(
         if (!waitingCompaction && record) options.onVerdict?.(record)
       },
       afterCompact: async (task, runtime, context) => {
-        const { compactionTaskId, record, pendingIdle } = task.state.checkpoint
-        await finishCompaction(runtime, context, compactionTaskId, record, pendingIdle)
+        const {
+          compactionTaskId,
+          record,
+          anchorEntryId,
+          usageOutputBefore,
+          pendingIdle,
+        } = task.state.checkpoint
+        await finishCompaction(
+          runtime,
+          context,
+          compactionTaskId,
+          record,
+          anchorEntryId,
+          usageOutputBefore,
+          pendingIdle,
+        )
       },
     },
     abort: (_task, runtime, context) =>

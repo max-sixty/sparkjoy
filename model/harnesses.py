@@ -1,34 +1,21 @@
 """Harness adapters for sparkjoy's report: Claude Code, Pi, and Pi Durable.
 
-Each harness produces the same `fit.Session` objects so fitting, replay, and HTML
-rendering in `fit.py` and `report.py` are shared across all three.
+Claude Code sessions come from `fit.load`; Pi sessions and Pi Durable sessions
+(exported to Pi's session/log JSONL format by `pi/report.ts` through
+`@earendil-works/pi-durable`'s read-only `Storage` API) both read through
+`load_pi`, producing the same `fit.Session` objects for `fit.py` and `report.py`.
 """
 
 import json
 import os
-import re
 from collections import Counter
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 
 import fit
 
 # Pi's default `reserveTokens` (`DEFAULT_COMPACTION_SETTINGS` in `@earendil-works/pi-coding-agent`).
 PI_RESERVE = 16_384
-# Matches provider error strings that Pi's `isContextOverflow` (`@earendil-works/pi-ai`) treats as
-# context overflow so transient API errors (e.g. 529) followed by `/compact` aren't misread as overflow.
-_OVERFLOW_RE = re.compile(
-    r"too long|too large|context.{0,20}(window|length|limit|size)|token limit|"
-    r"exceeds.{0,25}(maximum|limit|length|bytes)|\b413\b",
-    re.I,
-)
-# Pi Durable's summary wrapper (`SUMMARY_PREFIX` / `SUMMARY_SUFFIX` in `@earendil-works/pi-durable`).
-DURABLE_SUMMARY_PREFIX = (
-    "The conversation history before this point was compacted into the following summary:\n\n"
-    "<summary>\n"
-)
-DURABLE_SUMMARY_SUFFIX = "\n</summary>"
 
 
 def _pi_agent_dir():
@@ -92,9 +79,11 @@ class Harness:
     def default_data(self):
         if self.name == "claude":
             return fit.DATA
+        env = os.environ.get("SPARKJOY_DATA")
+        if env:
+            return Path(env)
         if self.name == "pi":
-            env = os.environ.get("SPARKJOY_DATA")
-            return Path(env) if env else _pi_agent_dir() / "sparkjoy"
+            return _pi_agent_dir() / "sparkjoy"
         return None
 
 
@@ -259,10 +248,11 @@ def _normalize_implicit_cache(reqs, derived, primary_api):
         q[1] = (0, read, inp, 0, out, 0)
 
 
-def _logged_window_and_compacts_at(raw_verdicts):
-    """Latest logged `(window, compacts_at)` from verdict records, or `(None, None)`."""
+def _infer_window_and_auto(records, comps):
+    """Resolve `(window, auto)` from logged sparkjoy records (`verdict`, `session.compact`,
+    `session.end`), else observed auto-compactions, else defaults."""
     window = compacts_at = None
-    for r in reversed(raw_verdicts):
+    for r in reversed(records):
         if (
             window is None
             and isinstance(r.get("window"), (int, float))
@@ -277,67 +267,10 @@ def _logged_window_and_compacts_at(raw_verdicts):
             compacts_at = int(r["compacts_at"])
         if window is not None and compacts_at is not None:
             break
-    return window, compacts_at
-
-
-def _catalog_window_entry(model_windows, model_key):
-    """Return `(window, compacts_at_or_None)` from Pi's registry map for `provider/model`, or None."""
-    if not model_windows or not model_key:
-        return None
-    entry = model_windows.get(model_key)
-    if (
-        isinstance(entry, (list, tuple))
-        and len(entry) >= 2
-        and isinstance(entry[0], (int, float))
-        and entry[0] > 0
-    ):
-        compacts_at = (
-            int(entry[1])
-            if isinstance(entry[1], (int, float)) and entry[1] > 0
-            else None
-        )
-        return int(entry[0]), compacts_at
-    return None
-
-
-def _pi_unlogged_origin(
-    before, after_overflow, logged_compacts_at, logged_window, catalog_entry
-):
-    """Infer `"auto"` vs `"user"` for a Pi compaction with no `session.compact` log record.
-
-    Pi writes `reason` only on its `session_compact` hook event, not on the JSONL compaction entry,
-    so sessions recorded before sparkjoy logged `session.compact` (or before sparkjoy was installed)
-    lack it. In Pi 1.8.0, every automatic compaction except overflow recovery (`error`/`length`
-    stop) is gated on `tokensBefore >= window - reserveTokens`, whereas a `/compact` typed mid-turn
-    calls `abort()` and can land after `toolUse`/`toolResult`/`aborted` below that threshold."""
-    if after_overflow:
-        return "auto"
-    if not isinstance(before, (int, float)) or before <= 0:
-        return "user"
-    if logged_compacts_at is not None:
-        return "auto" if before >= logged_compacts_at else "user"
-    if logged_window is not None:
-        # `window` without `compacts_at` is logged only when automatic compaction is off.
-        return "user"
-    if catalog_entry is not None:
-        _, compacts_at = catalog_entry
-        # `compacts_at is None` means Pi's automatic compaction is disabled for this model.
-        return "auto" if compacts_at is not None and before >= compacts_at else "user"
-    return "auto" if before >= fit.WINDOW - PI_RESERVE else "user"
-
-
-def _infer_window_and_auto(raw_verdicts, comps, catalog_entry=None):
-    """Resolve `(window, auto)` from logged verdicts, Pi's model registry map, or defaults."""
-    window, compacts_at = _logged_window_and_compacts_at(raw_verdicts)
-    cat_window, cat_auto = catalog_entry if catalog_entry is not None else (None, None)
     if window is not None:
         return window, compacts_at if compacts_at is not None else window
     if compacts_at is not None:
-        return (
-            cat_window if cat_window is not None else compacts_at + PI_RESERVE
-        ), compacts_at
-    if cat_window is not None:
-        return cat_window, cat_auto if cat_auto is not None else cat_window
+        return compacts_at + PI_RESERVE, compacts_at
     auto_before = [before for _, _, by, before in comps if by == "auto" and before]
     if auto_before:
         auto = int(min(auto_before))
@@ -354,133 +287,6 @@ def _has_usage(msg):
     )
 
 
-def _new_collector():
-    return {
-        "reqs": [],
-        "usages": [],
-        "prompts": [],
-        "said": [],
-        "failed": {},
-        "models": Counter(),
-        "model_keys": Counter(),
-        "apis": Counter(),
-    }
-
-
-def _collect_message(msg, req_t, done, state):
-    """Extract a pi-ai user, toolResult, or assistant message into `state`."""
-    if not isinstance(msg, dict):
-        return
-    role = msg.get("role")
-    if role == "user":
-        state["prompts"].append(req_t)
-        if txt := fit.text_of(msg.get("content")).strip():
-            state["said"].append((req_t, txt, False))
-    elif role == "toolResult":
-        if msg.get("isError") and msg.get("toolCallId"):
-            state["failed"][msg["toolCallId"]] = fit.text_of(msg.get("content"))[:200]
-    elif role == "assistant" and _has_usage(msg):
-        u = msg.get("usage") or {}
-        inp = int(u.get("input") or 0)
-        read = int(u.get("cacheRead") or 0)
-        write = int(u.get("cacheWrite") or 0)
-        out = int(u.get("output") or 0)
-        w1h = int(u.get("cacheWrite1h") or 0)
-        w5m = max(0, write - w1h)
-        model_id = msg.get("model") or ""
-        provider = msg.get("provider") or ""
-        state["models"][model_id] += 1
-        if provider and model_id:
-            state["model_keys"][f"{provider}/{model_id}"] += 1
-        state["apis"][msg.get("api") or ""] += 1
-        state["usages"].append(u)
-        reads = set()
-        calls = {}
-        for b in msg.get("content") or []:
-            if isinstance(b, dict) and b.get("type") == "toolCall":
-                args = b.get("arguments") or {}
-                fp = args.get("path") or args.get("file_path")
-                calls[b.get("id")] = (
-                    b.get("name"),
-                    hash(json.dumps(args, sort_keys=True)),
-                    fp,
-                )
-                if b.get("name") in ("read", "Read") and fp:
-                    reads.add(fp)
-        state["reqs"].append(
-            [
-                req_t,
-                (inp, read, write, w5m, out, w1h),
-                msg.get("stopReason") == "stop",
-                reads,
-                done,
-                calls,
-            ]
-        )
-
-
-def _finalize_session(
-    state,
-    comps,
-    raw_verdicts,
-    verdicts,
-    *,
-    harness,
-    path,
-    session_id,
-    title,
-    version,
-    summaries,
-    summary_tokens,
-    subagent_usd,
-    resumed,
-    prompted,
-    exits,
-    until,
-    catalog_entry=None,
-):
-    model = state["models"].most_common(1)[0][0]
-    primary_api = state["apis"].most_common(1)[0][0]
-    explicit_ttl = _infer_ttl(state["usages"], raw_verdicts)
-    if explicit_ttl is None:
-        w5 = sum(q[1][3] for q in state["reqs"])
-        wt = sum(q[1][2] for q in state["reqs"])
-        price_ttl = 300 if 2 * w5 >= wt else 3600
-    else:
-        price_ttl = explicit_ttl
-    derived = derive_prices(state["usages"], model, price_ttl)
-    _normalize_implicit_cache(state["reqs"], derived, primary_api)
-    window, auto = _infer_window_and_auto(raw_verdicts, comps, catalog_entry)
-    return fit.session(
-        state["reqs"],
-        comps,
-        sorted(state["prompts"]),
-        state["failed"],
-        prompted=prompted,
-        exits=sorted(exits),
-        ttl=explicit_ttl,
-        path=path,
-        session_id=session_id,
-        harness=harness,
-        prices=derived,
-        window=window,
-        auto=auto,
-        summary_tokens=summary_tokens or None,
-        subagent_usd=subagent_usd,
-        title=" ".join(title.split()),
-        model=model,
-        version=version,
-        background=False,
-        verdicts=verdicts,
-        samples=[],
-        lines=[],
-        said=sorted(state["said"]),
-        summaries=summaries,
-        resumed=resumed,
-        until=until.timestamp() if until else float("inf"),
-    )
-
-
 def _pi_session_files(root):
     if not root or not root.exists():
         return []
@@ -492,19 +298,17 @@ def _pi_session_files(root):
     )
 
 
-def pi_transcript(path, log_dir, since, until=None, seen_ids=None, model_windows=None):
-    """Read one Pi session JSONL file in `[since, until)` into a `fit.Session`, or None.
+def pi_transcript(path, log_dir, since, until=None, seen_ids=None, harness="pi"):
+    """Read one Pi-format session JSONL file in `[since, until)` into a `fit.Session`, or None.
     `seen_ids`, when passed across a sessions folder, drops entries copied into forked sessions."""
     lo_t = since.timestamp() if since else float("-inf")
     hi_t = until.timestamp() if until else float("inf")
     session_id = version = title = first = fallback_first = None
-    state = _new_collector()
-    bounds = []  # (t, entry_id, from_hook, before, after_overflow)
-    after_overflow = False
-    summaries = []
-    summary_tokens = []
-    subagent_usd = 0.0
-    subagent_unpriced = False
+    reqs, usages, prompts, said, failed = [], [], [], [], {}
+    models, apis = Counter(), Counter()
+    bounds = []  # (t, entry_id, from_hook, before)
+    summaries, summary_tokens = [], []
+    subagent_usd, subagent_unpriced = 0.0, False
     resumed = prompted = None
 
     for raw in path.open(errors="replace"):
@@ -543,15 +347,7 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, model_windows
 
         if etype == "message":
             msg = e.get("message") or {}
-            role = msg.get("role")
-            if entry_t < hi_t and role in ("user", "toolResult", "assistant"):
-                stop = msg.get("stopReason")
-                err = msg.get("errorMessage") or ""
-                after_overflow = role == "assistant" and (
-                    stop == "length"
-                    or (stop == "error" and bool(_OVERFLOW_RE.search(err)))
-                )
-            if role == "user":
+            if msg.get("role") == "user":
                 txt = fit.text_of(msg.get("content")).strip()
                 if txt:
                     if not fallback_first:
@@ -582,12 +378,49 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, model_windows
 
         if etype == "message":
             msg = e.get("message") or {}
-            dur = (
-                (msg.get("durationMs") or 0) / 1000.0
-                if msg.get("role") == "assistant"
-                else 0.0
-            )
-            _collect_message(msg, entry_t - dur if dur > 0 else entry_t, entry_t, state)
+            role = msg.get("role") if isinstance(msg, dict) else None
+            if role == "user":
+                prompts.append(entry_t)
+                if txt := fit.text_of(msg.get("content")).strip():
+                    said.append((entry_t, txt, False))
+            elif role == "toolResult":
+                if msg.get("isError") and msg.get("toolCallId"):
+                    failed[msg["toolCallId"]] = fit.text_of(msg.get("content"))[:200]
+            elif role == "assistant" and _has_usage(msg):
+                dur = (msg.get("durationMs") or 0) / 1000.0
+                req_t = entry_t - dur if dur > 0 else entry_t
+                u = msg.get("usage") or {}
+                inp = int(u.get("input") or 0)
+                read = int(u.get("cacheRead") or 0)
+                write = int(u.get("cacheWrite") or 0)
+                out = int(u.get("output") or 0)
+                w1h = int(u.get("cacheWrite1h") or 0)
+                w5m = max(0, write - w1h)
+                models[msg.get("model") or ""] += 1
+                apis[msg.get("api") or ""] += 1
+                usages.append(u)
+                reads, calls = set(), {}
+                for b in msg.get("content") or []:
+                    if isinstance(b, dict) and b.get("type") == "toolCall":
+                        args = b.get("arguments") or {}
+                        fp = args.get("path") or args.get("file_path")
+                        calls[b.get("id")] = (
+                            b.get("name"),
+                            hash(json.dumps(args, sort_keys=True)),
+                            fp,
+                        )
+                        if b.get("name") in ("read", "Read") and fp:
+                            reads.add(fp)
+                reqs.append(
+                    [
+                        req_t,
+                        (inp, read, write, w5m, out, w1h),
+                        msg.get("stopReason") == "stop",
+                        reads,
+                        entry_t,
+                        calls,
+                    ]
+                )
         elif etype == "compaction":
             summary = e.get("summary") or ""
             summaries.append(len(summary))
@@ -597,15 +430,8 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, model_windows
             elif summary:
                 summary_tokens.append(max(len(summary) / 4.0, 1.0))
             bounds.append(
-                (
-                    entry_t,
-                    eid,
-                    bool(e.get("fromHook")),
-                    e.get("tokensBefore"),
-                    after_overflow,
-                )
+                (entry_t, eid, bool(e.get("fromHook")), e.get("tokensBefore"))
             )
-            after_overflow = False
         elif etype == "usage" and e.get("kind") == "subagent":
             usd = _subagent_cost(e.get("usage") or {})
             if usd is None:
@@ -613,12 +439,12 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, model_windows
             else:
                 subagent_usd += usd
 
-    if len(state["reqs"]) < 2:
+    if len(reqs) < 2:
         return None
 
     session_id = session_id or path.stem
-    records = fit.logged(session_id, "0", log_dir=log_dir) if log_dir else []
-    records = [r for r in records if r.get("t") and fit.epoch(r["t"]) >= lo_t]
+    all_records = fit.logged(session_id, "0", log_dir=log_dir) if log_dir else []
+    records = [r for r in all_records if r.get("t") and fit.epoch(r["t"]) >= lo_t]
     exits = [fit.epoch(r["t"]) for r in records if r.get("event") == "session.end"]
     records = [r for r in records if fit.epoch(r["t"]) < hi_t]
     raw_verdicts = [r for r in records if r.get("event") == "verdict"]
@@ -631,14 +457,8 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, model_windows
         if r.get("event") == "session.compact" and r.get("entry_id")
     }
 
-    logged_window, logged_compacts_at = _logged_window_and_compacts_at(raw_verdicts)
-    primary_key = (
-        state["model_keys"].most_common(1)[0][0] if state["model_keys"] else ""
-    )
-    catalog_entry = _catalog_window_entry(model_windows, primary_key)
-
     comps = []
-    for ct, entry_id, from_hook, before, was_overflow in bounds:
+    for ct, entry_id, from_hook, before in bounds:
         took = 0.0
         span = next((s for s in comp_spans if s[0] - 2 <= ct <= s[1] + 2), None)
         reason = compact_reason.get(entry_id)
@@ -649,439 +469,73 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, model_windows
         elif from_hook:
             by = "other"
         else:
-            by = _pi_unlogged_origin(
-                before, was_overflow, logged_compacts_at, logged_window, catalog_entry
-            )
+            by = "auto"
         comps.append((ct, took, by, before))
 
-    return _finalize_session(
-        state,
+    model = models.most_common(1)[0][0]
+    primary_api = apis.most_common(1)[0][0]
+    explicit_ttl = _infer_ttl(usages, raw_verdicts)
+    if explicit_ttl is None:
+        w5 = sum(q[1][3] for q in reqs)
+        wt = sum(q[1][2] for q in reqs)
+        price_ttl = 300 if 2 * w5 >= wt else 3600
+    else:
+        price_ttl = explicit_ttl
+    derived = derive_prices(usages, model, price_ttl)
+    _normalize_implicit_cache(reqs, derived, primary_api)
+    window, auto = _infer_window_and_auto(records or all_records, comps)
+
+    default_title = (
+        f"conversation {session_id[:8]}" if harness == "durable" else "untitled"
+    )
+    return fit.session(
+        reqs,
         comps,
-        raw_verdicts,
-        verdicts,
-        harness="pi",
+        sorted(prompts),
+        failed,
+        prompted=prompted,
+        exits=sorted(exits),
+        ttl=explicit_ttl,
         path=path,
         session_id=session_id,
-        title=title or first or fallback_first or "untitled",
-        version=version,
-        summaries=summaries,
-        summary_tokens=summary_tokens,
+        harness=harness,
+        prices=derived,
+        window=window,
+        auto=auto,
+        summary_tokens=summary_tokens or None,
         subagent_usd=None if subagent_unpriced else subagent_usd,
+        title=" ".join((title or first or fallback_first or default_title).split()),
+        model=model,
+        version=version,
+        background=False,
+        verdicts=verdicts,
+        samples=[],
+        lines=[],
+        said=sorted(said),
+        summaries=summaries,
         resumed=resumed,
-        prompted=prompted,
-        exits=exits,
-        until=until,
-        catalog_entry=catalog_entry,
+        until=until.timestamp() if until else float("inf"),
     )
 
 
-def load_pi(root, data_dir, since, until=None, model_windows=None):
-    """Load Pi sessions modified since `since` from `root`, deduplicating entries copied by /fork."""
-    files = [
-        p for p in _pi_session_files(root) if p.stat().st_mtime >= since.timestamp()
-    ]
+def load_pi(root, data_dir, since, until=None, harness="pi"):
+    """Load Pi-format sessions modified since `since` from `root`, deduplicating /fork entries."""
+    files = _pi_session_files(root)
+    if harness == "pi":
+        files = [p for p in files if p.stat().st_mtime >= since.timestamp()]
     if not files:
         return []
     log_dir = data_dir / "log" if data_dir is not None else None
     seen_ids = set()
     found = [
-        pi_transcript(
-            p, log_dir, since, until, seen_ids=seen_ids, model_windows=model_windows
-        )
+        pi_transcript(p, log_dir, since, until, seen_ids=seen_ids, harness=harness)
         for p in files
     ]
     return [s for s in found if s is not None]
 
 
-def _unwrap_durable_summary(text):
-    return text.removeprefix(DURABLE_SUMMARY_PREFIX).removesuffix(
-        DURABLE_SUMMARY_SUFFIX
-    )
-
-
-def _durable_stores(root):
-    if not root or not root.exists():
-        return []
-    if (root / "main.jsonl").is_file():
-        return [root]
-    return sorted(p.parent for p in root.glob("*/main.jsonl") if p.is_file())
-
-
-def _read_confirmed_doc(store_dir, doc_id, confirmed):
-    path = store_dir / f"doc-{doc_id}.jsonl"
-    if not path.is_file():
-        return None
-    latest = None
-    for raw in path.open(errors="replace"):
-        raw = raw.strip()
-        if not raw:
-            continue
-        try:
-            rec = json.loads(raw)
-        except json.JSONDecodeError:
-            continue
-        if (rec.get("seq"), rec.get("ordinal")) not in confirmed:
-            continue
-        content = (rec.get("payload") or {}).get("content") or {}
-        if content.get("kind") == "base":
-            latest = content.get("value")
-    return latest
-
-
-def _normalize_durable_verdict(r):
-    """Translate a camelCase Pi Durable `SparkjoyVerdictRecord` into `fit.logged_verdict`'s shape."""
-    out = {
-        "t": datetime.fromtimestamp(r["t"] / 1000.0, tz=UTC).isoformat(),
-        "kind": r["kind"],
-        "reason": r["reason"],
-        "tokens": r.get("tokens"),
-        "idle_minutes": r.get("idleMinutes"),
-        "compacts_at": r.get("compactsAt"),
-        "window": r.get("window"),
-        "figures": r.get("figures"),
-        "compact_bias": r.get("compactBias"),
-        "beta_threshold": r.get("betaThreshold"),
-        "missed": r.get("missed"),
-        "answer": r.get("answer"),
-    }
-    if any(k in r for k in ("cacheRead", "cacheWrite", "input", "output")):
-        out["usage"] = {
-            "input": r.get("input") or 0,
-            "cacheRead": r.get("cacheRead") or 0,
-            "cacheWrite": r.get("cacheWrite") or 0,
-            "output": r.get("output") or 0,
-        }
-    return out
-
-
-def _verdict_dedup_key(r):
-    return (
-        r.get("t"),
-        r.get("kind"),
-        r.get("tokens"),
-        r.get("reason"),
-        r.get("compactionTaskId"),
-    )
-
-
-def durable_store(store_dir, since, until=None):
-    """Read one Pi Durable JSONL storage directory in `[since, until)` into `fit.Session`s."""
-    main_path = store_dir / "main.jsonl"
-    if not main_path.is_file():
-        return []
-
-    convs, entries_by_conv, entry_index, submissions, tasks, docs = (
-        {},
-        {},
-        {},
-        {},
-        {},
-        {},
-    )
-    for raw in main_path.open(errors="replace"):
-        raw = raw.strip()
-        if not raw:
-            continue
-        try:
-            rec = json.loads(raw)
-        except json.JSONDecodeError:
-            continue
-        if rec.get("type") != "commit":
-            continue
-        seq = rec.get("seq")
-        for w in rec.get("writes") or []:
-            wtype = w.get("type")
-            if wtype == "conversation":
-                c = w.get("value") or {}
-                if (cid := c.get("id")) is not None:
-                    convs[cid] = c
-            elif wtype == "entry":
-                e = w.get("value") or {}
-                cid, eid = e.get("conversationId"), e.get("id")
-                if cid is not None and eid is not None:
-                    lst = entries_by_conv.setdefault(cid, [])
-                    key = (cid, eid)
-                    if key in entry_index:
-                        lst[entry_index[key]] = e
-                    else:
-                        entry_index[key] = len(lst)
-                        lst.append(e)
-            elif wtype == "submission":
-                sub = w.get("value") or {}
-                if (sid := sub.get("id")) is not None:
-                    submissions[sid] = sub
-            elif wtype == "task":
-                task = w.get("value") or {}
-                if (tid := task.get("id")) is not None:
-                    tasks[str(tid)] = task
-            elif wtype == "document.create":
-                r = w.get("record") or {}
-                if (did := r.get("id")) is not None:
-                    docs[did] = {
-                        "kind": r.get("kind"),
-                        "scope": r.get("scope") or {},
-                        "retired": False,
-                        "versions": [(seq, w.get("ordinal"))],
-                    }
-            elif wtype == "document.change":
-                if (did := w.get("id")) in docs:
-                    docs[did]["versions"].append((seq, w.get("ordinal")))
-            elif wtype == "document.retire":
-                if (did := w.get("id")) in docs:
-                    docs[did]["retired"] = True
-
-    raw_verdicts_by_conv = {}
-    for did, info in docs.items():
-        if info["kind"] != "sparkjoy.state" or info["retired"]:
-            continue
-        cid = info["scope"].get("conversationId")
-        if cid is None:
-            continue
-        val = _read_confirmed_doc(store_dir, did, set(info["versions"]))
-        if isinstance(val, dict) and isinstance(val.get("verdicts"), list):
-            raw_verdicts_by_conv[cid] = val["verdicts"]
-
-    lo_ms = since.timestamp() * 1000.0
-    hi_ms = until.timestamp() * 1000.0 if until else float("inf")
-
-    def root_owner(cid):
-        seen, cur = {cid}, cid
-        while owner := (convs.get(cur) or {}).get("owner"):
-            parent = owner.get("conversationId")
-            if parent is None or parent in seen:
-                break
-            seen.add(parent)
-            cur = parent
-        return cur
-
-    subagent_usd = Counter()
-    subagent_unpriced = set()
-    for cid, conv in convs.items():
-        if not conv.get("owner"):
-            continue
-        root_id = root_owner(cid)
-        for e in entries_by_conv.get(cid, ()):
-            if e.get("kind") != "pi.assistant":
-                continue
-            msg = (e.get("model") or [None])[0]
-            if not _has_usage(msg):
-                continue
-            ts = msg.get("timestamp")
-            if isinstance(ts, (int, float)) and not (lo_ms <= ts < hi_ms):
-                continue
-            usd = _subagent_cost(msg.get("usage") or {})
-            if usd is None:
-                subagent_unpriced.add(root_id)
-            else:
-                subagent_usd[root_id] += usd
-
-    def ancestor_verdict_keys(cid):
-        keys, seen, cur = set(), {cid}, cid
-        while parent := (convs.get(cur) or {}).get("parent"):
-            pid = parent.get("conversationId")
-            if pid is None or pid in seen:
-                break
-            seen.add(pid)
-            keys.update(
-                _verdict_dedup_key(v) for v in raw_verdicts_by_conv.get(pid, ())
-            )
-            cur = pid
-        return keys
-
-    sub_entry_to_comp_task = {
-        sub["entry"]: sub["requestId"].removeprefix("compaction:")
-        for sub in submissions.values()
-        if isinstance(sub.get("requestId"), str)
-        and sub["requestId"].startswith("compaction:")
-        and sub.get("entry") is not None
-    }
-
-    sessions = []
-    for cid, conv in convs.items():
-        if conv.get("owner") is not None:
-            continue
-        entries = entries_by_conv.get(cid, ())
-        if not entries:
-            continue
-
-        inherited = ancestor_verdict_keys(cid)
-        own_verdicts = [
-            v
-            for v in raw_verdicts_by_conv.get(cid, ())
-            if _verdict_dedup_key(v) not in inherited
-        ]
-        sparkjoy_comp_tasks = {
-            str(v["compactionTaskId"])
-            for v in own_verdicts
-            if v.get("compactionTaskId") is not None
-        }
-        verdict_by_comp_task = {
-            str(v["compactionTaskId"]): v
-            for v in own_verdicts
-            if v.get("compactionTaskId") is not None
-        }
-        for tid, task in tasks.items():
-            if task.get("conversationId") != cid or task.get("kind") != "pi.compaction":
-                continue
-            owner_tid = task.get("owner")
-            if owner_tid is not None and (tasks.get(str(owner_tid)) or {}).get(
-                "kind"
-            ) in (
-                "sparkjoy.judge",
-                "sparkjoy.idle",
-            ):
-                sparkjoy_comp_tasks.add(tid)
-
-        first = resumed = prompted = None
-        state = _new_collector()
-        comps, summaries, summary_tokens = [], [], []
-        last_ts_ms = conv.get("createdAt") or 0
-
-        for e in entries:
-            ekind = e.get("kind")
-            msg = (e.get("model") or [None])[0]
-            ts_ms = (
-                msg.get("timestamp")
-                if isinstance(msg, dict)
-                and isinstance(msg.get("timestamp"), (int, float))
-                else e.get("createdAt")
-            )
-            if not isinstance(ts_ms, (int, float)):
-                raw_tid = e.get("byTaskId")
-                comp_tid = (
-                    str(raw_tid)
-                    if raw_tid is not None
-                    else sub_entry_to_comp_task.get(e.get("id"))
-                )
-                task_end = (
-                    (tasks.get(comp_tid) or {}).get("endedAt") if comp_tid else None
-                )
-                ts_ms = task_end if isinstance(task_end, (int, float)) else last_ts_ms
-            else:
-                last_ts_ms = ts_ms
-
-            if ekind == "pi.user" and isinstance(msg, dict) and not first:
-                if txt := fit.text_of(msg.get("content")).strip():
-                    first = txt[:120]
-
-            if ts_ms >= hi_ms:
-                if ekind == "pi.assistant" and resumed is None and _has_usage(msg):
-                    resumed = ts_ms / 1000.0
-                elif ekind == "pi.user" and prompted is None:
-                    prompted = ts_ms / 1000.0
-                continue
-            if ts_ms < lo_ms:
-                continue
-
-            t_s = ts_ms / 1000.0
-            if ekind in ("pi.user", "pi.tool-result", "pi.assistant"):
-                # In pi-ai, `msg.timestamp` is request start time; `durationMs` gives reply duration.
-                dur = (
-                    (msg.get("durationMs") or 0) / 1000.0
-                    if ekind == "pi.assistant" and isinstance(msg, dict)
-                    else 0.0
-                )
-                _collect_message(msg, t_s, t_s + dur, state)
-            elif ekind == "pi.compaction":
-                summary = _unwrap_durable_summary(
-                    fit.text_of(msg.get("content")) if isinstance(msg, dict) else ""
-                )
-                summaries.append(len(summary))
-                if summary:
-                    summary_tokens.append(max(len(summary) / 4.0, 1.0))
-
-                raw_tid = e.get("byTaskId")
-                comp_tid = (
-                    str(raw_tid)
-                    if raw_tid is not None
-                    else sub_entry_to_comp_task.get(e.get("id"))
-                )
-                task = tasks.get(comp_tid) if comp_tid else None
-                took = (
-                    max((task["endedAt"] - task["startedAt"]) / 1000.0, 0.0)
-                    if task
-                    and isinstance(task.get("startedAt"), (int, float))
-                    and isinstance(task.get("endedAt"), (int, float))
-                    else 0.0
-                )
-                reason = (e.get("data") or {}).get("reason")
-                if comp_tid and comp_tid in sparkjoy_comp_tasks:
-                    by = "sparkjoy"
-                elif reason in ("threshold", "overflow"):
-                    by = "auto"
-                elif reason == "manual":
-                    by = "user"
-                else:
-                    by = "other"
-
-                matched_v = verdict_by_comp_task.get(comp_tid) if comp_tid else None
-                if matched_v and isinstance(matched_v.get("tokens"), (int, float)):
-                    before = int(matched_v["tokens"])
-                elif state["reqs"]:
-                    u_prev = state["reqs"][-1][1]
-                    before = int(u_prev[0] + u_prev[1] + u_prev[2] + u_prev[4])
-                else:
-                    before = None
-                comps.append((t_s, took, by, before))
-
-        if len(state["reqs"]) < 2:
-            continue
-
-        window_verdicts_raw = [
-            _normalize_durable_verdict(v)
-            for v in own_verdicts
-            if isinstance(v.get("t"), (int, float)) and lo_ms <= v["t"] < hi_ms
-        ]
-        all_verdicts_norm = (
-            window_verdicts_raw
-            if window_verdicts_raw
-            else [
-                _normalize_durable_verdict(v)
-                for v in own_verdicts
-                if isinstance(v.get("t"), (int, float))
-            ]
-        )
-        verdicts = sorted(
-            (fit.logged_verdict(v) for v in window_verdicts_raw), key=lambda v: v.t
-        )
-
-        sessions.append(
-            _finalize_session(
-                state,
-                comps,
-                all_verdicts_norm,
-                verdicts,
-                harness="durable",
-                path=main_path,
-                session_id=str(cid),
-                title=first or f"conversation {str(cid)[:8]}",
-                version=None,
-                summaries=summaries,
-                summary_tokens=summary_tokens,
-                subagent_usd=None
-                if cid in subagent_unpriced
-                else float(subagent_usd[cid]),
-                resumed=resumed,
-                prompted=prompted,
-                exits=[],
-                until=until,
-            )
-        )
-    return sessions
-
-
-def load_durable(root, since, until=None):
-    """Load Pi Durable conversations in `[since, until)` from one store or a folder of stores."""
-    out = []
-    for store_dir in _durable_stores(root):
-        out.extend(durable_store(store_dir, since, until))
-    return out
-
-
-def load(harness, source_dir, data_dir, since, until=None, model_windows=None):
+def load(harness, source_dir, data_dir, since, until=None):
     """Load sessions for `harness` in `[since, until)`."""
     if harness == "claude":
         return fit.load(source_dir, since, until)
-    if harness == "pi":
-        return load_pi(source_dir, data_dir, since, until, model_windows=model_windows)
-    return load_durable(source_dir, since, until)
+    return load_pi(source_dir, data_dir, since, until, harness=harness)

@@ -301,11 +301,17 @@ export function createSparkjoyExtension(
       }
     }
 
-    const windowFor = (
-      compaction: ReturnType<ExtensionAPI['getSettings']>['compaction'],
+    // The figures for `physicalModel`, priced at turn end `at` where there is
+    // one, its window, and where the session compacts at the end of its context
+    // window (`compactsAt`, absent where its automatic compaction is off or the
+    // model reports no window). `modelOverrides` is keyed by `ctxModel`, as
+    // Pi's `SettingsManager.getCompactionSettings(this.model)` resolves it.
+    const resolveFor = (
       ctxModel: Model<Api> | undefined,
       physicalModel: Model<Api> | undefined,
+      at?: TurnEnd,
     ) => {
+      const compaction = pi.getSettings().compaction
       const key = ctxModel ? `${ctxModel.provider}/${ctxModel.id}` : undefined
       const override = key ? compaction?.modelOverrides?.[key] : undefined
       const keepRecent =
@@ -317,38 +323,16 @@ export function createSparkjoyExtension(
         compaction?.reserveTokens ??
         DEFAULT_COMPACTION_SETTINGS.reserveTokens
       const isAuto = compaction?.enabled ?? DEFAULT_COMPACTION_SETTINGS.enabled
-      const window = effectiveWindow(physicalModel)
-      const hasWindow = physicalModel !== undefined && physicalModel.contextWindow > 0
-      return {
-        keepRecent,
-        window,
-        compactsAt:
-          isAuto && hasWindow && window > reserve ? window - reserve : undefined,
-      }
-    }
-
-    // The figures for `physicalModel`, priced at turn end `at` where there is
-    // one, its window, and where the session compacts at the end of its context
-    // window (`compactsAt`, absent where its automatic compaction is off or the
-    // model reports no window). `modelOverrides` is keyed by `ctxModel`, as
-    // Pi's `SettingsManager.getCompactionSettings(this.model)` resolves it.
-    const resolveFor = (
-      ctxModel: Model<Api> | undefined,
-      physicalModel: Model<Api> | undefined,
-      at?: TurnEnd,
-    ) => {
-      const { keepRecent, window, compactsAt } = windowFor(
-        pi.getSettings().compaction,
-        ctxModel,
-        physicalModel,
-      )
       const defaults: Figures | undefined = physicalModel
         ? modelFigures(physicalModel, keepRecent, at)
         : undefined
+      const window = effectiveWindow(physicalModel)
+      const hasWindow = physicalModel !== undefined && physicalModel.contextWindow > 0
       return {
         ...resolveFigures(readSavedFigures(dataDir), defaults, window),
         window,
-        compactsAt,
+        compactsAt:
+          isAuto && hasWindow && window > reserve ? window - reserve : undefined,
       }
     }
 
@@ -372,6 +356,18 @@ export function createSparkjoyExtension(
       if (!watch.compactingSelf) bump()
     })
 
+    const sessionWindow = (ctx: ExtensionContext) => {
+      if (!ctx.model) return {}
+      const { window, compactsAt } = resolveFor(
+        ctx.model,
+        resolvePhysicalModel(ctx, lastAssistantMessage(ctx)),
+      )
+      return {
+        window,
+        ...(compactsAt !== undefined ? { compacts_at: compactsAt } : {}),
+      }
+    }
+
     pi.on('session_compact', (event, ctx) => {
       const isSelf = watch.compactingSelf
       bump()
@@ -387,6 +383,7 @@ export function createSparkjoyExtension(
             entry_id: event.compactionEntry.id,
             reason: event.reason,
             from_extension: event.fromExtension,
+            ...sessionWindow(ctx),
           })
         }
       }
@@ -415,6 +412,7 @@ export function createSparkjoyExtension(
         appendLog(dataDir, sessionId, now(), {
           event: 'session.end',
           harness: 'pi',
+          ...sessionWindow(ctx),
         })
       }
     })
@@ -883,20 +881,11 @@ export function createSparkjoyExtension(
           if (ctx.hasUI)
             ctx.ui.setStatus?.('sparkjoy-report', 'Building sparkjoy report…')
           try {
-            const compaction = pi.getSettings().compaction
-            const modelWindows: Record<string, [number, number | null]> = {}
-            for (const m of ctx.modelRegistry?.getAll?.() ?? []) {
-              if (m.contextWindow > 0) {
-                const { window, compactsAt } = windowFor(compaction, m, m)
-                modelWindows[`${m.provider}/${m.id}`] = [window, compactsAt ?? null]
-              }
-            }
             const { summary, htmlPath } = await generateReport({
               harness: 'pi',
               sourceDir: resolveSessionsDir(ctx),
               dataDir,
               figures: true,
-              modelWindows: Object.keys(modelWindows).length ? modelWindows : undefined,
               extraArgs: rest,
               signal: ctx.signal,
             })

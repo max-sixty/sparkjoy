@@ -1578,7 +1578,7 @@ h1 { margin: 0; line-height: 0; }
 .logo { height: 30px; width: auto; }
 .logo .accent { fill: var(--ran); }
 .window { color: var(--muted); order: 3; flex-basis: 100%; margin-top: -8px; }
-nav { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: 13px; }
+nav { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
 h2 { font-size: 19px; margin: 44px 0 2px; letter-spacing: -0.01em; }
@@ -1723,10 +1723,6 @@ details.session { border-bottom: 1px solid var(--rule); }
 .events { font-size: 12.5px; }
 .events td:nth-child(-n+4) { white-space: nowrap; }
 :is(.events, .boundary) td:last-child { min-width: 260px; }
-@media (max-width: 600px) {
-  details.problem .body, .detail { padding-left: 12px; }
-  :is(.events, .boundary) td:last-child { min-width: 140px; }
-}
 .chart .iqr { fill: var(--rule); fill-opacity: 0.85; }
 .chart .med { stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
 .chart text.stream { fill: var(--ink); font-weight: 600; font-size: 12px; }
@@ -3405,7 +3401,7 @@ def main():
         "--projects",
         type=Path,
         default=None,
-        help="where the harness stores sessions or JSONL storage (defaults to the harness's own)",
+        help="where the harness stores sessions (defaults to the harness's own)",
     )
     ap.add_argument(
         "--no-open", action="store_true", help="write the page without opening it"
@@ -3418,18 +3414,12 @@ def main():
         help="also save the figures sparkjoy's checks use, fitted to these sessions, to this "
         "JSON file; with no file named, to the harness's default figures file",
     )
-    ap.add_argument(
-        "--model-windows",
-        type=Path,
-        default=None,
-        help=argparse.SUPPRESS,
-    )
     a = ap.parse_args()
     h = harnesses.HARNESSES[a.harness]
     source_dir = a.projects if a.projects is not None else h.default_projects()
     if source_dir is None:
         ap.error(
-            f"--harness {h.name} requires --projects pointing to the JSONL storage directory"
+            f"--harness {h.name} requires --projects (run through sparkjoy/report generateReport)"
         )
     data_dir = h.default_data()
     default_figures_path = (
@@ -3438,14 +3428,9 @@ def main():
         else source_dir / "sparkjoy-figures.json"
     )
     figures_path = default_figures_path if a.figures is True else a.figures
-    model_windows = (
-        json.loads(a.model_windows.read_text()) if a.model_windows is not None else None
-    )
 
     since, until = fit.parse_window(a)
-    found = harnesses.load(
-        h.name, source_dir, data_dir, since, until, model_windows=model_windows
-    )
+    found = harnesses.load(h.name, source_dir, data_dir, since, until)
     S, p, c, model, ttl = prepare(found, h)
     window = usual_window(S)
     verdicts = sorted(((s, v) for s in S for v in s.verdicts), key=lambda sv: -sv[1].t)

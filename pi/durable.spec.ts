@@ -1275,13 +1275,18 @@ describe('pi/durable', () => {
         await h1.close(BACKGROUND_CONTEXT)
       }
 
+      const reportArgs = [
+        '--since',
+        '2026-11-01T00:00Z',
+        '--until',
+        '2026-11-03T00:00Z',
+        '--no-open',
+      ]
       const result = await generateReport({
         harness: 'durable',
         sourceDir: storeDir,
-        since: '2026-11-01T00:00Z',
-        until: '2026-11-03T00:00Z',
         figures: figuresPath,
-        open: false,
+        extraArgs: reportArgs,
       })
       htmlPath = result.htmlPath
       expect(result.summary).toContain(
@@ -1301,12 +1306,38 @@ describe('pi/durable', () => {
       const saved = readFiguresFile(figuresPath)
       expect(saved).toBeDefined()
       expect(typeof saved?.K).toBe('number')
-      expect(typeof saved?.SUMMARY).toBe('number')
+      // Real measured summary output tokens from UsageDoc delta (median of 1200 and 1100).
+      expect(saved?.SUMMARY).toBeCloseTo(1_150, 4)
       // Price keys are omitted so another model keeps its own live pricing on reopen.
       expect(saved?.INPUT).toBeUndefined()
       expect(saved?.WRITE).toBeUndefined()
       expect(saved?.OUTPUT).toBeUndefined()
       expect(saved?.PRICE).toBeUndefined()
+
+      // Parent folder discovery + direct `Storage` input both produce the same report.
+      const ro = await openNodeJsonlStorage(storeDir, BACKGROUND_CONTEXT, {
+        readOnly: true,
+      })
+      try {
+        const direct = await generateReport({
+          harness: 'durable',
+          storage: ro,
+          extraArgs: reportArgs,
+        })
+        rmSync(direct.htmlPath, { force: true })
+        expect(direct.summary).toContain(
+          '2 checks: 2 compact; 2 compactions by sparkjoy',
+        )
+      } finally {
+        await ro.close(BACKGROUND_CONTEXT)
+      }
+      const multi = await generateReport({
+        harness: 'durable',
+        sourceDir: dir,
+        extraArgs: reportArgs,
+      })
+      rmSync(multi.htmlPath, { force: true })
+      expect(multi.summary).toContain('2 checks: 2 compact; 2 compactions by sparkjoy')
 
       // Reopen harness on a differently-priced model (`altModel`) passing
       // `figures: () => readFiguresFile(figuresPath)`: saved K/SUMMARY apply while

@@ -1326,11 +1326,6 @@ describe('pi/extension', () => {
       },
     ]
 
-    const model272k: Model<Api> = {
-      ...model,
-      id: 'custom-272k',
-      contextWindow: 272_000,
-    }
     const provider = createProvider({
       id: 'anthropic',
       name: 'Anthropic',
@@ -1338,7 +1333,7 @@ describe('pi/extension', () => {
       auth: {
         apiKey: { name: 'test', resolve: async () => ({ auth: { apiKey: 'test' } }) },
       },
-      models: [model, model272k],
+      models: [model],
       api: {
         stream: () => {
           throw new Error('Expected streamSimple()')
@@ -1472,64 +1467,6 @@ describe('pi/extension', () => {
         'sparkjoy report needs uv (https://docs.astral.sh/uv/).',
       )
 
-      // Unlogged session on a registered 272k model verifies `ctx.modelRegistry.getAll()`
-      // reaches `model/report.py` via `--model-windows`.
-      const t0 = new Date(Date.now() - 60_000).toISOString()
-      const t1 = new Date(Date.now() - 50_000).toISOString()
-      const t2 = new Date(Date.now() - 40_000).toISOString()
-      const u272 = makeUsage({
-        input: 50,
-        cacheRead: 100_000,
-        cacheWrite: 5_000,
-        output: 100,
-      })
-      u272.cost = calculateCost(model272k, u272)
-      writeFileSync(
-        join(sessionsDir, 'unlogged-272k.jsonl'),
-        [
-          { type: 'session', version: 3, id: 'unlogged-272k', timestamp: t0, cwd: dir },
-          {
-            type: 'message',
-            id: 'u1',
-            timestamp: t0,
-            message: {
-              role: 'user',
-              content: [{ type: 'text', text: 'Custom 272k model.' }],
-            },
-          },
-          {
-            type: 'message',
-            id: 'a1',
-            timestamp: t1,
-            message: {
-              role: 'assistant',
-              content: [{ type: 'text', text: 'Done.' }],
-              api: model272k.api,
-              provider: model272k.provider,
-              model: model272k.id,
-              usage: u272,
-              stopReason: 'stop',
-            },
-          },
-          {
-            type: 'message',
-            id: 'a2',
-            timestamp: t2,
-            message: {
-              role: 'assistant',
-              content: [{ type: 'text', text: 'Done.' }],
-              api: model272k.api,
-              provider: model272k.provider,
-              model: model272k.id,
-              usage: u272,
-              stopReason: 'stop',
-            },
-          },
-        ]
-          .map(line => JSON.stringify(line))
-          .join('\n') + '\n',
-      )
-
       // Real `/sparkjoy report --no-open` runs `uv run --script --locked model/report.py --harness pi`.
       notices.length = 0
       await cmd.handler('report --no-open', cmdCtx)
@@ -1542,7 +1479,6 @@ describe('pi/extension', () => {
       const html = readFileSync(htmlPath, 'utf8')
       expect(html).toContain('Investigate the report pipeline.')
       expect(html).toContain('Without sparkjoy')
-      expect(html).toContain('"ymax":272')
       expect(html).not.toContain('400K default')
       expect(html).toContain('Checks that missed the prompt cache')
       expect(html).toContain('id="compact-bias"')
