@@ -166,20 +166,21 @@ def session_chart(traces, checks, made, t, path):
 
 def work_chart(against, t, path):
     """The work the sessions get done against what they cost as they ran, each a share of the full
-    window's, from `against`, each arm's {"cost", "work"}, on equal-aspect axes so the two shares
-    read alike. Marks the 1:1 diagonal of equal work per dollar, names the three arms, and annotates
-    sparkjoy's work-per-dollar gain over the 400K default; the table below holds the rest."""
-    fig, ax = plt.subplots(figsize=(4.4, 4.4))
+    window's, from `against`, each arm's {"cost", "work"}, on square equal-aspect axes so the two
+    shares read alike. Marks the 1:1 diagonal of equal work per dollar, names the three arms, and
+    annotates sparkjoy's work-per-dollar gain over the 400K default; the table below holds the
+    rest."""
+    fig, ax = plt.subplots(figsize=(6.4, 6.4))
     charts.style(ax, t)
-    lo_x, hi_x = 0.50, 1.04
-    lo_y, hi_y = 0.55, 1.04
+    ax.grid(axis="x", color=t["grid"], lw=0.8)
+    lo, hi = 0.50, 1.00
     ax.set_aspect("equal")
 
     # Faint solid diagonal for equal work per dollar (100% of the full window's ratio).
     quiet = charts.tint(t["muted"], t["page"], 0.72)
     ax.plot(
-        [lo_y, 1.0],
-        [lo_y, 1.0],
+        [lo, hi],
+        [lo, hi],
         color=charts.tint(t["muted"], t["page"], 0.30),
         lw=1.0,
         zorder=1,
@@ -187,14 +188,14 @@ def work_chart(against, t, path):
     ax.annotate(
         "equal work per dollar",
         (0.84, 0.84),
-        xytext=(5, -5),
+        xytext=(6, -6),
         textcoords="offset points",
         rotation=45,
         rotation_mode="anchor",
         transform_rotates_text=True,
         ha="center",
         va="top",
-        fontsize=9,
+        fontsize=9.5,
         color=quiet,
     )
     # Direction cue in the open upper-left corner, pointing toward more work for less cost.
@@ -217,7 +218,7 @@ def work_chart(against, t, path):
         "more efficient",
         ha="left",
         va="center",
-        fontsize=9,
+        fontsize=9.5,
         color=quiet,
     )
 
@@ -241,7 +242,7 @@ def work_chart(against, t, path):
             [x],
             [y],
             marker="o",
-            ms=9.5 if hero else 8.0,
+            ms=10.0 if hero else 8.5,
             mew=1.5,
             mec=t["page"],
             mfc=color,
@@ -256,7 +257,7 @@ def work_chart(against, t, path):
                 textcoords="offset points",
                 ha="center",
                 va="bottom",
-                fontsize=10,
+                fontsize=10.5,
                 fontweight="bold",
                 color=t["ink"],
             )
@@ -267,7 +268,7 @@ def work_chart(against, t, path):
                 textcoords="offset points",
                 ha="center",
                 va="top",
-                fontsize=9,
+                fontsize=9.5,
                 color=t["muted"],
             )
         elif key == "default":
@@ -278,25 +279,26 @@ def work_chart(against, t, path):
                 textcoords="offset points",
                 ha="right",
                 va="center",
-                fontsize=9.5,
+                fontsize=10,
                 color=t["ink"],
             )
         else:
             ax.annotate(
                 name,
                 (x, y),
-                xytext=(-8, 5),
+                xytext=(-6, 8),
                 textcoords="offset points",
                 ha="right",
                 va="bottom",
-                fontsize=9.5,
+                fontsize=10,
                 color=t["ink"],
             )
 
-    ax.set_xlim(lo_x, hi_x)
-    ax.set_ylim(lo_y, hi_y)
-    ax.set_xticks([0.5, 0.6, 0.7, 0.8, 0.9, 1.0])
-    ax.set_yticks([0.6, 0.7, 0.8, 0.9, 1.0])
+    ax.set_xlim(lo, hi)
+    ax.set_ylim(lo, hi)
+    ticks = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+    ax.set_xticks(ticks)
+    ax.set_yticks(ticks)
     ax.xaxis.set_major_formatter(charts.percent)
     ax.yaxis.set_major_formatter(charts.percent)
     ax.set_xlabel("Cost (% of full window)", color=t["muted"], fontsize=10, labelpad=6)
