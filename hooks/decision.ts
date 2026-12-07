@@ -873,7 +873,7 @@ export function formatStatusLines(
     bias === 0
       ? []
       : [
-          `Its checks count a compaction at ${biasShare(bias)} of its cost, as your bias toward compacting, ${bias}, sets.`,
+          `With your bias toward compacting at ${bias}, its checks count a compaction at ${biasShare(bias)} of its cost.`,
         ]
   return [
     MODES[mode].status(asks),

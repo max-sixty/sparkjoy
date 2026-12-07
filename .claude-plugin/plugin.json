@@ -29,7 +29,7 @@
     "samples_per_million": {
       "type": "number",
       "title": "Mid-turn samples per 1M tokens",
-      "description": "sparkjoy can't compact inside a turn, so there it only runs checks and logs each verdict without acting on it. It checks about this many times for each 1M tokens the context grows inside turns above where it checks at turn ends, and each check reads the context from the prompt cache. /sparkjoy report counts their cost. 0 runs none.",
+      "description": "sparkjoy can't compact inside a turn, so there it only runs checks and logs each verdict without acting on it. Once the context is past the size where it starts checking at turn ends, it runs about this many checks for each 1M tokens the context grows inside a turn. Each check reads the context from the prompt cache, and /sparkjoy report counts what they cost. 0 runs none.",
       "default": 1
     },
     "instructions": {
