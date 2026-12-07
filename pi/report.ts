@@ -47,7 +47,7 @@ export interface ReportOptions {
   storage?: Storage
   /** sparkjoy data directory holding logs and `figures.json` (Pi). */
   dataDir?: string
-  /** Save fitted figures: `true` for default path, or an explicit output path. */
+  /** Save fitted figures (`true` uses Pi's `figures.json`; Pi Durable takes a file path). */
   figures?: boolean | string
   /** Extra CLI flags forwarded to `model/report.py` (e.g. `--since`, `--until`, `--no-open`). */
   extraArgs?: readonly string[]
@@ -112,18 +112,15 @@ function hasUsage(msg: Message | undefined): msg is AssistantMessage {
 }
 
 function unwrapSummary(content: unknown): string {
-  const raw =
-    typeof content === 'string'
-      ? content
-      : Array.isArray(content)
-        ? content
-            .filter(
-              (b): b is { type: 'text'; text: string } =>
-                b?.type === 'text' && typeof b.text === 'string',
-            )
-            .map(b => b.text)
-            .join('\n')
-        : ''
+  const raw = Array.isArray(content)
+    ? content
+        .filter(
+          (b): b is { type: 'text'; text: string } =>
+            b?.type === 'text' && typeof b.text === 'string',
+        )
+        .map(b => b.text)
+        .join('\n')
+    : ''
   const trimmed = raw.startsWith(DURABLE_SUMMARY_PREFIX)
     ? raw.slice(DURABLE_SUMMARY_PREFIX.length)
     : raw
@@ -170,16 +167,14 @@ async function exportDurableStorage(
   logDir: string,
   ctx: Context,
 ): Promise<void> {
-  const [convs, tasks, subs] = await Promise.all([
+  const [convs, subs] = await Promise.all([
     scanAll(c => storage.scanConversations({ order: 'ascending' }, 200, c, ctx)),
-    scanAll(c => storage.scanTasks({ order: 'ascending' }, 200, c, ctx)),
     scanAll(c =>
       storage.scanSubmissions({ status: 'done', order: 'ascending' }, 200, c, ctx),
     ),
   ])
 
   const convById = new Map(convs.map(c => [c.id, c]))
-  const taskById = new Map<TaskId, (typeof tasks)[number]>(tasks.map(t => [t.id, t]))
   const subEntryToCompTask = new Map<EntryId, TaskId>()
   for (const sub of subs) {
     if (
@@ -196,16 +191,13 @@ async function exportDurableStorage(
   const subagentRecords = new Map<ConversationId, object[]>()
   for (const conv of convs) {
     if (conv.owner !== undefined) {
-      const seen = new Set<ConversationId>([conv.id])
       let root = conv
-      while (root.owner && !seen.has(root.owner.conversationId)) {
+      while (root.owner) {
         const parent = convById.get(root.owner.conversationId)
         if (!parent) break
-        seen.add(parent.id)
         root = parent
       }
-      const entries = await ownEntries(storage, conv, ctx)
-      for (const entry of entries) {
+      for (const entry of await ownEntries(storage, conv, ctx)) {
         if (entry.kind !== 'pi.assistant') continue
         const msg = entry.model?.[0]
         if (!hasUsage(msg)) continue
@@ -250,22 +242,9 @@ async function exportDurableStorage(
     const ownVerdicts = (verdictsByConv.get(conv.id) ?? []).filter(
       v => !inherited.has(verdictKey(v)),
     )
-
-    const sparkjoyCompTasks = new Set<TaskId>()
     const verdictByCompTask = new Map<TaskId, SparkjoyVerdictRecord>()
     for (const v of ownVerdicts) {
-      if (v.compactionTaskId !== undefined) {
-        sparkjoyCompTasks.add(v.compactionTaskId)
-        verdictByCompTask.set(v.compactionTaskId, v)
-      }
-    }
-    for (const task of tasks) {
-      if (task.conversationId !== conv.id || task.kind !== 'pi.compaction') continue
-      const ownerKind =
-        task.owner !== undefined ? taskById.get(task.owner)?.kind : undefined
-      if (ownerKind === 'sparkjoy.judge' || ownerKind === 'sparkjoy.idle') {
-        sparkjoyCompTasks.add(task.id)
-      }
+      if (v.compactionTaskId !== undefined) verdictByCompTask.set(v.compactionTaskId, v)
     }
 
     const sessionRecs: object[] = [
@@ -303,11 +282,9 @@ async function exportDurableStorage(
         })
       } else if (entry.kind === 'pi.compaction') {
         const compTid = entry.byTaskId ?? subEntryToCompTask.get(entry.id)
-        const task = compTid !== undefined ? taskById.get(compTid) : undefined
-        lastTsMs = msgTs ?? task?.endedAt ?? lastTsMs
+        lastTsMs = msgTs ?? lastTsMs
         const matchedV =
           compTid !== undefined ? verdictByCompTask.get(compTid) : undefined
-        const isSparkjoy = compTid !== undefined && sparkjoyCompTasks.has(compTid)
         const rawReason = (entry.data as { reason?: unknown } | undefined)?.reason
         const reason = typeof rawReason === 'string' ? rawReason : undefined
 
@@ -320,9 +297,9 @@ async function exportDurableStorage(
           usage: matchedV?.summaryTokens
             ? { output: matchedV.summaryTokens }
             : undefined,
-          fromHook: !isSparkjoy && reason === undefined ? true : undefined,
         })
-        if (isSparkjoy) {
+        if (matchedV && compTid !== undefined) {
+          const task = await storage.task(compTid, ctx)
           logRecs.push(
             {
               t: iso(Math.min(task?.startedAt ?? lastTsMs, lastTsMs)),
@@ -397,33 +374,23 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
   let tmpDir: string | undefined
   let sourceDir = options.sourceDir
   let dataDir = options.dataDir
-  let figures = options.figures
-  const opened: Storage[] = []
-  let closeCtx: Context | undefined
 
   try {
     if (options.harness === 'durable') {
       if (!options.storage && !options.sourceDir) {
         throw new Error('sparkjoy durable report needs `sourceDir` or `storage`.')
       }
-      if (figures === true) {
-        if (!options.sourceDir) {
-          throw new Error(
-            'Pass a file path in `figures` when reporting from a `Storage` instance.',
-          )
-        }
-        figures =
-          existsSync(options.sourceDir) && statSync(options.sourceDir).isFile()
-            ? `${options.sourceDir}.sparkjoy-figures.json`
-            : join(options.sourceDir, 'sparkjoy-figures.json')
+      if (options.figures === true) {
+        throw new Error('Pass a file path in `figures` for a Pi Durable report.')
       }
 
       const { BACKGROUND_CONTEXT } = await import('@earendil-works/chord/context')
-      closeCtx = BACKGROUND_CONTEXT
       const storages = options.storage
         ? [options.storage]
         : await openDurableStorages(options.sourceDir!, BACKGROUND_CONTEXT)
-      if (!options.storage) opened.push(...storages)
+      if (!options.storage && storages.length === 0) {
+        throw new Error(`No Pi Durable storage at ${options.sourceDir}.`)
+      }
 
       tmpDir = mkdtempSync(join(tmpdir(), 'sparkjoy-durable-report-'))
       const sessionsDir = join(tmpDir, 'sessions')
@@ -432,14 +399,20 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
       mkdirSync(sessionsDir, { recursive: true })
       mkdirSync(logDir, { recursive: true })
 
-      for (let i = 0; i < storages.length; i++) {
-        await exportDurableStorage(
-          storages[i]!,
-          storages.length > 1 ? `s${i}-` : '',
-          sessionsDir,
-          logDir,
-          BACKGROUND_CONTEXT,
-        )
+      try {
+        for (let i = 0; i < storages.length; i++) {
+          await exportDurableStorage(
+            storages[i]!,
+            storages.length > 1 ? `s${i}-` : '',
+            sessionsDir,
+            logDir,
+            BACKGROUND_CONTEXT,
+          )
+        }
+      } finally {
+        if (!options.storage) {
+          for (const s of storages) await s.close(BACKGROUND_CONTEXT).catch(() => {})
+        }
       }
       sourceDir = sessionsDir
       dataDir = tmpDataDir
@@ -453,10 +426,10 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
       '--harness',
       options.harness,
       ...(sourceDir ? ['--projects', sourceDir] : []),
-      ...(figures === true
+      ...(options.figures === true
         ? ['--figures']
-        : typeof figures === 'string'
-          ? ['--figures', figures]
+        : typeof options.figures === 'string'
+          ? ['--figures', options.figures]
           : []),
       ...(options.extraArgs ?? []),
     ]
@@ -501,9 +474,6 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
       })
     })
   } finally {
-    for (const s of opened) {
-      if (closeCtx) await s.close(closeCtx).catch(() => {})
-    }
     if (tmpDir) rmSync(tmpDir, { recursive: true, force: true })
   }
 }

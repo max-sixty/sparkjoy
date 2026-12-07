@@ -106,7 +106,7 @@ export const SparkjoyDoc = defineDoc<SparkjoyDocState>({
   history: 'latest',
   fork: 'current',
   initial: () => ({ verdicts: [] }),
-  checkpointWhen: () => true,
+  checkpointWhen: (_value, _ops, { deltasSinceBase }) => deltasSinceBase >= 100,
 })
 
 const SparkjoyIdleCancel = defineSignal({

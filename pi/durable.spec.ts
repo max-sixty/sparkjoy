@@ -1333,6 +1333,22 @@ describe('pi/durable', () => {
       rmSync(multi.htmlPath, { force: true })
       expect(multi.summary).toContain('2 checks: 2 compact; 2 compactions by sparkjoy')
 
+      await expect(
+        generateReport({
+          harness: 'durable',
+          sourceDir: join(dir, 'does-not-exist'),
+          extraArgs: reportArgs,
+        }),
+      ).rejects.toThrow('No Pi Durable storage at')
+      await expect(
+        generateReport({
+          harness: 'durable',
+          sourceDir: storeDir,
+          figures: true,
+          extraArgs: reportArgs,
+        }),
+      ).rejects.toThrow('Pass a file path in `figures`')
+
       // Reopen harness on a differently-priced model (`altModel`) passing
       // `figures: () => readFiguresFile(figuresPath)`: saved K/SUMMARY apply while
       // `altModel`'s own live prices stay in effect.

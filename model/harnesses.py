@@ -520,9 +520,9 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, harness="pi")
 
 def load_pi(root, data_dir, since, until=None, harness="pi"):
     """Load Pi-format sessions modified since `since` from `root`, deduplicating /fork entries."""
-    files = _pi_session_files(root)
-    if harness == "pi":
-        files = [p for p in files if p.stat().st_mtime >= since.timestamp()]
+    files = [
+        p for p in _pi_session_files(root) if p.stat().st_mtime >= since.timestamp()
+    ]
     if not files:
         return []
     log_dir = data_dir / "log" if data_dir is not None else None
