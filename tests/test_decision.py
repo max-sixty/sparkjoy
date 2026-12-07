@@ -74,6 +74,8 @@ IDLE_BETAS = [
 
 TS = f"""
 import {{ AUTHOR, betaBreakEven, firstAsked, idleStart, idleThreshold, terms }} from './hooks/decision'
+import {{ modelFigures }} from './pi/shared'
+const piFigures = modelFigures({{ contextWindow: 1_000_000, cost: {{ input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8 }} }} as never)
 console.log(JSON.stringify({{
   figures: AUTHOR,
   terms: terms(AUTHOR),
@@ -84,6 +86,8 @@ console.log(JSON.stringify({{
   idle_betas: {json.dumps(IDLE_BETAS)}.map(([x, window, put]) => idleThreshold(x, {{ ...AUTHOR, ...put }}, 0, window)),
   below_k: idleThreshold(200_000, {{ ...AUTHOR, K: 210_000 }}, 4),
   saturated: idleThreshold(964_999, AUTHOR, 0, 965_000),
+  pi_turn_start: firstAsked(() => piFigures),
+  pi_idle_start: idleStart(piFigures),
 }}))
 """
 
@@ -146,6 +150,8 @@ print(json.dumps({
         for bias, window, put in d["idle_points"]
     ],
     "idle_start": fit.default_idle_start(),
+    "pi_turn_start": fit.default_start("pi"),
+    "pi_idle_start": fit.default_idle_start("pi"),
     "idle_betas": [
         fit.idle_beta(*fit.priced({**d["figures"], **put}), x, window=window)
         for x, window, put in d["idle_betas"]
@@ -206,6 +212,8 @@ def test_sparkjoy_starts_asking_at_a_turn_end_where_the_cost_model_says():
     py = model(ts)
     assert abs(py["turn_start"] - ts["first_asked"]) < 1_000
     assert abs(py["asks_from"] - ts["first_asked"]) < 1_000
+    assert abs(py["pi_turn_start"] - ts["pi_turn_start"]) < 1_000
+    assert abs(py["pi_idle_start"] - ts["pi_idle_start"]) < 100
 
 
 def test_sparkjoy_asks_at_no_turn_end_where_the_cost_model_finds_none_worthwhile():

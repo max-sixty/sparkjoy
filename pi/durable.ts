@@ -41,6 +41,7 @@ import {
 } from '@earendil-works/pi-durable'
 import {
   classifyVerdict,
+  type Figures,
   idleDue,
   idleStart,
   LATE_MS,
@@ -71,14 +72,18 @@ export type SparkjoyVerdictRecord = {
   missed: boolean
   compacted: boolean
   compactionTaskId?: TaskId
+  summaryTokens?: number
   cacheRead?: number
   cacheWrite?: number
   input?: number
   output?: number
-  // Where the conversation compacts at the end of its context window, and the
-  // β below which the question said to compact; and the model's whole answer,
-  // with its β there.
+  // Where the conversation compacts at the end of its context window, its
+  // context window, the figures and bias used, the β below which the question
+  // said to compact, and the model's whole answer.
   compactsAt?: number
+  window?: number
+  figures?: Figures
+  compactBias?: number
   betaThreshold?: number
   answer?: Verdict
 }
@@ -101,7 +106,7 @@ export const SparkjoyDoc = defineDoc<SparkjoyDocState>({
   history: 'latest',
   fork: 'current',
   initial: () => ({ verdicts: [] }),
-  checkpointWhen: () => true,
+  checkpointWhen: (_value, _ops, { deltasSinceBase }) => deltasSinceBase >= 100,
 })
 
 const SparkjoyIdleCancel = defineSignal({
@@ -111,12 +116,12 @@ const SparkjoyIdleCancel = defineSignal({
 })
 const IDLE_CANCEL_KEY = SparkjoyIdleCancel.key('cancel')
 
-const MAX_STORED_VERDICTS = 100
-
 export interface SparkjoyDurableOptions {
   mode?: 'on' | 'classify' | 'off'
   compact_bias?: number
   instructions?: string
+  /** Fitted figures (or loader, e.g. `() => readFiguresFile(path)`) overriding defaults. */
+  figures?: Record<string, unknown> | (() => Record<string, unknown> | undefined)
   /** Optional observer invoked whenever a verdict is recorded. */
   onVerdict?: (record: SparkjoyVerdictRecord) => void
 }
@@ -152,6 +157,8 @@ type JudgeCheckpoint =
       phase: 'afterCompact'
       compactionTaskId: TaskId<CompactionResult>
       record: SparkjoyVerdictRecord
+      anchorEntryId: EntryId
+      usageOutputBefore: number
       pendingIdle?: IdleDraft
     }
 
@@ -168,6 +175,8 @@ type IdleCheckpoint =
       phase: 'afterCompact'
       compactionTaskId: TaskId<CompactionResult>
       record: SparkjoyVerdictRecord
+      anchorEntryId: EntryId
+      usageOutputBefore: number
     }
 
 type IdleResult = {
@@ -184,6 +193,9 @@ type EvaluatedJudge = {
   usage?: Usage
   modelKey?: string
   compactsAt?: number
+  window?: number
+  figures?: Figures
+  compactBias?: number
   betaThreshold?: number
   answer?: Verdict
 }
@@ -316,11 +328,13 @@ async function recordModelUsage(
   total.cost.total += usage.cost.total
 }
 
-function appendVerdict(doc: SparkjoyDocState, record: SparkjoyVerdictRecord) {
-  doc.verdicts.push(record)
-  if (doc.verdicts.length > MAX_STORED_VERDICTS) {
-    doc.verdicts.splice(0, doc.verdicts.length - MAX_STORED_VERDICTS)
-  }
+function totalOutputTokens(
+  doc: { readonly models: Record<string, { readonly output?: number }> } | undefined,
+): number {
+  if (!doc) return 0
+  let sum = 0
+  for (const usage of Object.values(doc.models)) sum += usage.output ?? 0
+  return sum
 }
 
 function effectiveSettings(
@@ -372,11 +386,12 @@ async function resolveFor<I, S extends { phase: string }, R, H extends object>(
   context: Context,
   model: Model<Api>,
   at?: TurnEnd,
+  savedFigures?: Record<string, unknown>,
 ) {
   const policy = await resolveCompactionPolicy(runtime, context)
   const defaults = modelFigures(model, policy.keepRecentTokens, at)
   const window = effectiveWindow(model)
-  const { figures } = resolveFigures(undefined, defaults, window)
+  const { figures } = resolveFigures(savedFigures, defaults, window)
   const hasWindow = model.contextWindow > 0
   const compactsAt =
     policy.enabled &&
@@ -458,6 +473,9 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
       shouldCompact: false,
       missed: false,
       compactsAt,
+      window,
+      figures,
+      compactBias: settings.compact_bias,
       betaThreshold: threshold,
     }
   }
@@ -484,6 +502,9 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
     usage,
     modelKey: `${answer.provider}/${answer.model}`,
     compactsAt,
+    window,
+    figures,
+    compactBias: settings.compact_bias,
     betaThreshold: threshold,
     answer: outcome.verdict,
   }
@@ -521,6 +542,11 @@ function buildVerdictRecord(
         }
       : {}),
     ...(evaluated.compactsAt !== undefined ? { compactsAt: evaluated.compactsAt } : {}),
+    ...(evaluated.window !== undefined ? { window: evaluated.window } : {}),
+    ...(evaluated.figures !== undefined ? { figures: evaluated.figures } : {}),
+    ...(evaluated.compactBias !== undefined
+      ? { compactBias: evaluated.compactBias }
+      : {}),
     ...(evaluated.betaThreshold !== undefined
       ? { betaThreshold: evaluated.betaThreshold }
       : {}),
@@ -532,6 +558,8 @@ export function createSparkjoyDurableExtension(
   options: SparkjoyDurableOptions = {},
 ): Extension {
   const defaultSettings = settingsOf(options as Record<string, unknown>)
+  const readSavedFigures = () =>
+    typeof options.figures === 'function' ? options.figures() : options.figures
 
   const SparkjoyIdleTask = defineTask<IdleInput, IdleCheckpoint, IdleResult>({
     name: 'sparkjoy.idle',
@@ -654,7 +682,13 @@ export function createSparkjoyDurableExtension(
           return
         }
 
-        const resolved = await resolveFor(runtime, context, model, { tokens, usage })
+        const resolved = await resolveFor(
+          runtime,
+          context,
+          model,
+          { tokens, usage },
+          readSavedFigures(),
+        )
         // No later compaction comes past where the conversation compacts on its
         // own, as where the idle question starts (`idleStart`) takes it.
         const { threshold, skipped } = idleDue(
@@ -710,6 +744,9 @@ export function createSparkjoyDurableExtension(
           }
 
           if (stillUntouched && evaluated.shouldCompact) {
+            const usageOutputBefore = totalOutputTokens(
+              await tx.doc(UsageDoc, conversationId),
+            )
             const compactionTaskId = await scheduleCompaction(tx, conversationId)
             const pendingRecord = buildVerdictRecord(
               runtime.now(),
@@ -727,6 +764,8 @@ export function createSparkjoyDurableExtension(
                 phase: 'afterCompact',
                 compactionTaskId,
                 record: pendingRecord,
+                anchorEntryId: tailEntryId,
+                usageOutputBefore,
               },
             }
           }
@@ -735,7 +774,7 @@ export function createSparkjoyDurableExtension(
             dropped: !stillUntouched,
             compacted: false,
           })
-          appendVerdict(await tx.doc(SparkjoyDoc, conversationId), record)
+          ;(await tx.doc(SparkjoyDoc, conversationId)).verdicts.push(record)
 
           return {
             status: 'terminal',
@@ -749,8 +788,16 @@ export function createSparkjoyDurableExtension(
         if (!waitingCompaction && record) options.onVerdict?.(record)
       },
       afterCompact: async (task, runtime, context) => {
-        const { compactionTaskId, record } = task.state.checkpoint
-        await finishCompaction(runtime, context, compactionTaskId, record)
+        const { compactionTaskId, record, anchorEntryId, usageOutputBefore } =
+          task.state.checkpoint
+        await finishCompaction(
+          runtime,
+          context,
+          compactionTaskId,
+          record,
+          anchorEntryId,
+          usageOutputBefore,
+        )
       },
     },
     abort: (_task, runtime, context) =>
@@ -793,18 +840,40 @@ export function createSparkjoyDurableExtension(
     context: Context,
     compactionTaskId: TaskId<CompactionResult>,
     record: SparkjoyVerdictRecord,
+    anchorEntryId: EntryId,
+    usageOutputBefore: number,
     pendingIdle?: IdleDraft,
   ) => {
     const { conversationId } = runtime
     const [outcome] = await runtime.outcomes([compactionTaskId], context)
     const { finalRecord, compacted } = finalizeVerdict(record, outcome)
+    let storedRecord = finalRecord
 
     await runtime.commit(async tx => {
       const stillCurrent =
         !compacted && pendingIdle
           ? await isStillCurrent(tx, conversationId, pendingIdle.tailEntryId)
           : false
-      appendVerdict(await tx.doc(SparkjoyDoc, conversationId), finalRecord)
+      let summaryTokens: number | undefined
+      if (compacted) {
+        const after = await tx.scanEntries(
+          {
+            conversationId,
+            minEntryId: (anchorEntryId + 1) as EntryId,
+            order: 'ascending',
+          },
+          10,
+        )
+        if (!after.items.some(e => e.kind === 'pi.assistant')) {
+          const delta =
+            totalOutputTokens(await tx.doc(UsageDoc, conversationId)) -
+            usageOutputBefore
+          if (delta > 0) summaryTokens = delta
+        }
+      }
+      storedRecord =
+        summaryTokens !== undefined ? { ...finalRecord, summaryTokens } : finalRecord
+      ;(await tx.doc(SparkjoyDoc, conversationId)).verdicts.push(storedRecord)
       if (stillCurrent && pendingIdle) {
         await scheduleIdle(tx, conversationId, runtime.now(), pendingIdle)
       }
@@ -813,7 +882,7 @@ export function createSparkjoyDurableExtension(
         outcome: {
           status: 'completed',
           result: {
-            kind: finalRecord.kind,
+            kind: storedRecord.kind,
             compacted,
             compactionTaskId,
           } as R,
@@ -821,7 +890,7 @@ export function createSparkjoyDurableExtension(
       }
     }, context)
 
-    options.onVerdict?.(finalRecord)
+    options.onVerdict?.(storedRecord)
   }
 
   const SparkjoyJudgeTask = defineTask<JudgeInput, JudgeCheckpoint, JudgeResult>({
@@ -943,7 +1012,13 @@ export function createSparkjoyDurableExtension(
 
         const anchorEntryId = tailEntryId
         const thinkingLevel = answerMsg?.thinkingLevel ?? agent.thinkingLevel
-        const resolved = await resolveFor(runtime, context, model, { tokens, usage })
+        const resolved = await resolveFor(
+          runtime,
+          context,
+          model,
+          { tokens, usage },
+          readSavedFigures(),
+        )
         const { figures } = resolved
         const wait = idleWaitMs(usage, model, runtime.settings.stream)
         const pendingIdle: IdleDraft | undefined =
@@ -1013,6 +1088,9 @@ export function createSparkjoyDurableExtension(
           }
 
           if (evaluated && stillCurrent && evaluated.shouldCompact) {
+            const usageOutputBefore = totalOutputTokens(
+              await tx.doc(UsageDoc, conversationId),
+            )
             const compactionTaskId = await scheduleCompaction(
               tx,
               conversationId,
@@ -1034,6 +1112,8 @@ export function createSparkjoyDurableExtension(
                 phase: 'afterCompact',
                 compactionTaskId,
                 record: pendingRecord,
+                anchorEntryId,
+                usageOutputBefore,
                 pendingIdle,
               },
             }
@@ -1046,7 +1126,7 @@ export function createSparkjoyDurableExtension(
               dropped: !stillCurrent,
               compacted: false,
             })
-            appendVerdict(await tx.doc(SparkjoyDoc, conversationId), record)
+            ;(await tx.doc(SparkjoyDoc, conversationId)).verdicts.push(record)
             result = { kind: record.kind, compacted: false }
           }
 
@@ -1066,8 +1146,22 @@ export function createSparkjoyDurableExtension(
         if (!waitingCompaction && record) options.onVerdict?.(record)
       },
       afterCompact: async (task, runtime, context) => {
-        const { compactionTaskId, record, pendingIdle } = task.state.checkpoint
-        await finishCompaction(runtime, context, compactionTaskId, record, pendingIdle)
+        const {
+          compactionTaskId,
+          record,
+          anchorEntryId,
+          usageOutputBefore,
+          pendingIdle,
+        } = task.state.checkpoint
+        await finishCompaction(
+          runtime,
+          context,
+          compactionTaskId,
+          record,
+          anchorEntryId,
+          usageOutputBefore,
+          pendingIdle,
+        )
       },
     },
     abort: (_task, runtime, context) =>

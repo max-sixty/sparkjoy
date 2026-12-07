@@ -8,5 +8,5 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "files": ["pi/extension.ts", "pi/durable.ts"]
+  "files": ["pi/extension.ts", "pi/durable.ts", "pi/report.ts"]
 }
