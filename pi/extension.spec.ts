@@ -74,11 +74,23 @@ function makeUsage(partial: Partial<Usage>): Usage {
 function fakeClock() {
   let time = 1_700_000_000_000
   let nextId = 1
-  const pending = new Map<number, { due: number; fn: () => void }>()
+  const pending = new Map<number, { due: number; fn: () => Promise<void> }>()
+
+  // Fires the timers now due, returning the work they started.
+  const fireDue = () => {
+    const started: Promise<void>[] = []
+    for (const [id, entry] of Array.from(pending.entries())) {
+      if (entry.due <= time) {
+        pending.delete(id)
+        started.push(entry.fn())
+      }
+    }
+    return started
+  }
 
   return {
     now: () => time,
-    setTimer: (fn: () => void, ms: number) => {
+    setTimer: (fn: () => Promise<void>, ms: number) => {
       const id = nextId++
       pending.set(id, { due: time + ms, fn })
       return id as unknown as ReturnType<typeof setTimeout>
@@ -91,28 +103,22 @@ function fakeClock() {
       time += ms
       await this.flush()
     },
+    // Moves the clock on and fires what is then due once, without firing the
+    // timers that work arms.
     async jump(ms: number) {
       time += ms
-      for (const [id, entry] of Array.from(pending.entries())) {
-        if (entry.due <= time) {
-          pending.delete(id)
-          entry.fn()
-        }
-      }
-      await new Promise(resolve => setTimeout(resolve, 25))
+      await Promise.all(fireDue())
     },
+    // Fires the due timers without waiting for their work, so a test can act
+    // while it is in flight.
+    start: () => fireDue(),
+    // Fires the due timers and waits for their work, repeating while that
+    // work arms timers already due.
     async flush() {
-      for (let round = 0; round < 10; round++) {
-        let fired = false
-        for (const [id, entry] of Array.from(pending.entries())) {
-          if (entry.due <= time) {
-            pending.delete(id)
-            fired = true
-            entry.fn()
-          }
-        }
-        await new Promise(resolve => setTimeout(resolve, 15))
-        if (!fired) break
+      for (;;) {
+        const started = fireDue()
+        if (started.length === 0) return
+        await Promise.all(started)
       }
     },
   }
@@ -728,10 +734,12 @@ describe('pi/extension', () => {
           text: '{"compact":false,"reason":"mid-design"}',
           usage: { input: 200, cacheRead: 300_000 },
         },
-        // Idle judge at 55 minutes: compact
+        // Idle judge at 55 minutes: compact, its reply delayed so the test
+        // passes only where the clock waits for the idle check
         {
           text: '{"compact":true,"reason":"cache expiring"}',
           usage: { input: 200, cacheRead: 300_000 },
+          delayMs: 40,
         },
         // Compaction summary
         {
@@ -1288,11 +1296,11 @@ describe('pi/extension', () => {
     })
     try {
       await disposeCtx.session.prompt('Work.')
-      await disposeCtx.clock.flush()
+      const started = disposeCtx.clock.start()
+      while (disposeCtx.calls.length < 2) await new Promise(r => setTimeout(r, 1))
       // Judge call is in flight; dispose the session before it resolves.
-      expect(disposeCtx.calls.length).toBe(2)
       disposeCtx.session.dispose()
-      await new Promise(r => setTimeout(r, 120))
+      await Promise.all(started)
       expect(unhandled).toEqual([])
       expect(disposeCtx.events.map(e => e.kind)).toEqual(['Dropped the verdict'])
     } finally {
