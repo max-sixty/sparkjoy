@@ -245,7 +245,7 @@ class Session:
     subagent_usd: float | None = None
 
 
-@dataclass
+@dataclass(frozen=True)
 class Prices:
     """Each kind of token in cached reads: uncached input, output, and a cache write at `ttl`."""
 
@@ -306,16 +306,6 @@ def save_figures(sections):
     DOC_FIGURES.write_text(text + "\n")
 
 
-def window_args(ap):
-    """The arguments that choose which sessions to read."""
-    ap.add_argument(
-        "--since",
-        help="ISO time; a bound with no offset is local (default: 14 days ago)",
-    )
-    ap.add_argument("--until", help="ISO time (default: now)")
-    projects_arg(ap)
-
-
 def projects_arg(ap):
     """The argument that says where the transcripts are."""
     ap.add_argument(
@@ -344,7 +334,7 @@ def parse_window(a):
 
 
 def read(a):
-    """The sessions `window_args` chose, and the window, read at low priority where the system has
+    """The sessions `a` chose, and the window, read at low priority where the system has
     one: Windows has no `os.nice`."""
     since, until = parse_window(a)
     return load(a.projects, since, until), since, until
@@ -463,24 +453,20 @@ def each(f, items, *args):
         return list(pool.map(f, items, *(repeat(a) for a in args), chunksize=4))
 
 
-def load(root, since, until, log_dir=None):
+def load(root, since, until):
     """The main thread of each interactive session in [since, until), read in parallel (`present`)."""
     # A subagent's transcript sits a level deeper. Sorted, so the resampling draws the same sessions
     # whatever order the filesystem lists them in.
-    return [
-        s
-        for s in each(present, sorted(root.glob("*/*.jsonl")), since, until, log_dir)
-        if s
-    ]
+    return [s for s in each(present, sorted(root.glob("*/*.jsonl")), since, until) if s]
 
 
-def present(path, since, until, log_dir=None):
+def present(path, since, until):
     """`transcript` for a transcript modified since `since`, and None for an older one or one deleted
     between the listing and its reading, as a session in a temporary folder deletes its own when it
     ends."""
     try:
         return path.stat().st_mtime >= since.timestamp() and transcript(
-            path, since, until, log_dir=log_dir
+            path, since, until
         )
     except FileNotFoundError:
         return None
@@ -549,7 +535,7 @@ def is_request(e):
     )
 
 
-def transcript(path, since=None, until=None, log_dir=None):
+def transcript(path, since=None, until=None):
     """The main thread of the session whose transcript is at `path`, in [since, until) or all of
     it, or None for a `claude -p` run or a session of one request."""
     # Compared with each entry's ISO timestamp, which lies between "0" and "~" when it has one.
@@ -718,7 +704,7 @@ def transcript(path, since=None, until=None, log_dir=None):
     name = (
         next((titles[k] for k in TITLES if titles.get(k)), None) or first or "untitled"
     )
-    records = logged(path, lo, log_dir=log_dir)
+    records = logged(path, lo)
     # sparkjoy's idle timer stops where it logs the session's end.
     exits = [epoch(r["t"]) for r in records if r["event"] == "session.end"]
     records = [r for r in records if r["t"] < hi]
@@ -1513,31 +1499,19 @@ def defaults(harness="claude", c=None):
     return p, dc
 
 
+@cache
 def default_start(harness="claude", window=WINDOW, c=None):
     """Where sparkjoy starts asking at a turn end with its default figures (`defaults`, `asks_from`).
     tests/test_decision.py checks it against `firstAsked` in hooks/decision.ts, which works it out
     from the rounded figures."""
-    if c is None or harness == "claude":
-        return _default_start_cached(harness, window)
     return asks_from(*defaults(harness, c), window=window)
 
 
 @cache
-def _default_start_cached(harness, window):
-    return asks_from(*defaults(harness), window=window)
-
-
 def default_idle_start(harness="claude", window=WINDOW, c=None):
     """Where sparkjoy starts asking in an idle session with its default figures (`defaults`,
     `idle_start`). tests/test_decision.py checks it against `idleStart` in hooks/decision.ts."""
-    if c is None or harness == "claude":
-        return _default_idle_start_cached(harness, window)
     return idle_start(*defaults(harness, c), window=window)
-
-
-@cache
-def _default_idle_start_cached(harness, window):
-    return idle_start(*defaults(harness), window=window)
 
 
 # How long after a session's last turn end, with no request since, it counts as ended, in seconds.

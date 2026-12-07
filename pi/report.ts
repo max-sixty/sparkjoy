@@ -8,13 +8,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const REPORT_SCRIPT = fileURLToPath(
-  new URL('../model/report.py', import.meta.url),
-)
+const REPORT_SCRIPT = fileURLToPath(new URL('../model/report.py', import.meta.url))
 
-export const UV_INSTALL_URL = 'https://docs.astral.sh/uv/'
+const UV_INSTALL_URL = 'https://docs.astral.sh/uv/'
 
-export type ReportHarness = 'pi' | 'durable'
+type ReportHarness = 'pi' | 'durable'
 
 export interface ReportOptions {
   harness: ReportHarness
@@ -53,20 +51,13 @@ export interface ReportResult {
 /** Reads a saved `figures.json` file, returning `undefined` when missing or unreadable. */
 export function readFiguresFile(path: string): Record<string, unknown> | undefined {
   try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8'))
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : undefined
+    return JSON.parse(readFileSync(path, 'utf8'))
   } catch {
     return undefined
   }
 }
 
-/** Builds the `uv` argument list for running `model/report.py`. */
-export function reportArgs(
-  options: ReportOptions,
-  modelWindowsPath?: string,
-): string[] {
+function reportArgs(options: ReportOptions, modelWindowsPath?: string): string[] {
   const args = [
     'run',
     '--script',
@@ -76,7 +67,6 @@ export function reportArgs(
     options.harness,
   ]
   if (options.sourceDir) args.push('--projects', options.sourceDir)
-  if (options.dataDir) args.push('--data', options.dataDir)
   if (options.since) args.push('--since', options.since)
   if (options.until) args.push('--until', options.until)
   if (options.figures === true) {
@@ -90,8 +80,7 @@ export function reportArgs(
   return args
 }
 
-/** Splits `model/report.py` stdout into its human summary and trailing HTML file path. */
-export function parseReportOutput(stdout: string): ReportResult {
+function parseReportOutput(stdout: string): ReportResult {
   const lines = stdout
     .split(/\r?\n/)
     .map(line => line.trimEnd())
@@ -115,6 +104,9 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
     return await new Promise<ReportResult>((resolve, reject) => {
       const child = spawn('uv', args, {
         stdio: ['ignore', 'pipe', 'pipe'],
+        env: options.dataDir
+          ? { ...process.env, SPARKJOY_DATA: options.dataDir }
+          : process.env,
         signal: options.signal,
       })
       let stdout = ''

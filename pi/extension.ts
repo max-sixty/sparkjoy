@@ -88,8 +88,6 @@ export interface SparkjoyPiOptions {
   settings?: Partial<Settings>
   /** Directory for `settings.json` and `log/`. Defaults to `<agentDir>/sparkjoy`. */
   dataDir?: string
-  /** Override sessions directory scanned by `/sparkjoy report`. */
-  sessionsDir?: string
   /** Run even when `ctx.hasUI` is false (e.g. SDK or test sessions). */
   allowHeadless?: boolean
   /** Clock override for deterministic timer tests. */
@@ -796,7 +794,6 @@ export function createSparkjoyExtension(
     }
 
     const resolveSessionsDir = (ctx: ExtensionContext) => {
-      if (options.sessionsDir) return options.sessionsDir
       const defaultRoot = join(getAgentDir(), 'sessions')
       const sessionDir = ctx.sessionManager.getSessionDir()
       if (sessionDir) {

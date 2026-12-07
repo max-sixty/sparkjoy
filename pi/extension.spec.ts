@@ -1386,7 +1386,6 @@ describe('pi/extension', () => {
     })
     const extension = createSparkjoyExtension({
       dataDir,
-      sessionsDir,
       allowHeadless: true,
       onEvent: e => events.push(e),
     })

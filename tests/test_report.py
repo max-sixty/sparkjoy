@@ -2178,13 +2178,12 @@ def run_harness_report(tmp_path, harness, source_dir, *args, data_dir=None, chec
         "--no-open",
         *args,
     ]
-    if data_dir is not None:
-        cmd += ["--data", data_dir]
+    extra_env = {"SPARKJOY_DATA": str(data_dir)} if data_dir is not None else {}
     run = subprocess.run(
         cmd,
         capture_output=True,
         text=True,
-        env=isolated(tmp_path),
+        env=isolated(tmp_path, **extra_env),
     )
     if check:
         assert run.returncode == 0, run.stderr

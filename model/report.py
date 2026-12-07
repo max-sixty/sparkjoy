@@ -85,8 +85,6 @@ ANSWERS = (
     ("other", ("dropped",), "dropped"),
     ("bad", ("failed", "unreadable", "no verdict"), "failed or no verdict"),
 )
-# How the page names who made a compaction, by its origin (fit.origin).
-MADE_BY = CLAUDE.made_by
 # The ways of running these sessions the page compares, in its columns' order: as they ran, and
 # replayed without sparkjoy's compactions at Claude Code's 400K default and at the full window.
 ARMS = CLAUDE.arms
@@ -238,7 +236,7 @@ def who(by, idle, h=CLAUDE):
     """The row of the compactions table a compaction counts in."""
     if by == "sparkjoy":
         return "sparkjoy, in an idle session" if idle else "sparkjoy, at a turn end"
-    return h.who_labels[by]
+    return h.who_label(by)
 
 
 def follows(S):
@@ -307,7 +305,7 @@ def returns(S, floor, p, h=CLAUDE):
                 then = (
                     ("idle" if idle else "turn end")
                     if by == "sparkjoy"
-                    else h.made_by[by]
+                    else h.made_by(by)
                 )
             else:
                 asked = [v for v in s.verdicts if v.idle and s.t[j - 1] < v.t < s.t[j]]
@@ -463,7 +461,7 @@ def prepare(found, h=CLAUDE):
     """The sessions of `found` sparkjoy can act in (leaving out 200k sessions on Claude Code, where
     sparkjoy doesn't act), with the cost-model parameters `p`, prices `c`, usual `model` and cache
     lifetime `ttl` fitted to them (all None when the sessions hold no compactions)."""
-    if h.filter_cramped:
+    if h.has_default:
         S = [s for s in found if not cramped(s)]
         if len(S) < len(found) and not any(
             s.verdicts or s.size.max() >= SMALL for s in S
@@ -1191,9 +1189,7 @@ def work_against_cost(a, e, h=CLAUDE):
         )
     # The diagonal, labelled along it below its middle, clear of the points above it.
     at = lo + 0.3 * (hi - lo)
-    base_label = (
-        f"{h.baseline_short}'s" if h.has_default else "running without sparkjoy"
-    )
+    base_label = "the full window's" if h.has_default else "running without sparkjoy"
     parts.append(
         f'<line class="ref" x1="{x(lo):.1f}" y1="{y(lo):.1f}" x2="{x(hi):.1f}" y2="{y(hi):.1f}" '
         'stroke-dasharray="4 4"/>'
@@ -1370,7 +1366,7 @@ def events(s, h=CLAUDE):
     for t, by, before, mid, idle in made:
         if by == "sparkjoy" and t in asked:
             continue
-        what = h.event_what[by]
+        what = h.event_what(by)
         at = "mid-turn" if mid else "idle" if by == "idle" or idle else ""
         rows.append(
             (
@@ -1491,9 +1487,8 @@ def sessions_list(rows, replayed, h=CLAUDE):
             if h.has_default and r.default is not None
             else ""
         )
-        sid = s.session_id or s.path.stem
         items.append(
-            f'<details class="session" id="s-{esc(sid)}" {attrs}'
+            f'<details class="session" id="s-{esc(s.session_id)}" {attrs}'
             f"{' hidden="until-found"' if i >= ROWS else ''}>"
             f'<summary><span class="name"><span class="title">{esc(s.title)}</span>'
             f'<span class="meta">{span} · {len(s.size):,} requests{esc(model)}</span></span>'
@@ -2006,7 +2001,8 @@ def cost_section(rows, since, until, h=CLAUDE):
         ),
         row(
             "Work per dollar",
-            f"higher is better; work done ÷ the Cost row, relative to {h.baseline_short}",
+            "higher is better; work done ÷ the Cost row, relative to "
+            + ("the full window" if h.has_default else "running without sparkjoy"),
             [f"{per:.1f}%" for _, per in e.values()],
         ),
         row(
@@ -2078,7 +2074,7 @@ def cost_section(rows, since, until, h=CLAUDE):
         + '<p class="small">Work done is what the <a href="'
         + DOC
         + '">cost model</a> estimates the requests got done, as a share of '
-        + (f"{h.baseline_short}'s" if h.has_default else "running without sparkjoy")
+        + ("the full window's" if h.has_default else "running without sparkjoy")
         + ": "
         "a request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what it would with 1M, "
         "where β says how much the work gains from context. A turn after a verdict that gave β "
@@ -2251,10 +2247,10 @@ def compactions_section(
     order = [
         "sparkjoy, at a turn end",
         "sparkjoy, in an idle session",
-        h.who_labels["auto"],
-        h.who_labels["idle"],
-        h.who_labels["user"],
-        h.who_labels["other"],
+        h.who_label("auto"),
+        h.who_label("idle"),
+        h.who_label("user"),
+        h.who_label("other"),
     ]
     rows = [
         [
@@ -2458,8 +2454,7 @@ def cents(x):
 
 def link(s):
     """The session's title, linking to its row in the list of sessions."""
-    sid = s.session_id or s.path.stem
-    return f'<a href="#s-{esc(sid)}">{esc(s.title)}</a>'
+    return f'<a href="#s-{esc(s.session_id)}">{esc(s.title)}</a>'
 
 
 def asked_cost(s, v):
@@ -2651,10 +2646,17 @@ def problems_section(S, verdicts, missed, rows, returned, floor, h=CLAUDE):
         shown = sorted(worse, key=lambda r: r.full.usd - r.ran.usd)[:12]
         out.append(
             problem(
-                f"Sessions that cost more with sparkjoy than {h.baseline_at}",
+                "Sessions that cost more with sparkjoy than "
+                + ("at the full window" if h.has_default else "without sparkjoy"),
                 f"{len(worse):,}",
                 cents(sum(round(r.ran.usd, 2) - round(r.full.usd, 2) for r in worse)),
-                f"<p>The cost is what these sessions cost with sparkjoy {h.baseline_over}. A "
+                "<p>The cost is what these sessions cost with sparkjoy "
+                + (
+                    "over the full window"
+                    if h.has_default
+                    else "over running without sparkjoy"
+                )
+                + ". A "
                 "compaction costs its summary and the cache write after it, so it costs more than "
                 "it saves where the session ends, or moves on to other work, soon after; sparkjoy's "
                 "checks, and any that missed the cache, add to it. "
@@ -3406,12 +3408,6 @@ def main():
         help="where the harness stores sessions or JSONL storage (defaults to the harness's own)",
     )
     ap.add_argument(
-        "--data",
-        type=Path,
-        default=None,
-        help="where sparkjoy keeps its logs and figures.json (defaults to the harness's own)",
-    )
-    ap.add_argument(
         "--no-open", action="store_true", help="write the page without opening it"
     )
     ap.add_argument(
@@ -3435,8 +3431,12 @@ def main():
         ap.error(
             f"--harness {h.name} requires --projects pointing to the JSONL storage directory"
         )
-    data_dir = a.data if a.data is not None else h.default_data()
-    default_figures_path = h.default_figures(source_dir, data_dir)
+    data_dir = h.default_data()
+    default_figures_path = (
+        data_dir / "figures.json"
+        if data_dir is not None
+        else source_dir / "sparkjoy-figures.json"
+    )
     figures_path = default_figures_path if a.figures is True else a.figures
     model_windows = (
         json.loads(a.model_windows.read_text()) if a.model_windows is not None else None

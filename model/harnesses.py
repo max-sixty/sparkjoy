@@ -41,17 +41,8 @@ class Harness:
 
     name: str
     label: str
-    subject: str  # "Claude" on Claude Code; "the model" on Pi / Pi Durable
     arms: dict  # {arm_key: display_label}, in column order
-    filter_cramped: (
-        bool  # whether 200k sessions are excluded as outside sparkjoy's scope
-    )
-    baseline_short: str  # "the full window" / "without sparkjoy"
-    baseline_at: str  # "at the full window" / "without sparkjoy"
-    baseline_over: str  # "over the full window" / "over running without sparkjoy"
-    made_by: dict  # {origin: short label}
-    who_labels: dict  # {origin: compactions table row label}
-    event_what: dict  # {origin: session event table verb phrase}
+    user_compact: str  # "/compact" or "manual compaction"
     config_bias_hint: str
     boundary_hint: str
     miss_hint: str
@@ -63,8 +54,33 @@ class Harness:
         return "default" in self.arms
 
     @property
+    def subject(self):
+        return "Claude" if self.has_default else "the model"
+
+    @property
     def possessive(self):
         return f"{self.subject}'s"
+
+    def made_by(self, origin):
+        if origin == "sparkjoy":
+            return "sparkjoy"
+        if origin in ("auto", "idle"):
+            return self.label
+        if origin == "user":
+            return self.user_compact
+        return "another tool" if self.has_default else "another extension"
+
+    def who_label(self, origin):
+        if origin == "auto":
+            return f"{self.label}, at its own threshold"
+        if origin == "idle":
+            return f"{self.label}, in an idle session"
+        name = self.made_by(origin)
+        return name if name.startswith("/") else name.capitalize()
+
+    def event_what(self, origin):
+        name = self.made_by(origin)
+        return f"{name} ran" if origin == "user" else f"{name} compacted"
 
     def default_projects(self):
         if self.name == "claude":
@@ -77,14 +93,8 @@ class Harness:
         if self.name == "claude":
             return fit.DATA
         if self.name == "pi":
-            return _pi_agent_dir() / "sparkjoy"
-        return None
-
-    def default_figures(self, source_dir, data_dir):
-        if data_dir is not None:
-            return data_dir / "figures.json"
-        if source_dir is not None:
-            return source_dir / "sparkjoy-figures.json"
+            env = os.environ.get("SPARKJOY_DATA")
+            return Path(env) if env else _pi_agent_dir() / "sparkjoy"
         return None
 
 
@@ -92,36 +102,12 @@ HARNESSES = {
     "claude": Harness(
         name="claude",
         label="Claude Code",
-        subject="Claude",
         arms={
             "ran": "With sparkjoy",
             "default": "400K default",
             "full": "Full 1M window",
         },
-        filter_cramped=True,
-        baseline_short="the full window",
-        baseline_at="at the full window",
-        baseline_over="over the full window",
-        made_by={
-            "sparkjoy": "sparkjoy",
-            "auto": "Claude Code",
-            "idle": "Claude Code",
-            "user": "/compact",
-            "other": "another tool",
-        },
-        who_labels={
-            "auto": "Claude Code, at its own threshold",
-            "idle": "Claude Code, in an idle session",
-            "user": "/compact",
-            "other": "Another tool",
-        },
-        event_what={
-            "sparkjoy": "sparkjoy compacted",
-            "auto": "Claude Code compacted",
-            "idle": "Claude Code compacted",
-            "user": "/compact ran",
-            "other": "another tool compacted",
-        },
+        user_compact="/compact",
         config_bias_hint="Set it under sparkjoy in <code>/config</code>.",
         boundary_hint=(
             "If Claude compacted context you still needed at these turn ends, "
@@ -146,32 +132,8 @@ HARNESSES = {
     "pi": Harness(
         name="pi",
         label="Pi",
-        subject="the model",
         arms={"ran": "With sparkjoy", "full": "Without sparkjoy"},
-        filter_cramped=False,
-        baseline_short="without sparkjoy",
-        baseline_at="without sparkjoy",
-        baseline_over="over running without sparkjoy",
-        made_by={
-            "sparkjoy": "sparkjoy",
-            "auto": "Pi",
-            "idle": "Pi",
-            "user": "/compact",
-            "other": "another extension",
-        },
-        who_labels={
-            "auto": "Pi, at its own threshold",
-            "idle": "Pi, in an idle session",
-            "user": "/compact",
-            "other": "Another extension",
-        },
-        event_what={
-            "sparkjoy": "sparkjoy compacted",
-            "auto": "Pi compacted",
-            "idle": "Pi compacted",
-            "user": "/compact ran",
-            "other": "another extension compacted",
-        },
+        user_compact="/compact",
         config_bias_hint="Set it with <code>/sparkjoy compact_bias &lt;number&gt;</code>.",
         boundary_hint=(
             "If the model compacted context you still needed at these turn ends, "
@@ -196,32 +158,8 @@ HARNESSES = {
     "durable": Harness(
         name="durable",
         label="Pi Durable",
-        subject="the model",
         arms={"ran": "With sparkjoy", "full": "Without sparkjoy"},
-        filter_cramped=False,
-        baseline_short="without sparkjoy",
-        baseline_at="without sparkjoy",
-        baseline_over="over running without sparkjoy",
-        made_by={
-            "sparkjoy": "sparkjoy",
-            "auto": "Pi Durable",
-            "idle": "Pi Durable",
-            "user": "manual compaction",
-            "other": "another extension",
-        },
-        who_labels={
-            "auto": "Pi Durable, at its own threshold",
-            "idle": "Pi Durable, in an idle session",
-            "user": "Manual compaction",
-            "other": "Another extension",
-        },
-        event_what={
-            "sparkjoy": "sparkjoy compacted",
-            "auto": "Pi Durable compacted",
-            "idle": "Pi Durable compacted",
-            "user": "manual compaction ran",
-            "other": "another extension compacted",
-        },
+        user_compact="manual compaction",
         config_bias_hint=(
             "Set <code>compact_bias</code> on <code>createSparkjoyDurableExtension</code> "
             "or in <code>SparkjoyDoc</code>."
@@ -543,35 +481,15 @@ def _finalize_session(
     )
 
 
-def _pi_session_order(path):
-    """Sort key placing parent Pi sessions before forks: header timestamp, else file mtime."""
-    try:
-        with path.open(errors="replace") as f:
-            for raw in f:
-                raw = raw.strip()
-                if not raw:
-                    continue
-                e = json.loads(raw)
-                if (
-                    isinstance(e, dict)
-                    and e.get("type") == "session"
-                    and isinstance(e.get("timestamp"), str)
-                ):
-                    return (fit.epoch(e["timestamp"]), str(path))
-                break
-    except (OSError, json.JSONDecodeError, ValueError):
-        pass
-    return (path.stat().st_mtime, str(path))
-
-
 def _pi_session_files(root):
     if not root or not root.exists():
         return []
-    found = {}
-    for p in (*root.glob("*.jsonl"), *root.glob("*/*.jsonl")):
-        if p.is_file():
-            found[p.resolve()] = p
-    return sorted(found.values(), key=_pi_session_order)
+    # Pi names session files `<ISO creation time>_<id>.jsonl`, so sorting by name places parents
+    # before forks without opening every file.
+    return sorted(
+        (p for p in (*root.glob("*.jsonl"), *root.glob("*/*.jsonl")) if p.is_file()),
+        key=lambda p: (p.name, str(p)),
+    )
 
 
 def pi_transcript(path, log_dir, since, until=None, seen_ids=None, model_windows=None):
@@ -1163,10 +1081,7 @@ def load_durable(root, since, until=None):
 def load(harness, source_dir, data_dir, since, until=None, model_windows=None):
     """Load sessions for `harness` in `[since, until)`."""
     if harness == "claude":
-        log_dir = data_dir / "log" if data_dir is not None else None
-        return fit.load(source_dir, since, until, log_dir=log_dir)
+        return fit.load(source_dir, since, until)
     if harness == "pi":
         return load_pi(source_dir, data_dir, since, until, model_windows=model_windows)
-    if harness == "durable":
-        return load_durable(source_dir, since, until)
-    raise ValueError(f"Unknown harness: {harness}")
+    return load_durable(source_dir, since, until)
