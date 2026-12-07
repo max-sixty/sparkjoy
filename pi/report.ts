@@ -1,12 +1,6 @@
 // Shared Node/Bun runner for `model/report.py` used by Pi (`/sparkjoy report`)
-// and programmatic Pi Durable hosts (`sparkjoy/report`). Kept separate from
-// `pi/durable.ts` so the durable extension itself stays free of `node:*` imports.
-//
-// For Pi Durable, reads conversations, tasks, submissions, and `SparkjoyDoc`
-// verdicts through `@earendil-works/pi-durable`'s read-only `Storage` API (supporting
-// JSONL directories, SQLite files, and any `Storage` instance), writes Pi-format
-// session/log JSONL into a temporary folder, and lets `model/report.py` handle
-// fitting, replay, and HTML rendering.
+// and programmatic Pi Durable hosts (`@max-sixty/sparkjoy/report`). Kept separate
+// from `pi/durable.ts` so the durable extension itself stays free of `node:*` imports.
 
 import { spawn } from 'node:child_process'
 import {
@@ -29,6 +23,7 @@ import type {
   ConversationRecord,
   Cursor,
   EntryId,
+  EntryRecord,
   Page,
   Storage,
   TaskId,
@@ -40,35 +35,22 @@ const REPORT_SCRIPT = ['../model/report.py', '../../model/report.py']
   .find(path => existsSync(path))!
 
 const UV_INSTALL_URL = 'https://docs.astral.sh/uv/'
-
-// Pi Durable's summary wrapper (`SUMMARY_PREFIX` / `SUMMARY_SUFFIX` in `@earendil-works/pi-durable`).
 const DURABLE_SUMMARY_PREFIX =
   'The conversation history before this point was compacted into the following summary:\n\n<summary>\n'
 const DURABLE_SUMMARY_SUFFIX = '\n</summary>'
 
 export interface ReportOptions {
   harness: 'pi' | 'durable'
-  /**
-   * Session directory (Pi) or Pi Durable storage path (a JSONL directory, a
-   * parent folder of JSONL stores, or a SQLite database file).
-   */
+  /** Session dir (Pi) or Pi Durable JSONL dir, parent folder of stores, or SQLite file. */
   sourceDir?: string
-  /**
-   * Open Pi Durable `Storage` to report on directly (any backend: JSONL,
-   * SQLite, Memory, IndexedDB). Takes precedence over `sourceDir`.
-   */
+  /** Open Pi Durable `Storage` (JSONL, SQLite, Memory, IndexedDB); overrides `sourceDir`. */
   storage?: Storage
   /** sparkjoy data directory holding logs and `figures.json` (Pi). */
   dataDir?: string
-  /**
-   * Save fitted figures: `true` writes the default path (`figures.json` for Pi;
-   * `sparkjoy-figures.json` beside `sourceDir` for Pi Durable), a string writes
-   * that path, `false`/omitted leaves saved figures untouched.
-   */
+  /** Save fitted figures: `true` for default path, or an explicit output path. */
   figures?: boolean | string
   /** Extra CLI flags forwarded to `model/report.py` (e.g. `--since`, `--until`, `--no-open`). */
   extraArgs?: readonly string[]
-  /** Cancellation signal for the subprocess. */
   signal?: AbortSignal
 }
 
@@ -90,8 +72,7 @@ async function scanAll<T>(
   fetch: (cursor: Cursor | undefined) => Promise<Page<T, Cursor>>,
 ): Promise<T[]> {
   const out: T[] = []
-  let cursor: Cursor | undefined
-  for (;;) {
+  for (let cursor: Cursor | undefined; ; ) {
     const page = await fetch(cursor)
     out.push(...page.items)
     if (!page.next) return out
@@ -99,35 +80,29 @@ async function scanAll<T>(
   }
 }
 
-function textOf(content: unknown): string {
-  if (typeof content === 'string') return content
-  if (!Array.isArray(content)) return ''
-  return content
-    .filter(
-      (b): b is { type: 'text'; text: string } =>
-        Boolean(b) &&
-        typeof b === 'object' &&
-        (b as { type?: unknown }).type === 'text' &&
-        typeof (b as { text?: unknown }).text === 'string',
-    )
-    .map(b => b.text)
-    .join('\n')
+async function ownEntries(
+  storage: Storage,
+  conv: ConversationRecord,
+  ctx: Context,
+): Promise<EntryRecord[]> {
+  const all = await scanAll(c =>
+    storage.scanEntries(
+      {
+        conversationId: conv.id,
+        minEntryId: conv.parent ? ((conv.parent.at + 1) as EntryId) : undefined,
+        order: 'ascending',
+      },
+      200,
+      c,
+      ctx,
+    ),
+  )
+  return all.filter(e => e.conversationId === conv.id)
 }
 
-function unwrapSummary(text: string): string {
-  let out = text
-  if (out.startsWith(DURABLE_SUMMARY_PREFIX)) {
-    out = out.slice(DURABLE_SUMMARY_PREFIX.length)
-  }
-  if (out.endsWith(DURABLE_SUMMARY_SUFFIX)) {
-    out = out.slice(0, -DURABLE_SUMMARY_SUFFIX.length)
-  }
-  return out
-}
-
-function verdictDedupKey(v: SparkjoyVerdictRecord): string {
-  return `${v.t}|${v.kind}|${v.tokens}|${v.reason}|${v.compactionTaskId ?? ''}`
-}
+const iso = (ms: number) => new Date(ms).toISOString()
+const verdictKey = (v: SparkjoyVerdictRecord) =>
+  `${v.t}|${v.kind}|${v.tokens}|${v.reason}|${v.compactionTaskId ?? ''}`
 
 function hasUsage(msg: Message | undefined): msg is AssistantMessage {
   if (!msg || msg.role !== 'assistant') return false
@@ -136,46 +111,59 @@ function hasUsage(msg: Message | undefined): msg is AssistantMessage {
   return (u.input || u.cacheRead || u.cacheWrite || u.output) > 0
 }
 
-function iso(ms: number): string {
-  return new Date(ms).toISOString()
+function unwrapSummary(content: unknown): string {
+  const raw =
+    typeof content === 'string'
+      ? content
+      : Array.isArray(content)
+        ? content
+            .filter(
+              (b): b is { type: 'text'; text: string } =>
+                b?.type === 'text' && typeof b.text === 'string',
+            )
+            .map(b => b.text)
+            .join('\n')
+        : ''
+  const trimmed = raw.startsWith(DURABLE_SUMMARY_PREFIX)
+    ? raw.slice(DURABLE_SUMMARY_PREFIX.length)
+    : raw
+  return trimmed.endsWith(DURABLE_SUMMARY_SUFFIX)
+    ? trimmed.slice(0, -DURABLE_SUMMARY_SUFFIX.length)
+    : trimmed
 }
 
-function normalizeVerdict(
-  v: SparkjoyVerdictRecord,
-  sessionId: string,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {
+function normalizeVerdict(v: SparkjoyVerdictRecord, session: string) {
+  const hasCounts =
+    (v.cacheRead ?? v.cacheWrite ?? v.input ?? v.output) !== undefined
+  return {
     t: iso(v.t),
-    session: sessionId,
+    session,
     event: 'verdict',
     kind: v.kind,
     reason: v.reason,
     tokens: v.tokens,
     missed: v.missed,
+    idle_minutes: v.idleMinutes,
+    compacts_at: v.compactsAt,
+    window: v.window,
+    figures: v.figures,
+    compact_bias: v.compactBias,
+    beta_threshold: v.betaThreshold,
+    answer: v.answer,
+    usage: hasCounts
+      ? {
+          input: v.input ?? 0,
+          cacheRead: v.cacheRead ?? 0,
+          cacheWrite: v.cacheWrite ?? 0,
+          output: v.output ?? 0,
+        }
+      : undefined,
   }
-  if (v.idleMinutes !== undefined) out.idle_minutes = v.idleMinutes
-  if (v.compactsAt !== undefined) out.compacts_at = v.compactsAt
-  if (v.window !== undefined) out.window = v.window
-  if (v.figures !== undefined) out.figures = v.figures
-  if (v.compactBias !== undefined) out.compact_bias = v.compactBias
-  if (v.betaThreshold !== undefined) out.beta_threshold = v.betaThreshold
-  if (v.answer !== undefined) out.answer = v.answer
-  if (
-    v.cacheRead !== undefined ||
-    v.cacheWrite !== undefined ||
-    v.input !== undefined ||
-    v.output !== undefined
-  ) {
-    out.usage = {
-      input: v.input ?? 0,
-      cacheRead: v.cacheRead ?? 0,
-      cacheWrite: v.cacheWrite ?? 0,
-      output: v.output ?? 0,
-    }
-  }
-  return out
 }
 
+// Exports a Pi Durable `Storage` into Pi session + sparkjoy log JSONL files so
+// `model/report.py` handles fitting, replay, and rendering without knowing
+// pi-durable's storage format.
 async function exportDurableStorage(
   storage: Storage,
   idPrefix: string,
@@ -191,9 +179,7 @@ async function exportDurableStorage(
     ),
   ])
 
-  const convById = new Map<ConversationId, ConversationRecord>(
-    convs.map(c => [c.id, c]),
-  )
+  const convById = new Map(convs.map(c => [c.id, c]))
   const taskById = new Map(tasks.map(t => [t.id, t]))
   const subEntryToCompTask = new Map<EntryId, TaskId>()
   for (const sub of subs) {
@@ -208,8 +194,34 @@ async function exportDurableStorage(
   }
 
   const verdictsByConv = new Map<ConversationId, readonly SparkjoyVerdictRecord[]>()
+  const subagentRecords = new Map<ConversationId, object[]>()
   for (const conv of convs) {
-    if (conv.owner !== undefined) continue
+    if (conv.owner !== undefined) {
+      const seen = new Set<ConversationId>([conv.id])
+      let root = conv
+      while (root.owner && !seen.has(root.owner.conversationId)) {
+        const parent = convById.get(root.owner.conversationId)
+        if (!parent) break
+        seen.add(parent.id)
+        root = parent
+      }
+      const entries = await ownEntries(storage, conv, ctx)
+      for (const entry of entries) {
+        if (entry.kind !== 'pi.assistant') continue
+        const msg = entry.model?.[0]
+        if (!hasUsage(msg)) continue
+        const list = subagentRecords.get(root.id) ?? []
+        list.push({
+          type: 'usage',
+          id: `sub-${entry.id}`,
+          timestamp: iso(msg.timestamp),
+          kind: 'subagent',
+          usage: msg.usage,
+        })
+        subagentRecords.set(root.id, list)
+      }
+      continue
+    }
     const rec = await storage.findDocument(
       {
         kind: 'sparkjoy.state',
@@ -218,95 +230,26 @@ async function exportDurableStorage(
       'current',
       ctx,
     )
-    if (!rec) continue
-    const stored = await storage.document(rec.id, 'current', ctx)
+    const stored = rec ? await storage.document(rec.id, 'current', ctx) : undefined
     const state = stored?.value as SparkjoyDocState | undefined
     if (Array.isArray(state?.verdicts)) verdictsByConv.set(conv.id, state.verdicts)
   }
 
-  const rootOwner = (conv: ConversationRecord): ConversationId => {
-    const seen = new Set<ConversationId>([conv.id])
-    let cur = conv
-    while (cur.owner) {
-      const parent = convById.get(cur.owner.conversationId)
-      if (!parent || seen.has(parent.id)) break
-      seen.add(parent.id)
-      cur = parent
-    }
-    return cur.id
-  }
-
-  const subagentLines = new Map<ConversationId, string[]>()
-  for (const conv of convs) {
-    if (!conv.owner) continue
-    const rootId = rootOwner(conv)
-    const entries = await scanAll(c =>
-      storage.scanEntries(
-        {
-          conversationId: conv.id,
-          minEntryId: conv.parent ? ((conv.parent.at + 1) as EntryId) : undefined,
-          order: 'ascending',
-        },
-        200,
-        c,
-        ctx,
-      ),
-    )
-    for (const entry of entries) {
-      if (entry.conversationId !== conv.id || entry.kind !== 'pi.assistant') continue
-      const msg = entry.model?.[0]
-      if (!hasUsage(msg)) continue
-      const lines = subagentLines.get(rootId) ?? []
-      lines.push(
-        JSON.stringify({
-          type: 'usage',
-          id: `sub-${entry.id}`,
-          timestamp: iso(msg.timestamp),
-          kind: 'subagent',
-          usage: msg.usage,
-        }),
-      )
-      subagentLines.set(rootId, lines)
-    }
-  }
-
-  const ancestorVerdictKeys = (conv: ConversationRecord): Set<string> => {
-    const keys = new Set<string>()
-    const seen = new Set<ConversationId>([conv.id])
-    let cur = conv
-    while (cur.parent) {
-      const pid = cur.parent.conversationId
-      if (seen.has(pid)) break
-      seen.add(pid)
-      for (const v of verdictsByConv.get(pid) ?? []) keys.add(verdictDedupKey(v))
-      const next = convById.get(pid)
-      if (!next) break
-      cur = next
-    }
-    return keys
-  }
-
   for (const conv of convs) {
     if (conv.owner !== undefined) continue
-    const rawEntries = await scanAll(c =>
-      storage.scanEntries(
-        {
-          conversationId: conv.id,
-          minEntryId: conv.parent ? ((conv.parent.at + 1) as EntryId) : undefined,
-          order: 'ascending',
-        },
-        200,
-        c,
-        ctx,
-      ),
-    )
-    const entries = rawEntries.filter(e => e.conversationId === conv.id)
+    const entries = await ownEntries(storage, conv, ctx)
     if (entries.length === 0) continue
 
     const sessionId = `${idPrefix}${conv.id}`
-    const inherited = ancestorVerdictKeys(conv)
+    const inherited = new Set<string>()
+    for (let cur = conv; cur.parent; ) {
+      const parent = convById.get(cur.parent.conversationId)
+      if (!parent) break
+      for (const v of verdictsByConv.get(parent.id) ?? []) inherited.add(verdictKey(v))
+      cur = parent
+    }
     const ownVerdicts = (verdictsByConv.get(conv.id) ?? []).filter(
-      v => !inherited.has(verdictDedupKey(v)),
+      v => !inherited.has(verdictKey(v)),
     )
 
     const sparkjoyCompTasks = new Set<TaskId>()
@@ -326,18 +269,16 @@ async function exportDurableStorage(
       }
     }
 
-    const sessionLines: string[] = [
-      JSON.stringify({ type: 'session', version: 3, id: sessionId, timestamp: iso(0) }),
+    const sessionRecs: object[] = [
+      { type: 'session', version: 3, id: sessionId, timestamp: iso(0) },
     ]
-    const logLines: string[] = ownVerdicts.map(v =>
-      JSON.stringify(normalizeVerdict(v, sessionId)),
-    )
+    const logRecs: object[] = ownVerdicts.map(v => normalizeVerdict(v, sessionId))
 
     let lastTsMs = 0
     let lastContextTokens: number | undefined
     for (const entry of entries) {
       const msg = entry.model?.[0]
-      const msgTs = msg && typeof msg.timestamp === 'number' ? msg.timestamp : undefined
+      const msgTs = typeof msg?.timestamp === 'number' ? msg.timestamp : undefined
       if (
         entry.kind === 'pi.user' ||
         entry.kind === 'pi.tool-result' ||
@@ -350,101 +291,85 @@ async function exportDurableStorage(
             'number'
             ? (msg as AssistantMessage & { durationMs?: number }).durationMs!
             : 0
-        const tsMs = (msgTs ?? lastTsMs) + dur
-        lastTsMs = tsMs
+        lastTsMs = (msgTs ?? lastTsMs) + dur
         if (hasUsage(msg)) {
           const u = msg.usage
           lastContextTokens = u.input + u.cacheRead + u.cacheWrite + u.output
         }
-        sessionLines.push(
-          JSON.stringify({
-            type: 'message',
-            id: String(entry.id),
-            timestamp: iso(tsMs),
-            message: msg,
-          }),
-        )
+        sessionRecs.push({
+          type: 'message',
+          id: String(entry.id),
+          timestamp: iso(lastTsMs),
+          message: msg,
+        })
       } else if (entry.kind === 'pi.compaction') {
         const compTid = entry.byTaskId ?? subEntryToCompTask.get(entry.id)
         const task = compTid !== undefined ? taskById.get(compTid) : undefined
-        const tsMs = msgTs ?? task?.endedAt ?? lastTsMs
-        lastTsMs = tsMs
-        const summary = unwrapSummary(textOf(msg?.content))
+        lastTsMs = msgTs ?? task?.endedAt ?? lastTsMs
         const matchedV =
           compTid !== undefined ? verdictByCompTask.get(compTid) : undefined
-        const tokensBefore = matchedV?.tokens ?? lastContextTokens
         const isSparkjoy = compTid !== undefined && sparkjoyCompTasks.has(compTid)
-        const data = entry.data as { reason?: string } | undefined
-        const reason = typeof data?.reason === 'string' ? data.reason : undefined
+        const rawReason = (entry.data as { reason?: unknown } | undefined)?.reason
+        const reason = typeof rawReason === 'string' ? rawReason : undefined
 
-        const compLine: Record<string, unknown> = {
+        sessionRecs.push({
           type: 'compaction',
           id: String(entry.id),
-          timestamp: iso(tsMs),
-          summary,
-        }
-        if (tokensBefore !== undefined) compLine.tokensBefore = tokensBefore
-        if (matchedV?.summaryTokens) {
-          compLine.usage = { output: matchedV.summaryTokens }
-        }
-        if (!isSparkjoy && reason === undefined) compLine.fromHook = true
-        sessionLines.push(JSON.stringify(compLine))
-
+          timestamp: iso(lastTsMs),
+          summary: unwrapSummary(msg?.content),
+          tokensBefore: matchedV?.tokens ?? lastContextTokens,
+          usage: matchedV?.summaryTokens
+            ? { output: matchedV.summaryTokens }
+            : undefined,
+          fromHook: !isSparkjoy && reason === undefined ? true : undefined,
+        })
         if (isSparkjoy) {
-          const startMs = Math.min(task?.startedAt ?? tsMs, tsMs)
-          const endMs = Math.max(task?.endedAt ?? tsMs, tsMs)
-          logLines.push(
-            JSON.stringify({
-              t: iso(startMs),
+          logRecs.push(
+            {
+              t: iso(Math.min(task?.startedAt ?? lastTsMs, lastTsMs)),
               session: sessionId,
               event: 'compaction',
               phase: 'start',
-            }),
-            JSON.stringify({
-              t: iso(endMs),
+            },
+            {
+              t: iso(Math.max(task?.endedAt ?? lastTsMs, lastTsMs)),
               session: sessionId,
               event: 'compaction',
               phase: 'end',
-            }),
+            },
           )
         } else if (reason !== undefined) {
-          logLines.push(
-            JSON.stringify({
-              t: iso(tsMs),
-              session: sessionId,
-              event: 'session.compact',
-              entry_id: String(entry.id),
-              reason,
-            }),
-          )
+          logRecs.push({
+            t: iso(lastTsMs),
+            session: sessionId,
+            event: 'session.compact',
+            entry_id: String(entry.id),
+            reason,
+          })
         }
       }
     }
 
-    for (const subLine of subagentLines.get(conv.id) ?? []) {
-      sessionLines.push(subLine)
-    }
-
+    sessionRecs.push(...(subagentRecords.get(conv.id) ?? []))
     const fileStem = `${String(conv.id).padStart(8, '0')}_${sessionId}`
     writeFileSync(
       join(sessionsDir, `${fileStem}.jsonl`),
-      `${sessionLines.join('\n')}\n`,
+      `${sessionRecs.map(r => JSON.stringify(r)).join('\n')}\n`,
     )
-    if (logLines.length > 0) {
+    if (logRecs.length > 0) {
       const convLogDir = join(logDir, sessionId)
       mkdirSync(convLogDir, { recursive: true })
-      writeFileSync(join(convLogDir, 'durable.jsonl'), `${logLines.join('\n')}\n`)
+      writeFileSync(
+        join(convLogDir, 'durable.jsonl'),
+        `${logRecs.map(r => JSON.stringify(r)).join('\n')}\n`,
+      )
     }
   }
 }
 
-async function openDurableStorages(
-  sourcePath: string,
-  ctx: Context,
-): Promise<Storage[]> {
+async function openDurableStorages(sourcePath: string, ctx: Context): Promise<Storage[]> {
   if (!existsSync(sourcePath)) return []
-  const st = statSync(sourcePath)
-  if (st.isFile()) {
+  if (statSync(sourcePath).isFile()) {
     const { openNodeSqliteStorage } =
       await import('@earendil-works/pi-durable/storage/sqlite/node')
     return [await openNodeSqliteStorage(sourcePath, { mode: 'read-only' })]
@@ -463,33 +388,6 @@ async function openDurableStorages(
   return Promise.all(
     dirs.map(dir => openNodeJsonlStorage(dir, ctx, { readOnly: true })),
   )
-}
-
-function reportArgs(
-  harness: 'pi' | 'durable',
-  sourceDir: string | undefined,
-  figures: boolean | string | undefined,
-  extraArgs: readonly string[] | undefined,
-): string[] {
-  const args = ['run', '--script', '--locked', REPORT_SCRIPT, '--harness', harness]
-  if (sourceDir) args.push('--projects', sourceDir)
-  if (figures === true) {
-    args.push('--figures')
-  } else if (typeof figures === 'string') {
-    args.push('--figures', figures)
-  }
-  if (extraArgs?.length) args.push(...extraArgs)
-  return args
-}
-
-function parseReportOutput(stdout: string): ReportResult {
-  const lines = stdout
-    .split(/\r?\n/)
-    .map(line => line.trimEnd())
-    .filter(line => line.length > 0)
-  const htmlPath = lines.at(-1) ?? ''
-  const summary = lines.slice(0, -1).join('\n')
-  return { summary, htmlPath }
 }
 
 /** Runs `model/report.py` via `uv` and resolves with the printed summary and HTML path. */
@@ -512,11 +410,10 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
             'Pass a file path in `figures` when reporting from a `Storage` instance.',
           )
         }
-        const isFile =
+        figures =
           existsSync(options.sourceDir) && statSync(options.sourceDir).isFile()
-        figures = isFile
-          ? `${options.sourceDir}.sparkjoy-figures.json`
-          : join(options.sourceDir, 'sparkjoy-figures.json')
+            ? `${options.sourceDir}.sparkjoy-figures.json`
+            : join(options.sourceDir, 'sparkjoy-figures.json')
       }
 
       const { BACKGROUND_CONTEXT } = await import('@earendil-works/chord/context')
@@ -534,10 +431,9 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
       mkdirSync(logDir, { recursive: true })
 
       for (let i = 0; i < storages.length; i++) {
-        const prefix = storages.length > 1 ? `s${i}-` : ''
         await exportDurableStorage(
           storages[i]!,
-          prefix,
+          storages.length > 1 ? `s${i}-` : '',
           sessionsDir,
           logDir,
           BACKGROUND_CONTEXT,
@@ -547,7 +443,21 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
       dataDir = tmpDataDir
     }
 
-    const args = reportArgs(options.harness, sourceDir, figures, options.extraArgs)
+    const args = [
+      'run',
+      '--script',
+      '--locked',
+      REPORT_SCRIPT,
+      '--harness',
+      options.harness,
+      ...(sourceDir ? ['--projects', sourceDir] : []),
+      ...(figures === true
+        ? ['--figures']
+        : typeof figures === 'string'
+          ? ['--figures', figures]
+          : []),
+      ...(options.extraArgs ?? []),
+    ]
     return await new Promise<ReportResult>((resolve, reject) => {
       const child = spawn('uv', args, {
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -566,19 +476,26 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
       })
       child.on('error', err => {
         const code = (err as NodeJS.ErrnoException).code
-        if (code === 'ENOENT') {
-          reject(new Error(`sparkjoy report needs uv (${UV_INSTALL_URL}).`))
-          return
-        }
-        reject(err)
+        reject(
+          code === 'ENOENT'
+            ? new Error(`sparkjoy report needs uv (${UV_INSTALL_URL}).`)
+            : err,
+        )
       })
       child.on('close', code => {
-        if (code === 0) {
-          resolve(parseReportOutput(stdout))
+        if (code !== 0) {
+          const detail = stderr.trim() || stdout.trim() || `exit code ${code}`
+          reject(new Error(`sparkjoy report failed: ${detail}`))
           return
         }
-        const detail = stderr.trim() || stdout.trim() || `exit code ${code}`
-        reject(new Error(`sparkjoy report failed: ${detail}`))
+        const lines = stdout
+          .split(/\r?\n/)
+          .map(line => line.trimEnd())
+          .filter(Boolean)
+        resolve({
+          summary: lines.slice(0, -1).join('\n'),
+          htmlPath: lines.at(-1) ?? '',
+        })
       })
     })
   } finally {
