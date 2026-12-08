@@ -1064,7 +1064,12 @@ def beta_threshold(out, p, c):
         # Bottom panel: the minima joined into the turn-end β cutoff.
         style(low, t)
         low.fill_between(
-            xs, 0, bs, color=tint(t["ink"], t["page"], 0.06), lw=0, zorder=1
+            xs,
+            0,
+            bs,
+            color=tint(t["with"], t["page"], 0.09 if theme == "light" else 0.14),
+            lw=0,
+            zorder=1,
         )
         low.plot(xs, bs, color=t["ink"], lw=2.2, zorder=3, clip_on=False)
         for b, best, _ in minima:
@@ -1142,21 +1147,45 @@ def beta_threshold(out, p, c):
             fontsize=8.8,
             color=t["fit"],
         )
-        region_style = {
+        keep_color = shade(t, 1.0)
+        compact_style = {
             "ha": "center",
             "va": "center",
-            "fontsize": 8.5,
+            "fontsize": 10,
             "fontweight": "bold",
-            "color": tint(t["muted"], t["page"], 0.72),
+            "color": tint(t["with"], t["ink"], 0.85 if theme == "light" else 0.58),
             "bbox": {
-                "boxstyle": "round,pad=0.32,rounding_size=0.18",
-                "facecolor": t["page"],
-                "edgecolor": t["grid"],
-                "linewidth": 0.8,
+                "boxstyle": "round,pad=0.38,rounding_size=0.22",
+                "facecolor": tint(
+                    t["with"], t["page"], 0.14 if theme == "light" else 0.22
+                ),
+                "edgecolor": tint(
+                    t["with"], t["page"], 0.50 if theme == "light" else 0.60
+                ),
+                "linewidth": 1.1,
             },
+            "zorder": 4,
         }
-        low.text(680_000, 0.27, "COMPACT", **region_style)
-        low.text(680_000, 0.90, "KEEP CONTEXT", **region_style)
+        keep_style = {
+            "ha": "center",
+            "va": "center",
+            "fontsize": 10,
+            "fontweight": "bold",
+            "color": keep_color,
+            "bbox": {
+                "boxstyle": "round,pad=0.38,rounding_size=0.22",
+                "facecolor": tint(
+                    keep_color, t["page"], 0.08 if theme == "light" else 0.15
+                ),
+                "edgecolor": tint(
+                    keep_color, t["page"], 0.38 if theme == "light" else 0.45
+                ),
+                "linewidth": 1.1,
+            },
+            "zorder": 4,
+        }
+        low.text(685_000, 0.27, "COMPACT", **compact_style)
+        low.text(685_000, 0.90, "KEEP CONTEXT", **keep_style)
         low.set_xlim(0, fit.AUTO)
         low.set_ylim(0, 1.06)
         low.xaxis.set_major_formatter(tokens)
