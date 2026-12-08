@@ -13,19 +13,21 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type {
-  Api,
-  AssistantMessage,
-  Model,
-  SimpleStreamOptions,
-  TranscriptContext,
-  Usage,
+import {
+  type Api,
+  type AssistantMessage,
+  calculateCost,
+  type Model,
+  type SimpleStreamOptions,
+  type TranscriptContext,
+  type Usage,
 } from '@earendil-works/pi-ai'
 import { createProvider } from '@earendil-works/pi-ai/models'
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import {
   createAgentSession,
   DefaultResourceLoader,
+  ModelRegistry,
   ModelRuntime,
   SessionManager,
   SettingsManager,
@@ -35,6 +37,7 @@ import {
   type SparkjoyPiOptions,
   type SparkjoyPiVerdict,
 } from './extension'
+import { readFiguresFile } from './report'
 import { idleWaitMs, judgeStreamOptions, missedCache, modelFigures } from './shared'
 
 type RecordedCall = {
@@ -71,11 +74,23 @@ function makeUsage(partial: Partial<Usage>): Usage {
 function fakeClock() {
   let time = 1_700_000_000_000
   let nextId = 1
-  const pending = new Map<number, { due: number; fn: () => void }>()
+  const pending = new Map<number, { due: number; fn: () => Promise<void> }>()
+
+  // Fires the timers now due, returning the work they started.
+  const fireDue = () => {
+    const started: Promise<void>[] = []
+    for (const [id, entry] of Array.from(pending.entries())) {
+      if (entry.due <= time) {
+        pending.delete(id)
+        started.push(entry.fn())
+      }
+    }
+    return started
+  }
 
   return {
     now: () => time,
-    setTimer: (fn: () => void, ms: number) => {
+    setTimer: (fn: () => Promise<void>, ms: number) => {
       const id = nextId++
       pending.set(id, { due: time + ms, fn })
       return id as unknown as ReturnType<typeof setTimeout>
@@ -88,28 +103,22 @@ function fakeClock() {
       time += ms
       await this.flush()
     },
+    // Moves the clock on and fires what is then due once, without firing the
+    // timers that work arms.
     async jump(ms: number) {
       time += ms
-      for (const [id, entry] of Array.from(pending.entries())) {
-        if (entry.due <= time) {
-          pending.delete(id)
-          entry.fn()
-        }
-      }
-      await new Promise(resolve => setTimeout(resolve, 25))
+      await Promise.all(fireDue())
     },
+    // Fires the due timers without waiting for their work, so a test can act
+    // while it is in flight.
+    start: () => fireDue(),
+    // Fires the due timers and waits for their work, repeating while that
+    // work arms timers already due.
     async flush() {
-      for (let round = 0; round < 10; round++) {
-        let fired = false
-        for (const [id, entry] of Array.from(pending.entries())) {
-          if (entry.due <= time) {
-            pending.delete(id)
-            fired = true
-            entry.fn()
-          }
-        }
-        await new Promise(resolve => setTimeout(resolve, 15))
-        if (!fired) break
+      for (;;) {
+        const started = fireDue()
+        if (started.length === 0) return
+        await Promise.all(started)
       }
     },
   }
@@ -123,6 +132,7 @@ async function setupPi({
   api = 'anthropic-messages',
   keepRecentTokens = 100,
   reserveTokens,
+  router = false,
 }: {
   replies: ScriptReply[]
   sparkjoy?: SparkjoyPiOptions
@@ -132,6 +142,9 @@ async function setupPi({
   keepRecentTokens?: number
   // Turns Pi's own compaction on, reserving this many tokens of the window.
   reserveTokens?: number
+  // Selects a router (virtual) model with no declared window, which routes
+  // every request to the test model.
+  router?: boolean
 }) {
   const dir = mkdtempSync(join(tmpdir(), 'sparkjoy-pi-'))
   const dataDir = join(dir, 'data')
@@ -219,6 +232,17 @@ async function setupPi({
     refreshOnCreate: false,
   })
   modelRuntime.registerNativeProvider(provider)
+  if (router) {
+    // A router dispatches only to a provider Pi has found credentials for.
+    await modelRuntime.refresh()
+    modelRuntime.registerVirtualModel({
+      provider: 'router',
+      id: 'auto',
+      name: 'Auto',
+      route: () => ({ model, thinkingLevel: 'off' }),
+    })
+  }
+  const selected = router ? modelRuntime.getModel('router', 'auto')! : model
 
   const sessionManager = SessionManager.inMemory()
   const settingsManager = SettingsManager.inMemory({
@@ -255,7 +279,7 @@ async function setupPi({
   const { session } = await createAgentSession({
     cwd: dir,
     agentDir,
-    model,
+    model: selected,
     thinkingLevel: 'off',
     modelRuntime,
     sessionManager,
@@ -579,6 +603,44 @@ describe('pi/extension', () => {
     }
   })
 
+  test("on a router model, /compact and the session's end log the routed model's window", async () => {
+    const ctx = await setupPi({
+      router: true,
+      contextWindow: 400_000,
+      reserveTokens: 50_000,
+      sparkjoy: { settings: { mode: 'off' } },
+      replies: [
+        { text: 'Turn 1 details. '.repeat(120), usage: { input: 30_000 } },
+        { text: 'Turn 2.', usage: { input: 31_000 } },
+        { text: '## Goal\nSummary.', usage: { input: 5_000, output: 80 } },
+      ],
+    })
+    try {
+      expect(ctx.session.model?.api).toBe('pi-virtual')
+      await ctx.session.prompt('First prompt. '.repeat(80))
+      await ctx.session.prompt('Second prompt.')
+      await ctx.session.compact()
+      await ctx.session.extensionRunner!.emit({
+        type: 'session_shutdown',
+        reason: 'quit',
+      } as never)
+
+      const logDir = join(ctx.dataDir, 'log', ctx.sessionManager.getSessionId())
+      const records = readdirSync(logDir).flatMap(f =>
+        readFileSync(join(logDir, f), 'utf8')
+          .trim()
+          .split('\n')
+          .map(line => JSON.parse(line)),
+      )
+      const logged = (event: string) => records.find(r => r.event === event)
+      for (const event of ['session.compact', 'session.end']) {
+        expect(logged(event)).toMatchObject({ window: 400_000, compacts_at: 350_000 })
+      }
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
   test('classify mode records verdicts without compacting', async () => {
     const ctx = await setupPi({
       sparkjoy: { settings: { mode: 'classify' } },
@@ -672,10 +734,12 @@ describe('pi/extension', () => {
           text: '{"compact":false,"reason":"mid-design"}',
           usage: { input: 200, cacheRead: 300_000 },
         },
-        // Idle judge at 55 minutes: compact
+        // Idle judge at 55 minutes: compact, its reply delayed so the test
+        // passes only where the clock waits for the idle check
         {
           text: '{"compact":true,"reason":"cache expiring"}',
           usage: { input: 200, cacheRead: 300_000 },
+          delayMs: 40,
         },
         // Compaction summary
         {
@@ -748,7 +812,7 @@ describe('pi/extension', () => {
       model: ctx.session.model,
       thinkingLevel: ctx.session.thinkingLevel,
       sessionManager: ctx.sessionManager,
-      modelRegistry: ctx.session.modelRuntime,
+      modelRegistry: new ModelRegistry(ctx.session.modelRuntime),
       isIdle: () => true,
       getContextUsage: () => undefined,
       compact: () => {},
@@ -825,6 +889,30 @@ describe('pi/extension', () => {
     }
   })
 
+  test("on a router model, /sparkjoy just after a compaction works from the routed model's window", async () => {
+    const ctx = await setupPi({
+      router: true,
+      contextWindow: 50_000,
+      replies: [
+        { text: 'Turn 1 details. '.repeat(120), usage: { input: 30_000 } },
+        { text: 'Turn 2.', usage: { input: 31_000 } },
+        { text: '## Goal\nSummary.', usage: { input: 5_000, output: 80 } },
+      ],
+    })
+    try {
+      await ctx.session.prompt('First prompt. '.repeat(80))
+      await ctx.session.prompt('Second prompt.')
+      await ctx.session.compact()
+      expect(ctx.sessionManager.getBranch().at(-1)?.type).toBe('compaction')
+
+      // As on the 50k window above, not the 1M fallback a router's own
+      // undeclared window would give.
+      expect(await status(ctx)).toContain('at no turn end,')
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
   test('flags a prompt-cache miss on turn-end judge call', async () => {
     const ctx = await setupPi({
       replies: [
@@ -849,7 +937,7 @@ describe('pi/extension', () => {
 
       expect(ctx.events[0]?.missed).toBe(true)
       expect(ctx.events[0]?.line).toContain(
-        'after missing the prompt cache (read 30k of 300k)',
+        'after missing the prompt cache (read 30k of 300k; /sparkjoy report lists the misses)',
       )
     } finally {
       ctx.cleanup()
@@ -1114,6 +1202,17 @@ describe('pi/extension', () => {
       for (const entry of Object.values(manifest.exports)) {
         expect(existsSync(join(pkg, entry.types))).toBe(true)
       }
+      for (const asset of [
+        'model/report.py',
+        'model/report.py.lock',
+        'model/fit.py',
+        'model/harnesses.py',
+        'docs/figures.json',
+        'assets/logo-light.svg',
+        'assets/icon.svg',
+      ]) {
+        expect(existsSync(join(pkg, asset))).toBe(true)
+      }
 
       // Import every declared export via its package specifier in plain Node.js
       // from inside `node_modules/` (where Node refuses raw `.ts` stripping).
@@ -1197,11 +1296,11 @@ describe('pi/extension', () => {
     })
     try {
       await disposeCtx.session.prompt('Work.')
-      await disposeCtx.clock.flush()
+      const started = disposeCtx.clock.start()
+      while (disposeCtx.calls.length < 2) await new Promise(r => setTimeout(r, 1))
       // Judge call is in flight; dispose the session before it resolves.
-      expect(disposeCtx.calls.length).toBe(2)
       disposeCtx.session.dispose()
-      await new Promise(r => setTimeout(r, 120))
+      await Promise.all(started)
       expect(unhandled).toEqual([])
       expect(disposeCtx.events.map(e => e.kind)).toEqual(['Dropped the verdict'])
     } finally {
@@ -1270,4 +1369,272 @@ describe('pi/extension', () => {
       ctx.cleanup()
     }
   })
+
+  test('/sparkjoy report runs model/report.py on persisted Pi sessions and saves figures.json', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparkjoy-pi-report-e2e-'))
+    const agentDir = join(dir, 'agent')
+    const sessionsDir = join(dir, 'sessions')
+    const dataDir = join(dir, 'data')
+    const events: SparkjoyPiVerdict[] = []
+    let replyIndex = 0
+
+    const model: Model<Api> = {
+      id: 'claude-opus-5-5',
+      name: 'Claude Opus 5.5',
+      api: 'anthropic-messages',
+      provider: 'anthropic',
+      baseUrl: 'https://example.invalid',
+      reasoning: false,
+      input: ['text'],
+      cost: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8 },
+      contextWindow: 1_000_000,
+      maxTokens: 16_000,
+    }
+
+    const replies: ScriptReply[] = [
+      // Turn 1: below turn-end start (~102k), grows context
+      {
+        text: 'Initial exploration. '.repeat(60),
+        usage: {
+          input: 100,
+          output: 500,
+          cacheRead: 50_000,
+          cacheWrite: 10_000,
+          cacheWrite1h: 10_000,
+        },
+      },
+      // Turn 2: crosses turn-end start; judge misses cache and keeps
+      {
+        text: 'Middle of implementation. '.repeat(60),
+        usage: {
+          input: 100,
+          output: 600,
+          cacheRead: 290_000,
+          cacheWrite: 10_000,
+          cacheWrite1h: 10_000,
+        },
+      },
+      {
+        text: '{"compact":false,"beta":1.2,"reason":"still implementing feature"}',
+        usage: {
+          input: 200,
+          output: 80,
+          cacheRead: 20_000,
+          cacheWrite: 280_000,
+          cacheWrite1h: 280_000,
+        },
+      },
+      // Turn 3: crosses turn-end start; judge hits cache and compacts
+      {
+        text: 'Finished the feature and verified tests. '.repeat(60),
+        usage: {
+          input: 100,
+          output: 700,
+          cacheRead: 440_000,
+          cacheWrite: 10_000,
+          cacheWrite1h: 10_000,
+        },
+      },
+      {
+        text: '{"compact":true,"beta":0.1,"reason":"feature complete"}',
+        usage: {
+          input: 200,
+          output: 80,
+          cacheRead: 449_000,
+          cacheWrite: 900,
+          cacheWrite1h: 900,
+        },
+      },
+      // Compaction summary call
+      {
+        text: 'Summary of completed feature work.',
+        usage: { input: 500, output: 2_500, cacheRead: 449_000, cacheWrite: 0 },
+      },
+      // Turn 4 (post-compaction)
+      {
+        text: 'Starting next task.',
+        usage: {
+          input: 100,
+          output: 400,
+          cacheRead: 4_000,
+          cacheWrite: 24_000,
+          cacheWrite1h: 24_000,
+        },
+      },
+    ]
+
+    const provider = createProvider({
+      id: 'anthropic',
+      name: 'Anthropic',
+      baseUrl: 'https://example.invalid',
+      auth: {
+        apiKey: { name: 'test', resolve: async () => ({ auth: { apiKey: 'test' } }) },
+      },
+      models: [model],
+      api: {
+        stream: () => {
+          throw new Error('Expected streamSimple()')
+        },
+        streamSimple: (m, _context) => {
+          const reply = replies[replyIndex++] ?? {
+            text: 'Summary.',
+            usage: { input: 100, output: 100 },
+          }
+          const usage = makeUsage(reply.usage)
+          usage.cost = calculateCost(m, usage)
+          const stream = createAssistantMessageEventStream()
+          queueMicrotask(() => {
+            stream.push({
+              type: 'done',
+              reason: 'stop',
+              message: {
+                role: 'assistant',
+                content: [{ type: 'text', text: reply.text }],
+                api: m.api,
+                provider: m.provider,
+                model: m.id,
+                usage,
+                stopReason: 'stop',
+                timestamp: Date.now(),
+              },
+            })
+            stream.end()
+          })
+          return stream
+        },
+      },
+    })
+
+    const modelRuntime = await ModelRuntime.create({
+      modelsPath: null,
+      refreshOnCreate: false,
+    })
+    modelRuntime.registerNativeProvider(provider)
+
+    const sessionManager = SessionManager.create(dir, sessionsDir)
+    const settingsManager = SettingsManager.inMemory({
+      compaction: { enabled: false, keepRecentTokens: 10 },
+      cacheWarming: 'off',
+    })
+    const extension = createSparkjoyExtension({
+      dataDir,
+      allowHeadless: true,
+      onEvent: e => events.push(e),
+    })
+    const resourceLoader = new DefaultResourceLoader({
+      cwd: dir,
+      agentDir,
+      settingsManager,
+      noExtensions: true,
+      noSkills: true,
+      noPromptTemplates: true,
+      noThemes: true,
+      extensionFactories: [extension],
+    })
+    await resourceLoader.reload()
+
+    const { session } = await createAgentSession({
+      cwd: dir,
+      agentDir,
+      model,
+      thinkingLevel: 'off',
+      modelRuntime,
+      sessionManager,
+      settingsManager,
+      resourceLoader,
+    })
+
+    const waitForEvents = async (count: number) => {
+      const deadline = Date.now() + 5_000
+      while (events.length < count && Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, 15))
+      }
+      expect(events.length).toBeGreaterThanOrEqual(count)
+    }
+
+    let htmlPath = ''
+    try {
+      await session.prompt('Investigate the report pipeline.')
+      await new Promise(r => setTimeout(r, 25))
+      await session.prompt('Implement the first part.')
+      await waitForEvents(1) // Kept (cache miss)
+      await session.prompt('Finish up and test.')
+      await waitForEvents(4) // Compacting + compaction start + compaction end
+      await session.prompt('Start a new unrelated task.')
+      await new Promise(r => setTimeout(r, 25))
+
+      const cmd = session.extensionRunner!.getCommand('sparkjoy')!
+      // Autocomplete includes `report`.
+      const completions = await cmd.getArgumentCompletions?.('rep')
+      expect(completions?.map(c => c.value)).toEqual(['report'])
+
+      // Unknown flag surfaces report.py's argparse error cleanly.
+      const notices: Array<{ msg: string; level?: string }> = []
+      const cmdCtx = {
+        hasUI: true,
+        model: session.model,
+        thinkingLevel: session.thinkingLevel,
+        sessionManager,
+        modelRegistry: session.extensionRunner!.getModelRegistry(),
+        isIdle: () => true,
+        getContextUsage: () => undefined,
+        compact: () => {},
+        signal: undefined,
+        ui: {
+          notify: (msg: string, level?: string) => notices.push({ msg, level }),
+          setStatus: () => {},
+        },
+      } as never
+
+      await cmd.handler('report --bogus', cmdCtx)
+      expect(notices[0]?.level).toBe('error')
+      expect(notices[0]?.msg).toContain('unrecognized arguments: --bogus')
+
+      // Missing `uv` on PATH reports the install hint cleanly (CC #4).
+      notices.length = 0
+      const savedPath = process.env.PATH
+      try {
+        process.env.PATH = ''
+        await cmd.handler('report --no-open', cmdCtx)
+      } finally {
+        process.env.PATH = savedPath
+      }
+      expect(notices[0]?.level).toBe('error')
+      expect(notices[0]?.msg).toBe(
+        'sparkjoy report needs uv (https://docs.astral.sh/uv/).',
+      )
+
+      // Real `/sparkjoy report --no-open` runs `uv run --script --locked model/report.py --harness pi`.
+      notices.length = 0
+      await cmd.handler('report --no-open', cmdCtx)
+      expect(notices.length).toBe(1)
+      expect(notices[0]?.level).toBe('info')
+      const outLines = notices[0]!.msg.split('\n').filter(Boolean)
+      htmlPath = outLines.at(-1)!
+      expect(htmlPath).toMatch(/sparkjoy-report-.*\.html$/)
+
+      const html = readFileSync(htmlPath, 'utf8')
+      expect(html).toContain('Investigate the report pipeline.')
+      expect(html).toContain('Without sparkjoy')
+      expect(html).not.toContain('400K default')
+      expect(html).toContain('Checks that missed the prompt cache')
+      expect(html).toContain('id="compact-bias"')
+      expect(html).toContain('Saved: from the next turn end')
+      expect(notices[0]!.msg).toContain('1 of 2 missed the prompt cache')
+
+      const savedFigures = readFiguresFile(join(dataDir, 'figures.json'))
+      expect(savedFigures).toBeDefined()
+      expect(typeof savedFigures?.K).toBe('number')
+      expect(typeof savedFigures?.SUMMARY).toBe('number')
+      // Price keys stay unset so switching models keeps live per-model pricing.
+      expect(savedFigures?.INPUT).toBeUndefined()
+      expect(savedFigures?.WRITE).toBeUndefined()
+      expect(savedFigures?.OUTPUT).toBeUndefined()
+      expect(savedFigures?.PRICE).toBeUndefined()
+    } finally {
+      session.dispose()
+      if (htmlPath) rmSync(htmlPath, { force: true })
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 30_000)
 })

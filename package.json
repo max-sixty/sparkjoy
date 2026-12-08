@@ -19,7 +19,14 @@
     "dist",
     "pi",
     "!pi/**/*.spec.ts",
-    "hooks/decision.ts"
+    "hooks/decision.ts",
+    "model/fit.py",
+    "model/harnesses.py",
+    "model/report.py",
+    "model/report.py.lock",
+    "docs/figures.json",
+    "assets/logo-light.svg",
+    "assets/icon.svg"
   ],
   "type": "module",
   "exports": {
@@ -30,6 +37,10 @@
     "./durable": {
       "types": "./dist/pi/durable.d.ts",
       "default": "./dist/pi/durable.js"
+    },
+    "./report": {
+      "types": "./dist/pi/report.d.ts",
+      "default": "./dist/pi/report.js"
     }
   },
   "publishConfig": {

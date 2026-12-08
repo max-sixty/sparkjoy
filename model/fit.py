@@ -72,15 +72,18 @@ IDLE = {
     300: 4 * 60,
 }  # seconds idle before sparkjoy asks, by cache lifetime (IDLE_MS, hooks/decision.ts)
 # The line sparkjoy writes in the transcript for each verdict (`verdictLine` in hooks/decision.ts),
-# under its current name and the one it had before it was published. An answer that gave β says it
-# against the threshold at that size. A question that missed the prompt cache (MISSED in
-# hooks/decision.ts) says how much of its input it read from it, then may say more.
+# under its current name and the one it had before it was published. An answer that gave β appends
+# its comparison with the threshold at that size after a middle dot. A failure's line, and pre-β
+# lines written before sparkjoy had a structured log, put a colon before their reason. A question
+# that missed the prompt cache (MISSED in hooks/decision.ts) says how much of its input it read
+# from it, then may say more.
 VERDICT = re.compile(
-    r"(?P<plugin>sparkjoy|compact-when-done): (?:(?P<kind>Compacting|Would compact|Kept|Unreadable verdict|"
-    r"No verdict|Dropped the verdict) at (?P<tokens>\d+)k tokens(?:, idle (?P<idle>\d+) minutes)?"
-    r"(?:, β (?P<beta>-?\d+(?:\.\d+)?(?:e[+-]\d+)?) against \d+(?:\.\d+)?)?"
+    r"(?P<plugin>sparkjoy|compact-when-done): (?:"
+    r"(?P<kind>Compacting|Would compact|Kept|Unreadable verdict|No verdict|Dropped the verdict) "
+    r"at (?P<tokens>\d+)k tokens(?:, idle (?P<idle>\d+) minutes)?"
     r"(?:, after missing the prompt cache[^(]* \(read (?P<read>\d+)k of (?P<input>\d+)k(?:;[^)]*)?\))?"
-    r"|Failed): (?P<reason>.*)",
+    r"|Failed)(?: · |: )(?P<reason>.*?)"
+    r"(?: · β (?P<beta>-?\d+(?:\.\d+)?(?:e[+-]\d+)?) [<>=] (?P<threshold>\d+(?:\.\d+)?))?",
     re.S,
 )
 # Every line sparkjoy writes in the transcript, under either name, and those Claude Code writes
@@ -108,6 +111,7 @@ BEFORE = {"sparkjoy": 60, "typed": 10}
 IDLE_LINE = 10
 KINDS = {
     "Compacting": "compacted",
+    "Didn't compact": "compacted",
     "Would compact": "would compact",
     "Kept": "kept",
     "Unreadable verdict": "unreadable",
@@ -148,6 +152,7 @@ class TurnEnd:
     threshold: float  # the β below which the question said to compact, to two decimals
     beta: float  # β in Claude's answer
     compact: bool
+    compacts_at: int | None = None  # where the harness auto-compacts, when logged
 
 
 @dataclass
@@ -173,6 +178,9 @@ class Verdict:
     # alone can't tell a hit from a question asked before lines said it.
     measured: bool = False
     beta: float | None = None  # the β its answer gave, where it gave one
+    threshold: float | None = (
+        None  # the β below which its check said to compact, where its line or record states one
+    )
 
 
 @dataclass
@@ -227,9 +235,23 @@ class Session:
     # timer; None where it logged none.
     exited: float | None
     until: float  # the end of the window it was read in, in seconds since the epoch
+    session_id: str = (
+        ""  # unique identifier within the report (path.stem for Claude Code)
+    )
+    harness: str = "claude"  # "claude", "pi", or "durable"
+    # Per-session prices derived from logged usage.cost / verdict figures; None falls back to PRICES[model].
+    prices: "Prices | None" = None
+    window: int = WINDOW  # model context window, in tokens
+    auto: int = AUTO  # context size at which the harness auto-compacts without sparkjoy
+    # Compaction summary output tokens where measured directly or estimated without Claude Code's
+    # dropped analysis block; None uses SUMMARY_TOKENS * median(summaries).
+    summary_tokens: list | None = None
+    # Precomputed subagent cost in dollars for harnesses storing subagent usage inline (Pi, Pi Durable);
+    # None on Claude Code, where `subagents()` reads separate files, or when an unpriced subagent ran.
+    subagent_usd: float | None = None
 
 
-@dataclass
+@dataclass(frozen=True)
 class Prices:
     """Each kind of token in cached reads: uncached input, output, and a cache write at `ttl`."""
 
@@ -245,6 +267,16 @@ MODEL = "claude-opus-5-5"  # whose list prices the docs' figures are at
 def prices(model, ttl):
     i, o, w5, w1, r = PRICES[model]
     return Prices(i / r, o / r, (w5 if ttl == 300 else w1) / r, r * 1e-6)
+
+
+def session_prices(s):
+    """Prices for session `s`: its own derived `Prices` if present, else `PRICES[s.model]` at
+    `s.ttl`, else None."""
+    if s.prices is not None:
+        return s.prices
+    if s.model in PRICES:
+        return prices(s.model, s.ttl)
+    return None
 
 
 # Every figure the README and docs/cost-model.md quote, by section, as docs.py writes them.
@@ -280,16 +312,6 @@ def save_figures(sections):
     DOC_FIGURES.write_text(text + "\n")
 
 
-def window_args(ap):
-    """The arguments that choose which sessions to read."""
-    ap.add_argument(
-        "--since",
-        help="ISO time; a bound with no offset is local (default: 14 days ago)",
-    )
-    ap.add_argument("--until", help="ISO time (default: now)")
-    projects_arg(ap)
-
-
 def projects_arg(ap):
     """The argument that says where the transcripts are."""
     ap.add_argument(
@@ -300,9 +322,8 @@ def projects_arg(ap):
     )
 
 
-def read(a):
-    """The sessions `window_args` chose, and the window, read at low priority where the system has
-    one: Windows has no `os.nice`."""
+def parse_window(a):
+    """Lower process priority where supported and resolve `[since, until)` from parsed CLI args."""
     if hasattr(os, "nice"):
         os.nice(10)
     since = (
@@ -315,6 +336,13 @@ def read(a):
         if a.until
         else datetime.now(UTC)
     )
+    return since, until
+
+
+def read(a):
+    """The sessions `a` chose, and the window, read at low priority where the system has
+    one: Windows has no `os.nice`."""
+    since, until = parse_window(a)
     return load(a.projects, since, until), since, until
 
 
@@ -665,6 +693,11 @@ def transcript(path, since=None, until=None):
                         line["read"]
                         and (int(line["read"]) * 1000, int(line["input"]) * 1000),
                         beta=None if line["beta"] is None else float(line["beta"]),
+                        threshold=(
+                            None
+                            if line["threshold"] is None
+                            else float(line["threshold"])
+                        ),
                     )
                 )
         elif e.get("subtype") == "compact_boundary":
@@ -734,11 +767,13 @@ def transcript(path, since=None, until=None):
     )
 
 
-def logged(path, lo="0", hi="~"):
+def logged(path, lo="0", hi="~", log_dir=None):
     """The records sparkjoy logged in [lo, hi), ISO times, for the session whose transcript is at
-    `path`, oldest first."""
+    `path` (or whose session id is `path`), oldest first."""
     found = []
-    for f in (LOG / path.stem).glob("*.jsonl"):
+    session_id = path.stem if isinstance(path, Path) else str(path)
+    root = LOG if log_dir is None else log_dir
+    for f in (root / session_id).glob("*.jsonl"):
         for raw in f.open(errors="replace"):
             try:
                 r = json.loads(raw)
@@ -753,49 +788,72 @@ def epoch(iso):
     return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
 
 
+def _usage_counts(u):
+    """Extract (input, cache_read, cache_write) from a Claude Code or Pi usage dict."""
+    if not isinstance(u, dict):
+        return None
+    if "cache_read_input_tokens" in u or "input_tokens" in u:
+        return (
+            u.get("input_tokens") or 0,
+            u.get("cache_read_input_tokens") or 0,
+            u.get("cache_creation_input_tokens") or 0,
+        )
+    if "cacheRead" in u or "input" in u:
+        return (
+            u.get("input") or 0,
+            u.get("cacheRead") or 0,
+            u.get("cacheWrite") or 0,
+        )
+    return None
+
+
 def logged_verdict(r):
-    """A verdict from its record in sparkjoy's log."""
-    u = r.get("usage")
-    read = u and u["cache_read_input_tokens"]
+    """A verdict from its record in sparkjoy's log (Claude Code or Pi)."""
+    counts = _usage_counts(r.get("usage"))
+    inp, read, write = counts if counts is not None else (0, 0, 0)
     a = r.get("answer") or {}
     beta = a.get("beta")
+    idle = r.get("idle_minutes")
+    threshold = r.get("beta_threshold")
+    bias = r.get("compact_bias")
     return Verdict(
         epoch(r["t"]),
         "sparkjoy",
         KINDS[r["kind"]],
         r.get("tokens"),
-        r.get("idle_minutes"),
+        idle,
         r["reason"],
-        (read, u["input_tokens"] + read + u["cache_creation_input_tokens"])
-        if r.get("missed")
-        else None,
+        (read, inp + read + write) if r.get("missed") and counts is not None else None,
         TurnEnd(
             r["figures"],
-            r["compact_bias"],
+            bias,
             r["window"],
-            r["beta_threshold"],
+            threshold,
             beta,
             a["compact"],
+            r.get("compacts_at") if isinstance(r.get("compacts_at"), int) else None,
         )
         # The hook acts on an answer with no more than `compact` and `reason`, so an answer can
         # carry a β without the rest. An idle question states a threshold of its own model's.
-        if r.get("idle_minutes") is None
+        if idle is None
         and isinstance(r.get("figures"), dict)
         and isinstance(r.get("tokens"), int)
-        and type(r.get("beta_threshold")) in (int, float)
+        and type(threshold) in (int, float)
         and isinstance(r.get("window"), int)
-        and type(r.get("compact_bias")) in (int, float)
+        and type(bias) in (int, float)
         and type(beta) in (int, float)
         and isinstance(a.get("compact"), bool)
         else None,
-        measured=bool(u),
+        measured=counts is not None,
         beta=beta if type(beta) in (int, float) else None,
+        threshold=threshold if type(threshold) in (int, float) else None,
     )
 
 
 def spans(records):
     """Each compaction sparkjoy logged, from its start to its end, in seconds since the epoch. A
-    start whose process ended before its end leaves none; the next process logs its own."""
+    start whose process ended before its end, or whose end reported an error or skip, leaves none;
+    the next process logs its own."""
     made, start = [], None
     for r in records:
         if r["event"] != "compaction":
@@ -803,7 +861,8 @@ def spans(records):
         if r["phase"] == "start":
             start = epoch(r["t"])
         elif start is not None:
-            made.append((start, epoch(r["t"])))
+            if not r.get("error") and not r.get("skip"):
+                made.append((start, epoch(r["t"])))
             start = None
     return made
 
@@ -833,7 +892,7 @@ def origin(start, end, trigger, marks, made=()):
     return "other"
 
 
-def session(reqs, comps, prompts, failed, prompted=None, exits=(), **meta):
+def session(reqs, comps, prompts, failed, prompted=None, exits=(), ttl=None, **meta):
     n = len(reqs)
     t = np.array([q[0] for q in reqs])
     k = np.searchsorted(prompts, reqs[-1][4], side="right")
@@ -877,6 +936,11 @@ def session(reqs, comps, prompts, failed, prompted=None, exits=(), **meta):
     recent = np.zeros(n, bool)
     for j in np.flatnonzero((kind == USER) | (kind == POLICY)):
         recent[j + 1 : j + SPAN] = True
+    rewrote = (kind == NORMAL) & (write > 0.5 * size) & (size > 50_000)
+    if ttl is None:
+        ttl = 300 if 2 * write5.sum() >= write.sum() else 3600
+    if not meta.get("session_id"):
+        meta["session_id"] = meta["path"].stem
     return Session(
         **meta,
         t=t,
@@ -894,10 +958,10 @@ def session(reqs, comps, prompts, failed, prompted=None, exits=(), **meta):
         recent=recent,
         gap=np.diff(t, prepend=t[0]),
         idle=idle,
-        rewrote=(kind == NORMAL) & (write > 0.5 * size) & (size > 50_000),
+        rewrote=rewrote,
         end=end,
         begins=begins,
-        ttl=300 if 2 * write5.sum() >= write.sum() else 3600,
+        ttl=ttl,
         durations=[took for _, took, _, _ in comps if took],
         reads=[q[3] for q in reqs],
         calls=[list(q[5].values()) for q in reqs],
@@ -935,7 +999,6 @@ class Params:
     lapse_turn_end: float  # share of the cache's lapses that come at a turn end
     turn: float  # requests per turn, mean
     turn_median: float
-    turn_growth: float  # tokens per turn, mean
     idle_turns: (
         float  # share of turn ends followed by a gap longer than the cache lives
     )
@@ -974,7 +1037,6 @@ def priced(figures):
         lapse_turn_end=0,
         turn=1,
         turn_median=1,
-        turn_growth=1,
         idle_turns=0,
         idle_lapsed=f.get("LAPSED", np.nan),
         idle_ended=f.get("ENDED", np.nan),
@@ -1054,7 +1116,6 @@ def measure(S, ttl, c):
         lapse_turn_end=float(cat(lambda s: np.roll(s.end, 1))[outlived].mean()),
         turn=float(m.mean()),
         turn_median=float(np.median(m)),
-        turn_growth=float(np.mean([sum(t[1]) for t in turns])),
         idle_turns=float((gaps > ttl).mean()),
         idle_lapsed=returns["after"],
         idle_ended=returns["never"],
@@ -1073,10 +1134,19 @@ SUMMARY_TOKENS = 0.54
 
 
 def summary_output(S):
-    """N, the output tokens of the request that writes a compaction's summary: the median summary,
-    in characters, at SUMMARY_TOKENS each. Transcripts log the summary but not that request. Returns
-    N, the median summary's characters, and how many summaries it comes from."""
+    """N, the output tokens of the request that writes a compaction's summary: for Pi, the
+    recorded `compaction.usage.output` where present or ~len(summary)/4 without Claude Code's
+    dropped analysis block; for Pi Durable, ~len(summary)/4 (its compaction entry stores the
+    summary text without request usage); for Claude Code, the median summary in characters at
+    SUMMARY_TOKENS each. Returns N, the median summary's characters, and the sample count."""
+    toks = [n for s in S if s.summary_tokens for n in s.summary_tokens]
     chars = [n for s in S for n in s.summaries]
+    if toks:
+        return (
+            float(np.median(toks)),
+            float(np.median(chars)) if chars else np.nan,
+            len(toks),
+        )
     median = float(np.median(chars))
     return SUMMARY_TOKENS * median, median, len(chars)
 
@@ -1408,10 +1478,14 @@ def idle_beta(p, c, x, window=WINDOW):
     return lo
 
 
+# Default post-compaction parameters for Pi and Pi Durable (`modelFigures` in pi/shared.ts):
+# default `keepRecentTokens` (20k) plus compact system prompt (4k) plus summary.
+PI_KEEP_RECENT = 20_000
+PI_SYSTEM_TOKENS = 4_000
+
+
 @cache
-def defaults():
-    """The parameters docs.py fitted to my sessions and their prices (docs/figures.json's `fit`),
-    which `AUTHOR` in hooks/decision.ts rounds."""
+def _author_defaults():
     fitted = json.loads(DOC_FIGURES.read_text())["fit"]
     values = {name: v["value"] for name, v in fitted["parameters"].items()}
     p = Params(**{f.name: values.get(f.name, 0) for f in fields(Params)})
@@ -1419,19 +1493,33 @@ def defaults():
     return p, c
 
 
+def defaults(harness="claude", c=None):
+    """The parameters docs.py fitted to my sessions and their prices (docs/figures.json's `fit`),
+    which `AUTHOR` in hooks/decision.ts rounds; for Pi and Pi Durable, with `modelFigures`'s
+    smaller K and P (pi/shared.ts), priced at `c` when given."""
+    p, dc = _author_defaults()
+    if harness in ("pi", "durable"):
+        use_c = dc if c is None else c
+        k = min(p.K, PI_KEEP_RECENT + PI_SYSTEM_TOKENS + p.N)
+        return replace(
+            p, K=k, P=min(PI_SYSTEM_TOKENS, k * 0.5), h=min(p.h, use_c.write)
+        ), use_c
+    return p, dc
+
+
 @cache
-def default_start():
+def default_start(harness="claude", window=WINDOW, c=None):
     """Where sparkjoy starts asking at a turn end with its default figures (`defaults`, `asks_from`).
     tests/test_decision.py checks it against `firstAsked` in hooks/decision.ts, which works it out
     from the rounded figures."""
-    return asks_from(*defaults())
+    return asks_from(*defaults(harness, c), window=window)
 
 
 @cache
-def default_idle_start():
+def default_idle_start(harness="claude", window=WINDOW, c=None):
     """Where sparkjoy starts asking in an idle session with its default figures (`defaults`,
     `idle_start`). tests/test_decision.py checks it against `idleStart` in hooks/decision.ts."""
-    return idle_start(*defaults())
+    return idle_start(*defaults(harness, c), window=window)
 
 
 # How long after a session's last turn end, with no request since, it counts as ended, in seconds.
@@ -1453,8 +1541,18 @@ def idle_turn_ends(s, floor):
             continue
         i = begun[k]
         hour, five = s.write1h[i : j + 1].any(), s.write5[i : j + 1].any()
-        if s.size[j] >= floor and hour != five:
-            ends.append((j, 3600 if hour else 300))
+        if s.size[j] >= floor:
+            if hour != five:
+                ends.append((j, 3600 if hour else 300))
+            elif (
+                not hour
+                and not five
+                and s.harness != "claude"
+                and s.read[i : j + 1].any()
+            ):
+                # Pi and Pi Durable also arm their idle timer on pure cache hits and implicit-cache
+                # providers whose usage reports cacheRead without cacheWrite (`idleWaitMs`).
+                ends.append((j, s.ttl))
     return ends
 
 
@@ -1652,7 +1750,8 @@ def arm(S, p, c, ttl, threshold, betas=(BASE,), **kw):
     of its requests' work (`request_work`), for each β in `betas`."""
     cost, effectiveness = np.empty(len(S)), np.empty((len(S), len(betas)))
     for i, s in enumerate(S):
-        cost[i], trace, _, compacted, _ = replay(s, p, c, threshold, ttl, **kw)
+        params = kw if "auto" in kw else {"auto": s.auto, **kw}
+        cost[i], trace, _, compacted, _ = replay(s, p, c, threshold, ttl, **params)
         effectiveness[i] = [request_work(s, trace, compacted, b).sum() for b in betas]
     return cost, effectiveness
 
@@ -1721,11 +1820,11 @@ def as_logged(s):
     return replace(s, kind=np.where(np.isin(s.made, DECIDED), USER, s.kind)), last
 
 
-def claude_code(window):
+def claude_code(window, auto=AUTO):
     """`replay`'s threshold and `every` for a session that compacts at `window`, the end of its
-    window: after any request from it, where it is short of the full window, as Claude Code's 400K
-    default does, and otherwise near AUTO, where `replay` compacts by default."""
-    return (window, True) if window < AUTO else (np.inf, False)
+    window: after any request from it, where it is short of `auto`, as Claude Code's 400K
+    default does, and otherwise near `auto`, where `replay` compacts by default."""
+    return (window, True) if window < auto else (np.inf, False)
 
 
 def mid_turn(s, made):
@@ -1750,28 +1849,36 @@ class Run:
     compactions: int
 
 
-def as_run(s, p, opened=None, model=None, windows=(AUTO, DEFAULT)):
+def as_run(s, p, opened=None, model=None, windows=None, idle_compact=None):
     """The session replayed as it ran, with its compactions where the log has them and sparkjoy's
     questions (`as_logged`), and then without sparkjoy's compactions, compacting at the end of a
     context window at each of `windows` (`claude_code`), at the list prices of its model, or of
-    `model`. Without sparkjoy, on a one-hour cache in a session someone has open, Claude Code also
-    compacts an idle context from CC_IDLE; `opened` says whether the session was open, and by
-    default it is where it ran in the foreground. Returns the questions' cost in dollars, the Run as
-    it ran, its questions included, and a Run for each of `windows`."""
-    model = model or s.model
-    priced = model in PRICES
-    c = prices(model if priced else "claude-opus-5-5", s.ttl)
+    `model`. Without sparkjoy, on Claude Code with a one-hour cache in an open session, Claude Code
+    also compacts an idle context from CC_IDLE (`idle_compact`); `opened` says whether the session
+    was open, and by default it is where it ran in the foreground. Returns the questions' cost in
+    dollars, the Run as it ran, its questions included, and a Run for each of `windows`."""
+    if windows is None:
+        windows = (AUTO, DEFAULT) if s.harness == "claude" else (s.auto,)
+    if idle_compact is None:
+        idle_compact = s.harness == "claude"
+    if model is not None:
+        priced = model in PRICES
+        c = prices(model if priced else "claude-opus-5-5", s.ttl)
+    else:
+        c_own = session_prices(s)
+        priced = c_own is not None
+        c = c_own if priced else prices("claude-opus-5-5", s.ttl)
     usd = lambda cost: cost * c.read if priced else None
     opened = not s.background if opened is None else opened
-    idle = CC_IDLE if opened and s.ttl == 3600 else None
+    idle = CC_IDLE if idle_compact and opened and s.ttl == 3600 else None
     questions = asked(s, c)
     logged, last = as_logged(s)
-    # The log holds every compaction Claude Code made, so the replay as it ran makes none of its own.
-    # `every` keeps one after the last request where that request ended no turn, as Claude Code's
+    # The log holds every compaction the harness made, so the replay as it ran makes none of its own.
+    # `every` keeps one after the last request where that request ended no turn, as automatic
     # compactions mostly do; `last` holds no threshold below inf anywhere else.
     cost, trace, paid, *_ = replay(logged, p, c, last, s.ttl, every=True, auto=np.inf)
     paid += questions
-    # Decided compactions (sparkjoy and Claude Code), each of the context the request before it carried.
+    # Decided compactions (sparkjoy and the harness), each of the context the request before it carried.
     compacted = np.where(np.isin(s.made, DECIDED), np.append(0, trace[:-1]), 0)
     ran = Run(
         usd(cost + questions.sum()), trace, compacted, usd(paid), len(s.compactions)
@@ -1779,9 +1886,9 @@ def as_run(s, p, opened=None, model=None, windows=(AUTO, DEFAULT)):
     kept = sum(by not in DECIDED for _, by, _ in s.compactions)
     without = []
     for window in windows:
-        threshold, every = claude_code(window)
+        threshold, every = claude_code(window, auto=s.auto)
         cost, trace, paid, compacted, closing = replay(
-            s, p, c, threshold, s.ttl, every=every, idle=idle
+            s, p, c, threshold, s.ttl, every=every, idle=idle, auto=s.auto
         )
         made = int((compacted > 0).sum()) + (closing > 0) + kept
         without.append(Run(usd(cost), trace, compacted, usd(paid), made))

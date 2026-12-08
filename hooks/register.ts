@@ -1042,7 +1042,7 @@ async function runCompact(
     const end = await $.session.compact().then(
       result => ({ skip: result.skip }),
       error => {
-        say(`Didn't compact at ${at}: ${error}`)
+        say(`Didn't compact at ${at} · ${error}`)
         return { error: `${error}` }
       },
     )
@@ -1068,7 +1068,7 @@ async function resume($: EngineInterface) {
     if (now.length === 0 || !now.every(message => held.has(message)))
       return await $.store.delete(key)
     $.ui.log(
-      `Finishing the compaction at ${announced.at}: Claude Code restarted before it landed`,
+      `Finishing the compaction at ${announced.at} · Claude Code restarted before it landed`,
     )
     await runCompact($, text => $.ui.log(text), announced, true)
   } catch (error) {

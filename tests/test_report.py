@@ -540,8 +540,11 @@ def test_compares_with_claude_codes_400k_default_beside_the_full_window(tmp_path
 
 def test_breaks_the_difference_from_the_400k_default_down_by_turn(tmp_path):
     """The same session: the turn after sparkjoy's compaction is one Claude said compact before,
-    and the default compacts in the middle of it. The rows of the breakdown add up, to the cent as
-    shown, to the difference between the costs the table shows."""
+    and the default compacts in the middle of it. The breakdown's All row is the difference between
+    the costs the table shows, each rounded as the table shows it: to the cent below $100 and to the
+    dollar from there. Each row above it is rounded on its own, to the cent when the table shows
+    either cost in cents and to the dollar otherwise. So the rows add up to it only within half
+    that unit each, plus half of each cost's own unit."""
     _, page = report(
         tmp_path,
         [
@@ -570,7 +573,10 @@ def test_breaks_the_difference_from_the_400k_default_down_by_turn(tmp_path):
         table,
     )
     *body, total = map(signed, rows)
-    assert round(sum(body), 2) == round(total, 2) == round(ran - default, 2)
+    assert round(total, 2) == round(ran - default, 2)
+    half_unit = 0.005 if ran < 100 or default < 100 else 0.5
+    shown = lambda cost: 0.005 if cost < 100 else 0.5
+    assert abs(sum(body) - total) <= half_unit * len(body) + shown(ran) + shown(default)
 
 
 def test_counts_each_turn_at_the_beta_its_verdict_gave(tmp_path):
@@ -583,14 +589,14 @@ def test_counts_each_turn_at_the_beta_its_verdict_gave(tmp_path):
             request("10:00:10Z", 290_000, 10_000),
             line(
                 "10:00:20Z",
-                "sparkjoy: Kept at 300k tokens, β 1.1 against 0.50: the fix is half done",
+                "sparkjoy: Kept at 300k tokens · the fix is half done · β 1.1 > 0.50",
             ),
             prompt("10:01:00Z", "go on"),
             request("10:01:10Z", 300_000, 10_000, stop="tool_use"),
             request("10:01:20Z", 310_000, 10_000),
             line(
                 "10:01:30Z",
-                "sparkjoy: Compacting at 320k tokens, β 0.2 against 0.40: the fix landed",
+                "sparkjoy: Compacting at 320k tokens · the fix landed · β 0.2 < 0.40",
             ),
             prompt("10:02:00Z", "next"),
             request("10:02:10Z", 320_000, 10_000),
@@ -630,7 +636,7 @@ def test_replays_penalize_mid_turn_compactions(tmp_path):
         request("10:00:10Z", 290_000, 10_000),
         line(
             "10:00:20Z",
-            "sparkjoy: Compacting at 300k tokens, β 0.2 against 0.30: done",
+            "sparkjoy: Compacting at 300k tokens · done · β 0.2 < 0.30",
         ),
         compact_summary("10:00:30Z"),
         prompt("10:01:00Z", "deep task"),
@@ -638,7 +644,7 @@ def test_replays_penalize_mid_turn_compactions(tmp_path):
         request("10:01:20Z", 220_000, 180_000, stop="tool_use"),
         request("10:01:30Z", 400_000, 100_000, stop="tool_use"),
         request("10:01:40Z", 500_000, 50_000),
-        line("10:01:50Z", "sparkjoy: Kept at 550k tokens, β 1.4 against 0.64: active"),
+        line("10:01:50Z", "sparkjoy: Kept at 550k tokens · active · β 1.4 > 0.64"),
         prompt("10:02:00Z", "finish"),
         request("10:02:10Z", 550_000, 100_000),
     ]
@@ -1456,6 +1462,7 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
                 reason="as recorded idle",
                 tokens=301_000,
                 idle_minutes=55,
+                beta_threshold=0.77,
                 answer={"beta": 3, "compact": False, "reason": "as recorded idle"},
             ),
         ],
@@ -1465,20 +1472,21 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
         [
             prompt("10:00:00Z", "fix the parser"),
             request("10:00:10Z", 290_000, 10_000),
-            line("10:00:59Z", "sparkjoy: Kept at 300k tokens: as the line said first"),
+            line("10:00:59Z", "sparkjoy: Kept at 300k tokens · as the line said first"),
             prompt("11:00:00Z", "go on"),
             request("11:00:10Z", 290_000, 10_000),
             line(
                 "11:00:59Z",
-                "sparkjoy: Kept at 300k tokens, β 0.4 against 0.17: the fix is half done",
+                "sparkjoy: Kept at 300k tokens · the fix is half done · β 0.4 > 0.17",
             ),
             prompt("12:00:00Z", "and on"),
             request("12:00:10Z", 290_000, 10_000),
-            line("12:00:59Z", "sparkjoy: Kept at 300k tokens: as the line said last"),
+            line("12:00:59Z", "sparkjoy: Kept at 300k tokens · as the line said last"),
         ],
     )
     assert summary[-1] == "4 checks: 4 keep; 0 compactions by sparkjoy."
-    assert "the fix is half done" in page
+    assert 'the fix is half done <span class="small">· β 0.4 &gt; 0.17</span>' in page
+    assert 'as recorded idle <span class="small">· β 3 &gt; 0.77</span>' in page
     assert "as recorded first" in page and "as recorded last" in page
     assert "as the line said" not in page
     mix = page.split('<section id="mix-of-work">')[1].split("</section>")[0]
@@ -2152,4 +2160,675 @@ def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
         "With your figures' starts, it gets 5.3% more work per dollar than compacting only at the "
         "end of the full window; with the default starts, it gets as much work per dollar as at "
         "the full window." in fig_second_near
+    )
+
+
+# Pi and Pi Durable report tests.
+
+
+def run_harness_report(tmp_path, harness, source_dir, *args, data_dir=None, check=True):
+    """Run model/report.py for `harness` on `source_dir` in the standard test window."""
+    cmd = [
+        "uv",
+        "run",
+        "--script",
+        "--locked",
+        ROOT / "model/report.py",
+        "--harness",
+        harness,
+        "--projects",
+        source_dir,
+        "--since",
+        "2026-11-01T00:00Z",
+        "--until",
+        "2026-11-03T00:00Z",
+        "--no-open",
+        *args,
+    ]
+    extra_env = {"SPARKJOY_DATA": str(data_dir)} if data_dir is not None else {}
+    run = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        env=isolated(tmp_path, **extra_env),
+    )
+    if check:
+        assert run.returncode == 0, run.stderr
+        assert "Warning" not in run.stderr, run.stderr
+        *summary, page = run.stdout.splitlines()
+        return summary, Path(page).read_text()
+    return run
+
+
+def pi_usage(
+    inp,
+    read,
+    write,
+    out=500,
+    write1h=None,
+    rates=(4.0, 20.0, 0.2, 8.0),
+):
+    """Build a pi-ai Usage dict with cost computed from `rates` (in $/M: in, out, read, write)."""
+    r_in, r_out, r_read, r_write = rates
+    ci = inp * r_in * 1e-6
+    co = out * r_out * 1e-6
+    cr = read * r_read * 1e-6
+    cw = write * r_write * 1e-6
+    u = {
+        "input": inp,
+        "output": out,
+        "cacheRead": read,
+        "cacheWrite": write,
+        "totalTokens": inp + out + read + write,
+        "cost": {
+            "input": ci,
+            "output": co,
+            "cacheRead": cr,
+            "cacheWrite": cw,
+            "total": ci + co + cr + cw,
+        },
+    }
+    if write1h is not None:
+        u["cacheWrite1h"] = write1h
+    return u
+
+
+def pi_session_file(
+    root,
+    session_id,
+    entries,
+    subdir="proj-a",
+    filename=None,
+    header_time="10:00:00.000Z",
+):
+    """Write a Pi JSONL session file under `root/subdir/` and return its Path."""
+    folder = root / subdir if subdir else root
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / (filename or f"2026-11-01T10-00-00_{session_id}.jsonl")
+    header = {
+        "type": "session",
+        "version": 3,
+        "id": session_id,
+        "timestamp": f"{DAY}{header_time}",
+        "cwd": "/tmp/proj",
+    }
+    path.write_text(
+        "".join(json.dumps(e) + "\n" for e in (header, *entries)),
+    )
+    return path
+
+
+def pi_user(time, text, entry_id="u1"):
+    return {
+        "type": "message",
+        "id": entry_id,
+        "timestamp": f"{DAY}{time}",
+        "message": {
+            "role": "user",
+            "content": [{"type": "text", "text": text}],
+            "timestamp": 1,
+        },
+    }
+
+
+def pi_assistant(
+    time,
+    usage,
+    *,
+    model="claude-opus-5-5",
+    provider="anthropic",
+    api="anthropic-messages",
+    stop="stop",
+    entry_id="a1",
+    duration_ms=1000,
+    error_message=None,
+):
+    msg = {
+        "role": "assistant",
+        "content": [{"type": "text", "text": "ok"}],
+        "api": api,
+        "provider": provider,
+        "model": model,
+        "usage": usage,
+        "stopReason": stop,
+        "durationMs": duration_ms,
+        "timestamp": 1,
+    }
+    if error_message is not None:
+        msg["errorMessage"] = error_message
+    return {
+        "type": "message",
+        "id": entry_id,
+        "timestamp": f"{DAY}{time}",
+        "message": msg,
+    }
+
+
+def pi_compaction(
+    time, tokens_before, *, summary="Summary text.", out_tokens=4200, entry_id="c1"
+):
+    return {
+        "type": "compaction",
+        "id": entry_id,
+        "timestamp": f"{DAY}{time}",
+        "summary": summary,
+        "firstKeptEntryId": "a1",
+        "tokensBefore": tokens_before,
+        "usage": {"output": out_tokens},
+    }
+
+
+def test_pi_report_two_arms_misses_bias_and_figures(tmp_path):
+    """`--harness pi` renders a 2-arm report (With sparkjoy vs Without sparkjoy), attributes
+    sparkjoy/Pi/manual compactions, counts concurrent cache misses, rolls up subagent usage,
+    recounts turn-end bias, and saves fitted figures to `<data>/figures.json`."""
+    sessions = tmp_path / "pi-sessions"
+    data = tmp_path / "pi-data"
+    figs = {
+        "K": 30_428,
+        "P": 4_000,
+        "SUMMARY": 6_428,
+        "G": 1_627,
+        "OUT": 713,
+        "IN": 2,
+        "READ": 1.1,
+        "INPUT": 20,
+        "WRITE": 40,
+        "OUTPUT": 100,
+        "PRICE": 0.2e-6,
+        "LAPSED": 0.57,
+        "ENDED": 0.07,
+    }
+
+    # Main Pi session: kept (with cache miss), then compacted by sparkjoy, then Pi auto-compacted.
+    pi_session_file(
+        sessions,
+        "pi-main",
+        [
+            {
+                "type": "session_info",
+                "name": "Build Pi report",
+                "timestamp": f"{DAY}10:00:00.000Z",
+            },
+            pi_user("10:00:00.000Z", "implement pi report", "u1"),
+            pi_assistant(
+                "10:00:10.000Z",
+                pi_usage(50, 290_000, 10_000, write1h=10_000),
+                entry_id="a1",
+            ),
+            {
+                "type": "custom",
+                "id": "x1",
+                "customType": "sparkjoy",
+                "timestamp": f"{DAY}10:00:20.000Z",
+                "data": {"text": "Kept at 300k tokens · still editing · β 1.2 > 0.45"},
+            },
+            pi_user("10:01:00.000Z", "finish it", "u2"),
+            pi_assistant(
+                "10:01:10.000Z",
+                pi_usage(50, 440_000, 10_000, write1h=10_000),
+                entry_id="a2",
+            ),
+            {
+                "type": "custom",
+                "id": "x2",
+                "customType": "sparkjoy",
+                "timestamp": f"{DAY}10:01:20.000Z",
+                "data": {"text": "Compacting at 450k tokens · done · β 0.1 < 0.55"},
+            },
+            pi_compaction("10:01:25.000Z", 450_000, out_tokens=4200, entry_id="c-sj"),
+            pi_user("10:02:00.000Z", "next task", "u3"),
+            pi_assistant(
+                "10:02:10.000Z",
+                pi_usage(50, 4_000, 26_000, write1h=26_000),
+                entry_id="a3",
+            ),
+            pi_assistant(
+                "10:02:20.000Z",
+                pi_usage(50, 30_000, 15_000, write1h=15_000),
+                entry_id="a4",
+            ),
+            pi_compaction("10:02:25.000Z", 980_000, out_tokens=4200, entry_id="c-auto"),
+            pi_assistant(
+                "10:02:35.000Z",
+                pi_usage(50, 4_000, 26_000, write1h=26_000),
+                entry_id="a5",
+            ),
+            {
+                "type": "usage",
+                "id": "u-sub",
+                "timestamp": f"{DAY}10:02:30.000Z",
+                "kind": "subagent",
+                "provider": "anthropic",
+                "model": "claude-opus-5-5",
+                "usage": pi_usage(10_000, 100_000, 50_000, out=5_000, write1h=50_000),
+            },
+        ],
+    )
+    # Concurrent Pi session losing its cache at 10:00:15 (during pi-main's missed check).
+    pi_session_file(
+        sessions,
+        "pi-other",
+        [
+            pi_user("09:55:00.000Z", "other work", "ou1"),
+            pi_assistant(
+                "09:55:10.000Z",
+                pi_usage(50, 150_000, 10_000, write1h=10_000),
+                entry_id="oa1",
+            ),
+            pi_assistant(
+                "10:00:15.000Z",
+                pi_usage(50, 5_000, 160_000, write1h=160_000),
+                entry_id="oa2",
+            ),
+        ],
+    )
+
+    log_dir = data / "log" / "pi-main"
+    log_dir.mkdir(parents=True)
+    (log_dir / "2026-11-01.jsonl").write_text(
+        "".join(
+            json.dumps(r) + "\n"
+            for r in (
+                {
+                    "t": f"{DAY}10:00:20.000Z",
+                    "session": "pi-main",
+                    "harness": "pi",
+                    "event": "verdict",
+                    "kind": "Kept",
+                    "reason": "still editing",
+                    "tokens": 300_000,
+                    "compacts_at": 983_616,
+                    "window": 1_000_000,
+                    "figures": figs,
+                    "beta_threshold": 0.45,
+                    "compact_bias": 0,
+                    "usage": {
+                        "input": 100,
+                        "cacheRead": 10_000,
+                        "cacheWrite": 290_000,
+                        "output": 80,
+                    },
+                    "missed": True,
+                    "answer": {
+                        "compact": False,
+                        "beta": 1.2,
+                        "reason": "still editing",
+                    },
+                },
+                {
+                    "t": f"{DAY}10:01:20.000Z",
+                    "session": "pi-main",
+                    "harness": "pi",
+                    "event": "verdict",
+                    "kind": "Compacting",
+                    "reason": "done",
+                    "tokens": 450_000,
+                    "compacts_at": 983_616,
+                    "window": 1_000_000,
+                    "figures": figs,
+                    "beta_threshold": 0.55,
+                    "compact_bias": 0,
+                    "usage": {
+                        "input": 100,
+                        "cacheRead": 449_000,
+                        "cacheWrite": 900,
+                        "output": 80,
+                    },
+                    "missed": False,
+                    "answer": {"compact": True, "beta": 0.1, "reason": "done"},
+                },
+                {
+                    "t": f"{DAY}10:01:21.000Z",
+                    "session": "pi-main",
+                    "harness": "pi",
+                    "event": "compaction",
+                    "phase": "start",
+                    "tokens": 450_000,
+                },
+                {
+                    "t": f"{DAY}10:01:26.000Z",
+                    "session": "pi-main",
+                    "harness": "pi",
+                    "event": "compaction",
+                    "phase": "end",
+                },
+                {
+                    "t": f"{DAY}10:02:25.000Z",
+                    "session": "pi-main",
+                    "harness": "pi",
+                    "event": "session.compact",
+                    "entry_id": "c-auto",
+                    "reason": "threshold",
+                    "from_extension": False,
+                },
+            )
+        )
+    )
+
+    summary, page = run_harness_report(
+        tmp_path, "pi", sessions, "--figures", data_dir=data
+    )
+    text = "\n".join(summary)
+    assert "Without sparkjoy" in page
+    assert "400K default" not in page
+    assert "Against the 400K default" not in page
+    assert "Build Pi report" in page
+    assert "Pi, at its own threshold" in page
+    assert (
+        "1 of 2 missed the prompt cache, all while other sessions lost their cache too"
+        in text
+    )
+    assert 'id="compact-bias"' in page
+    assert "/sparkjoy compact_bias" in page
+    assert 'id="mix-of-work"' in page
+    assert "With subagents" in page
+    assert "Saved: from the next turn end" in page
+
+    saved_figs = json.loads((data / "figures.json").read_text())
+    assert saved_figs["SUMMARY"] == pytest.approx(4200.0)
+    assert saved_figs["K"] > 0 and saved_figs["P"] >= 0
+    # Prices are omitted on Pi so each model keeps live per-model and per-tier pricing.
+    assert not ({"INPUT", "WRITE", "OUTPUT", "PRICE"} & saved_figs.keys())
+    assert "Prices are left out of the saved file" in page
+
+
+def test_pi_report_200k_implicit_cache_and_fork_dedup(tmp_path):
+    """Pi sessions with a 200k window and implicit caching (`cacheWrite: 0`) are included,
+    priced from `usage.cost` / verdict figures, and scaled to 200k. Forked Pi sessions that copy
+    parent entry IDs are deduplicated across the sessions directory."""
+    sessions = tmp_path / "pi-200k"
+    data = tmp_path / "pi-200k-data"
+    # OpenAI-style model: $2.5/M input, $15/M output, $0.25/M cacheRead, $0 cacheWrite.
+    rates = (2.5, 15.0, 0.25, 0.0)
+    pi_session_file(
+        sessions,
+        "pi-gpt",
+        [
+            {
+                "type": "session_info",
+                "name": "GPT 200k session",
+                "timestamp": f"{DAY}10:00:00.000Z",
+            },
+            pi_user("10:00:00.000Z", "refactor module", "u1"),
+            pi_assistant(
+                "10:00:05.000Z",
+                pi_usage(10_000, 112_000, 0, out=500, rates=rates),
+                model="gpt-5.4",
+                api="openai-responses",
+                entry_id="a0",
+            ),
+            pi_assistant(
+                "10:00:10.000Z",
+                pi_usage(10_000, 122_000, 0, out=600, rates=rates),
+                model="gpt-5.4",
+                api="openai-responses",
+                entry_id="a1",
+            ),
+            pi_compaction("10:00:25.000Z", 132_000, out_tokens=2000, entry_id="c1"),
+            pi_user("10:01:00.000Z", "next step", "u2"),
+            pi_assistant(
+                "10:01:10.000Z",
+                pi_usage(20_000, 4_000, 0, out=500, rates=rates),
+                model="gpt-5.4",
+                api="openai-responses",
+                entry_id="a2",
+            ),
+            pi_assistant(
+                "10:01:20.000Z",
+                pi_usage(5_000, 24_000, 0, out=500, rates=rates),
+                model="gpt-5.4",
+                api="openai-responses",
+                entry_id="a3",
+            ),
+        ],
+        subdir="",
+    )
+    log_dir = data / "log" / "pi-gpt"
+    log_dir.mkdir(parents=True)
+    (log_dir / "2026-11-01.jsonl").write_text(
+        "".join(
+            json.dumps(r) + "\n"
+            for r in (
+                {
+                    "t": f"{DAY}10:00:20.000Z",
+                    "session": "pi-gpt",
+                    "event": "verdict",
+                    "kind": "Compacting",
+                    "reason": "finished",
+                    "tokens": 132_000,
+                    "compacts_at": 183_616,
+                    "window": 200_000,
+                    "compact_bias": 0,
+                    "beta_threshold": 0.5,
+                    "figures": {
+                        "K": 26_000,
+                        "P": 4_000,
+                        "SUMMARY": 2_000,
+                        "G": 5_000,
+                        "OUT": 500,
+                        "IN": 0,
+                        "READ": 1.0,
+                        "INPUT": 10,
+                        "WRITE": 10,
+                        "OUTPUT": 60,
+                        "PRICE": 0.25e-6,
+                        "LAPSED": 0.57,
+                        "ENDED": 0.07,
+                    },
+                    "usage": {
+                        "input": 500,
+                        "cacheRead": 131_500,
+                        "cacheWrite": 0,
+                        "output": 80,
+                    },
+                    "missed": False,
+                    "answer": {"compact": True, "beta": 0.1, "reason": "finished"},
+                },
+                {
+                    "t": f"{DAY}10:00:21.000Z",
+                    "session": "pi-gpt",
+                    "event": "compaction",
+                    "phase": "start",
+                    "tokens": 132_000,
+                },
+                {
+                    "t": f"{DAY}10:00:26.000Z",
+                    "session": "pi-gpt",
+                    "event": "compaction",
+                    "phase": "end",
+                },
+            )
+        )
+    )
+
+    summary, page = run_harness_report(
+        tmp_path, "pi", sessions, "--figures", data_dir=data
+    )
+    assert "GPT 200k session" in page
+    assert "gpt-5.4" in page
+    assert "With sparkjoy" in summary[0]
+    assert '"ymax":200' in page
+    assert "at 60k" in page and "at 140k" in page  # 200k scaled BETA_AT
+    assert "$0.25 a million" in page and "cache write 10" in page
+    saved = json.loads((data / "figures.json").read_text())
+    assert saved["IN"] == pytest.approx(0.0)
+    assert saved["SUMMARY"] == pytest.approx(2000.0)
+    assert not ({"INPUT", "WRITE", "OUTPUT", "PRICE"} & saved.keys())
+
+    # Pi `/fork` copies parent entries with the same entry IDs into a newer session file;
+    # report must count those shared requests and compactions only once.
+    fork_dir = tmp_path / "pi-fork"
+    fork_data = tmp_path / "pi-fork-data"
+    shared_entries = [
+        pi_user("10:00:00.000Z", "shared parent work", "su1"),
+        pi_assistant(
+            "10:00:10.000Z",
+            pi_usage(50, 290_000, 10_000, write1h=10_000),
+            entry_id="sa1",
+        ),
+        pi_assistant(
+            "10:00:20.000Z",
+            pi_usage(50, 300_000, 10_000, write1h=10_000),
+            entry_id="sa2",
+        ),
+        pi_compaction("10:00:35.000Z", 310_000, out_tokens=3000, entry_id="sc1"),
+        pi_assistant(
+            "10:01:00.000Z",
+            pi_usage(50, 4_000, 26_000, write1h=26_000),
+            entry_id="sa3",
+        ),
+    ]
+    pi_session_file(
+        fork_dir,
+        "parent-sess",
+        shared_entries,
+        header_time="10:00:00.000Z",
+        filename="2026-11-01T10-00-00_parent-sess.jsonl",
+    )
+    pi_session_file(
+        fork_dir,
+        "child-sess",
+        [
+            *shared_entries,
+            pi_user("10:02:00.000Z", "forked branch work", "fu1"),
+            pi_assistant(
+                "10:02:10.000Z",
+                pi_usage(50, 35_000, 10_000, write1h=10_000),
+                entry_id="fa1",
+            ),
+            pi_assistant(
+                "10:02:20.000Z",
+                pi_usage(50, 45_000, 10_000, write1h=10_000),
+                entry_id="fa2",
+            ),
+        ],
+        header_time="10:01:30.000Z",
+        filename="2026-11-01T10-01-30_child-sess.jsonl",
+    )
+    parent_log = fork_data / "log" / "parent-sess"
+    parent_log.mkdir(parents=True)
+    (parent_log / "2026-11-01.jsonl").write_text(
+        "".join(
+            json.dumps(r) + "\n"
+            for r in (
+                {
+                    "t": f"{DAY}10:00:30.000Z",
+                    "session": "parent-sess",
+                    "event": "verdict",
+                    "kind": "Compacting",
+                    "reason": "done",
+                    "tokens": 310_000,
+                    "window": 1_000_000,
+                    "usage": {
+                        "input": 50,
+                        "cacheRead": 309_000,
+                        "cacheWrite": 950,
+                        "output": 80,
+                    },
+                    "missed": False,
+                },
+                {
+                    "t": f"{DAY}10:00:31.000Z",
+                    "session": "parent-sess",
+                    "event": "compaction",
+                    "phase": "start",
+                },
+                {
+                    "t": f"{DAY}10:00:36.000Z",
+                    "session": "parent-sess",
+                    "event": "compaction",
+                    "phase": "end",
+                },
+            )
+        )
+    )
+    fork_summary, fork_page = run_harness_report(
+        tmp_path, "pi", fork_dir, data_dir=fork_data
+    )
+    # 3 parent requests + 2 child requests = 5 total (NOT 8!), and 1 compaction (NOT 2!).
+    assert "5 requests" in fork_page
+    assert "1 check: 1 compact; 1 compaction by sparkjoy" in "\n".join(fork_summary)
+
+    # Unpriced local model (all usage costs 0, not in PRICES) stays unpriced rather than
+    # falling back to Claude list prices.
+    unpriced_dir = tmp_path / "pi-unpriced"
+    unpriced_data = tmp_path / "pi-unpriced-data"
+    zero_rates = (0.0, 0.0, 0.0, 0.0)
+    pi_session_file(
+        unpriced_dir,
+        "pi-local",
+        [
+            pi_user("10:00:00.000Z", "local model work", "lu1"),
+            pi_assistant(
+                "10:00:10.000Z",
+                pi_usage(10_000, 120_000, 0, out=500, rates=zero_rates),
+                model="local-llama",
+                api="openai-responses",
+                entry_id="la1",
+            ),
+            pi_compaction("10:00:25.000Z", 130_000, out_tokens=1500, entry_id="lc1"),
+            pi_assistant(
+                "10:01:10.000Z",
+                pi_usage(15_000, 4_000, 0, out=500, rates=zero_rates),
+                model="local-llama",
+                api="openai-responses",
+                entry_id="la2",
+            ),
+        ],
+        subdir="",
+    )
+    local_log = unpriced_data / "log" / "pi-local"
+    local_log.mkdir(parents=True)
+    (local_log / "2026-11-01.jsonl").write_text(
+        "".join(
+            json.dumps(r) + "\n"
+            for r in (
+                {
+                    "t": f"{DAY}10:00:20.000Z",
+                    "session": "pi-local",
+                    "event": "verdict",
+                    "kind": "Compacting",
+                    "reason": "done",
+                    "tokens": 130_000,
+                },
+                {
+                    "t": f"{DAY}10:00:21.000Z",
+                    "session": "pi-local",
+                    "event": "compaction",
+                    "phase": "start",
+                },
+                {
+                    "t": f"{DAY}10:00:26.000Z",
+                    "session": "pi-local",
+                    "event": "compaction",
+                    "phase": "end",
+                },
+            )
+        )
+    )
+    unpriced_summary, _ = run_harness_report(
+        tmp_path, "pi", unpriced_dir, data_dir=unpriced_data
+    )
+    assert (
+        "sparkjoy compacted only in sessions on local-llama, which this report has no price for."
+        in unpriced_summary[0]
+    )
+
+    # Empty Pi sessions directory produces Pi-specific empty headline.
+    empty = tmp_path / "empty-pi"
+    empty.mkdir()
+    empty_summary, _ = run_harness_report(tmp_path, "pi", empty, data_dir=data)
+    assert "No Pi session of more than one request" in empty_summary[0]
+
+
+def test_empty_durable_report_names_no_temporary_folder(tmp_path):
+    """Pi Durable's storage reaches report.py as a temporary export that generateReport deletes,
+    so an empty report doesn't name that folder."""
+    exported = tmp_path / "sparkjoy-durable-report-x" / "sessions"
+    exported.mkdir(parents=True)
+    summary, _ = run_harness_report(tmp_path, "durable", exported)
+    assert summary[0] == (
+        "No sessions to report. No Pi Durable conversation of more than one request "
+        "ran in this window."
     )
