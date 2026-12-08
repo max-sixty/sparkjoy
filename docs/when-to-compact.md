@@ -7,7 +7,7 @@ I wanted to know what compaction costs and where a threshold should sit, so I bu
 - **400K is close to optimal for a single fixed threshold, but inflexible to how much context the work needs.** Finished tasks are cheaper to compact around 260k, while deep debugging gets more work done per dollar by keeping up to 1M.
 - **A warm compaction costs about \$1[^prices] at almost any context size**, and half of it is re-caching instructions and skills. Once the prompt cache expires, a full-window compaction costs over \$8.
 - **Forking a warm cached conversation for a short check costs about \$0.05 at 250k tokens** (\$0.20 at a full 1M window).
-- **Claude is good at judging when a task is ready to compact.** In [evals](#testing-the-models-judgment), it matched labels on 40 of 50 turn-end runs and 24 of 26 idle runs.
+- **Claude reliably spots finished tasks and idle pauses, though mid-task keeps are harder.** In [evals](#testing-the-models-judgment), it matched 40 of 50 turn-end runs (all finished tasks, 14 of 24 keeps) and 24 of 26 idle runs.
 
 I built a plugin ([sparkjoy](../README.md)) from this work, though hopefully you'll find the post interesting regardless. The thresholds below fit my own sessions while the cache mechanics carry over. If you'd rather compact by hand, [the rules of thumb](#compacting-by-hand) are near the end.
 
@@ -153,7 +153,7 @@ Checking at 55 minutes, just before expiry, reads the context warm and resets th
 - 57% resumed after the renewed cache lapsed, paying a cold rewrite.
 - 7% never resumed.
 
-The top panel below weighs keeping against compacting. The green line is the expected cold-rewrite cost of keeping, or the 57% lapse probability times the conversation's write cost. Each blue curve is what compacting gives up at a given $`\beta`$, combining the remaining value of the current cycle over restarting fresh with the 7% chance of summarizing a session that never resumes. Where a blue curve drops below the cold-write line, compacting costs less than keeping.
+The top panel below weighs keeping against compacting. The green line is the expected cold-rewrite cost of keeping, or the 57% chance of a lapse times the cost to rewrite the conversation. Each blue curve is what compacting gives up at a given $`\beta`$: the work lost by restarting now if the session resumes, plus the summary wasted in the 7% of pauses that never resume. Where a blue curve drops below the cold-write line, compacting costs less than keeping.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-idle-dark/d6841f982ef8.svg">
@@ -236,7 +236,7 @@ The replay also takes Claude's own $`\beta`$ estimates at face value rather than
 
 To test verdict quality outside the replay, I built an [eval suite](../evals/README.md) from 25 turn-end cases and 13 idle cases drawn from my open-source sessions (mostly recorded moments labeled with hindsight from what the session did next, plus two synthetic high-context cases and turn-end moments re-asked as idle). Each case replays the exact request the live fork sends.
 
-Across two runs per case, the shipped prompt matched 40 of 50 turn-end runs and 24 of 26 idle runs. Every turn-end miss compacted early rather than keeping a finished task.
+Across two runs per case, the shipped prompt matched 40 of 50 turn-end runs and 24 of 26 idle runs. It caught every finished task. Keeping mid-task work was harder, matching 14 of 24 keep runs with every miss compacting early.
 
 Two findings from those evals shaped the prompt. First, varying the stated context size and payback math from 300k to 900k tokens did not move Claude's verdict with size. It judged whether the work was done and ignored the cost curve until the window limit was a few requests away. That is why sparkjoy splits the job, computing the size cutoff $`\beta^*(x)`$ in code while asking Claude to estimate $`\beta`$ for the work ahead and return a verdict against that cutoff. Second, requiring intermediate reasoning fields (naming what comes next and judging context need, now `next` and $`\beta`$) before the verdict raised mid-task accuracy from 3 of 16 to 13 of 16 in an earlier prompt ablation.
 
@@ -248,7 +248,7 @@ If you manage compaction yourself with `/compact` or `/clear`, three rules captu
 - **Reset between tasks instead of mid-task.** Use `/clear` between unrelated tasks and `/compact` when staying in the same thread or project, and raise Claude Code's cap with `/autocompact` so the 400K ceiling does not fire mid-debug.
 - **Compact before a break that will outlast the cache.** If you know you are stepping away for more than an hour and plan to resume, compact above ~150k for average work and past ~430k even mid-debug. The higher 185k and 650k cutoffs above apply to uncertain pauses.
 
-These thresholds depend on the cache-write-to-read ratio and your reloaded context size rather than raw dollar prices, so they scale down on leaner setups and carry over roughly to subscriptions. They are easy to apply by hand in one terminal, while sparkjoy automates them across parallel and background sessions.
+These thresholds depend on the cache-write-to-read ratio and your reloaded context size rather than raw dollar prices, so they scale down on leaner setups. On a Claude subscription, they carry over only to the extent usage limits weight cache writes and reads in similar ratios. They are easy to apply by hand in one terminal, while sparkjoy automates them across parallel and background sessions.
 
 ## Trying sparkjoy
 
@@ -280,7 +280,7 @@ See [README.md](../README.md) for compatibility, settings, network access, and u
     Dollar figures in the model sections use Opus 5.5 1-hour cache list
     prices; the 14-day replay prices each session at its own model's API rates. On a Claude subscription, tokens count against usage
     limits rather than a bill, so the dollar figures do not apply directly and
-    the ratios are approximate.
+    the exact cache-write-to-read ratio is not published.
 
 [^parts]:
     Every component except the context read is measured across 67,388 requests
