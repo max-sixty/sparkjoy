@@ -262,7 +262,7 @@ def cycles(out, p, c):
     r = np.arange(R + 1)
     titles = (
         f"Compact early ({tokens(X[0])})",
-        f"Minimum cost ({tokens(X[1])})",
+        f"min(cost/request) ({tokens(X[1])})",
         f"Compact late ({tokens(X[2])})",
         f"Full window ({tokens(X[3])})",
     )
@@ -878,7 +878,7 @@ def average(out, p, c):
         ax.text(
             best + 18_000,
             least_usd - 0.014,
-            f"minimum cost: {tokens(best)} (${least_usd:.3f} per request)",
+            f"min(cost/request): {tokens(best)} (${least_usd:.3f})",
             ha="left",
             va="top",
             fontsize=9,
