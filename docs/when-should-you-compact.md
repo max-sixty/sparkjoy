@@ -135,8 +135,8 @@ Below 259k, sparkjoy does not check at turn ends. Above it, sparkjoy forks the s
 In practice, each verdict prints as a single dim line in the transcript:
 
 ```text
-sparkjoy: Kept at 362k tokens, β 1.2 against 0.47: The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet
-sparkjoy: Compacting at 404k tokens, β 0.1 against 0.54: Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read
+sparkjoy: Kept at 362k tokens · The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet · β 1.2 > 0.47
+sparkjoy: Compacting at 404k tokens · Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read · β 0.1 < 0.54
 ```
 
 <details>
