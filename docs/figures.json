@@ -1414,20 +1414,6 @@
       }
     },
     "inputs": {
-      "request_usd": {
-        "K": {
-          "output and uncached input": 0.014269467026770344,
-          "cache write of the new tokens": 0.012692897980248268,
-          "cache read of the context": 0.027746092184355295,
-          "total": 0.054708457191373905
-        },
-        "700k": {
-          "output and uncached input": 0.014269467026770344,
-          "cache write of the new tokens": 0.012692897980248268,
-          "cache read of the context": 0.13999999999999999,
-          "total": 0.1669623650070186
-        }
-      },
       "compaction_usd": {
         "K": {
           "output of the compaction request": 0.12856320000000002,

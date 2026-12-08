@@ -4,13 +4,13 @@ draws each of these as model-<name>-{light,dark}.svg, from one read of the sessi
 
   cycles         the context and each request's cost in dollars over 600 requests, at four compaction
                  thresholds, counting cost per request only
-  inputs         a request's cost and a compaction's cost by part while the cache holds the context, against
-                 the context, the cache write after a compaction split by what fills the context
-                 (context.py's measurement)
+  inputs         a compaction's cost by part while the cache holds the context, against the context,
+                 the cache write after a compaction split by what fills the context (context.py's
+                 measurement)
   payback        how many later requests a compaction takes to pay for itself, against the context it
                  compacts, for the cost model's Costs section
   lapse          a compaction's cost by part after the prompt cache lapses, against the context, in the form
-                 of inputs' compaction panel
+                 of inputs
   average        a request's mean cost in dollars over a cycle against the compaction threshold, with the
                  marginal cost, counting cost per request only
   idle           against the context, the expected cost of a cold write if an idle session keeps its
@@ -28,7 +28,6 @@ draws each of these as model-<name>-{light,dark}.svg, from one read of the sessi
 """
 
 import html
-from dataclasses import replace
 
 import matplotlib
 
@@ -454,74 +453,49 @@ def bands(ax, x, stack, cap, step, t, c):
 
 
 def inputs(out, p, c, parts):
-    """What the costs are made of while the cache holds the context: a request's cost at its context
-    by part, and a compaction's cost by part, on one axis. The request is one that finds the cache
-    holding its context, c(x) at h = 1, which reads each token once: the cache writes after lapses
-    are an average that h carries, not a part of any one request. Parts that come from the sessions'
-    fitted parameters are named in the fit colour. Returns each part's cost in dollars, and the
-    total, for a request and a compaction at K and 700k."""
-    _, c0, F0 = fit.terms(replace(p, h=1), c)
+    """What a compaction costs by part while the cache holds the context, against the context x.
+    Parts that come from the sessions' fitted parameters are named in the fit colour. Returns each
+    part's cost in dollars, and the total, at K and 700k."""
+    _, _, F0 = fit.terms(p, c)
     # Every part is linear in x, so the ends draw the same bands as any finer grid; K and 700k are
     # where the figures below are read.
     x = np.unique([1_000, p.K, 700_000, fit.AUTO])
-    # c(x) at h = 1 by part, in the form of compaction_parts.
-    request = [
-        (
-            "output and uncached input",
-            np.full_like(x, c.output * p.out + c.input * p.inp),
-            True,
-            0,
-        ),
-        (
-            "cache write of the new tokens",
-            np.full_like(x, (c.write - 1) * p.g),
-            True,
-            1,
-        ),
-        ("cache read of the context", x, False, 2),
-    ]
     compaction = compaction_parts(x, p, c, parts)
-    assert np.allclose(sum(v for _, v, _, _ in request), x + c0)
     assert np.allclose(sum(v for _, v, _, _ in compaction), x + F0)
     figures = {
-        name: {
+        "compaction_usd": {
             at: {
-                **{k: val[j] * c.read for k, val, _, _ in stack},
-                "total": sum(val[j] for _, val, _, _ in stack) * c.read,
+                **{k: val[j] * c.read for k, val, _, _ in compaction},
+                "total": sum(val[j] for _, val, _, _ in compaction) * c.read,
             }
             for at, j in (
                 ("K", np.abs(x - p.K).argmin()),
                 ("700k", np.abs(x - 700_000).argmin()),
             )
         }
-        for name, stack in (("request_usd", request), ("compaction_usd", compaction))
     }
 
     for theme, t in THEMES.items():
-        fit_c = t["fit"]
-        fig, (mid, low) = plt.subplots(
-            2, 1, figsize=(9, 5.6), sharex=True, gridspec_kw={"hspace": 0.32}
-        )
-        for ax in (mid, low):
-            style(ax, t)
-        bands(mid, x, request, 1.3, 0.4, t, c)
-        bands(low, x, compaction, 1.3, 0.4, t, c)
-        low.xaxis.set_major_formatter(tokens)
-        low.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
-        low.set_xlabel(
-            "Context before the request or compaction (tokens)",
+        fig, ax = plt.subplots(figsize=(9, 2.8))
+        style(ax, t)
+        bands(ax, x, compaction, 1.3, 0.4, t, c)
+        ax.xaxis.set_major_formatter(tokens)
+        ax.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
+        ax.set_xlabel(
+            "Context before the compaction (tokens)",
             color=t["muted"],
             fontsize=10,
         )
         axis_name(
-            mid, "Cost per request with the cache warm ($, Opus 5.5, 1-hour cache)", t
+            ax,
+            "Cost per compaction with the cache warm ($, Opus 5.5, 1-hour cache)",
+            t,
         )
-        axis_name(low, "Cost per compaction with the cache warm ($)", t)
         header_note(
-            mid,
+            ax,
             "parts named in orange are fitted to my sessions",
             t,
-            color=fit_c,
+            color=t["fit"],
         )
         save(fig, out / f"model-inputs-{theme}.svg")
     return figures
@@ -601,7 +575,7 @@ def payback(out, p, c):
 
 def lapse(out, p, c, parts):
     """What a compaction costs after the prompt cache lapses, as in a session left idle past the cache's
-    lifetime, by part, in the form of inputs' compaction panel. The compaction request first writes all of
+    lifetime, by part, in the form of inputs. The compaction request first writes all of
     the context but the shared prefix P to the cache, so on top of F(x)'s parts it costs what a lapse adds
     to any request, the cache write of the context, (w - 1)(x - P) reads. Returns, at each size it
     marks, the compaction's cost while the cache holds the context and after it lapses, and how many
@@ -1118,6 +1092,7 @@ def cost_curve(out, p, c):
         )
         for ax in (top, low):
             style(ax, t)
+            ax.axvline(fit.DEFAULT, color=t["default"], lw=1.1, ls="--", zorder=1)
 
         # A request's mean effectiveness at each β, the cycle's effectiveness over its requests, and its mean
         # cost, the same at every β, each relative to the full window.
@@ -1191,14 +1166,16 @@ def cost_curve(out, p, c):
                 mew=1.5,
                 zorder=4,
             )
-            # Each name below its dot, but the base case's above it, since below it the name would cross the
-            # flatter β = 0.25 line.
+            # Each name below its dot, but the base case's above and right of its dot so it clears
+            # both the β = 0.25 line and the vertical 400K default line; a page-coloured pad keeps
+            # the dashed default line from cutting through β = 0.25's label.
+            halo = {"facecolor": t["page"], "edgecolor": "none", "pad": 1.2}
             if base:
                 low.text(
-                    best,
+                    best + 10_000,
                     least + 0.04,
                     f"β = {b:g}, base case ({tokens(best)})",
-                    ha="center",
+                    ha="left",
                     va="bottom",
                     fontsize=9,
                     color=t["ink"],
@@ -1212,7 +1189,17 @@ def cost_curve(out, p, c):
                     va="top",
                     fontsize=9,
                     color=t["ink"],
+                    bbox=halo,
                 )
+        low.text(
+            fit.DEFAULT + 12_000,
+            0.43,
+            f"Claude Code 400K default ({tokens(fit.DEFAULT)})",
+            ha="left",
+            va="bottom",
+            fontsize=9,
+            color=t["default"],
+        )
         low.set_xlim(0, fit.AUTO)
         low.xaxis.set_major_formatter(tokens)
         low.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
