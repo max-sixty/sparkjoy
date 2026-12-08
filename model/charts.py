@@ -2,7 +2,7 @@
 the doc quotes from them, which docs.py writes to docs/figures.json's `charts` section. docs.py
 draws each of these as model-<name>-{light,dark}.svg, from one read of the sessions:
 
-  cycles         the context and each request's cost in dollars over 600 requests, at four compaction
+  cycles         the context and each request's cost in dollars over 600 requests, at three compaction
                  thresholds, counting cost per request only
   inputs         a compaction's cost by part while the cache holds the context, against the context,
                  the cache write after a compaction split by what fills the context (context.py's
@@ -13,8 +13,9 @@ draws each of these as model-<name>-{light,dark}.svg, from one read of the sessi
                  of inputs
   average        a request's mean cost in dollars over a cycle against the compaction threshold, with the
                  marginal cost, counting cost per request only
-  idle           against the context, the expected cost of a cold write if an idle session keeps its
-                 context, and what compacting it gives up at four β, with where each β's idle session first compacts
+  idle           two panels against the context: top, the expected cost of a cold write if an idle
+                 session keeps its context against what compacting gives up at four β; bottom, the
+                 resulting idle β cutoff beside the active turn-end cutoff
   effectiveness  a request's effectiveness against its context, at the base case for β (fit.BASE),
                  at half and twice it, and at β = 0
   beta-threshold the turn-end β threshold β*(x) against the context, below which compacting costs no
@@ -69,7 +70,7 @@ THEMES = {
         "cost": "#1baf7a",
         "beta": ("#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"),
         "costs": ("#22b37d", "#088a5e", "#035f40"),
-        "parts": (0.2, 0.36, 0.7),
+        "parts": (0.14, 0.22, 0.56),
         "lapse": "#c94a38",
         "band": 0.14,
         "with": "#bf397a",
@@ -85,7 +86,7 @@ THEMES = {
         "cost": "#199e70",
         "beta": ("#256abf", "#3987e5", "#6da7ec", "#9ec5f4", "#cde2fb"),
         "costs": ("#049165", "#43ba8a", "#75e8b6"),
-        "parts": (0.3, 0.5, 0.9),
+        "parts": (0.18, 0.30, 0.68),
         "lapse": "#b84333",
         "band": 0.18,
         "with": "#bf397a",
@@ -262,17 +263,16 @@ def cycles(out, p, c):
     titles = (
         f"Compact early ({tokens(X[0])})",
         f"min(cost/request) ({tokens(X[1])})",
-        f"Compact late ({tokens(X[2])})",
-        f"Full window ({tokens(X[3])})",
+        f"Full window ({tokens(X[2])})",
     )
     for theme, t in THEMES.items():
         fig, axes = plt.subplots(
             2,
             len(X),
-            figsize=(9.6, 5.0),
+            figsize=(9.2, 4.9),
             sharex=True,
             sharey="row",
-            gridspec_kw={"hspace": 0.55, "wspace": 0.08},
+            gridspec_kw={"hspace": 0.55, "wspace": 0.10},
         )
         grey = tint(t["cost"], t["page"], 0.36)
         share_col = tint(t["cost"], t["page"], 0.75)
@@ -401,50 +401,157 @@ def compaction_parts(x, p, c, parts):
     ]
 
 
-def bands(ax, x, stack, cap, step, t, c):
+def _cost_ink(t, theme):
+    """Readable green ink for in-plot cost labels, tuned per theme."""
+    return tint(t["cost"], t["ink"], 0.65 if theme == "light" else 0.72)
+
+
+def _badge_styles(t, theme):
+    """Matching COMPACT (sparkjoy pink) and KEEP CONTEXT (deep blue) pill styles shared by the
+    turn-end and idle β cutoff panels."""
+    keep_color = shade(t, 1.0)
+    compact_style = {
+        "ha": "center",
+        "va": "center",
+        "fontsize": 10,
+        "fontweight": "bold",
+        "color": tint(t["with"], t["ink"], 0.85 if theme == "light" else 0.58),
+        "bbox": {
+            "boxstyle": "round,pad=0.38,rounding_size=0.22",
+            "facecolor": tint(t["with"], t["page"], 0.14 if theme == "light" else 0.22),
+            "edgecolor": tint(t["with"], t["page"], 0.50 if theme == "light" else 0.60),
+            "linewidth": 1.1,
+        },
+        "zorder": 4,
+    }
+    keep_style = {
+        "ha": "center",
+        "va": "center",
+        "fontsize": 10,
+        "fontweight": "bold",
+        "color": keep_color,
+        "bbox": {
+            "boxstyle": "round,pad=0.38,rounding_size=0.22",
+            "facecolor": tint(
+                keep_color, t["page"], 0.08 if theme == "light" else 0.15
+            ),
+            "edgecolor": tint(
+                keep_color, t["page"], 0.38 if theme == "light" else 0.45
+            ),
+            "linewidth": 1.1,
+        },
+        "zorder": 4,
+    }
+    return compact_style, keep_style
+
+
+def bands(ax, x, stack, cap, step, t, c, *, inband_writes=False):
     """Draw `stack`'s parts as bands stacked from the axis, in dollars, in the colour each part names
-    (compaction_parts), each band parted from the next by the page. Each part is named at the right end of its
-    band, in the fit colour where the sessions measured it, thin bands' names pushed apart to stay legible:
-    up from the bottom, then down from the cap where that pushed one past it. A name moved off its band's
-    middle has a leader to it."""
+    (compaction_parts), each band parted from the next by the page. The three post-compaction cache
+    write bands (`k == 1`) are grouped under one right-margin bracket (`post-compaction cache write`),
+    with their individual labels drawn inside the bands when `inband_writes` is set (warm compaction)
+    and collapsed into the bracket on the taller lapse scale. Right-margin labels are pushed apart
+    only where thin bands would otherwise collide."""
     ramp = parts(t)
     base = np.zeros_like(x)
-    ys = []
-    for label, v, _, k in stack:
-        v = v * c.read
+    bounds = []
+    for label, v, fitted, k in stack:
+        vd = v * c.read
         ax.fill_between(
             x,
             base,
-            base + v,
+            base + vd,
             fc=t[k] if isinstance(k, str) else ramp[k],
             ec=t["page"],
             lw=1.2,
             label=label,
         )
-        ys.append(base[-1] + v[-1] / 2)
-        base = base + v
-    mids, gap = list(ys), 0.1 * cap
+        bounds.append(
+            (label, float(base[-1]), float(base[-1] + vd[-1]), float(vd[-1]), fitted, k)
+        )
+        if inband_writes and k == 1:
+            short = label.removeprefix("cache write of ").removeprefix("the ")
+            ax.text(
+                28_000,
+                float(base[0] + vd[0] / 2),
+                f"{short} (${vd[0]:.2f})",
+                va="center",
+                ha="left",
+                fontsize=8.8,
+                color=t["ink"],
+                parse_math=False,
+            )
+        base = base + vd
+
+    # Build the right-margin phase items, collapsing all `k == 1` cache-write bands into one bracket.
+    items = []
+    write_group = [b for b in bounds if b[5] == 1]
+    write_added = False
+    for label, y0, y1, vd, fitted, k in bounds:
+        if k == 1:
+            if write_added:
+                continue
+            write_added = True
+            lo = write_group[0][1]
+            hi = write_group[-1][2]
+            total_w = sum(b[3] for b in write_group)
+            text = (
+                f"post-compaction\ncache write (${total_w:.2f})"
+                if inband_writes
+                else f"post-compaction cache write (${total_w:.2f})"
+            )
+            items.append((text, (lo + hi) / 2, True, (lo, hi)))
+        elif k == 0:
+            items.append(
+                (f"compaction output (${vd:.2f})", (y0 + y1) / 2, fitted, None)
+            )
+        elif k == 2:
+            items.append(("pre-compaction cache read", (y0 + y1) / 2, fitted, None))
+        else:
+            items.append((label, (y0 + y1) / 2, fitted, None))
+
+    ys = [mid for _, mid, _, _ in items]
+    gap = 0.1 * cap
     for i in range(1, len(ys)):
         ys[i] = max(ys[i], ys[i - 1] + gap)
     ys[-1] = min(ys[-1], cap - gap / 2)
     for i in range(len(ys) - 2, -1, -1):
         ys[i] = min(ys[i], ys[i + 1] - gap)
-    for (label, _, fitted, _), y, mid_y in zip(stack, ys, mids, strict=True):
-        if abs(y - mid_y) > 0.02 * cap:
+
+    bx0, bx1 = fit.AUTO + 14_000, fit.AUTO + 28_000
+    for (text, mid_y, fitted, span), y in zip(items, ys, strict=True):
+        color = t["fit"] if fitted else t["ink"]
+        if span is not None:
+            pad = min(0.012 * cap, 0.08 * (span[1] - span[0]))
             ax.plot(
-                [fit.AUTO + 6_000, fit.AUTO + 30_000],
-                [mid_y, y],
-                color=t["muted"],
-                lw=0.8,
+                [bx0, bx1, bx1, bx0],
+                [span[0] + pad, span[0] + pad, span[1] - pad, span[1] - pad],
+                color=color,
+                lw=1.1,
                 clip_on=False,
             )
+        moved = abs(y - mid_y) > 0.02 * cap
+        if moved:
+            lead = (
+                (bx1, bx1 + 14_000)
+                if span is not None
+                else (fit.AUTO + 6_000, fit.AUTO + 30_000)
+            )
+            ax.plot(lead, [mid_y, y], color=t["muted"], lw=0.8, clip_on=False)
+            tx = lead[1] + 8_000
+        else:
+            tx = bx1 + 14_000
         ax.text(
-            fit.AUTO + 36_000,
+            tx,
             y,
-            label,
+            text,
             va="center",
+            ha="left",
             fontsize=9,
-            color=t["fit"] if fitted else t["ink"],
+            color=color,
+            linespacing=1.22,
+            parse_math=False,
+            clip_on=False,
         )
     ax.set_xlim(0, fit.AUTO)
     ax.set_ylim(0, cap)
@@ -478,7 +585,7 @@ def inputs(out, p, c, parts):
     for theme, t in THEMES.items():
         fig, ax = plt.subplots(figsize=(9, 2.8))
         style(ax, t)
-        bands(ax, x, compaction, 1.3, 0.4, t, c)
+        bands(ax, x, compaction, 1.3, 0.4, t, c, inband_writes=True)
         ax.xaxis.set_major_formatter(tokens)
         ax.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
         ax.set_xlabel(
@@ -628,162 +735,213 @@ def lapse(out, p, c, parts):
 
 # The β whose value of keeping an idle session's context the idle chart draws.
 IDLE_BETAS = (0, 0.25, fit.BASE, 1)
-# Where the idle chart's left panel ends: past the crossings that set where sparkjoy starts asking.
-NEAR = 250_000
 
 
 def idle(out, p, c):
-    """The model of an idle session: against the context x, the expected cost of a cold write if
-    the session keeps its context, ℓ (w - 1)(x - P), and what compacting gives up,
-    (1 - e) V(x) + e (x + oN), at each of IDLE_BETAS, in dollars (fit.gives_up), valued to the
-    session's own compaction at AUTO, the end of its context window, as the hook values it to where
-    the session compacts. An idle session compacts work at a β where the line is above that β's
-    curve, and a dot marks where each curve first falls below the line, where compacting an idle
-    session first costs less than keeping it (fit.idle_compacts). Two panels: on the left the
-    contexts up to NEAR, where the crossings that set where sparkjoy starts asking sit close
-    together, named above the line with leaders in a muted ink, so the leaders can't be taken for
-    curves; on the right the whole window, with that range shaded and each remaining crossing named
-    below its dot. The line is coloured as a cost, apart from the β ramp. Returns the crossings, by
-    β."""
-    x = np.append(np.arange(p.K, fit.AUTO, 2_000.0), fit.AUTO)
+    """The model of an idle session as a two-panel stacked twin of `beta_threshold`, sharing the
+    context x-axis (`0` to `fit.AUTO`). Top: what compacting an idle session gives up at each of
+    `IDLE_BETAS` (`fit.gives_up`, in dollars) against the expected cost of a cold write if the
+    session keeps its context (`ℓ (w - 1)(x - P)`), with dotted vertical drop lines from each
+    crossing where a β curve falls below the green line. Bottom: the resulting idle β cutoff
+    (`fit.idle_beta`) shaded in sparkjoy pink (`COMPACT`) vs. `KEEP CONTEXT`, alongside the active
+    turn-end cutoff (`fit.beta_below`) as a dashed reference line so the active-to-idle shift reads
+    at a glance. Returns the crossings, by β."""
+    x_all = np.append(np.arange(p.K, fit.AUTO, 4_000.0), fit.AUTO)
     risk = lambda v: p.idle_lapsed * (c.write - 1) * (v - p.P) * c.read
     worth = {
-        b: np.array([fit.gives_up(p, c, v, b, window=fit.AUTO) for v in x]) * c.read
+        b: np.array([fit.gives_up(p, c, v, b, window=fit.AUTO) for v in x_all]) * c.read
         for b in IDLE_BETAS
     }
     start = {b: fit.idle_compacts_from(p, c, b, window=fit.AUTO) for b in IDLE_BETAS}
-    near = [b for b in IDLE_BETAS if start[b] < NEAR]
-    top = 1.1 * max(risk(fit.AUTO), *(w.max() for w in worth.values()))
+    peak_i = int(np.argmax(worth[1]))
+    peak_x, peak_usd = float(x_all[peak_i]), float(worth[1][peak_i])
+
+    x_idle = fit.idle_start(p, c, window=fit.AUTO)
+    xs_idle = np.unique(
+        np.concatenate(
+            [
+                np.arange(x_idle, 220_000, 1_000.0),
+                np.arange(220_000, fit.AUTO, 5_000.0),
+                [fit.AUTO - 2_000.0],
+            ]
+        )
+    )
+    bs_idle = np.array([fit.idle_beta(p, c, v, window=fit.AUTO) for v in xs_idle])
+
+    x0_turn = fit.asks_from(p, c, window=fit.AUTO)
+    xs_turn = np.append(np.arange(x0_turn, fit.AUTO, 4_000.0), fit.AUTO - 2_000.0)
+    bs_turn = np.array([fit.beta_below(p, c, v, window=fit.AUTO) for v in xs_turn])
+
+    ytop = 1.55
+    xs_fill = np.append(xs_idle, fit.AUTO)
+    bs_fill = np.append(np.minimum(bs_idle, ytop), ytop)
+    top_cap = 1.1 * max(
+        float(risk(fit.AUTO)), *(float(w.max()) for w in worth.values())
+    )
+
     for theme, t in THEMES.items():
-        fig, (left, right) = plt.subplots(
-            1,
+        fig, (top, low) = plt.subplots(
             2,
-            figsize=(10, 4),
-            gridspec_kw={"width_ratios": (1, 1.6), "wspace": 0.18},
+            1,
+            figsize=(9, 6.2),
+            sharex=True,
+            gridspec_kw={"height_ratios": (1.10, 1.10), "hspace": 0.32},
         )
-        for ax in (left, right):
-            style(ax, t)
-            ax.plot(x, risk(x), color=t["cost"], lw=2.2, zorder=4)
-            for b in IDLE_BETAS:
-                ax.plot(
-                    x,
-                    worth[b],
-                    color=shade(t, b),
-                    lw=2.6 if b == fit.BASE else 1.6,
-                    zorder=3,
-                )
-            # Each crossing's dot, in the left panel those near K, which the right leaves to it.
-            for b in IDLE_BETAS:
-                if start[b] < np.inf and (ax is left) == (b in near):
-                    ax.plot(
-                        start[b],
-                        risk(start[b]),
-                        "o",
-                        ms=7,
-                        color=shade(t, b),
-                        mec=t["page"],
-                        mew=2,
-                        zorder=5,
-                    )
-            ax.xaxis.set_major_formatter(tokens)
-            ax.yaxis.set_major_formatter(DollarFormatter())
-        leader = {"arrowstyle": "-", "color": t["muted"], "lw": 0.6, "relpos": (0, 0.5)}
-        # Left: the crossings near K, named in the clear space above the line, which the curves
-        # that rise leave by 150k. Each leader starts at its name's left edge, and the lowest β is
-        # named highest, so no leader crosses a name or another leader.
-        for i, b in enumerate(near):
-            left.annotate(
-                f"β = {b:g}: from {tokens(start[b])}",
-                (start[b], risk(start[b])),
-                xytext=(178_000, 1.18 - 0.09 * i),
-                ha="left",
-                va="center",
-                fontsize=9,
-                color=t["ink"],
-                arrowprops=leader,
+        # Top panel: dollar crossings with drop lines down to the bottom spine.
+        style(top, t)
+        top.plot(x_all, risk(x_all), color=t["cost"], lw=2.2, zorder=4)
+        for b in IDLE_BETAS:
+            color = shade(t, b)
+            top.plot(
+                x_all,
+                worth[b],
+                color=color,
+                lw=2.6 if b == fit.BASE else 1.6,
+                zorder=3,
             )
-        # A key to each β's curve and the cold-write line, in the space the falling curves leave:
-        # shorter β labels sit higher where the β = 0 curve is closer, and the longer cold-write
-        # label sits at the bottom where the triangle is widest.
-        left.legend(
-            handles=[
-                *(
-                    plt.Line2D(
-                        [], [], color=shade(t, b), lw=2.6 if b == fit.BASE else 1.6
-                    )
-                    for b in IDLE_BETAS
-                ),
-                plt.Line2D([], [], color=t["cost"], lw=2.2),
-            ],
-            labels=[
-                *(
-                    f"β = {b:g}" + (" (base case)" if b == fit.BASE else "")
-                    for b in IDLE_BETAS
-                ),
-                "expected cost of a cold write",
-            ],
-            loc="lower left",
-            frameon=False,
-            fontsize=8.5,
-            labelcolor=t["ink"],
-            handlelength=1.6,
-            labelspacing=0.36,
-        )
-        left.set_xlim(p.K, NEAR)
-        left.set_ylim(0, 1.3)
-        left.set_xticks([p.K, 175_000, 200_000, 225_000, NEAR])
-        axis_name(
-            left, "What compacting gives up vs. expected cost of a cold write ($)", t
-        )
-        header_note(
-            right,
-            "1-hour cache · compact where a β curve drops below the green line",
-            t,
-        )
-        # Right: the whole window, the left panel's range shaded.
-        right.axvspan(p.K, NEAR, color=t["grid"], alpha=0.6, lw=0, zorder=0)
-        right.text(
-            (p.K + NEAR) / 2,
-            top * 0.97,
-            "left\npanel",
-            ha="center",
-            va="top",
-            fontsize=9,
-            color=t["muted"],
-        )
-        right.text(
-            280_000,
-            risk(280_000) - 0.35,
-            "expected cost of a cold write",
+            if start[b] < np.inf:
+                yr = float(risk(start[b]))
+                top.vlines(
+                    start[b], 0, yr, color=color, lw=1.2, ls=":", alpha=0.85, zorder=2
+                )
+                top.plot(
+                    [start[b]],
+                    [yr],
+                    "o",
+                    ms=7,
+                    mfc=color,
+                    mec=t["page"],
+                    mew=1.6,
+                    zorder=5,
+                )
+        top.text(
+            310_000,
+            1.08,
+            "expected cold-write cost",
             ha="left",
             va="top",
-            fontsize=9,
+            fontsize=8.8,
+            color=_cost_ink(t, theme),
+        )
+        top.text(
+            peak_x,
+            peak_usd + 0.14,
+            f"β = 1 (gives up ${peak_usd:.2f} at {tokens(peak_x)})",
+            ha="center",
+            va="bottom",
+            fontsize=8.8,
+            color=t["ink"],
+            parse_math=False,
+        )
+        top.text(
+            240_000,
+            0.36,
+            "β = 0, 0.25, 0.5",
+            ha="left",
+            va="bottom",
+            fontsize=8.5,
+            color=t["muted"],
+        )
+        top.set_ylim(0, top_cap)
+        top.set_yticks([0, 1, 2, 3, 4])
+        top.yaxis.set_major_formatter(DollarFormatter())
+        axis_name(top, "What compacting gives up vs. cold-write cost ($)", t)
+        header_note(
+            top, "each dot marks where a β curve drops below the cold-write line", t
+        )
+
+        # Bottom panel: idle β cutoff with active turn-end cutoff dashed underneath.
+        style(low, t)
+        low.fill_between(
+            xs_fill,
+            0,
+            bs_fill,
+            color=tint(t["with"], t["page"], 0.09 if theme == "light" else 0.14),
+            lw=0,
+            zorder=1,
+        )
+        low.plot(xs_idle, bs_idle, color=t["ink"], lw=2.2, zorder=3)
+        low.plot(xs_turn, bs_turn, color=t["muted"], lw=1.4, ls="--", zorder=2.5)
+        low.text(
+            725_000,
+            0.69,
+            "active turn-end cutoff",
+            ha="left",
+            va="top",
+            fontsize=8.5,
+            color=t["muted"],
+        )
+        for b in IDLE_BETAS:
+            if start[b] >= np.inf:
+                continue
+            color = shade(t, b)
+            low.vlines(
+                start[b], b, ytop, color=color, lw=1.2, ls=":", alpha=0.85, zorder=2
+            )
+            low.plot(
+                [start[b]],
+                [b],
+                "o",
+                ms=7,
+                mfc=color,
+                mec=t["page"],
+                mew=1.6,
+                zorder=5,
+                clip_on=False,
+            )
+        low.text(
+            start[0] - 12_000,
+            0.04,
+            f"{tokens(start[0])}: β = 0",
+            ha="right",
+            va="bottom",
+            fontsize=8.5,
             color=t["ink"],
         )
-        # The crossings past NEAR, each named with a leader in the clear space below the line.
-        for b in IDLE_BETAS:
-            if b in near or start[b] == np.inf:
-                continue
-            at = (start[b], risk(start[b]))
-            right.annotate(
-                f"β = {b:g}: from {tokens(start[b])}",
-                at,
-                xytext=(at[0] - 10_000, at[1] - 1.25),
-                ha="center",
-                va="top",
-                fontsize=9,
-                color=t["ink"],
-                arrowprops={**leader, "relpos": (0.5, 1.0)},
-            )
-        right.set_xlim(p.K, fit.AUTO)
-        right.set_ylim(0, top)
-        right.set_xticks([p.K, 400_000, 600_000, 800_000, fit.AUTO])
-        fig.supxlabel(
-            "Context when the session goes idle (tokens)",
-            color=t["muted"],
-            fontsize=10,
-            y=-0.02,
+        low.annotate(
+            f"{tokens(start[fit.BASE])}: β = {fit.BASE:.2f}\n(base case)",
+            (start[fit.BASE], fit.BASE),
+            xytext=(start[fit.BASE] + 35_000, fit.BASE - 0.02),
+            ha="left",
+            va="center",
+            fontsize=8.5,
+            color=t["ink"],
+            linespacing=1.18,
+            arrowprops={"arrowstyle": "-", "color": t["muted"], "lw": 0.7},
         )
+        low.text(
+            start[1] + 14_000,
+            0.94,
+            f"{tokens(start[1])}: β = 1",
+            ha="left",
+            va="top",
+            fontsize=8.5,
+            color=t["ink"],
+        )
+        low.text(
+            80_000,
+            0.70,
+            f"sparkjoy\ndoesn't check\nbelow {tokens(x_idle)}",
+            ha="center",
+            va="center",
+            fontsize=8.5,
+            color=t["fit"],
+            linespacing=1.2,
+        )
+        compact_style, keep_style = _badge_styles(t, theme)
+        low.text(540_000, 0.35, "COMPACT", **compact_style)
+        low.text(350_000, 1.24, "KEEP CONTEXT", **keep_style)
+        low.set_xlim(0, fit.AUTO)
+        low.set_ylim(0, ytop)
+        low.xaxis.set_major_formatter(tokens)
+        low.set_xticks([0, 250_000, 500_000, 750_000])
+        low.set_yticks([0, 0.25, 0.5, 0.75, 1, 1.25, 1.5])
+        low.yaxis.set_major_formatter(lambda v, _: f"{v:g}")
+        low.set_xlabel(
+            "Context when the session goes idle (tokens)", color=t["muted"], fontsize=10
+        )
+        axis_name(low, "Idle cutoff: compact when the work ahead's β is below this", t)
+        header_note(low, "1-hour cache · dashed line shows active turn-end cutoff", t)
         save(fig, out / f"model-idle-{theme}.svg")
     return {f"beta_{b:g}": start[b] if start[b] < np.inf else None for b in IDLE_BETAS}
 
@@ -1147,43 +1305,7 @@ def beta_threshold(out, p, c):
             fontsize=8.8,
             color=t["fit"],
         )
-        keep_color = shade(t, 1.0)
-        compact_style = {
-            "ha": "center",
-            "va": "center",
-            "fontsize": 10,
-            "fontweight": "bold",
-            "color": tint(t["with"], t["ink"], 0.85 if theme == "light" else 0.58),
-            "bbox": {
-                "boxstyle": "round,pad=0.38,rounding_size=0.22",
-                "facecolor": tint(
-                    t["with"], t["page"], 0.14 if theme == "light" else 0.22
-                ),
-                "edgecolor": tint(
-                    t["with"], t["page"], 0.50 if theme == "light" else 0.60
-                ),
-                "linewidth": 1.1,
-            },
-            "zorder": 4,
-        }
-        keep_style = {
-            "ha": "center",
-            "va": "center",
-            "fontsize": 10,
-            "fontweight": "bold",
-            "color": keep_color,
-            "bbox": {
-                "boxstyle": "round,pad=0.38,rounding_size=0.22",
-                "facecolor": tint(
-                    keep_color, t["page"], 0.08 if theme == "light" else 0.15
-                ),
-                "edgecolor": tint(
-                    keep_color, t["page"], 0.38 if theme == "light" else 0.45
-                ),
-                "linewidth": 1.1,
-            },
-            "zorder": 4,
-        }
+        compact_style, keep_style = _badge_styles(t, theme)
         low.text(685_000, 0.27, "COMPACT", **compact_style)
         low.text(685_000, 0.90, "KEEP CONTEXT", **keep_style)
         low.set_xlim(0, fit.AUTO)
@@ -1253,6 +1375,7 @@ def cost_curve(out, p, c):
         # A request's mean effectiveness at each β, the cycle's effectiveness over its requests, and its mean
         # cost, the same at every β, each relative to the full window.
         X, A = fit.curve(p, c, 0)
+        halo = {"facecolor": t["page"], "edgecolor": "none", "pad": 1.2}
         for b in betas:
             base = b == fit.BASE
             mean = fit.cycle(p, c, X, b)[1] / (X - p.K)
@@ -1273,22 +1396,51 @@ def cost_curve(out, p, c):
                 fontsize=9,
                 color=t["ink"],
             )
-        top.plot(X, A / A[-1], color=t["cost"], lw=2.6, zorder=4)
-        # The name right of the cost line's steep fall, above every other line.
         top.text(
-            172_000, 1.2, "cost", ha="left", va="center", fontsize=9, color=t["ink"]
+            X[0] - 10_000,
+            1.18,
+            "average\neffectiveness",
+            ha="right",
+            va="center",
+            fontsize=8.5,
+            fontweight="bold",
+            color=shade(t, 0.8),
+            linespacing=1.18,
+            bbox=halo,
+            zorder=2,
+        )
+        top.plot(X, A / A[-1], color=t["cost"], lw=2.6, zorder=4)
+        # The name right of the cost line's steep fall, level with the effectiveness header.
+        top.text(
+            172_000,
+            1.18,
+            "average cost\nover cycle",
+            ha="left",
+            va="center",
+            fontsize=8.5,
+            fontweight="bold",
+            color=_cost_ink(t, theme),
+            linespacing=1.18,
+            bbox=halo,
+            zorder=2,
         )
         top.yaxis.set_major_formatter(percent)
-        top.set_ylim(0, 1.3)
+        top.set_ylim(0, 1.32)
         top.set_yticks([0, 0.25, 0.5, 0.75, 1, 1.25])
         axis_name(
             top,
-            "Cost and effectiveness per request, averaged over a cycle, relative to the full window",
+            "Cycle averages per request, relative to the full window",
             t,
         )
+        header_note(top, "averaged over each compaction cycle", t)
 
         # Their ratio, relative to the full window.
         _draw_cost_ratio(low, p, c, t)
+        axis_name(
+            low,
+            "Ratio: average cost / average effectiveness, relative to the full window",
+            t,
+        )
         low.text(
             fit.DEFAULT + 12_000,
             0.43,

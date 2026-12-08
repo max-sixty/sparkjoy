@@ -1261,8 +1261,8 @@ def steady(p, c, beta):
 
 def points(p, c):
     """The compaction thresholds the cycles chart draws (cost per request only): 175k, the threshold
-    minimizing cost per request, 400k, and the end of the context window."""
-    return (175_000, closed_form(p, c), 400_000, AUTO)
+    minimizing cost per request, and the end of the context window."""
+    return (175_000, closed_form(p, c), AUTO)
 
 
 # The parameters measured in the sessions that the most efficient threshold depends on, with their symbols. The prices

@@ -8,11 +8,14 @@ full window, near fit.AUTO, and at Claude Code's 400K default, after any request
 Without them, in a session someone had open, Claude Code also compacts an idle context from
 fit.CC_IDLE. The charts:
 
-  session.svg   the first third of one session's context per request with sparkjoy, against the 400K
-                default above and the full window below, with each compaction marked
-  work.svg      the work the sessions get done against what they cost, each a share of the full
-                window's, at the 400K default and with sparkjoy, from the 14-day actual-run report
-                (docs.py's `recent_report`)
+  session.svg          the first third of one session's context per request with sparkjoy, against
+                       the 400K default above and the full window below, with each compaction marked
+  work.svg             the work the sessions get done against what they cost, each a share of the full
+                       window's, at the 400K default and with sparkjoy, from the 14-day actual-run
+                       report (docs.py's `recent_report`)
+  replay-summary.svg   four-panel horizontal comparison of sparkjoy, 400K default, and Full 1M on
+                       modeled work per dollar, 2-week cost, mid-turn breaks, and mean context after
+                       verdicts, from `recent_report["as_ran"]`
 """
 
 import charts
@@ -306,6 +309,211 @@ def work_chart(against, t, path):
     charts.save(fig, path)
 
 
+def summary_chart(as_ran, t, path):
+    """Four-panel horizontal strip comparing sparkjoy, 400K default, and Full 1M across the 14-day
+    replay (`recent_report["as_ran"]`) on shared policy rows: modeled work per dollar, 2-week cost
+    (noting check overhead), mid-turn compactions, and mean context on turns after Claude said
+    compact (hollow dot) vs. keep (filled dot)."""
+    arms = as_ran["arms"]
+    keys = ("sparkjoy", *(k for k, _ in BASELINES))
+    policies = [PLUGIN, *(name for _, name in BASELINES)]
+    colors = [t["with"], *(t[k] for k, _ in BASELINES)]
+    ys = np.arange(len(policies))[::-1]
+
+    def style_hbar(ax):
+        ax.set_facecolor("none")
+        for side in ("top", "right", "bottom"):
+            ax.spines[side].set_visible(False)
+        ax.spines["left"].set_color(t["grid"])
+        ax.spines["left"].set_linewidth(0.8)
+        ax.tick_params(colors=t["muted"], length=0, labelsize=9.5)
+        ax.grid(axis="x", color=t["grid"], lw=0.7)
+        ax.set_axisbelow(True)
+
+    fig, (a0, a1, a2, a3) = plt.subplots(
+        1,
+        4,
+        figsize=(11.6, 2.85),
+        sharey=True,
+        gridspec_kw={"width_ratios": (1.18, 1.08, 0.90, 1.18), "wspace": 0.24},
+    )
+
+    # Panel 0: Modeled work per dollar relative to full window.
+    style_hbar(a0)
+    wpd = [arms[k]["work_per_dollar"] * 100 for k in keys]
+    gain_vs_def = as_ran["sparkjoy_vs"]["default"]["work_per_dollar"]
+    a0.axvline(100, color=t["muted"], lw=0.8, ls="--", zorder=1)
+    a0.barh(ys, wpd, height=0.52, color=colors, zorder=3)
+    a0.text(
+        wpd[0] + 3,
+        ys[0],
+        f"{wpd[0]:.0f}% ({gain_vs_def:+.0%} vs. 400K)",
+        va="center",
+        ha="left",
+        fontsize=8.6,
+        fontweight="bold",
+        color=t["ink"],
+    )
+    for yi, v in zip(ys[1:], wpd[1:], strict=True):
+        a0.text(
+            v + 3, yi, f"{v:.0f}%", va="center", ha="left", fontsize=8.8, color=t["ink"]
+        )
+    a0.set_xlim(0, max(wpd) * 1.92)
+    a0.set_xticks([0, 100])
+    a0.set_xticklabels(["0%", "100%"])
+    a0.set_yticks(ys)
+    a0.set_yticklabels(policies, fontsize=9.8, color=t["ink"])
+    a0.get_yticklabels()[0].set_fontweight("bold")
+    a0.set_title("Work per dollar", loc="left", fontsize=9.8, color=t["muted"], pad=12)
+
+    # Panel 1: Total 2-week cost.
+    style_hbar(a1)
+    usds = [arms[k]["usd"] for k in keys]
+    pcts = [round(arms[k]["cost"] * 100) for k in keys]
+    a1.barh(ys, usds, height=0.52, color=colors, zorder=3)
+    for yi, usd, pct in zip(ys, usds, pcts, strict=True):
+        a1.text(
+            usd + max(usds) * 0.024,
+            yi,
+            f"${usd:,.0f} ({pct}%)",
+            va="center",
+            ha="left",
+            fontsize=8.6,
+            fontweight="bold" if yi == ys[0] else "normal",
+            color=t["ink"],
+            parse_math=False,
+        )
+    a1.text(
+        0,
+        2.58,
+        f"sparkjoy includes ${as_ran['checks_usd']:.0f} ({as_ran['checks_share']:.1%}) for checks",
+        va="center",
+        ha="left",
+        fontsize=8.0,
+        color=t["muted"],
+        parse_math=False,
+        clip_on=False,
+    )
+    a1.set_xlim(0, max(usds) * 1.75)
+    a1.set_xticks([0, 10000, 20000])
+    a1.set_xticklabels(["$0", "$10k", "$20k"])
+    a1.set_title("2-week cost", loc="left", fontsize=9.8, color=t["muted"], pad=12)
+
+    # Panel 2: Mid-turn compactions.
+    style_hbar(a2)
+    mids = [arms[k]["mid_turn_compactions"] for k in keys]
+    a2.barh(ys, mids, height=0.52, color=colors, zorder=3)
+    for yi, v in zip(ys, mids, strict=True):
+        a2.text(
+            v + max(mids) * 0.028,
+            yi,
+            f"{v}",
+            va="center",
+            ha="left",
+            fontsize=9.0,
+            fontweight="bold" if yi == ys[0] else "normal",
+            color=t["ink"],
+        )
+    a2.set_xlim(0, max(mids) * 1.28)
+    a2.set_xticks([0, 400, 800])
+    a2.set_title(
+        "Mid-turn compactions", loc="left", fontsize=9.8, color=t["muted"], pad=12
+    )
+
+    # Panel 3: Mean context after keep vs. compact verdicts.
+    style_hbar(a3)
+    keeps = [arms[k]["mean_context_after_keep"] / 1000 for k in keys]
+    comps = [arms[k]["mean_context_after_compact"] / 1000 for k in keys]
+    for yi, ck, cc, col in zip(ys, keeps, comps, colors, strict=True):
+        keep_bold = yi == ys[0]
+        if abs(ck - cc) < 25:
+            dy = 0.17
+            a3.plot(cc, yi + dy, "o", ms=7.0, mfc=t["page"], mec=col, mew=2.0, zorder=4)
+            a3.plot(ck, yi - dy, "o", ms=7.0, mfc=col, mec=col, mew=1.5, zorder=5)
+            tx = max(ck, cc) + 22
+            a3.text(
+                tx,
+                yi + dy,
+                f"{cc:.0f}k",
+                va="center",
+                ha="left",
+                fontsize=8.4,
+                color=t["muted"],
+            )
+            a3.text(
+                tx,
+                yi - dy,
+                f"{ck:.0f}k",
+                va="center",
+                ha="left",
+                fontsize=8.4,
+                fontweight="bold" if keep_bold else "normal",
+                color=t["ink"] if keep_bold else t["muted"],
+            )
+        else:
+            a3.plot([cc, ck], [yi, yi], color=col, lw=2.4, alpha=0.55, zorder=2)
+            a3.plot(cc, yi, "o", ms=7.0, mfc=t["page"], mec=col, mew=2.0, zorder=4)
+            a3.plot(ck, yi, "o", ms=7.0, mfc=col, mec=col, mew=1.5, zorder=5)
+            lo_x, hi_x = min(cc, ck), max(cc, ck)
+            lo_bold = lo_x == ck and keep_bold
+            hi_bold = hi_x == ck and keep_bold
+            a3.text(
+                lo_x - 18,
+                yi,
+                f"{lo_x:.0f}k",
+                va="center",
+                ha="right",
+                fontsize=8.4,
+                fontweight="bold" if lo_bold else "normal",
+                color=t["ink"] if lo_bold else t["muted"],
+            )
+            a3.text(
+                hi_x + 18,
+                yi,
+                f"{hi_x:.0f}k",
+                va="center",
+                ha="left",
+                fontsize=8.4,
+                fontweight="bold" if hi_bold else "normal",
+                color=t["ink"] if hi_bold else t["muted"],
+            )
+    a3.plot(
+        125, 2.58, "o", ms=5.5, mfc=t["page"], mec=t["muted"], mew=1.6, clip_on=False
+    )
+    a3.text(
+        152,
+        2.58,
+        "compact",
+        va="center",
+        ha="left",
+        fontsize=8.0,
+        color=t["muted"],
+        clip_on=False,
+    )
+    a3.plot(
+        385, 2.58, "o", ms=5.5, mfc=t["muted"], mec=t["muted"], mew=1.2, clip_on=False
+    )
+    a3.text(
+        412,
+        2.58,
+        "keep",
+        va="center",
+        ha="left",
+        fontsize=8.0,
+        color=t["muted"],
+        clip_on=False,
+    )
+    a3.set_xlim(100, 680)
+    a3.set_ylim(-0.55, 2.8)
+    a3.set_xticks([200, 400, 600])
+    a3.set_xticklabels(["200k", "400k", "600k"])
+    a3.set_title(
+        "Context after verdicts", loc="left", fontsize=9.8, color=t["muted"], pad=12
+    )
+
+    charts.save(fig, path)
+
+
 def draw(out, S, runs, session, recent):
     """Draw the charts into `out` and return their figures, from the sessions S and `runs`, docs.py's
     `windows` for the sessions as they ran: for each of its arms, each session's fit.Run. `session`
@@ -346,6 +554,11 @@ def draw(out, S, runs, session, recent):
             recent["as_ran"]["arms"],
             t,
             out / f"work-{theme}.svg",
+        )
+        summary_chart(
+            recent["as_ran"],
+            t,
+            out / f"replay-summary-{theme}.svg",
         )
 
     logged = 0.0
