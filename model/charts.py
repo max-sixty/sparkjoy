@@ -946,15 +946,101 @@ def effectiveness_curve(out):
         save(fig, out / f"model-effectiveness-{theme}.svg")
 
 
+COST_BETAS = (0, fit.BASE / 2, fit.BASE, fit.BASE * 2)
+
+
+def _draw_cost_ratio(ax, p, c, t, *, drop_lines=False):
+    """Draw the cost-per-effectiveness curves (relative to the full window) for COST_BETAS, marking
+    each interior minimum with a dot and optional vertical drop line to the bottom spine. Shared by
+    `cost_curve` and `beta_threshold` so the two charts stay in step. Returns `(b, best, least)` for
+    each β whose minimum lies short of `fit.AUTO`."""
+    minima = []
+    # Pad at zorder 1.5 masks zorder-1 vertical reference/drop lines behind a label without ever
+    # covering zorder-2+ curves.
+    halo = {"facecolor": t["page"], "edgecolor": "none", "pad": 1.2}
+    for b in COST_BETAS:
+        color = shade(t, b)
+        base = b == fit.BASE
+        X, J = fit.curve(p, c, b)
+        y = J / J[-1]
+        ax.plot(X, y, color=color, lw=2.6 if base else 1.6, zorder=3 if base else 2)
+        best = fit.steady(p, c, b)
+        if best >= fit.AUTO:
+            x_lbl = 600_000
+            ax.text(
+                x_lbl,
+                float(np.interp(x_lbl, X, y)) + 0.03,
+                f"β = {b:g}",
+                ha="left",
+                va="bottom",
+                fontsize=9,
+                color=t["ink"],
+            )
+            continue
+        least = float(J[X >= best][0] / J[-1])
+        minima.append((b, best, least))
+        if drop_lines:
+            ax.vlines(
+                best, 0.4, least, color=color, lw=1.2, ls=":", alpha=0.85, zorder=1
+            )
+        ax.plot(
+            [best],
+            [least],
+            "o",
+            ms=6.5,
+            mfc=color,
+            mec=t["page"],
+            mew=1.5,
+            zorder=4,
+        )
+        if base:
+            ax.text(
+                best + 10_000,
+                least + 0.04,
+                f"β = {b:g}, base case ({tokens(best)})",
+                ha="left",
+                va="bottom",
+                fontsize=9,
+                color=t["ink"],
+            )
+        elif b == 0:
+            ax.text(
+                best - 14_000,
+                least - 0.045,
+                f"β = {b:g} ({tokens(best)})",
+                ha="right",
+                va="top",
+                fontsize=9,
+                color=t["ink"],
+            )
+        else:
+            ax.text(
+                best + 14_000,
+                least - 0.015,
+                f"β = {b:g} ({tokens(best)})",
+                ha="left",
+                va="top",
+                fontsize=9,
+                color=t["ink"],
+                bbox=halo,
+                zorder=1.5,
+            )
+    ax.set_xlim(0, fit.AUTO)
+    ax.set_ylim(0.4, 1.3)
+    ax.set_yticks([0.4, 0.6, 0.8, 1, 1.2])
+    ax.yaxis.set_major_formatter(percent)
+    axis_name(ax, "Cost per unit of effectiveness, relative to the full window", t)
+    return minima
+
+
 def beta_threshold(out, p, c):
     """The turn-end β threshold β*(x) against the context x: the largest β for which compacting at x
     costs no more per unit of work than any later compaction up to the end of the 1M window
-    (`fit.beta_below`). Stacked directly beneath the cost-per-effectiveness curves from `cost_curve`
+    (`fit.beta_below`). Stacked directly beneath the cost-per-effectiveness curves (`_draw_cost_ratio`)
     on a shared x-axis, with vertical dotted drop lines showing that β*(x) is those curves' minima
     joined together (β = 0 at 259k, 0.25 at 295k, 0.50 at 380k, up to 0.81 at 965k; β = 1 stays
     above the cutoff across the whole window). Below X*(0), sparkjoy doesn't ask. Returns the
     marked thresholds."""
-    betas = (0, fit.BASE / 2, fit.BASE, fit.BASE * 2)
     x0 = fit.asks_from(p, c)
     xs = np.append(np.arange(x0, fit.AUTO, 2_000.0), fit.AUTO)
     bs = np.array([fit.beta_below(p, c, v) for v in xs])
@@ -962,12 +1048,6 @@ def beta_threshold(out, p, c):
     b_base, b_500, b_auto = (
         fit.beta_below(p, c, v) for v in (x_base, 500_000, fit.AUTO)
     )
-    minima = []
-    for b in betas[:-1]:
-        X, J = fit.curve(p, c, b)
-        best = fit.steady(p, c, b)
-        least = float(J[X >= best][0] / J[-1])
-        minima.append((b, best, least))
 
     for theme, t in THEMES.items():
         fig, (top, low) = plt.subplots(
@@ -977,86 +1057,9 @@ def beta_threshold(out, p, c):
             sharex=True,
             gridspec_kw={"height_ratios": (1.15, 1.05), "hspace": 0.30},
         )
-        halo = {"facecolor": t["page"], "edgecolor": "none", "pad": 1.6}
-
-        # Top panel: cost per unit of effectiveness curves and their minima.
         style(top, t)
-        for b in betas:
-            color = shade(t, b)
-            base = b == fit.BASE
-            X, J = fit.curve(p, c, b)
-            y = J / J[-1]
-            top.plot(
-                X, y, color=color, lw=2.6 if base else 1.6, zorder=3 if base else 2
-            )
-            if b == betas[-1]:
-                x_lbl = 600_000
-                top.text(
-                    x_lbl,
-                    float(np.interp(x_lbl, X, y)) + 0.03,
-                    f"β = {b:g}",
-                    ha="left",
-                    va="bottom",
-                    fontsize=8.8,
-                    color=t["ink"],
-                )
-        for b, best, least in minima:
-            color = shade(t, b)
-            top.vlines(
-                best, 0.4, least, color=color, lw=1.2, ls=":", alpha=0.85, zorder=1
-            )
-            top.plot(
-                [best],
-                [least],
-                "o",
-                ms=7,
-                mfc=color,
-                mec=t["page"],
-                mew=1.6,
-                zorder=5,
-            )
-            if b == fit.BASE:
-                top.text(
-                    best + 14_000,
-                    least + 0.04,
-                    f"β = {b:g}, base ({tokens(best)})",
-                    ha="left",
-                    va="bottom",
-                    fontsize=8.8,
-                    color=t["ink"],
-                )
-            elif b == 0:
-                top.text(
-                    best - 14_000,
-                    least - 0.045,
-                    f"β = {b:g} ({tokens(best)})",
-                    ha="right",
-                    va="top",
-                    fontsize=8.8,
-                    color=t["ink"],
-                )
-            else:
-                top.text(
-                    best + 10_000,
-                    least - 0.02,
-                    f"β = {b:g}\n({tokens(best)})",
-                    ha="left",
-                    va="top",
-                    fontsize=8.5,
-                    color=t["ink"],
-                    bbox=halo,
-                    zorder=6,
-                )
-        top.set_xlim(0, fit.AUTO)
-        top.set_ylim(0.4, 1.3)
-        top.set_yticks([0.4, 0.6, 0.8, 1, 1.2])
-        top.yaxis.set_major_formatter(percent)
-        axis_name(
-            top,
-            "Cost per unit of effectiveness, relative to the full window",
-            t,
-        )
-        header_note(top, "each β curve has a lowest point", t)
+        minima = _draw_cost_ratio(top, p, c, t, drop_lines=True)
+        header_note(top, "each dot marks a curve's lowest point", t)
 
         # Bottom panel: the minima joined into the turn-end β cutoff.
         style(low, t)
@@ -1184,7 +1187,7 @@ def cost_curve(out, p, c):
     the effectiveness at K, the threshold from which the cost line is below the effectiveness line, and
     the lowest cost per unit, or None where no threshold short of fit.AUTO costs less per unit than
     compacting at fit.AUTO."""
-    betas = (0, fit.BASE / 2, fit.BASE, fit.BASE * 2)
+    betas = COST_BETAS
     X, A = fit.curve(p, c, 0)
     cost = A / A[-1]
     figures = {"cost_least": {"at": X[cost.argmin()], "relative": cost.min()}}
@@ -1256,65 +1259,7 @@ def cost_curve(out, p, c):
         )
 
         # Their ratio, relative to the full window.
-        for b in betas:
-            color = shade(t, b)
-            base = b == fit.BASE
-            X, J = fit.curve(p, c, b)
-            y = J / J[-1]
-            low.plot(
-                X, y, color=color, lw=2.6 if base else 1.6, zorder=3 if base else 2
-            )
-            best = fit.steady(p, c, b)
-            if best >= fit.AUTO:
-                # No compaction short of the end of the context window costs less per unit, so the
-                # name sits above the line's descent.
-                x = 600_000
-                low.text(
-                    x,
-                    float(np.interp(x, X, y)) + 0.03,
-                    f"β = {b:g}",
-                    ha="left",
-                    va="bottom",
-                    fontsize=9,
-                    color=t["ink"],
-                )
-                continue
-            least = float(J[X >= best][0] / J[-1])
-            low.plot(
-                [best],
-                [least],
-                "o",
-                ms=6.5,
-                mfc=color,
-                mec=t["page"],
-                mew=1.5,
-                zorder=4,
-            )
-            # Each name below its dot, but the base case's above and right of its dot so it clears
-            # both the β = 0.25 line and the vertical 400K default line; a page-coloured pad keeps
-            # the dashed default line from cutting through β = 0.25's label.
-            halo = {"facecolor": t["page"], "edgecolor": "none", "pad": 1.2}
-            if base:
-                low.text(
-                    best + 10_000,
-                    least + 0.04,
-                    f"β = {b:g}, base case ({tokens(best)})",
-                    ha="left",
-                    va="bottom",
-                    fontsize=9,
-                    color=t["ink"],
-                )
-            else:
-                low.text(
-                    best + 14_000,
-                    least - 0.015,
-                    f"β = {b:g} ({tokens(best)})",
-                    ha="left",
-                    va="top",
-                    fontsize=9,
-                    color=t["ink"],
-                    bbox=halo,
-                )
+        _draw_cost_ratio(low, p, c, t)
         low.text(
             fit.DEFAULT + 12_000,
             0.43,
@@ -1324,14 +1269,9 @@ def cost_curve(out, p, c):
             fontsize=9,
             color=default_label,
         )
-        low.set_xlim(0, fit.AUTO)
         low.xaxis.set_major_formatter(tokens)
         low.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
-        low.yaxis.set_major_formatter(percent)
-        low.set_ylim(0.4, 1.3)
-        low.set_yticks([0.4, 0.6, 0.8, 1, 1.2])
         low.set_xlabel("Compaction threshold (tokens)", color=t["muted"], fontsize=10)
-        axis_name(low, "Cost per unit of effectiveness, relative to the full window", t)
         header_note(low, "β: how much the work ahead gains from context", t)
         save(fig, out / f"model-cost-{theme}.svg")
     return figures
