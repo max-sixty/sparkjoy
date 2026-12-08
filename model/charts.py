@@ -1090,9 +1090,15 @@ def cost_curve(out, p, c):
             sharex=True,
             gridspec_kw={"height_ratios": (1.3, 1.4), "hspace": 0.3},
         )
+        default_line = tint(
+            t["full_window"], t["page"], 0.55 if theme == "light" else 0.50
+        )
+        default_label = tint(
+            t["full_window"], t["ink"], 0.82 if theme == "light" else 0.85
+        )
         for ax in (top, low):
             style(ax, t)
-            ax.axvline(fit.DEFAULT, color=t["default"], lw=1.1, ls="--", zorder=1)
+            ax.axvline(fit.DEFAULT, color=default_line, lw=1.1, ls="--", zorder=1)
 
         # A request's mean effectiveness at each β, the cycle's effectiveness over its requests, and its mean
         # cost, the same at every β, each relative to the full window.
@@ -1198,7 +1204,7 @@ def cost_curve(out, p, c):
             ha="left",
             va="bottom",
             fontsize=9,
-            color=t["default"],
+            color=default_label,
         )
         low.set_xlim(0, fit.AUTO)
         low.xaxis.set_major_formatter(tokens)
