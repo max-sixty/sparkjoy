@@ -1260,9 +1260,9 @@ def steady(p, c, beta):
 
 
 def points(p, c):
-    """The compaction thresholds the cycles chart draws, which counts cost alone: 175k, the most efficient threshold
-    counting cost alone, rounded, 400k, and the end of the context window."""
-    return (175_000, round(closed_form(p, c), -4), 400_000, AUTO)
+    """The compaction thresholds the cycles chart draws (cost per request only): 175k, the threshold
+    minimizing cost per request, 400k, and the end of the context window."""
+    return (175_000, closed_form(p, c), 400_000, AUTO)
 
 
 # The parameters measured in the sessions that the most efficient threshold depends on, with their symbols. The prices

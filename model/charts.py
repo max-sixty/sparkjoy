@@ -2,17 +2,17 @@
 the doc quotes from them, which docs.py writes to docs/figures.json's `charts` section. docs.py
 draws each of these as model-<name>-{light,dark}.svg, from one read of the sessions:
 
-  cycles         the context and each request's cost over 600 requests, at four compaction thresholds, as a
-                 schematic: axes in the model's symbols
-  inputs         a request's cost and a compaction's cost by part while the cache holds the context, against
-                 the context, the cache write after a compaction split by what fills the context
-                 (context.py's measurement)
+  cycles         the context and each request's cost in dollars over 600 requests, at four compaction
+                 thresholds, counting cost per request only
+  inputs         a compaction's cost by part while the cache holds the context, against the context,
+                 the cache write after a compaction split by what fills the context (context.py's
+                 measurement)
   payback        how many later requests a compaction takes to pay for itself, against the context it
                  compacts, for the cost model's Costs section
   lapse          a compaction's cost by part after the prompt cache lapses, against the context, in the form
-                 of inputs' compaction panel
-  average        a request's mean cost over a cycle against the compaction threshold, with the marginal cost,
-                 as a schematic
+                 of inputs
+  average        a request's mean cost in dollars over a cycle against the compaction threshold, with the
+                 marginal cost, counting cost per request only
   idle           against the context, the expected cost of a cold write if an idle session keeps its
                  context, and what compacting it gives up at four β, with where each β's idle session first compacts
   effectiveness  a request's effectiveness against its context, at the base case for β (fit.BASE),
@@ -28,7 +28,6 @@ draws each of these as model-<name>-{light,dark}.svg, from one read of the sessi
 """
 
 import html
-from dataclasses import replace
 
 import matplotlib
 
@@ -139,6 +138,21 @@ def axis_name(ax, text, t):
     )
 
 
+def header_note(ax, text, t, color=None):
+    """Put a muted right-aligned note on the same baseline as `axis_name` so a scrolling reader
+    sees the chart's scope or caveat without needing the surrounding text."""
+    ax.text(
+        1,
+        1.04,
+        text,
+        transform=ax.transAxes,
+        ha="right",
+        va="bottom",
+        fontsize=9,
+        color=color or t["muted"],
+    )
+
+
 def place_axis_names(fig):
     """Put each horizontal y-axis label just above its axis, its left edge on the tick labels'."""
     renderer = fig.canvas.get_renderer()
@@ -235,12 +249,10 @@ def cycle(p, c, X):
 
 
 def cycles(out, p, c):
-    """The trade a compaction makes, request by request: the context, and a request's cost with its
-    share of the compaction that ends its cycle, at each of fit.points, which are also points on the
-    average chart's curve. It assumes nothing about effectiveness. The doc draws it under The model, so
-    its axes carry the model's symbols and no figures; the shapes come from the fitted values. The column
-    titles say where each column compacts against X*(0), so the peaks carry no labels but the last, at
-    the end of the context window."""
+    """The trade a compaction makes, request by request: the context, and a request's cost in dollars
+    with its share of the compaction that ends its cycle, at each of fit.points, which are also points
+    on the average chart's curve. It counts cost per request only (β = 0), and returns each column's
+    mean cost per request in dollars."""
     h, c0, F0 = fit.terms(p, c)
     R = 600  # requests drawn
     X = fit.points(p, c)
@@ -248,16 +260,16 @@ def cycles(out, p, c):
 
     r = np.arange(R + 1)
     titles = (
-        "Compact early",
-        "Compact at X*(0)",
-        "Compact late",
-        "The full window",
+        f"Compact early ({tokens(X[0])})",
+        f"min(cost/request) ({tokens(X[1])})",
+        f"Compact late ({tokens(X[2])})",
+        f"Full window ({tokens(X[3])})",
     )
     for theme, t in THEMES.items():
         fig, axes = plt.subplots(
             2,
             len(X),
-            figsize=(9.6, 4.8),
+            figsize=(9.6, 5.0),
             sharex=True,
             sharey="row",
             gridspec_kw={"hspace": 0.55, "wspace": 0.08},
@@ -284,20 +296,9 @@ def cycles(out, p, c):
                 pad=24,
                 fontweight="bold",
             )
-            if x == fit.AUTO:
-                # This column never compacts short of the window's end, so the drop is the compaction
-                # at the end of the context window, named by a label above the drop that ends at it.
-                top.text(
-                    n + 10,
-                    x + 30_000,
-                    "end of the context window",
-                    fontsize=9,
-                    color=t["ink"],
-                    va="bottom",
-                    ha="right",
-                )
-            each = h * ctx + c0
-            share = (x + F0) / n
+            each = (h * ctx + c0) * c.read
+            share = ((x + F0) / n) * c.read
+            mean_usd = cost * c.read
             low.fill_between(
                 at, 0, each, color=grey, lw=0, label="the request's own cost"
             )
@@ -309,13 +310,31 @@ def cycles(out, p, c):
                 lw=0,
                 label="its share of the compaction ending its cycle",
             )
-            low.axhline(cost, color=t["muted"], lw=0.9, label="mean over a cycle")
-        axes[0, 0].set_ylim(0, 1_100_000)
-        axes[0, 0].set_yticks([0, p.K], ["0", "K"])
-        axes[1, 0].set_ylim(0, 1_600_000)
-        axes[1, 0].set_yticks([0], ["0"])
-        for row, text in enumerate(("Context (tokens)", "Cost per request")):
+            low.axhline(mean_usd, color=t["muted"], lw=0.9, label="mean over a cycle")
+            low.text(
+                0.02,
+                0.94,
+                f"mean ${mean_usd:.3f}",
+                transform=low.transAxes,
+                ha="left",
+                va="top",
+                fontsize=8.8,
+                color=t["ink"] if col == 1 else t["muted"],
+                fontweight="bold" if col == 1 else "normal",
+            )
+        axes[0, 0].set_ylim(0, 1_080_000)
+        axes[0, 0].set_yticks([0, p.K, fit.AUTO], ["0", tokens(p.K), tokens(fit.AUTO)])
+        axes[0, 0].get_yticklabels()[1].set_color(t["fit"])
+        axes[1, 0].set_ylim(0, 0.32)
+        axes[1, 0].set_yticks([0, 0.10, 0.20, 0.30])
+        axes[1, 0].yaxis.set_major_formatter(DollarFormatter())
+        for row, text in enumerate(("Context (tokens)", "Cost per request ($)")):
             axis_name(axes[row, 0], text, t)
+        header_note(
+            axes[0, -1],
+            "cost per request only · Opus 5.5, 1-hour cache",
+            t,
+        )
         fig.supxlabel("Requests", color=t["muted"], fontsize=10, y=0.02)
         handles, labels = axes[1, 0].get_legend_handles_labels()
         fig.legend(
@@ -329,6 +348,10 @@ def cycles(out, p, c):
             bbox_to_anchor=(0.11, -0.01),
         )
         save(fig, out / f"model-cycles-{theme}.svg")
+    return {
+        tokens(x): {"mean_usd": cost * c.read}
+        for x, (_, cost) in zip(X, rows, strict=True)
+    }
 
 
 def written(p, parts):
@@ -430,76 +453,49 @@ def bands(ax, x, stack, cap, step, t, c):
 
 
 def inputs(out, p, c, parts):
-    """What the costs are made of while the cache holds the context: a request's cost at its context
-    by part, and a compaction's cost by part, on one axis. The request is one that finds the cache
-    holding its context, c(x) at h = 1, which reads each token once: the cache writes after lapses
-    are an average that h carries, not a part of any one request. Parts that come from the sessions'
-    fitted parameters are named in the fit colour. Returns each part's cost in dollars, and the
-    total, for a request and a compaction at K and 700k."""
-    _, c0, F0 = fit.terms(replace(p, h=1), c)
+    """What a compaction costs by part while the cache holds the context, against the context x.
+    Parts that come from the sessions' fitted parameters are named in the fit colour. Returns each
+    part's cost in dollars, and the total, at K and 700k."""
+    _, _, F0 = fit.terms(p, c)
     # Every part is linear in x, so the ends draw the same bands as any finer grid; K and 700k are
     # where the figures below are read.
     x = np.unique([1_000, p.K, 700_000, fit.AUTO])
-    # c(x) at h = 1 by part, in the form of compaction_parts.
-    request = [
-        (
-            "output and uncached input",
-            np.full_like(x, c.output * p.out + c.input * p.inp),
-            True,
-            0,
-        ),
-        (
-            "cache write of the new tokens",
-            np.full_like(x, (c.write - 1) * p.g),
-            True,
-            1,
-        ),
-        ("cache read of the context", x, False, 2),
-    ]
     compaction = compaction_parts(x, p, c, parts)
-    assert np.allclose(sum(v for _, v, _, _ in request), x + c0)
     assert np.allclose(sum(v for _, v, _, _ in compaction), x + F0)
     figures = {
-        name: {
+        "compaction_usd": {
             at: {
-                **{k: val[j] * c.read for k, val, _, _ in stack},
-                "total": sum(val[j] for _, val, _, _ in stack) * c.read,
+                **{k: val[j] * c.read for k, val, _, _ in compaction},
+                "total": sum(val[j] for _, val, _, _ in compaction) * c.read,
             }
             for at, j in (
                 ("K", np.abs(x - p.K).argmin()),
                 ("700k", np.abs(x - 700_000).argmin()),
             )
         }
-        for name, stack in (("request_usd", request), ("compaction_usd", compaction))
     }
 
     for theme, t in THEMES.items():
-        fit_c = t["fit"]
-        fig, (mid, low) = plt.subplots(
-            2, 1, figsize=(9, 5.6), sharex=True, gridspec_kw={"hspace": 0.32}
-        )
-        for ax in (mid, low):
-            style(ax, t)
-        bands(mid, x, request, 1.3, 0.4, t, c)
-        bands(low, x, compaction, 1.3, 0.4, t, c)
-        low.xaxis.set_major_formatter(tokens)
-        low.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
-        low.set_xlabel(
-            "Context x (tokens) before the request or the compaction",
+        fig, ax = plt.subplots(figsize=(9, 2.8))
+        style(ax, t)
+        bands(ax, x, compaction, 1.3, 0.4, t, c)
+        ax.xaxis.set_major_formatter(tokens)
+        ax.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
+        ax.set_xlabel(
+            "Context before the compaction (tokens)",
             color=t["muted"],
             fontsize=10,
         )
-        axis_name(mid, "Cost per request by part, with the cache warm ($)", t)
-        axis_name(low, "Cost per compaction F(x) by part ($)", t)
-        mid.text(
-            1,
-            1.04,
-            "parts named in orange are fitted to the sessions",
-            transform=mid.transAxes,
-            ha="right",
-            va="bottom",
-            fontsize=9,
-            color=fit_c,
+        axis_name(
+            ax,
+            "Cost per compaction with the cache warm ($, Opus 5.5, 1-hour cache)",
+            t,
+        )
+        header_note(
+            ax,
+            "parts named in orange are fitted to my sessions",
+            t,
+            color=t["fit"],
         )
         save(fig, out / f"model-inputs-{theme}.svg")
     return figures
@@ -572,13 +568,14 @@ def payback(out, p, c):
             "Context compacted at a turn end (tokens)", color=t["muted"], fontsize=10
         )
         axis_name(ax, "Later requests until the compaction pays for itself", t)
+        header_note(ax, "cost per request only · warm cache", t)
         save(fig, out / f"model-payback-{theme}.svg")
     return figures
 
 
 def lapse(out, p, c, parts):
     """What a compaction costs after the prompt cache lapses, as in a session left idle past the cache's
-    lifetime, by part, in the form of inputs' compaction panel. The compaction request first writes all of
+    lifetime, by part, in the form of inputs. The compaction request first writes all of
     the context but the shared prefix P to the cache, so on top of F(x)'s parts it costs what a lapse adds
     to any request, the cache write of the context, (w - 1)(x - P) reads. Returns, at each size it
     marks, the compaction's cost while the cache holds the context and after it lapses, and how many
@@ -612,17 +609,17 @@ def lapse(out, p, c, parts):
         ax.xaxis.set_major_formatter(tokens)
         ax.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
         ax.set_xlabel(
-            "Context x (tokens) before the compaction", color=t["muted"], fontsize=10
+            "Context before the compaction (tokens)", color=t["muted"], fontsize=10
         )
-        axis_name(ax, "Cost per compaction by part, after a cache lapse ($)", t)
-        ax.text(
-            1,
-            1.04,
-            "parts named in orange are fitted to the sessions",
-            transform=ax.transAxes,
-            ha="right",
-            va="bottom",
-            fontsize=9,
+        axis_name(
+            ax,
+            "Cost per compaction after a cache lapse ($, Opus 5.5, 1-hour cache)",
+            t,
+        )
+        header_note(
+            ax,
+            "parts named in orange are fitted to my sessions",
+            t,
             color=t["fit"],
         )
         save(fig, out / f"model-lapse-{theme}.svg")
@@ -738,6 +735,11 @@ def idle(out, p, c):
         axis_name(
             left, "What compacting gives up vs. expected cost of a cold write ($)", t
         )
+        header_note(
+            right,
+            "1-hour cache · compact where a β curve drops below the green line",
+            t,
+        )
         # Right: the whole window, the left panel's range shaded.
         right.axvspan(p.K, NEAR, color=t["grid"], alpha=0.6, lw=0, zorder=0)
         right.text(
@@ -752,7 +754,7 @@ def idle(out, p, c):
         right.text(
             280_000,
             risk(280_000) - 0.35,
-            "expected cost of a cold write, ℓ(w − 1)(x − P)",
+            "expected cost of a cold write",
             ha="left",
             va="top",
             fontsize=9,
@@ -777,7 +779,7 @@ def idle(out, p, c):
         right.set_ylim(0, top)
         right.set_xticks([p.K, 400_000, 600_000, 800_000, fit.AUTO])
         fig.supxlabel(
-            "Context x (tokens) when the session goes idle",
+            "Context when the session goes idle (tokens)",
             color=t["muted"],
             fontsize=10,
             y=-0.02,
@@ -787,11 +789,10 @@ def idle(out, p, c):
 
 
 def average(out, p, c):
-    """Why the most efficient threshold sits where it does when context size doesn't matter: against the
-    compaction threshold X, a request's cost averaged over the cycle, its share of the compaction included,
-    and the marginal cost, what one more request before compacting costs. The average is least where
-    they cross, which a dot marks. It draws the model in symbols, so its axes carry K and X*(0), the
-    most efficient threshold counting cost alone, and no figures."""
+    """Why the minimum cost per request sits where it does when every request counts as equal: against
+    the compaction threshold, a request's cost averaged over the cycle (its share of the compaction
+    included) and the marginal cost of one more request before compacting. The average is least where
+    they cross, which a dot marks."""
     h, c0, _ = fit.terms(p, c)
     X, A = fit.curve(
         p, c, 0
@@ -801,34 +802,57 @@ def average(out, p, c):
     M = h * X + c0 + p.g
     j = A.argmin()
     cross = np.abs(M - A)[: len(X) - 1].argmin()
-    figures = {
-        "least_at": X[j],
-        "least_usd": A[j] * c.read,
-        "marginal_crosses_at": X[cross],
-    }
     best = fit.points(p, c)[1]
     least = cycle(p, c, best)[
         1
     ]  # exactly, as the cycles chart computes it, rather than off the 1k grid
     default = cycle(p, c, fit.AUTO)[1]  # the full window, compacting at its end
+    figures = {
+        "least_at": X[j],
+        "least_usd": A[j] * c.read,
+        "marginal_crosses_at": X[cross],
+        "full_window_usd": default * c.read,
+    }
 
     for theme, t in THEMES.items():
         fig, ax = plt.subplots(figsize=(9, 3.4))
         style(ax, t)
-        ax.plot(X, A, color=t["cost"], lw=2.2)
-        ax.plot(X, M, color=t["muted"], lw=1.6)
+        A_usd, M_usd = A * c.read, M * c.read
+        least_usd, default_usd = least * c.read, default * c.read
+        ax.axvline(p.K, color=t["grid"], lw=1.2, zorder=1)
+        ax.text(
+            p.K + 12_000,
+            0.008,
+            f"{tokens(p.K)}, the context after a compaction",
+            ha="left",
+            va="bottom",
+            fontsize=9,
+            color=t["fit"],
+        )
+        ax.plot(X, A_usd, color=t["cost"], lw=2.2)
+        ax.plot(X, M_usd, color=t["muted"], lw=1.6)
         label_ends(
             ax,
-            [(M[-1], "marginal", t["ink"]), (A[-1], "average", t["ink"])],
-            gap=80_000,
+            [
+                (M_usd[-1], "marginal cost", t["ink"]),
+                (A_usd[-1], "average cost", t["ink"]),
+            ],
+            gap=0.018,
         )
         ax.plot(
-            [best], [least], "o", ms=7, mfc=t["cost"], mec=t["page"], mew=1.5, zorder=3
+            [best],
+            [least_usd],
+            "o",
+            ms=7,
+            mfc=t["cost"],
+            mec=t["page"],
+            mew=1.5,
+            zorder=3,
         )
         ax.text(
-            best + 20_000,
-            least - 45_000,
-            "min(cost) at X*(0)",
+            best + 18_000,
+            least_usd - 0.014,
+            f"min(cost/request): {tokens(best)} (${least_usd:.3f})",
             ha="left",
             va="top",
             fontsize=9,
@@ -837,7 +861,7 @@ def average(out, p, c):
         # Unclipped, so the dot on the plot's right edge draws whole.
         ax.plot(
             [fit.AUTO],
-            [default],
+            [default_usd],
             "o",
             ms=6,
             mfc=t["page"],
@@ -848,19 +872,26 @@ def average(out, p, c):
         )
         ax.text(
             fit.AUTO - 10_000,
-            default - 150_000,
-            "the full window,\nnear its end",
+            default_usd - 0.020,
+            f"full window: {tokens(fit.AUTO)}\n(${default_usd:.3f} per request)",
             ha="right",
             va="top",
             fontsize=9,
             color=t["ink"],
         )
         ax.set_xlim(0, fit.AUTO)
-        ax.set_xticks([0, p.K, best], ["0", "K", "X*(0)"])
-        ax.set_ylim(0, 1_400_000)
-        ax.set_yticks([0], ["0"])
-        ax.set_xlabel("Compaction threshold X (tokens)", color=t["muted"], fontsize=10)
-        axis_name(ax, "Cost per request", t)
+        ax.xaxis.set_major_formatter(tokens)
+        ax.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
+        ax.set_ylim(0, 0.28)
+        ax.set_yticks([0, 0.10, 0.20])
+        ax.yaxis.set_major_formatter(DollarFormatter())
+        ax.set_xlabel("Compaction threshold (tokens)", color=t["muted"], fontsize=10)
+        axis_name(ax, "Cost per request ($)", t)
+        header_note(
+            ax,
+            "cost per request only · Opus 5.5, 1-hour cache",
+            t,
+        )
         save(fig, out / f"model-average-{theme}.svg")
     return figures
 
@@ -887,11 +918,17 @@ def effectiveness_curve(out):
                 clip_on=False,
                 zorder=3 if base else 2,
             )
-            # Each name below its curve at 150k, where the curves are far apart enough that no curve crosses it.
+            # Each name below its curve at 164k, the base case's at 240k, where no other curve crosses it.
+            pos_x = 240_000 if b == fit.BASE else 164_000
+            note = {
+                0: "β = 0 (extra context adds nothing)",
+                fit.BASE: f"β = {b:g} (base case)",
+                1: "β = 1 (scales linearly)",
+            }.get(b, f"β = {b:g}")
             ax.text(
-                164_000,
-                float(fit.eta(150_000, b)) - 0.03,
-                f"β = {b:g}",
+                pos_x,
+                float(fit.eta(pos_x - 14_000, b)) - 0.03,
+                note,
                 ha="left",
                 va="top",
                 fontsize=9,
@@ -903,16 +940,107 @@ def effectiveness_curve(out):
         ax.yaxis.set_major_formatter(percent)
         ax.set_yticks([0, 0.25, 0.5, 0.75, 1])
         ax.set_ylim(0, 1.04)
-        ax.set_xlabel("Context x (tokens)", color=t["muted"], fontsize=10)
-        axis_name(ax, "Effectiveness η(x), relative to a request at 1M", t)
+        ax.set_xlabel("Context (tokens)", color=t["muted"], fontsize=10)
+        axis_name(ax, "Request effectiveness relative to 1M context", t)
+        header_note(ax, r"doubling context multiplies effectiveness by $2^\beta$", t)
         save(fig, out / f"model-effectiveness-{theme}.svg")
+
+
+COST_BETAS = (0, fit.BASE / 2, fit.BASE, fit.BASE * 2)
+
+
+def _draw_cost_ratio(ax, p, c, t, *, drop_lines=False):
+    """Draw the cost-per-effectiveness curves (relative to the full window) for COST_BETAS, marking
+    each interior minimum with a dot and optional vertical drop line to the bottom spine. Shared by
+    `cost_curve` and `beta_threshold` so the two charts stay in step. Returns `(b, best, least)` for
+    each β whose minimum lies short of `fit.AUTO`."""
+    minima = []
+    # Pad at zorder 1.5 masks zorder-1 vertical reference/drop lines behind a label without ever
+    # covering zorder-2+ curves.
+    halo = {"facecolor": t["page"], "edgecolor": "none", "pad": 1.2}
+    for b in COST_BETAS:
+        color = shade(t, b)
+        base = b == fit.BASE
+        X, J = fit.curve(p, c, b)
+        y = J / J[-1]
+        ax.plot(X, y, color=color, lw=2.6 if base else 1.6, zorder=3 if base else 2)
+        best = fit.steady(p, c, b)
+        if best >= fit.AUTO:
+            x_lbl = 600_000
+            ax.text(
+                x_lbl,
+                float(np.interp(x_lbl, X, y)) + 0.03,
+                f"β = {b:g}",
+                ha="left",
+                va="bottom",
+                fontsize=9,
+                color=t["ink"],
+            )
+            continue
+        least = float(J[X >= best][0] / J[-1])
+        minima.append((b, best, least))
+        if drop_lines:
+            ax.vlines(
+                best, 0.4, least, color=color, lw=1.2, ls=":", alpha=0.85, zorder=1
+            )
+        ax.plot(
+            [best],
+            [least],
+            "o",
+            ms=6.5,
+            mfc=color,
+            mec=t["page"],
+            mew=1.5,
+            zorder=4,
+        )
+        if base:
+            ax.text(
+                best + 10_000,
+                least + 0.04,
+                f"β = {b:g}, base case ({tokens(best)})",
+                ha="left",
+                va="bottom",
+                fontsize=9,
+                color=t["ink"],
+            )
+        elif b == 0:
+            ax.text(
+                best - 14_000,
+                least - 0.045,
+                f"β = {b:g} ({tokens(best)})",
+                ha="right",
+                va="top",
+                fontsize=9,
+                color=t["ink"],
+            )
+        else:
+            ax.text(
+                best + 14_000,
+                least - 0.015,
+                f"β = {b:g} ({tokens(best)})",
+                ha="left",
+                va="top",
+                fontsize=9,
+                color=t["ink"],
+                bbox=halo,
+                zorder=1.5,
+            )
+    ax.set_xlim(0, fit.AUTO)
+    ax.set_ylim(0.4, 1.3)
+    ax.set_yticks([0.4, 0.6, 0.8, 1, 1.2])
+    ax.yaxis.set_major_formatter(percent)
+    axis_name(ax, "Cost per unit of effectiveness, relative to the full window", t)
+    return minima
 
 
 def beta_threshold(out, p, c):
     """The turn-end β threshold β*(x) against the context x: the largest β for which compacting at x
     costs no more per unit of work than any later compaction up to the end of the 1M window
-    (`fit.beta_below`). Below X*(0), sparkjoy doesn't ask. Marks X*(0), the base case X*(0.5),
-    500k (the prompt example), and the window limit. Returns the marked thresholds."""
+    (`fit.beta_below`). Stacked directly beneath the cost-per-effectiveness curves (`_draw_cost_ratio`)
+    on a shared x-axis, with vertical dotted drop lines showing that β*(x) is those curves' minima
+    joined together (β = 0 at 259k, 0.25 at 295k, 0.50 at 380k, up to 0.81 at 965k; β = 1 stays
+    above the cutoff across the whole window). Below X*(0), sparkjoy doesn't ask. Returns the
+    marked thresholds."""
     x0 = fit.asks_from(p, c)
     xs = np.append(np.arange(x0, fit.AUTO, 2_000.0), fit.AUTO)
     bs = np.array([fit.beta_below(p, c, v) for v in xs])
@@ -920,69 +1048,41 @@ def beta_threshold(out, p, c):
     b_base, b_500, b_auto = (
         fit.beta_below(p, c, v) for v in (x_base, 500_000, fit.AUTO)
     )
-    marks = (
-        (x0, 0.0, None, None, None, None),
-        (
-            x_base,
-            b_base,
-            f"{tokens(x_base)}: β = {b_base:.2f}\n(base case)",
-            (-10, 10),
-            "right",
-            "bottom",
-        ),
-        (
-            500_000,
-            b_500,
-            f"500k: β = {b_500:.2f}",
-            (0, 10),
-            "center",
-            "bottom",
-        ),
-        (
-            fit.AUTO,
-            b_auto,
-            f"{tokens(fit.AUTO)}: β = {b_auto:.2f}\n(window limit)",
-            (-8, -12),
-            "right",
-            "top",
-        ),
-    )
+
     for theme, t in THEMES.items():
-        fig, ax = plt.subplots(figsize=(9, 3.2))
-        style(ax, t)
-        ax.fill_between(
+        fig, (top, low) = plt.subplots(
+            2,
+            1,
+            figsize=(9, 6.2),
+            sharex=True,
+            gridspec_kw={"height_ratios": (1.15, 1.05), "hspace": 0.30},
+        )
+        style(top, t)
+        minima = _draw_cost_ratio(top, p, c, t, drop_lines=True)
+        header_note(top, "each dot marks a curve's lowest point", t)
+
+        # Bottom panel: the minima joined into the turn-end β cutoff.
+        style(low, t)
+        low.fill_between(
             xs, 0, bs, color=tint(t["ink"], t["page"], 0.06), lw=0, zorder=1
         )
-        ax.plot(xs, bs, color=t["ink"], lw=2.2, zorder=3, clip_on=False)
-        ax.text(
-            x0 - 14_000,
-            0.05,
-            f"sparkjoy doesn't check\nbelow {tokens(x0)}",
-            ha="right",
-            va="bottom",
-            fontsize=9,
-            color=t["fit"],
-        )
-        ax.text(
-            640_000,
-            0.28,
-            "compact (β < β*(x))",
-            ha="center",
-            va="center",
-            fontsize=9.5,
-            color=t["muted"],
-        )
-        ax.text(
-            640_000,
-            0.91,
-            "keep context (β ≥ β*(x))",
-            ha="center",
-            va="center",
-            fontsize=9.5,
-            color=t["muted"],
-        )
-        for xm, ym, label, offset, ha, va in marks:
-            ax.plot(
+        low.plot(xs, bs, color=t["ink"], lw=2.2, zorder=3, clip_on=False)
+        for b, best, _ in minima:
+            color = shade(t, b)
+            low.vlines(best, b, 1.06, color=color, lw=1.2, ls=":", alpha=0.85, zorder=2)
+            low.plot(
+                [best],
+                [b],
+                "o",
+                ms=7,
+                mfc=color,
+                mec=t["page"],
+                mew=1.6,
+                zorder=5,
+                clip_on=False,
+            )
+        for xm, ym in ((500_000, b_500), (fit.AUTO, b_auto)):
+            low.plot(
                 [xm],
                 [ym],
                 "o",
@@ -990,30 +1090,89 @@ def beta_threshold(out, p, c):
                 mfc=t["ink"],
                 mec=t["page"],
                 mew=1.5,
-                zorder=4,
+                zorder=5,
                 clip_on=False,
             )
-            if label:
-                ax.annotate(
-                    label,
-                    (xm, ym),
-                    xytext=offset,
-                    textcoords="offset points",
-                    ha=ha,
-                    va=va,
-                    fontsize=9,
-                    color=t["ink"],
-                )
-        ax.set_xlim(0, fit.AUTO)
-        ax.set_ylim(0, 1.04)
-        ax.xaxis.set_major_formatter(tokens)
-        ax.set_xticks([0, 250_000, 500_000, 750_000])
-        ax.set_yticks([0, 0.25, 0.5, 0.75, 1])
-        ax.yaxis.set_major_formatter(lambda v, _: f"{v:g}")
-        ax.set_xlabel("Context x at a turn end (tokens)", color=t["muted"], fontsize=10)
-        axis_name(ax, "Turn-end β threshold, β*(x)", t)
+        low.annotate(
+            f"{tokens(minima[1][1])}: β = {minima[1][0]:.2f}",
+            (minima[1][1], minima[1][0]),
+            xytext=(12, -5),
+            textcoords="offset points",
+            ha="left",
+            va="top",
+            fontsize=8.8,
+            color=t["ink"],
+        )
+        low.annotate(
+            f"{tokens(x_base)}: β = {b_base:.2f}",
+            (x_base, b_base),
+            xytext=(12, -5),
+            textcoords="offset points",
+            ha="left",
+            va="top",
+            fontsize=8.8,
+            color=t["ink"],
+        )
+        low.annotate(
+            f"500k: β = {b_500:.2f}",
+            (500_000, b_500),
+            xytext=(0, 10),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            fontsize=8.8,
+            color=t["ink"],
+        )
+        low.annotate(
+            f"{tokens(fit.AUTO)}: β = {b_auto:.2f}\n(window limit)",
+            (fit.AUTO, b_auto),
+            xytext=(-10, -12),
+            textcoords="offset points",
+            ha="right",
+            va="top",
+            fontsize=8.8,
+            color=t["ink"],
+        )
+        low.text(
+            x0 - 16_000,
+            0.06,
+            f"sparkjoy doesn't check\nbelow {tokens(x0)}",
+            ha="right",
+            va="bottom",
+            fontsize=8.8,
+            color=t["fit"],
+        )
+        region_style = {
+            "ha": "center",
+            "va": "center",
+            "fontsize": 8.5,
+            "fontweight": "bold",
+            "color": tint(t["muted"], t["page"], 0.72),
+            "bbox": {
+                "boxstyle": "round,pad=0.32,rounding_size=0.18",
+                "facecolor": t["page"],
+                "edgecolor": t["grid"],
+                "linewidth": 0.8,
+            },
+        }
+        low.text(680_000, 0.27, "COMPACT", **region_style)
+        low.text(680_000, 0.90, "KEEP CONTEXT", **region_style)
+        low.set_xlim(0, fit.AUTO)
+        low.set_ylim(0, 1.06)
+        low.xaxis.set_major_formatter(tokens)
+        low.set_xticks([0, 250_000, 500_000, 750_000])
+        low.set_yticks([0, 0.25, 0.5, 0.75, 1])
+        low.yaxis.set_major_formatter(lambda v, _: f"{v:g}")
+        low.set_xlabel("Context at a turn end (tokens)", color=t["muted"], fontsize=10)
+        axis_name(low, "Compact when the work ahead's β is below this", t)
+        header_note(low, "those minima joined into a cutoff", t)
         save(fig, out / f"model-beta-threshold-{theme}.svg")
-    return {tokens(xm): round(ym, 2) for xm, ym, *_ in marks}
+    return {
+        tokens(x0): 0.0,
+        tokens(x_base): round(b_base, 2),
+        "500k": round(b_500, 2),
+        tokens(fit.AUTO): round(b_auto, 2),
+    }
 
 
 def cost_curve(out, p, c):
@@ -1028,7 +1187,7 @@ def cost_curve(out, p, c):
     the effectiveness at K, the threshold from which the cost line is below the effectiveness line, and
     the lowest cost per unit, or None where no threshold short of fit.AUTO costs less per unit than
     compacting at fit.AUTO."""
-    betas = (0, fit.BASE / 2, fit.BASE, fit.BASE * 2)
+    betas = COST_BETAS
     X, A = fit.curve(p, c, 0)
     cost = A / A[-1]
     figures = {"cost_least": {"at": X[cost.argmin()], "relative": cost.min()}}
@@ -1052,8 +1211,15 @@ def cost_curve(out, p, c):
             sharex=True,
             gridspec_kw={"height_ratios": (1.3, 1.4), "hspace": 0.3},
         )
+        default_line = tint(
+            t["full_window"], t["page"], 0.55 if theme == "light" else 0.50
+        )
+        default_label = tint(
+            t["full_window"], t["ink"], 0.82 if theme == "light" else 0.85
+        )
         for ax in (top, low):
             style(ax, t)
+            ax.axvline(fit.DEFAULT, color=default_line, lw=1.1, ls="--", zorder=1)
 
         # A request's mean effectiveness at each β, the cycle's effectiveness over its requests, and its mean
         # cost, the same at every β, each relative to the full window.
@@ -1093,70 +1259,20 @@ def cost_curve(out, p, c):
         )
 
         # Their ratio, relative to the full window.
-        for b in betas:
-            color = shade(t, b)
-            base = b == fit.BASE
-            X, J = fit.curve(p, c, b)
-            y = J / J[-1]
-            low.plot(
-                X, y, color=color, lw=2.6 if base else 1.6, zorder=3 if base else 2
-            )
-            best = fit.steady(p, c, b)
-            if best >= fit.AUTO:
-                # No compaction short of the end of the context window costs less per unit, so the
-                # name sits above the line's descent.
-                x = 600_000
-                low.text(
-                    x,
-                    float(np.interp(x, X, y)) + 0.03,
-                    f"β = {b:g}",
-                    ha="left",
-                    va="bottom",
-                    fontsize=9,
-                    color=t["ink"],
-                )
-                continue
-            least = float(J[X >= best][0] / J[-1])
-            low.plot(
-                [best],
-                [least],
-                "o",
-                ms=6.5,
-                mfc=color,
-                mec=t["page"],
-                mew=1.5,
-                zorder=4,
-            )
-            # Each name below its dot, but the base case's above it, since below it the name would cross the
-            # flatter β = 0.25 line.
-            if base:
-                low.text(
-                    best,
-                    least + 0.04,
-                    f"β = {b:g}, the base case",
-                    ha="center",
-                    va="bottom",
-                    fontsize=9,
-                    color=t["ink"],
-                )
-            else:
-                low.text(
-                    best + 14_000,
-                    least - 0.015,
-                    f"β = {b:g}",
-                    ha="left",
-                    va="top",
-                    fontsize=9,
-                    color=t["ink"],
-                )
-        low.set_xlim(0, fit.AUTO)
+        _draw_cost_ratio(low, p, c, t)
+        low.text(
+            fit.DEFAULT + 12_000,
+            0.43,
+            f"Claude Code 400K default ({tokens(fit.DEFAULT)})",
+            ha="left",
+            va="bottom",
+            fontsize=9,
+            color=default_label,
+        )
         low.xaxis.set_major_formatter(tokens)
         low.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
-        low.yaxis.set_major_formatter(percent)
-        low.set_ylim(0.4, 1.3)
-        low.set_yticks([0.4, 0.6, 0.8, 1, 1.2])
-        low.set_xlabel("Compaction threshold X (tokens)", color=t["muted"], fontsize=10)
-        axis_name(low, "Cost per unit of effectiveness, relative to the full window", t)
+        low.set_xlabel("Compaction threshold (tokens)", color=t["muted"], fontsize=10)
+        header_note(low, "β: how much the work ahead gains from context", t)
         save(fig, out / f"model-cost-{theme}.svg")
     return figures
 
@@ -1174,7 +1290,7 @@ def sensitivity(out, p, c, boot):
         "P": f"size of the system prompt and tools ({p.P / 1e3:.1f}k)",
         "h": f"cost per request of a token in the context ({p.h:.2f} cached reads; the {p.h - 1:.2f} over one read halved and doubled)",
         "N": f"output of the compaction request ({p.N / 1e3:.1f}k)",
-        "β": f"growth of effectiveness with the context ({b:g}, not measured)",
+        "β": f"how much the work ahead gains from context ({b:g}, not measured)",
     }
     symbols = {**fit.MEASURED, "β": "β"}
     rows = fit.sensitivity(p, c, boot, b)
@@ -1408,7 +1524,11 @@ def thresholds(out, cost, effectiveness, BT, BX, p, c):
         ax.set_ylim(0, 1_050_000)
         ax.yaxis.set_major_formatter(tokens)
         ax.set_yticks([0, 250_000, 500_000, 750_000])
-        ax.set_xlabel("β, the exponent of the power law", color=t["muted"], fontsize=10)
+        ax.set_xlabel(
+            "β, how much the work ahead gains from context (0 = not at all, 1 = linearly)",
+            color=t["muted"],
+            fontsize=10,
+        )
         axis_name(ax, "Most efficient threshold (tokens)", t)
         legend = ax.legend(
             frameon=False,
@@ -1427,8 +1547,8 @@ def draw(out, p, c, boot, cost, effectiveness, BT, BX, parts):
     the prices c, the replay's cost and effectiveness with BT and BX, the most efficient turn-end
     threshold and steady-state threshold of each resample, and `parts`, context.py's measurement."""
     out.mkdir(parents=True, exist_ok=True)
-    cycles(out, p, c)
     figures = {
+        "cycles": cycles(out, p, c),
         "inputs": inputs(out, p, c, parts),
         "payback": payback(out, p, c),
         "lapse": lapse(out, p, c, parts),

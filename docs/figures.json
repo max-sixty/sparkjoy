@@ -1399,21 +1399,21 @@
     "E_total": 10694.460921776468
   },
   "charts": {
-    "inputs": {
-      "request_usd": {
-        "K": {
-          "output and uncached input": 0.014269467026770344,
-          "cache write of the new tokens": 0.012692897980248268,
-          "cache read of the context": 0.027746092184355295,
-          "total": 0.054708457191373905
-        },
-        "700k": {
-          "output and uncached input": 0.014269467026770344,
-          "cache write of the new tokens": 0.012692897980248268,
-          "cache read of the context": 0.13999999999999999,
-          "total": 0.1669623650070186
-        }
+    "cycles": {
+      "175k": {
+        "mean_usd": 0.10513102349999151
       },
+      "259k": {
+        "mean_usd": 0.08380199550797374
+      },
+      "400k": {
+        "mean_usd": 0.09227795840052373
+      },
+      "965k": {
+        "mean_usd": 0.15067885973887854
+      }
+    },
+    "inputs": {
       "compaction_usd": {
         "K": {
           "output of the compaction request": 0.12856320000000002,
@@ -1497,7 +1497,8 @@
     "average": {
       "least_at": 258730.46092177648,
       "least_usd": 0.0838020155305396,
-      "marginal_crosses_at": 258730.46092177648
+      "marginal_crosses_at": 258730.46092177648,
+      "full_window_usd": 0.15067885973887854
     },
     "idle": {
       "beta_0": 164207,
