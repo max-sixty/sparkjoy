@@ -73,9 +73,10 @@ IDLE = {
 }  # seconds idle before sparkjoy asks, by cache lifetime (IDLE_MS, hooks/decision.ts)
 # The line sparkjoy writes in the transcript for each verdict (`verdictLine` in hooks/decision.ts),
 # under its current name and the one it had before it was published. An answer that gave β appends
-# its comparison with the threshold at that size after a middle dot. A failure's line, and any line
-# written before 7 December 2026, puts a colon before its reason. A question that missed the prompt
-# cache (MISSED in hooks/decision.ts) says how much of its input it read from it, then may say more.
+# its comparison with the threshold at that size after a middle dot. A failure's line, and pre-β
+# lines written before sparkjoy had a structured log, put a colon before their reason. A question
+# that missed the prompt cache (MISSED in hooks/decision.ts) says how much of its input it read
+# from it, then may say more.
 VERDICT = re.compile(
     r"(?P<plugin>sparkjoy|compact-when-done): (?:"
     r"(?P<kind>Compacting|Would compact|Kept|Unreadable verdict|No verdict|Dropped the verdict) "
