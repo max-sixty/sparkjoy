@@ -949,8 +949,12 @@ def effectiveness_curve(out):
 def beta_threshold(out, p, c):
     """The turn-end β threshold β*(x) against the context x: the largest β for which compacting at x
     costs no more per unit of work than any later compaction up to the end of the 1M window
-    (`fit.beta_below`). Below X*(0), sparkjoy doesn't ask. Marks X*(0), the base case X*(0.5),
-    500k (the prompt example), and the window limit. Returns the marked thresholds."""
+    (`fit.beta_below`). Stacked directly beneath the cost-per-effectiveness curves from `cost_curve`
+    on a shared x-axis, with vertical dotted drop lines showing that β*(x) is those curves' minima
+    joined together (β = 0 at 259k, 0.25 at 295k, 0.50 at 380k, up to 0.81 at 965k; β = 1 stays
+    above the cutoff across the whole window). Below X*(0), sparkjoy doesn't ask. Returns the
+    marked thresholds."""
+    betas = (0, fit.BASE / 2, fit.BASE, fit.BASE * 2)
     x0 = fit.asks_from(p, c)
     xs = np.append(np.arange(x0, fit.AUTO, 2_000.0), fit.AUTO)
     bs = np.array([fit.beta_below(p, c, v) for v in xs])
@@ -958,69 +962,124 @@ def beta_threshold(out, p, c):
     b_base, b_500, b_auto = (
         fit.beta_below(p, c, v) for v in (x_base, 500_000, fit.AUTO)
     )
-    marks = (
-        (x0, 0.0, None, None, None, None),
-        (
-            x_base,
-            b_base,
-            f"{tokens(x_base)}: β = {b_base:.2f}\n(base case)",
-            (-10, 10),
-            "right",
-            "bottom",
-        ),
-        (
-            500_000,
-            b_500,
-            f"500k: β = {b_500:.2f}",
-            (0, 10),
-            "center",
-            "bottom",
-        ),
-        (
-            fit.AUTO,
-            b_auto,
-            f"{tokens(fit.AUTO)}: β = {b_auto:.2f}\n(window limit)",
-            (-8, -12),
-            "right",
-            "top",
-        ),
-    )
+    minima = []
+    for b in betas[:-1]:
+        X, J = fit.curve(p, c, b)
+        best = fit.steady(p, c, b)
+        least = float(J[X >= best][0] / J[-1])
+        minima.append((b, best, least))
+
     for theme, t in THEMES.items():
-        fig, ax = plt.subplots(figsize=(9, 3.2))
-        style(ax, t)
-        ax.fill_between(
+        fig, (top, low) = plt.subplots(
+            2,
+            1,
+            figsize=(9, 6.2),
+            sharex=True,
+            gridspec_kw={"height_ratios": (1.15, 1.05), "hspace": 0.30},
+        )
+        halo = {"facecolor": t["page"], "edgecolor": "none", "pad": 1.6}
+
+        # Top panel: cost per unit of effectiveness curves and their minima.
+        style(top, t)
+        for b in betas:
+            color = shade(t, b)
+            base = b == fit.BASE
+            X, J = fit.curve(p, c, b)
+            y = J / J[-1]
+            top.plot(
+                X, y, color=color, lw=2.6 if base else 1.6, zorder=3 if base else 2
+            )
+            if b == betas[-1]:
+                x_lbl = 600_000
+                top.text(
+                    x_lbl,
+                    float(np.interp(x_lbl, X, y)) + 0.03,
+                    f"β = {b:g}",
+                    ha="left",
+                    va="bottom",
+                    fontsize=8.8,
+                    color=t["ink"],
+                )
+        for b, best, least in minima:
+            color = shade(t, b)
+            top.vlines(
+                best, 0.4, least, color=color, lw=1.2, ls=":", alpha=0.85, zorder=1
+            )
+            top.plot(
+                [best],
+                [least],
+                "o",
+                ms=7,
+                mfc=color,
+                mec=t["page"],
+                mew=1.6,
+                zorder=5,
+            )
+            if b == fit.BASE:
+                top.text(
+                    best + 14_000,
+                    least + 0.04,
+                    f"β = {b:g}, base ({tokens(best)})",
+                    ha="left",
+                    va="bottom",
+                    fontsize=8.8,
+                    color=t["ink"],
+                )
+            elif b == 0:
+                top.text(
+                    best - 14_000,
+                    least - 0.045,
+                    f"β = {b:g} ({tokens(best)})",
+                    ha="right",
+                    va="top",
+                    fontsize=8.8,
+                    color=t["ink"],
+                )
+            else:
+                top.text(
+                    best + 10_000,
+                    least - 0.02,
+                    f"β = {b:g}\n({tokens(best)})",
+                    ha="left",
+                    va="top",
+                    fontsize=8.5,
+                    color=t["ink"],
+                    bbox=halo,
+                    zorder=6,
+                )
+        top.set_xlim(0, fit.AUTO)
+        top.set_ylim(0.4, 1.3)
+        top.set_yticks([0.4, 0.6, 0.8, 1, 1.2])
+        top.yaxis.set_major_formatter(percent)
+        axis_name(
+            top,
+            "Cost per unit of effectiveness, relative to the full window",
+            t,
+        )
+        header_note(top, "each β curve has a lowest point", t)
+
+        # Bottom panel: the minima joined into the turn-end β cutoff.
+        style(low, t)
+        low.fill_between(
             xs, 0, bs, color=tint(t["ink"], t["page"], 0.06), lw=0, zorder=1
         )
-        ax.plot(xs, bs, color=t["ink"], lw=2.2, zorder=3, clip_on=False)
-        ax.text(
-            x0 - 14_000,
-            0.05,
-            f"sparkjoy doesn't check\nbelow {tokens(x0)}",
-            ha="right",
-            va="bottom",
-            fontsize=9,
-            color=t["fit"],
-        )
-        ax.text(
-            640_000,
-            0.28,
-            "compact",
-            ha="center",
-            va="center",
-            fontsize=9.5,
-            color=t["muted"],
-        )
-        ax.text(
-            640_000,
-            0.91,
-            "keep context",
-            ha="center",
-            va="center",
-            fontsize=9.5,
-            color=t["muted"],
-        )
-        for xm, ym, label, offset, ha, va in marks:
-            ax.plot(
+        low.plot(xs, bs, color=t["ink"], lw=2.2, zorder=3, clip_on=False)
+        for b, best, _ in minima:
+            color = shade(t, b)
+            low.vlines(best, b, 1.06, color=color, lw=1.2, ls=":", alpha=0.85, zorder=2)
+            low.plot(
+                [best],
+                [b],
+                "o",
+                ms=7,
+                mfc=color,
+                mec=t["page"],
+                mew=1.6,
+                zorder=5,
+                clip_on=False,
+            )
+        for xm, ym in ((500_000, b_500), (fit.AUTO, b_auto)):
+            low.plot(
                 [xm],
                 [ym],
                 "o",
@@ -1028,30 +1087,89 @@ def beta_threshold(out, p, c):
                 mfc=t["ink"],
                 mec=t["page"],
                 mew=1.5,
-                zorder=4,
+                zorder=5,
                 clip_on=False,
             )
-            if label:
-                ax.annotate(
-                    label,
-                    (xm, ym),
-                    xytext=offset,
-                    textcoords="offset points",
-                    ha=ha,
-                    va=va,
-                    fontsize=9,
-                    color=t["ink"],
-                )
-        ax.set_xlim(0, fit.AUTO)
-        ax.set_ylim(0, 1.04)
-        ax.xaxis.set_major_formatter(tokens)
-        ax.set_xticks([0, 250_000, 500_000, 750_000])
-        ax.set_yticks([0, 0.25, 0.5, 0.75, 1])
-        ax.yaxis.set_major_formatter(lambda v, _: f"{v:g}")
-        ax.set_xlabel("Context at a turn end (tokens)", color=t["muted"], fontsize=10)
-        axis_name(ax, "Compact when the work ahead's β is below this", t)
+        low.annotate(
+            f"{tokens(minima[1][1])}: β = {minima[1][0]:.2f}",
+            (minima[1][1], minima[1][0]),
+            xytext=(12, -5),
+            textcoords="offset points",
+            ha="left",
+            va="top",
+            fontsize=8.8,
+            color=t["ink"],
+        )
+        low.annotate(
+            f"{tokens(x_base)}: β = {b_base:.2f}",
+            (x_base, b_base),
+            xytext=(12, -5),
+            textcoords="offset points",
+            ha="left",
+            va="top",
+            fontsize=8.8,
+            color=t["ink"],
+        )
+        low.annotate(
+            f"500k: β = {b_500:.2f}",
+            (500_000, b_500),
+            xytext=(0, 10),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            fontsize=8.8,
+            color=t["ink"],
+        )
+        low.annotate(
+            f"{tokens(fit.AUTO)}: β = {b_auto:.2f}\n(window limit)",
+            (fit.AUTO, b_auto),
+            xytext=(-10, -12),
+            textcoords="offset points",
+            ha="right",
+            va="top",
+            fontsize=8.8,
+            color=t["ink"],
+        )
+        low.text(
+            x0 - 16_000,
+            0.06,
+            f"sparkjoy doesn't check\nbelow {tokens(x0)}",
+            ha="right",
+            va="bottom",
+            fontsize=8.8,
+            color=t["fit"],
+        )
+        region_style = {
+            "ha": "center",
+            "va": "center",
+            "fontsize": 8.5,
+            "fontweight": "bold",
+            "color": tint(t["muted"], t["page"], 0.72),
+            "bbox": {
+                "boxstyle": "round,pad=0.32,rounding_size=0.18",
+                "facecolor": t["page"],
+                "edgecolor": t["grid"],
+                "linewidth": 0.8,
+            },
+        }
+        low.text(680_000, 0.27, "COMPACT", **region_style)
+        low.text(680_000, 0.90, "KEEP CONTEXT", **region_style)
+        low.set_xlim(0, fit.AUTO)
+        low.set_ylim(0, 1.06)
+        low.xaxis.set_major_formatter(tokens)
+        low.set_xticks([0, 250_000, 500_000, 750_000])
+        low.set_yticks([0, 0.25, 0.5, 0.75, 1])
+        low.yaxis.set_major_formatter(lambda v, _: f"{v:g}")
+        low.set_xlabel("Context at a turn end (tokens)", color=t["muted"], fontsize=10)
+        axis_name(low, "Compact when the work ahead's β is below this", t)
+        header_note(low, "those minima joined into a cutoff", t)
         save(fig, out / f"model-beta-threshold-{theme}.svg")
-    return {tokens(xm): round(ym, 2) for xm, ym, *_ in marks}
+    return {
+        tokens(x0): 0.0,
+        tokens(x_base): round(b_base, 2),
+        "500k": round(b_500, 2),
+        tokens(fit.AUTO): round(b_auto, 2),
+    }
 
 
 def cost_curve(out, p, c):
