@@ -303,7 +303,7 @@ def idle_model(S, p, c, ttl, boot):
     IDLE_SIZES the β below which compacting an idle session is cheapest and the β below which
     compacting at a turn end is (ℓ = e = 0), with the cache write keeping risks and what compacting
     gives up at β = 0, in dollars; and a check by the replay, compacting every idle session from each
-    of IDLE_CHECK and at turn ends from where sparkjoy asks, by cost alone, against compacting no
+    of IDLE_CHECK and at turn ends from where sparkjoy asks, counting cost per request only, against compacting no
     idle session."""
     turn = fit.asks_from(p, c)
     idle = fit.idle_start(p, c)
