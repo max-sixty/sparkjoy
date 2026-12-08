@@ -572,7 +572,7 @@ export function createSparkjoyExtension(
               emit(
                 sessionId,
                 sessionFile,
-                `Didn't compact at ${ask.at}: ${msg}`,
+                `Didn't compact at ${ask.at} · ${msg}`,
                 stands(),
                 {
                   event: 'compaction',

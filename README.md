@@ -131,12 +131,13 @@ await generateReport({
 - **Prints each verdict** in the transcript as a dim line with its reason:
 
   ```
-  sparkjoy: Kept at 362k tokens, β 1.2 against 0.47: The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet
-  sparkjoy: Compacting at 404k tokens, β 0.1 against 0.54: Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read
+  sparkjoy: Kept at 362k tokens · The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet · β 1.2 > 0.47
+  sparkjoy: Compacting at 404k tokens · Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read · β 0.1 < 0.54
   ```
 
-  `β` is Claude's estimate of how much the work ahead needs this context;
-  sparkjoy compacts when it is below the threshold after `against`.
+  Each line ends with `β`, Claude's estimate of how much the work ahead needs
+  this context, and how it compares with the threshold. sparkjoy compacts when
+  `β` is below the threshold.
 
 - **Fits its parameters to your sessions** and saves them for future checks.
   Running `/sparkjoy report` fits the [cost model](docs/cost-model.md) to your

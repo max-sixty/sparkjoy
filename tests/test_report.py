@@ -589,14 +589,14 @@ def test_counts_each_turn_at_the_beta_its_verdict_gave(tmp_path):
             request("10:00:10Z", 290_000, 10_000),
             line(
                 "10:00:20Z",
-                "sparkjoy: Kept at 300k tokens, β 1.1 against 0.50: the fix is half done",
+                "sparkjoy: Kept at 300k tokens · the fix is half done · β 1.1 > 0.50",
             ),
             prompt("10:01:00Z", "go on"),
             request("10:01:10Z", 300_000, 10_000, stop="tool_use"),
             request("10:01:20Z", 310_000, 10_000),
             line(
                 "10:01:30Z",
-                "sparkjoy: Compacting at 320k tokens, β 0.2 against 0.40: the fix landed",
+                "sparkjoy: Compacting at 320k tokens · the fix landed · β 0.2 < 0.40",
             ),
             prompt("10:02:00Z", "next"),
             request("10:02:10Z", 320_000, 10_000),
@@ -636,7 +636,7 @@ def test_replays_penalize_mid_turn_compactions(tmp_path):
         request("10:00:10Z", 290_000, 10_000),
         line(
             "10:00:20Z",
-            "sparkjoy: Compacting at 300k tokens, β 0.2 against 0.30: done",
+            "sparkjoy: Compacting at 300k tokens · done · β 0.2 < 0.30",
         ),
         compact_summary("10:00:30Z"),
         prompt("10:01:00Z", "deep task"),
@@ -644,7 +644,7 @@ def test_replays_penalize_mid_turn_compactions(tmp_path):
         request("10:01:20Z", 220_000, 180_000, stop="tool_use"),
         request("10:01:30Z", 400_000, 100_000, stop="tool_use"),
         request("10:01:40Z", 500_000, 50_000),
-        line("10:01:50Z", "sparkjoy: Kept at 550k tokens, β 1.4 against 0.64: active"),
+        line("10:01:50Z", "sparkjoy: Kept at 550k tokens · active · β 1.4 > 0.64"),
         prompt("10:02:00Z", "finish"),
         request("10:02:10Z", 550_000, 100_000),
     ]
@@ -1462,6 +1462,7 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
                 reason="as recorded idle",
                 tokens=301_000,
                 idle_minutes=55,
+                beta_threshold=0.77,
                 answer={"beta": 3, "compact": False, "reason": "as recorded idle"},
             ),
         ],
@@ -1471,20 +1472,21 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
         [
             prompt("10:00:00Z", "fix the parser"),
             request("10:00:10Z", 290_000, 10_000),
-            line("10:00:59Z", "sparkjoy: Kept at 300k tokens: as the line said first"),
+            line("10:00:59Z", "sparkjoy: Kept at 300k tokens · as the line said first"),
             prompt("11:00:00Z", "go on"),
             request("11:00:10Z", 290_000, 10_000),
             line(
                 "11:00:59Z",
-                "sparkjoy: Kept at 300k tokens, β 0.4 against 0.17: the fix is half done",
+                "sparkjoy: Kept at 300k tokens · the fix is half done · β 0.4 > 0.17",
             ),
             prompt("12:00:00Z", "and on"),
             request("12:00:10Z", 290_000, 10_000),
-            line("12:00:59Z", "sparkjoy: Kept at 300k tokens: as the line said last"),
+            line("12:00:59Z", "sparkjoy: Kept at 300k tokens · as the line said last"),
         ],
     )
     assert summary[-1] == "4 checks: 4 keep; 0 compactions by sparkjoy."
-    assert "the fix is half done" in page
+    assert 'the fix is half done <span class="small">· β 0.4 &gt; 0.17</span>' in page
+    assert 'as recorded idle <span class="small">· β 3 &gt; 0.77</span>' in page
     assert "as recorded first" in page and "as recorded last" in page
     assert "as the line said" not in page
     mix = page.split('<section id="mix-of-work">')[1].split("</section>")[0]
@@ -2359,9 +2361,7 @@ def test_pi_report_two_arms_misses_bias_and_figures(tmp_path):
                 "id": "x1",
                 "customType": "sparkjoy",
                 "timestamp": f"{DAY}10:00:20.000Z",
-                "data": {
-                    "text": "Kept at 300k tokens, β 1.2 against 0.45: still editing"
-                },
+                "data": {"text": "Kept at 300k tokens · still editing · β 1.2 > 0.45"},
             },
             pi_user("10:01:00.000Z", "finish it", "u2"),
             pi_assistant(
@@ -2374,7 +2374,7 @@ def test_pi_report_two_arms_misses_bias_and_figures(tmp_path):
                 "id": "x2",
                 "customType": "sparkjoy",
                 "timestamp": f"{DAY}10:01:20.000Z",
-                "data": {"text": "Compacting at 450k tokens, β 0.1 against 0.55: done"},
+                "data": {"text": "Compacting at 450k tokens · done · β 0.1 < 0.55"},
             },
             pi_compaction("10:01:25.000Z", 450_000, out_tokens=4200, entry_id="c-sj"),
             pi_user("10:02:00.000Z", "next task", "u3"),
