@@ -222,7 +222,7 @@ Under the 400K default, 94% of compactions (750 of 801) would have fired mid-tur
 
 ### Limits of the replay
 
-Most of that 19% comes from the mid-turn penalty, and compacting only at turn ends avoids the penalty even with a fixed threshold. Asking the model separates finished work from deep debugging.
+Most of that 19% comes from the mid-turn penalty, and compacting only at turn ends avoids the penalty even with a fixed threshold. Asking the model is meant to separate finished work from deep debugging (visible in the 363k vs. 224k context split above), though the replay alone does not show that separation adding modeled work per dollar beyond turn-end timing.
 
 The replay also takes Claude's own $`\beta`$ estimates at face value rather than running controlled A/B tasks. To check verdict quality outside the replay, I run an [eval suite](../evals/README.md) on real session moments: the shipped prompt compacted in all 26 turn-end runs labelled compact, kept the context in 14 of 24 labelled keep (so every turn-end miss compacted early), and matched 24 of 26 runs in idle sessions.
 
