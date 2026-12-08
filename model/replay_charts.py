@@ -425,23 +425,38 @@ def summary_chart(as_ran, t, path):
     keeps = [arms[k]["mean_context_after_keep"] / 1000 for k in keys]
     comps = [arms[k]["mean_context_after_compact"] / 1000 for k in keys]
     for yi, ck, cc, col in zip(ys, keeps, comps, colors, strict=True):
-        a3.plot([cc, ck], [yi, yi], color=col, lw=2.4, alpha=0.55, zorder=2)
-        a3.plot(cc, yi, "o", ms=7.0, mfc=t["page"], mec=col, mew=2.0, zorder=4)
-        a3.plot(ck, yi, "o", ms=7.0, mfc=col, mec=col, mew=1.5, zorder=5)
+        keep_bold = yi == ys[0]
         if abs(ck - cc) < 25:
+            dy = 0.17
+            a3.plot(cc, yi + dy, "o", ms=7.0, mfc=t["page"], mec=col, mew=2.0, zorder=4)
+            a3.plot(ck, yi - dy, "o", ms=7.0, mfc=col, mec=col, mew=1.5, zorder=5)
+            tx = max(ck, cc) + 22
             a3.text(
-                max(ck, cc) + 18,
-                yi,
-                f"{cc:.0f}k / {ck:.0f}k",
+                tx,
+                yi + dy,
+                f"{cc:.0f}k",
                 va="center",
                 ha="left",
-                fontsize=8.2,
+                fontsize=8.4,
                 color=t["muted"],
             )
+            a3.text(
+                tx,
+                yi - dy,
+                f"{ck:.0f}k",
+                va="center",
+                ha="left",
+                fontsize=8.4,
+                fontweight="bold" if keep_bold else "normal",
+                color=t["ink"] if keep_bold else t["muted"],
+            )
         else:
+            a3.plot([cc, ck], [yi, yi], color=col, lw=2.4, alpha=0.55, zorder=2)
+            a3.plot(cc, yi, "o", ms=7.0, mfc=t["page"], mec=col, mew=2.0, zorder=4)
+            a3.plot(ck, yi, "o", ms=7.0, mfc=col, mec=col, mew=1.5, zorder=5)
             lo_x, hi_x = min(cc, ck), max(cc, ck)
-            lo_bold = lo_x == ck and yi == ys[0]
-            hi_bold = hi_x == ck and yi == ys[0]
+            lo_bold = lo_x == ck and keep_bold
+            hi_bold = hi_x == ck and keep_bold
             a3.text(
                 lo_x - 18,
                 yi,
