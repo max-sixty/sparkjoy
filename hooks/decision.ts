@@ -202,29 +202,29 @@ export type Ask = {
   window?: number
 }
 
-// A verdict's line: its kind, where it was asked (`Ask.at`), the β its answer
-// gave against the threshold at that size (`betaAgainst`), the clause on a
-// missed cache (`missing`), if any, and after a colon the reason, as
-// model/fit.py's VERDICT parses it: "Kept at 500k tokens, β 0.9 against 0.64:
-// the fix is half done".
+// A verdict's line: its kind, where it was asked (`Ask.at`), the clause on a
+// missed cache (`missing`), if any, then after a middle dot the reason, and
+// after another the β its answer gave compared with the threshold there
+// (`betaComparison`), as model/fit.py's VERDICT parses it:
+// "Kept at 500k tokens · the fix is half done · β 0.9 > 0.64".
 export function verdictLine(
   kind: string,
-  ask: Ask,
+  ask: { at: string; betaThreshold?: number },
   missed: string,
   reason: string,
-  answer?: Verdict,
+  answer?: { beta?: unknown },
 ) {
-  return `${kind} at ${ask.at}${betaAgainst(answer?.beta, ask.betaThreshold)}${missed}: ${reason}`
+  const comparison = betaComparison(answer?.beta, ask.betaThreshold)
+  return `${kind} at ${ask.at}${missed} · ${reason}${comparison ? ` · ${comparison}` : ''}`
 }
 
-// The clause a verdict adds after where it was asked, where the answer gave a
-// numeric β and the question stated a threshold: that β, as the answer gave
-// it, against the β below which the cost model compacts there. "" for any
-// other verdict.
-export function betaAgainst(beta: unknown, threshold: number | undefined) {
-  return typeof beta === 'number' && Number.isFinite(beta) && threshold !== undefined
-    ? `, β ${beta} against ${threshold}`
-    : ''
+// How a verdict's numeric β compares with the threshold the question stated:
+// "β 1.5 > 0.37", "β 0.1 < 0.54", or "β 0.5 = 0.5". "" for any other verdict.
+export function betaComparison(beta: unknown, threshold: number | undefined) {
+  if (typeof beta !== 'number' || !Number.isFinite(beta) || threshold === undefined)
+    return ''
+  const sign = beta < threshold ? '<' : beta > threshold ? '>' : '='
+  return `β ${beta} ${sign} ${threshold}`
 }
 
 export type CacheUsage = {

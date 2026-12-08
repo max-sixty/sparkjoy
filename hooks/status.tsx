@@ -15,12 +15,13 @@ import type { Color, EngineInterface, RenderChildren, RenderInput } from 'claude
 import type { Figure, Last, Status } from '../types'
 import {
   askedAt,
-  betaAgainst,
+  betaComparison,
+  biasShare,
   excerpt,
   formatStatusLines,
-  biasShare,
   MODES,
   thousands,
+  verdictLine,
   WINDOW,
 } from './decision'
 
@@ -76,7 +77,7 @@ function sessionLines(status: Status) {
     `This session holds about ${thousands(tokens)} tokens${end}`,
     last === undefined
       ? 'sparkjoy has run no checks in this session yet.'
-      : `sparkjoy's latest verdict, ${ago(last.agoMs)}: "${last.kind}${at(last)}: ${last.reason}"${last.cost === undefined ? '' : `. The cost model puts that compaction at ${dollars(last.cost)}, counting the cache write of the context after it.`}`,
+      : `sparkjoy's latest verdict, ${ago(last.agoMs)}: "${lastLine(last)}"${last.cost === undefined ? '' : `. The cost model puts that compaction at ${dollars(last.cost)}, counting the cache write of the context after it.`}`,
     ...(isLive && next.length > 0
       ? [`Next, sparkjoy runs ${(isTurnFirst ? next.reverse() : next).join(' and ')}.`]
       : []),
@@ -351,6 +352,8 @@ export function drawStatus(
     </Text>
   )
 
+  const comparison = last ? betaComparison(last.beta, last.betaThreshold) : ''
+
   return (
     <Box flexDirection="column" paddingLeft={INDENT}>
       <Text>
@@ -382,13 +385,18 @@ export function drawStatus(
                 <Text color={KINDS[last.kind] ?? 'text'} bold>
                   {last.kind}
                 </Text>
-                {at(last)}
-                <Text dimColor>, {ago(last.agoMs)}</Text>
+                {last.tokens === undefined
+                  ? ''
+                  : ` at ${askedAt(last.tokens, last.idleMinutes)}`}
+                <Text dimColor> · {ago(last.agoMs)}</Text>
                 {last.cost !== undefined && (
-                  <Text>, about {dollars(last.cost)} with the cache rewrite</Text>
+                  <Text> · about {dollars(last.cost)} with the cache rewrite</Text>
                 )}
               </Text>,
-              <Text italic>{last.reason}</Text>,
+              <Text>
+                <Text italic>{last.reason}</Text>
+                {comparison !== '' && <Text dimColor> · {comparison}</Text>}
+              </Text>,
             ]
           ),
         )}
@@ -469,12 +477,17 @@ export function drawStatus(
   )
 }
 
-// Where a verdict was asked, after its kind, with the β it gave against the
-// threshold there, as its line in the transcript says them (`verdictLine`).
-function at({ tokens, idleMinutes, beta, betaThreshold }: Last) {
+// A verdict as text, matching its line in the transcript (`verdictLine`).
+function lastLine({ kind, reason, tokens, idleMinutes, beta, betaThreshold }: Last) {
   return tokens === undefined
-    ? ''
-    : ` at ${askedAt(tokens, idleMinutes)}${betaAgainst(beta, betaThreshold)}`
+    ? `${kind}: ${reason}`
+    : verdictLine(
+        kind,
+        { at: askedAt(tokens, idleMinutes), betaThreshold },
+        '',
+        reason,
+        { beta },
+      )
 }
 
 function ago(ms: number) {

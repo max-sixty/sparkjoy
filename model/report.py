@@ -1338,6 +1338,10 @@ def events(s, h=CLAUDE):
     for v in s.verdicts:
         lone = v.kind == "compacted" and id(v) not in answered
         status = ' <span class="small">· no compaction followed</span>' if lone else ""
+        comp = beta_comparison(v.beta, v.threshold)
+        reason = esc(v.reason) + (
+            f' <span class="small">· {esc(comp)}</span>' if comp else ""
+        )
         rows.append(
             (
                 v.t,
@@ -1354,7 +1358,7 @@ def events(s, h=CLAUDE):
                 + status
                 + (' <span class="flag">missed the cache</span>' if v.missed else ""),
                 "idle" if v.idle else moment(v),
-                esc(v.reason),
+                reason,
             )
         )
     for t, by, before, mid, idle in made:
@@ -2980,7 +2984,7 @@ def bias_chart(biases, h=CLAUDE):
         code = "k" if kind == "kept" else "c"
         parts.append(
             f'<circle class="d {code}" cx="{x(max(x0, min(at, x1))):.1f}" cy="{y(max(bot_beta, min(b, top_beta))):.1f}" '
-            f'r="4"><title>{when(t)} · {tokens(at)} · β {beta_text(b, "g")} · {ANSWER[kind]}</title></circle>'
+            f'r="4"><title>{when(t)} · {tokens(at)} · {ANSWER[kind]} · β {beta_text(b, "g")}</title></circle>'
         )
     return (
         f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="The β below which '
@@ -3047,6 +3051,14 @@ def beta_text(b, fmt=".2f"):
     """Format a β value with a real minus sign and no negative zero."""
     v = 0.0 if abs(b) < 1e-9 else b
     return f"{v:{fmt}}".replace("-", "−")
+
+
+def beta_comparison(beta, threshold):
+    """Compare a verdict's β with its threshold: 'β 1.5 > 0.37', 'β 0.1 < 0.54', or 'β 0.5 = 0.5'."""
+    if beta is None or threshold is None:
+        return ""
+    sign = "<" if beta < threshold else ">" if beta > threshold else "="
+    return f"β {beta_text(beta, 'g')} {sign} {beta_text(threshold, 'g')}"
 
 
 # Dot order inside each stacked column of `beta_chart`: compactions on the bottom, keeps above,
@@ -3154,7 +3166,7 @@ def beta_chart(streams, h=CLAUDE):
                     if v.reason
                     else ""
                 )
-                tip = f"{when(v.t)}{tok} · β {beta_text(v.beta, 'g')} · {verdict_label}{why}"
+                tip = f"{when(v.t)}{tok} · {verdict_label}{why} · {beta_comparison(v.beta, v.threshold)}"
                 parts.append(
                     f'<circle class="d {code}" cx="{cx:.1f}" cy="{y_base - r - 1.5 - k * dy:.1f}" '
                     f'r="{r:g}"><title>{esc(tip)}</title></circle>'
