@@ -93,7 +93,7 @@ HARNESSES = {
         label="Claude Code",
         arms={
             "ran": "With sparkjoy",
-            "default": "400K default",
+            "default": "400k default",
             "full": "Full 1M window",
         },
         user_compact="/compact",

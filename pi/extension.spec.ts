@@ -1616,7 +1616,7 @@ describe('pi/extension', () => {
       const html = readFileSync(htmlPath, 'utf8')
       expect(html).toContain('Investigate the report pipeline.')
       expect(html).toContain('Without sparkjoy')
-      expect(html).not.toContain('400K default')
+      expect(html).not.toContain('400k default')
       expect(html).toContain('Checks that missed the prompt cache')
       expect(html).toContain('id="compact-bias"')
       expect(html).toContain('Saved: from the next turn end')

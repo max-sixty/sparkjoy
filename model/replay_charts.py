@@ -4,16 +4,16 @@ quotes from them, which docs.py writes to docs/figures.json's `replay` section.
 The replay is docs.py's `windows`: it prices each session as it ran three times from its logged
 requests, at fit.MODEL's list prices: "with" sparkjoy's compactions and the others where they
 happened and sparkjoy's questions, and without sparkjoy's compactions, compacting at the end of the
-full window, near fit.AUTO, and at Claude Code's 400K default, after any request from fit.DEFAULT.
+full window, near fit.AUTO, and at Claude Code's 400k default, after any request from fit.DEFAULT.
 Without them, in a session someone had open, Claude Code also compacts an idle context from
 fit.CC_IDLE. The charts:
 
   session.svg          the first third of one session's context per request with sparkjoy, against
-                       the 400K default above and the full window below, with each compaction marked
+                       the 400k default above and the full window below, with each compaction marked
   work.svg             the work the sessions get done against what they cost, each a share of the full
-                       window's, at the 400K default and with sparkjoy, from the 14-day actual-run
+                       window's, at the 400k default and with sparkjoy, from the 14-day actual-run
                        report (docs.py's `recent_report`)
-  replay-summary.svg   three-panel horizontal comparison of sparkjoy, 400K default, and Full 1M on
+  replay-summary.svg   three-panel horizontal comparison of sparkjoy, 400k default, and Full 1M on
                        modeled efficiency (work done per dollar), 2-week cost, and mid-turn compactions, from
                        `recent_report["as_ran"]`
 """
@@ -25,10 +25,10 @@ from charts import plt
 
 PLUGIN = "sparkjoy"
 # The two windows without sparkjoy, as docs.py's `windows` and charts.THEMES' colours name them, and
-# how the charts name them, in the session chart's order: the 400K default on top, as what Claude
+# how the charts name them, in the session chart's order: the 400k default on top, as what Claude
 # Code does unless told otherwise.
 BASELINES = (
-    ("default", "400K default"),
+    ("default", "400k default"),
     ("full_window", "Full 1M window"),
 )
 # The session chart shows the session's first third, at a scale where the three lines part clearly.
@@ -127,7 +127,7 @@ def session_chart(traces, checks, made, t, path):
             plt.Line2D([], [], color=t["with"], lw=2.2),
             f"with {PLUGIN} (same in both panels)",
         ),
-        (plt.Line2D([], [], color=soft["default"], lw=1.35), "400K default, replayed"),
+        (plt.Line2D([], [], color=soft["default"], lw=1.35), "400k default, replayed"),
         (
             plt.Line2D([], [], ls="", **marker(t, True)),
             f"{PLUGIN} compacted",
@@ -171,7 +171,7 @@ def work_chart(against, t, path, theme):
     """The work the sessions get done against what they cost as they ran, each a share of the full
     window's, from `against`, each arm's {"cost", "work"}, on square equal-aspect axes so the two
     shares read alike. Marks the 1:1 diagonal of equal efficiency, names the three arms, and
-    annotates sparkjoy's efficiency gain over the 400K default; the table below holds the
+    annotates sparkjoy's efficiency gain over the 400k default; the table below holds the
     rest."""
     fig, ax = plt.subplots(figsize=(6.4, 6.4))
     charts.style(ax, t)
@@ -248,7 +248,7 @@ def work_chart(against, t, path, theme):
             "Full 1M window",
             charts.tint(t["full_window"], t["page"], 0.78),
         ),
-        ("default", "400K default", charts.tint(t["default"], t["page"], 0.78)),
+        ("default", "400k default", charts.tint(t["default"], t["page"], 0.78)),
         ("sparkjoy", PLUGIN, t["with"]),
     )
     for key, name, color in arms:
@@ -278,7 +278,7 @@ def work_chart(against, t, path, theme):
                 color=t["ink"],
             )
             ax.annotate(
-                f"{signed_gain} efficiency vs. 400K",
+                f"{signed_gain} efficiency vs. 400k",
                 (x, y),
                 xytext=(0, 19),
                 textcoords="offset points",
@@ -323,7 +323,7 @@ def work_chart(against, t, path, theme):
 
 
 def summary_chart(as_ran, t, path):
-    """Three-panel horizontal strip comparing sparkjoy, 400K default, and Full 1M across the 14-day
+    """Three-panel horizontal strip comparing sparkjoy, 400k default, and Full 1M across the 14-day
     replay (`recent_report["as_ran"]`) on shared policy rows: modeled efficiency (work done per
     dollar), 2-week cost (noting check overhead), and mid-turn compactions."""
     arms = as_ran["arms"]
@@ -359,7 +359,7 @@ def summary_chart(as_ran, t, path):
     a0.text(
         wpd[0] + 3,
         ys[0],
-        f"{wpd[0]:.0f}% ({gain_vs_def:+.0%} vs. 400K)",
+        f"{wpd[0]:.0f}% ({gain_vs_def:+.0%} vs. 400k)",
         va="center",
         ha="left",
         fontsize=8.6,

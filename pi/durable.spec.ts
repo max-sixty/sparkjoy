@@ -1295,7 +1295,7 @@ describe('pi/durable', () => {
       expect(html).toContain('sparkjoy, in an idle session')
       expect(html).toContain('Checks that missed the prompt cache')
       expect(html).toContain('id="compact-bias"')
-      expect(html).not.toContain('400K default')
+      expect(html).not.toContain('400k default')
 
       const saved = readFiguresFile(figuresPath)
       expect(saved).toBeDefined()

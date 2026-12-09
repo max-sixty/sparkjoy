@@ -544,7 +544,7 @@
           "after_any_request": {
             "turn_threshold": 290000,
             "any_request_threshold": 290000,
-            "saved": 0.322229723761566,
+            "saved": 0.3216204833719861,
             "mid_turn_compactions": 548.0
           },
           "turn_ends_only": {
@@ -564,43 +564,43 @@
           "200k": {
             "turn_threshold": 200000,
             "any_request_threshold": 200000,
-            "saved": 0.29236208194735613,
+            "saved": 0.28439585540421763,
             "mid_turn_compactions": 1554.0
           },
           "250k": {
             "turn_threshold": 250000,
             "any_request_threshold": 250000,
-            "saved": 0.3202458158235324,
+            "saved": 0.3180922817690961,
             "mid_turn_compactions": 785.0
           },
           "300k": {
             "turn_threshold": 300000,
             "any_request_threshold": 300000,
-            "saved": 0.31965335235095726,
+            "saved": 0.3191548986958792,
             "mid_turn_compactions": 515.0
           },
           "350k": {
             "turn_threshold": 350000,
             "any_request_threshold": 350000,
-            "saved": 0.3131010744401629,
+            "saved": 0.31297574769244785,
             "mid_turn_compactions": 360.0
           },
           "400k": {
             "turn_threshold": 400000,
             "any_request_threshold": 400000,
-            "saved": 0.3063320356946708,
+            "saved": 0.30629504613158887,
             "mid_turn_compactions": 267.0
           },
           "450k": {
             "turn_threshold": 450000,
             "any_request_threshold": 450000,
-            "saved": 0.2998851439839889,
+            "saved": 0.2998717958552327,
             "mid_turn_compactions": 206.0
           },
           "500k": {
             "turn_threshold": 500000,
             "any_request_threshold": 500000,
-            "saved": 0.2893993240384366,
+            "saved": 0.2893964838280698,
             "mid_turn_compactions": 160.0
           },
           "550k": {
@@ -684,43 +684,43 @@
           "200k": {
             "turn_threshold": 200000,
             "any_request_threshold": 200000,
-            "saved": -0.11538425062360025,
+            "saved": -0.1243278599249702,
             "mid_turn_compactions": 1554.0
           },
           "250k": {
             "turn_threshold": 250000,
             "any_request_threshold": 250000,
-            "saved": 0.0013872907841716575,
+            "saved": -0.0009332177876155701,
             "mid_turn_compactions": 785.0
           },
           "300k": {
             "turn_threshold": 300000,
             "any_request_threshold": 300000,
-            "saved": 0.04826857596666012,
+            "saved": 0.04773977430044751,
             "mid_turn_compactions": 515.0
           },
           "350k": {
             "turn_threshold": 350000,
             "any_request_threshold": 350000,
-            "saved": 0.07494255743305223,
+            "saved": 0.07481085178586444,
             "mid_turn_compactions": 360.0
           },
           "400k": {
             "turn_threshold": 400000,
             "any_request_threshold": 400000,
-            "saved": 0.09606036118686123,
+            "saved": 0.09602129650131208,
             "mid_turn_compactions": 267.0
           },
           "450k": {
             "turn_threshold": 450000,
             "any_request_threshold": 450000,
-            "saved": 0.11002561565184632,
+            "saved": 0.11001146031201525,
             "mid_turn_compactions": 206.0
           },
           "500k": {
             "turn_threshold": 500000,
             "any_request_threshold": 500000,
-            "saved": 0.11899301660031203,
+            "saved": 0.11898999736245053,
             "mid_turn_compactions": 160.0
           },
           "550k": {
@@ -951,7 +951,9 @@
     "verdicts": 1834,
     "sparkjoy_compactions": 1007,
     "judged_beta_turns": 125,
-    "mid_beta": 1.5,
+    "mid_turn_betas": [0.8, 1.5, 0.3, 1.2, 1.5, 1.2, 1.2, 2.2, 2.0, 1.8, 2.0],
+    "mid_beta_median": 1.5,
+    "mid_beta_mean": 1.4272727272727275,
     "mid_turn_samples": 11,
     "without_mid_turn_penalty": {
       "default": 0.0027100271002709064,
@@ -975,8 +977,8 @@
         "default": {
           "usd": 12076.99378581398,
           "cost": 0.6441410208544456,
-          "work": 0.6659999999999999,
-          "work_per_dollar": 1.034,
+          "work": 0.659,
+          "work_per_dollar": 1.023,
           "mid_turn_compactions": 750,
           "requests_per_compaction": 157.167290886392,
           "mean_context_after_keep": 258755.4772577811,
@@ -986,8 +988,8 @@
         "sparkjoy": {
           "usd": 12533.884949649997,
           "cost": 0.6685156541682223,
-          "work": 0.8220000000000001,
-          "work_per_dollar": 1.23,
+          "work": 0.787,
+          "work_per_dollar": 1.177,
           "mid_turn_compactions": 18,
           "requests_per_compaction": 122.2242718446602,
           "mean_context_after_keep": 362876.4798560316,
@@ -998,11 +1000,11 @@
       "sparkjoy_vs": {
         "default": {
           "cost_change": 0.03784052330876864,
-          "work_per_dollar": 0.1895551257253385
+          "work_per_dollar": 0.15053763440860224
         },
         "full_window": {
           "cost_change": -0.33148434583177766,
-          "work_per_dollar": 0.22999999999999998
+          "work_per_dollar": 0.17700000000000005
         }
       }
     },
@@ -1024,8 +1026,8 @@
         "default": {
           "usd": 11652.156516173378,
           "cost": 0.7292527224934284,
-          "work": 0.69,
-          "work_per_dollar": 0.946,
+          "work": 0.6940000000000001,
+          "work_per_dollar": 0.9520000000000001,
           "mid_turn_compactions": 655,
           "requests_per_compaction": 136.5412147505423,
           "mean_context_after_keep": 254635.5465255101,
@@ -1035,8 +1037,8 @@
         "sparkjoy": {
           "usd": 12533.884949649997,
           "cost": 0.7844536237326324,
-          "work": 0.843,
-          "work_per_dollar": 1.075,
+          "work": 0.823,
+          "work_per_dollar": 1.0490000000000002,
           "mid_turn_compactions": 18,
           "requests_per_compaction": 122.2242718446602,
           "mean_context_after_keep": 362876.4798560316,
@@ -1047,11 +1049,11 @@
       "sparkjoy_vs": {
         "default": {
           "cost_change": 0.07569515962924811,
-          "work_per_dollar": 0.13636363636363646
+          "work_per_dollar": 0.10189075630252109
         },
         "full_window": {
           "cost_change": -0.2155463762673676,
-          "work_per_dollar": 0.07499999999999996
+          "work_per_dollar": 0.049000000000000155
         }
       }
     }

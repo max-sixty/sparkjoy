@@ -36,7 +36,7 @@ across the machine's cores, which takes about half a minute for two weeks of
 heavy use, and longer for a longer window.
 
 Reply with the summary it printed and the page's path. The summary opens on the
-result: what the sessions cost with sparkjoy against Claude Code's 400K default
+result: what the sessions cost with sparkjoy against Claude Code's 400k default
 and against keeping the full window, their efficiency (work done per dollar)
 against both, and how many of their compactions came in the middle of a turn
 against the default; or, where sparkjoy made no compaction, such
@@ -45,10 +45,10 @@ the same sessions would have saved; or why it had nothing to do. The page then
 shows, each section only where it has something to show:
 
 - **At a glance**: tiles for how often the sessions compacted in the middle of
-  a turn and at all, against the 400K default, what sparkjoy's checks cost,
+  a turn and at all, against the 400k default, what sparkjoy's checks cost,
   and the share of them that missed the prompt cache, with how many of those
   came while other sessions lost their cache too.
-- **Cost and efficiency**: sparkjoy, the 400K default and the full window
+- **Cost and efficiency**: sparkjoy, the 400k default and the full window
   side by side, each row saying which way is better: cost, cost with the
   subagents (the same in every column, since sparkjoy leaves subagents to
   Claude Code), work done as the cost model estimates it from the context each
@@ -58,7 +58,7 @@ shows, each section only where it has something to show:
   the middle of a turn, and all compactions with how many requests each came
   after. Below it, a square chart of work done against cost, with the diagonal of
   equal efficiency and an arrow toward more efficient; where the cost and work
-  done differ from the 400K default's by the turns the difference came in, with
+  done differ from the 400k default's by the turns the difference came in, with
   what each of the default's mid-turn compactions would have to cost in work for
   sparkjoy to match its efficiency, and the cost per day.
 - **Compactions**: every compaction by who made it, sparkjoy's split by whether
@@ -105,7 +105,7 @@ compactions where it made them and without them, at list prices for the
 session's model, so they are estimates. In the replay as the sessions ran,
 every compaction that wasn't sparkjoy's stays where it ran. Without sparkjoy's,
 the replay compacts each session two ways: at about 965k, the end of the full 1M
-window, and after any request from about 367k, Claude Code's 400K default. Work
+window, and after any request from about 367k, Claude Code's 400k default. Work
 done is the cost model's estimate of what the requests got done at each turn's β
 (0.5 where no verdict gave one), which depends only on how much context each
 request kept; compactions in the middle of a turn are the measured difference
