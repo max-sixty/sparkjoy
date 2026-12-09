@@ -832,9 +832,9 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     _, page_sampled = report(d_sampled, entries)
     assert (
         "does (x&nbsp;/&nbsp;x<sub>before</sub>)<sup>b</sup> of what a request at "
-        "x<sub>before</sub> would have done, averaged over the b of your 5 mid-turn samples "
-        "(median 2.20, mean 2.20), and never more than at the turn's own β."
-        in page_sampled
+        "x<sub>before</sub> would have done, averaged over the β recorded in each of your "
+        "5 mid-turn samples (median 2.20, mean 2.20) as b, and never more than it would do "
+        "at the turn's own β." in page_sampled
     )
 
     d_uniform = tmp_path / "uniform"

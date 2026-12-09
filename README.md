@@ -161,8 +161,8 @@ await generateReport({
 <summary>Sample report</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-dark/d07ba42d83e9.png">
-  <img alt="A sparkjoy report for November 22 to December 6, 2026 (234 sessions, 125,891 requests), under the sparkjoy logo and links to its sections. The headline says that with sparkjoy the main conversations cost $12,534, 33% less than keeping the full 1M window and 4% more than Claude Code's 400k default. By the cost model's estimate of work done per dollar, they were 18% more efficient than at the full window and 15% more efficient than at the 400k default. Of their compactions, 18 came in the middle of a turn, against 750 at the 400k default. Tiles add that checks cost $132 (1,834 checks and 11 mid-turn samples, 1.1% of the main conversations' cost) and that 5 of the 861 checks whose cache use was logged (0.6%) missed the prompt cache. A table compares sparkjoy, the 400k default, and the full 1M window: cost $12,534, $12,077, and $18,749; with subagents $33,824, $33,367, and $40,039; work done 78.7%, 65.9%, and 100.0%; efficiency 117.7%, 102.3%, and 100.0%; mid-turn compactions 18, 750, and 147; all compactions 1,030, 801, and 173. A note below explains how the cost model estimates work done." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-light/2494340700c5.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-dark/c5ed09fbe126.png">
+  <img alt="A sparkjoy report for November 22 to December 6, 2026 (234 sessions, 125,891 requests), under the sparkjoy logo and links to its sections. The headline says that with sparkjoy the main conversations cost $12,534, 33% less than keeping the full 1M window and 4% more than Claude Code's 400k default. By the cost model's estimate of work done per dollar, they were 18% more efficient than at the full window and 15% more efficient than at the 400k default. Of their compactions, 18 came in the middle of a turn, against 750 at the 400k default. Tiles add that checks cost $132 (1,834 checks and 11 mid-turn samples, 1.1% of the main conversations' cost) and that 5 of the 861 checks whose cache use was logged (0.6%) missed the prompt cache. A table compares sparkjoy, the 400k default, and the full 1M window: cost $12,534, $12,077, and $18,749; with subagents $33,824, $33,367, and $40,039; work done 78.7%, 65.9%, and 100.0%; efficiency 117.7%, 102.3%, and 100.0%; mid-turn compactions 18, 750, and 147; all compactions 1,030, 801, and 173. A note below explains how the cost model estimates work done." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-light/5d753d16e869.png">
 </picture>
 
 </details>
@@ -951,11 +951,12 @@ Mid-turn compactions are priced the same way for every policy (sparkjoy, 400k
 default, and full 1M window). After a mid-turn compaction from context
 $`x_{\text{pre}}`$, each remaining request in that turn at context
 $`x < x_{\text{pre}}`$ does $`(x / x_{\text{pre}})^{b}`$ of what a request at
-$`x_{\text{pre}}`$ would have done, averaged over the 11 mid-turn samples
-logged in this window (median `1.50`, mean `1.43`) and never more than the
-turn's own $`\eta(x)`$; once context grows past $`x_{\text{pre}}`$, requests
-return to $`\eta(x)`$. `/sparkjoy report` averages over your own logged
-mid-turn samples once at least 5 are logged, falling back to `1.5`.
+$`x_{\text{pre}}`$ would have done, averaged over the $`\beta`$ recorded in
+each of the 11 mid-turn samples logged in this window (median `1.50`, mean
+`1.43`) as $`b`$, and never more than it would do at the turn's own $`\beta`$;
+once context grows past $`x_{\text{pre}}`$, requests return to $`\eta(x)`$.
+`/sparkjoy report` averages over your own logged mid-turn samples once at least
+5 are logged, falling back to `1.5`.
 
 Work at different values of $`\beta`$ isn't on one scale, so the replay compares
 the policies request by request, weighting each request by its ordinary cost

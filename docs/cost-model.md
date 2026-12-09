@@ -368,11 +368,12 @@ Mid-turn compactions are priced the same way for every policy (sparkjoy, 400k
 default, and full 1M window). After a mid-turn compaction from context
 $`x_{\text{pre}}`$, each remaining request in that turn at context
 $`x < x_{\text{pre}}`$ does $`(x / x_{\text{pre}})^{b}`$ of what a request at
-$`x_{\text{pre}}`$ would have done, averaged over the 11 mid-turn samples
-logged in this window (median `1.50`, mean `1.43`) and never more than the
-turn's own $`\eta(x)`$; once context grows past $`x_{\text{pre}}`$, requests
-return to $`\eta(x)`$. `/sparkjoy report` averages over your own logged
-mid-turn samples once at least 5 are logged, falling back to `1.5`.
+$`x_{\text{pre}}`$ would have done, averaged over the $`\beta`$ recorded in
+each of the 11 mid-turn samples logged in this window (median `1.50`, mean
+`1.43`) as $`b`$, and never more than it would do at the turn's own $`\beta`$;
+once context grows past $`x_{\text{pre}}`$, requests return to $`\eta(x)`$.
+`/sparkjoy report` averages over your own logged mid-turn samples once at least
+5 are logged, falling back to `1.5`.
 
 Work at different values of $`\beta`$ isn't on one scale, so the replay compares
 the policies request by request, weighting each request by its ordinary cost

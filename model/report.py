@@ -2130,11 +2130,11 @@ def cost_section(rows, since, until, h=CLAUDE):
     if mid_samples >= MIN_MID_SAMPLES:
         mid_desc = (
             "each later request in that turn does (x&nbsp;/&nbsp;x<sub>before</sub>)<sup>b</sup> "
-            "of what a request at x<sub>before</sub> would have done, averaged over the b of your "
-            f"{plural(mid_samples, 'mid-turn sample')} "
+            "of what a request at x<sub>before</sub> would have done, averaged over the β "
+            f"recorded in each of your {plural(mid_samples, 'mid-turn sample')} "
             f"(median {beta_text(float(np.median(mid_betas)))}, "
-            f"mean {beta_text(float(np.mean(mid_betas)))}), "
-            "and never more than at the turn's own β."
+            f"mean {beta_text(float(np.mean(mid_betas)))}) as b, "
+            "and never more than it would do at the turn's own β."
         )
     else:
         default_b = beta_text(fit.MID_BETA)

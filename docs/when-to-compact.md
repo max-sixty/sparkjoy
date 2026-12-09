@@ -2,7 +2,7 @@
 
 I'd been "guesstimating" when to compact in Claude Code since the olden times of 2025, especially since context windows became much longer in [March 2026](https://github.com/anthropics/claude-code/releases/tag/v2.1.75) — should I compact when switching task? Should I run `/clear`? Then, on December 1, Claude Code [cut](https://x.com/lydiahallie/status/2127937350835806672) its default auto-compact window from 1M to 400k. Did this mean that the work labs had done to extend context windows, and train models at those context windows, had been a waste?
 
-So mostly as an object of curiosity, I set out to find out whether 400k was the right threshold, I built a [cost model](cost-model.md) from my own transcripts and replayed two weeks of sessions against it.
+So mostly as an object of curiosity, I set out to find out whether 400k was the right threshold. I built a [cost model](cost-model.md) from my own transcripts and replayed two weeks of sessions against it.
 
 The main takeaways:
 
