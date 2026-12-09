@@ -4,7 +4,7 @@ On December 1, [Claude Code](https://github.com/anthropics/claude-code/releases/
 
 The main takeaways:
 
-- **400K is close to the most efficient single fixed threshold** (measuring efficiency as work done per dollar), balancing compaction cost against reading a large context on every request.
+- **400K is close to the most efficient single fixed threshold** (measuring efficiency as work done per dollar), balancing compaction cost, the cost of reading a larger context, and how much more work that context gets done.
 - **But a fixed threshold can't adapt to how much context the work needs.** Depending on how much the work relies on prior context, the most efficient threshold ranges from well below 400K all the way to the full 1M window.
 - **A warm compaction is cheap, about \$1 at any context size.** Half of it is writing instructions and skills to the cache on the subsequent request. Compacting after the cache expires is expensive: rewriting a full window back into the cache costs ~\$8.
 - **Forking a warm cached conversation for a single request is _very_ cheap**, a few cents on a cached context, adding only about 1% to session spend when asking whether to compact at every turn end.
