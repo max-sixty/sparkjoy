@@ -58,7 +58,7 @@ plt.rcParams.update(
 # crimson so the cold-cache penalty reads as a warning. "with" is sparkjoy,
 # in the logo's pink;
 # "full_window" is Claude Code without it at its full window, in Anthropic's orange (#d97757, a step darker
-# on the dark page to stay in its lightness band); and "default" is Claude Code at its 400K default, in the
+# on the dark page to stay in its lightness band); and "default" is Claude Code at its 400k default, in the
 # dataviz reference palette's blue; the three validated as categorical colours against each page.
 THEMES = {
     "light": {
@@ -1471,7 +1471,7 @@ def cost_curve(out, p, c):
         low.text(
             fit.DEFAULT + 12_000,
             0.43,
-            f"Claude Code 400K default ({tokens(fit.DEFAULT)})",
+            f"Claude Code 400k default ({tokens(fit.DEFAULT)})",
             ha="left",
             va="bottom",
             fontsize=9,
@@ -1694,7 +1694,7 @@ def thresholds(out, cost, effectiveness, BT, BX, p, c):
         ax.text(
             bs[-1],
             fit.DEFAULT + 15_000,
-            f"Claude Code 400K default ({tokens(fit.DEFAULT)})",
+            f"Claude Code 400k default ({tokens(fit.DEFAULT)})",
             ha="right",
             fontsize=9,
             color=t["default"],

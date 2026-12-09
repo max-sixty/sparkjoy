@@ -18,7 +18,7 @@ section:
   fit       the model's parameters, with 90% intervals from resampling sessions; at the base case
             fit.BASE for β, the steady state's most efficient threshold and how it moves with each
             parameter and with β; the replay's most efficient turn-end threshold and pairs of starts;
-            what sparkjoy saved as the sessions ran, against the full window and Claude Code's 400K
+            what sparkjoy saved as the sessions ran, against the full window and Claude Code's 400k
             default; compacting mid-turn against at turn ends; the model of an idle session; and
             each model's prices
   report    the 14-day actual-run report (REPORT_SINCE to REPORT_UNTIL), computed with report.py's
@@ -343,13 +343,13 @@ def idle_model(S, p, c, ttl, boot):
     }
 
 
-# The README's arms: the full window, compacting at its end, and Claude Code's 400K default, each
+# The README's arms: the full window, compacting at its end, and Claude Code's 400k default, each
 # without sparkjoy, and sparkjoy as the sessions ran.
 WINDOWS = ("full_window", "default", "sparkjoy")
 
 
 def windows(S, p, draws):
-    """What the `SINCE`..`UNTIL` sessions cost at the full window, at Claude Code's 400K default,
+    """What the `SINCE`..`UNTIL` sessions cost at the full window, at Claude Code's 400k default,
     and with sparkjoy's compactions as they ran, its questions included. Each window's replay takes
     each session as it ran, and then as if every session were in the background or open, which
     changes only whether Claude Code compacts its idle context. Against each window: sparkjoy's
@@ -467,7 +467,7 @@ def mid_turn(S, p, c, ttl, cost, effectiveness):
 def recent_report(projects):
     """The 14-day report (`REPORT_SINCE` to `REPORT_UNTIL`) that supplies the README's headline
     work-per-dollar figures and `work.svg`, calling `/sparkjoy report`'s pipeline (`report.prepare`,
-    `report.replayed`, `report.arms`, `report.efficiency`, `report.mid_turn_beta`)."""
+    `report.replayed`, `report.arms`, `report.efficiency`, `report.mid_turn_betas`)."""
     since, until = (
         datetime.fromisoformat(t).astimezone(UTC) for t in (REPORT_SINCE, REPORT_UNTIL)
     )
@@ -532,8 +532,8 @@ def recent_report(projects):
     rows, as_ran = summarize(None)
     _, open_ = summarize(True)
     # Without the mid-turn penalty (each request at its turn's β alone), backing the README caveat.
-    plain = report.efficiency(report.arms(rows, -np.inf))
-    mid_beta, mid_samples = report.mid_turn_beta(rows)
+    plain = report.efficiency(report.arms(rows, ()))
+    mid_betas, mid_samples = report.mid_turn_betas(rows)
     judged_beta_turns = len(
         {
             id(v)
@@ -555,7 +555,9 @@ def recent_report(projects):
             by == "sparkjoy" for s in S for _, by, _ in s.compactions
         ),
         "judged_beta_turns": judged_beta_turns,
-        "mid_beta": mid_beta,
+        "mid_turn_betas": list(mid_betas),
+        "mid_beta_median": float(np.median(mid_betas)),
+        "mid_beta_mean": float(np.mean(mid_betas)),
         "mid_turn_samples": mid_samples,
         "without_mid_turn_penalty": {
             arm: plain["ran"][1] / plain[key][1] - 1

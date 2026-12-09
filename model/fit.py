@@ -46,7 +46,7 @@ DATA = Path(
 WINDOW = 1_000_000
 AUTO = 965_000  # the end of a 1M context window, where a session compacts
 # Where Claude Code's default compacts a 1M-context model since 2.1.334 (1 December 2026), after any
-# request: its sessions then compacted at 366.6k to 372.7k, on a window of about 400K.
+# request: its sessions then compacted at 366.6k to 372.7k, on a window of about 400k.
 DEFAULT = 367_000
 SPAN = 20  # requests over which re-reads after a compaction are counted
 # What the first request after a compaction grew by, at most, as though the session hadn't compacted:
@@ -60,8 +60,8 @@ NEW_MESSAGE = 4_000
 # at each of CHART_BETAS.
 BASE = 0.5
 # Default β for the remainder of a turn interrupted by a mid-turn compaction, when higher than the
-# turn's own β; `/sparkjoy report` uses the user's own logged mid-turn samples when present
-# (`report.mid_turn_beta`).
+# turn's own β; `/sparkjoy report` averages work across the user's logged mid-turn samples once
+# enough exist (`report.mid_turn_betas`).
 MID_BETA = 1.5
 CHART_BETAS = tuple(i / 20 for i in range(21))
 # From below K, where every turn end compacts, to just short of AUTO.
@@ -1709,7 +1709,7 @@ def replay(s, p, c, threshold, ttl, anywhere=np.inf, idle=None, asks=None, auto=
             idle_hit = idle is not None and ctx >= idle and idled
             if pending_turn or idle_hit or pending_any:
                 # Turn-end and idle compactions run while the cache is warm; any-request
-                # compactions (such as Claude Code's 400K default) run before the next request, so
+                # compactions (such as Claude Code's 400k default) run before the next request, so
                 # they pay a cold cache write after a lapse unless a turn-end or idle compaction
                 # ran first.
                 cost += compaction_cost(
@@ -1870,7 +1870,7 @@ def as_logged(s):
 
 def claude_code(window, auto=AUTO):
     """`replay`'s `(threshold, anywhere)` pair for a session that compacts at `window`, the end of
-    its window: before the next request from it, where it is short of `auto`, as Claude Code's 400K
+    its window: before the next request from it, where it is short of `auto`, as Claude Code's 400k
     default does, and otherwise near `auto`, where `replay` compacts by default."""
     return (np.inf, window) if window < auto else (np.inf, np.inf)
 
@@ -2007,23 +2007,29 @@ def judged_betas(s):
 
 
 def request_work(s, trace, compacted, beta, mid_beta=MID_BETA):
-    """Each request's modeled work at context `trace` and turn exponent `beta`, pricing mid-turn
-    compactions in `compacted` over the remainder of each interrupted turn at
-    `max(beta, mid_beta)` relative to the pre-compaction context."""
+    """Each request's modeled work at context `trace` and turn exponent `beta`. After a mid-turn
+    compaction in `compacted` from `x_pre`, while context is below `x_pre`, work is averaged
+    across the mid-turn exponents in `mid_beta` relative to `x_pre` and capped at the turn's own
+    `eta(trace, beta)` so a mid-turn compaction never raises work. Pass an empty sequence for
+    `mid_beta` to omit the mid-turn penalty."""
     trace = np.asarray(trace, float)
     beta = np.broadcast_to(np.asarray(beta, float), trace.shape)
     with np.errstate(divide="ignore", invalid="ignore"):
         w = np.where(trace > 0, eta(trace, beta), 0.0)
+    samples = np.atleast_1d(np.asarray(mid_beta, float))
+    if not samples.size:
+        return w
     mt = mid_turn(s, np.asarray(compacted) > 0)
     if mt.any():
         turn = turn_of(s)
         arange = np.arange(len(trace))
         for j in np.flatnonzero(mt):
             x_pre = float(compacted[j])
-            idx = (turn == turn[j]) & (arange >= j) & (trace > 0)
-            b_eff = np.maximum(beta[idx], mid_beta)
-            ratio = np.minimum(trace[idx] / x_pre, 1.0)
-            w[idx] = eta(trace[idx], beta[idx]) * (ratio ** (b_eff - beta[idx]))
+            idx = (turn == turn[j]) & (arange >= j) & (trace > 0) & (trace < x_pre)
+            if idx.any():
+                ratio = trace[idx] / x_pre
+                w_mid = eta(x_pre, beta[idx]) * (ratio[:, None] ** samples).mean(axis=1)
+                w[idx] = np.minimum(w[idx], w_mid)
     return w
 
 

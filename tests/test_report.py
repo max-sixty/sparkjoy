@@ -232,7 +232,7 @@ def session_with_compactions():
 
 def costs(page):
     """What the page's table of cost and efficiency gives as the cost with sparkjoy, at Claude
-    Code's 400K default and at the full window."""
+    Code's 400k default and at the full window."""
     row = re.search(
         r'<tr><td>Cost<span class="hint">[^<]*</span></td>(.*?)</tr>', page
     )[1]
@@ -248,9 +248,9 @@ def test_counts_questions_compactions_and_misses(tmp_path):
     summary, page = report(tmp_path, session_with_compactions())
     assert summary == [
         "With sparkjoy, the main conversation of this session cost $11.30: 90% more than keeping "
-        "the full 1M window and 50% more than Claude Code's 400K default. By the cost model's "
+        "the full 1M window and 50% more than Claude Code's 400k default. By the cost model's "
         "estimate of work done per dollar, it was 50% less efficient than at the full window and 33% less efficient "
-        "than at the 400K default.",
+        "than at the 400k default.",
         "7 checks: 4 compact, 1 keep, 2 failed or no verdict; 2 compactions by sparkjoy.",
     ]
     assert costs(page) == ("$11.30", "$7.51", "$5.95")
@@ -508,7 +508,7 @@ def test_where_sparkjoy_compacted_doesnt_change_the_session_without_it(tmp_path)
 
 def test_compares_with_claude_codes_400k_default_beside_the_full_window(tmp_path):
     """Without sparkjoy's compaction at 300k, the session would have passed 367k mid-turn, where
-    Claude Code's 400K default compacts after any request, so its replay there costs something
+    Claude Code's 400k default compacts after any request, so its replay there costs something
     other than near the full window, and makes a compaction in the middle of a turn."""
     summary, page = report(
         tmp_path,
@@ -529,7 +529,7 @@ def test_compares_with_claude_codes_400k_default_beside_the_full_window(tmp_path
     _, default, full = costs(page)
     assert full != default
     assert summary[0].endswith(
-        " 0 of its compactions came in the middle of a turn, against 1 at the 400K default."
+        " 0 of its compactions came in the middle of a turn, against 1 at the 400k default."
     )
     assert re.search(
         r'<tr><td>Compactions in the middle of a turn<span class="hint">[^<]*</span></td>'
@@ -562,7 +562,7 @@ def test_breaks_the_difference_from_the_400k_default_down_by_turn(tmp_path):
         ],
     )
     ran, default, _ = (float(c.strip("$").replace(",", "")) for c in costs(page))
-    table = page[page.index("<h3>Against the 400K default</h3>") :]
+    table = page[page.index("<h3>Against the 400k default</h3>") :]
     table = table[: table.index("</table>")]
     assert "<td>Turns after Claude said compact</td>" in table
     signed = lambda c: (
@@ -671,9 +671,11 @@ def test_replays_penalize_mid_turn_compactions(tmp_path):
 
 def test_request_work_penalizes_mid_turn_compactions_over_turn_remainder(tmp_path):
     """`fit.request_work` penalizes mid-turn compactions over every remaining request in the
-    interrupted turn (even past SPAN) at max(turn β, mid_beta) relative to pre-compaction context,
-    leaves turn-end compactions and subsequent turns untouched, never soft-caps a higher turn β, and
-    keeps work <= eta when a negative-β turn recovers past pre-compaction size."""
+    interrupted turn (even past SPAN) by averaging work across `mid_beta` relative to pre-compaction
+    context (capped at the turn's own `eta`), keeps the stricter penalty across multiple mid-turn
+    compactions in one turn, leaves turn-end compactions and subsequent turns untouched, omits the
+    penalty when `mid_beta` is empty, and keeps work <= eta when a negative-β turn recovers past
+    pre-compaction size."""
     # Turn 0: 1 request (ends turn). Turn 1: 24 requests (past SPAN=20) with a mid-turn compaction
     # at request 2 (from 400k down to 140k, growing back across the turn). Turn 2: 1 request after
     # a turn-end compaction.
@@ -705,16 +707,29 @@ def test_request_work_penalizes_mid_turn_compactions_over_turn_remainder(tmp_pat
         comp.__setitem__(25, 426_000.0),
         w_base := fit.request_work(s, trace, comp, 0.5, mid_beta=1.5),
         eta_base := fit.eta(trace, 0.5),
-        w_high := fit.request_work(s, trace, comp, 2.0, mid_beta=1.5),
+        w_dist := fit.request_work(s, trace, comp, 0.5, mid_beta=(0.3, 1.5, 2.2)),
+        w_none := fit.request_work(s, trace, comp, 0.5, mid_beta=()),
+        w_high := fit.request_work(s, trace, comp, 2.0, mid_beta=(0.3, 1.5, 2.2)),
         eta_high := fit.eta(trace, 2.0),
         w_neg := fit.request_work(s, trace, comp, -0.2, mid_beta=1.5),
         eta_neg := fit.eta(trace, -0.2),
+        # Second mid-turn compaction later in the same turn with a smaller x_pre keeps the stricter penalty.
+        comp2 := comp.copy(),
+        comp2.__setitem__(6, 250_000.0),
+        w_two := fit.request_work(s, trace, comp2, 0.5, mid_beta=1.5),
         # Check j=2 (right after mid-turn compaction, trace=150k), j=23 (21 requests later, past SPAN=20,
         # trace=402k > 400k), j=22 (20 requests later, trace=390k < 400k), and j=25 (after turn-end compaction).
         [
             float(w_base[1] / eta_base[1]),
             float(w_base[2]),
             float(((400_000 / fit.WINDOW) ** 0.5) * ((trace[2] / 400_000) ** 1.5)),
+            float(w_dist[2]),
+            float(
+                ((400_000 / fit.WINDOW) ** 0.5)
+                * fit.np.mean([(trace[2] / 400_000) ** b for b in (0.3, 1.5, 2.2)])
+            ),
+            bool(fit.np.allclose(w_none, eta_base)),
+            bool(fit.np.all(w_two <= w_base)),
             float(w_base[22] / eta_base[22]),
             float((trace[22] / 400_000) ** (1.5 - 0.5)),
             float(w_base[23] / eta_base[23]),
@@ -728,6 +743,10 @@ def test_request_work_penalizes_mid_turn_compactions_over_turn_remainder(tmp_pat
         pre_ratio,
         at_j2,
         expected_j2,
+        dist_j2,
+        expected_dist_j2,
+        empty_unpenalized,
+        two_compactions_monotonic,
         at_j22_ratio,
         expected_j22_ratio,
         at_j23_ratio,
@@ -738,6 +757,9 @@ def test_request_work_penalizes_mid_turn_compactions_over_turn_remainder(tmp_pat
     ) = loaded(tmp_path, expr)
     assert pre_ratio == pytest.approx(1.0)
     assert at_j2 == pytest.approx(expected_j2)
+    assert dist_j2 == pytest.approx(expected_dist_j2)
+    assert empty_unpenalized
+    assert two_compactions_monotonic
     assert at_j22_ratio == pytest.approx(expected_j22_ratio)
     assert (
         at_j22_ratio < 1.0
@@ -749,9 +771,10 @@ def test_request_work_penalizes_mid_turn_compactions_over_turn_remainder(tmp_pat
     assert neg_recovers_to_eta
 
 
-def test_report_uses_logged_mid_turn_sample_median_for_work_done(tmp_path):
+def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     """The report keeps fit.MID_BETA (1.5) until at least MIN_MID_SAMPLES (5) mid-turn samples are
-    logged, then prices mid-turn compactions at their median β, stating which source was used."""
+    logged, then averages mid-turn work across the empirical sample distribution (which differs
+    from plugging in the sample mean due to convexity), stating which source was used."""
     entries = [
         prompt("10:00:00Z", "fix the parser"),
         request("10:00:10Z", 290_000, 10_000),
@@ -802,12 +825,22 @@ def test_report_uses_logged_mid_turn_sample_median_for_work_done(tmp_path):
         "(these sessions have 3)." in page_few
     )
 
+    # Spread sample (median 2.20, mean 2.20) vs uniform sample at the same mean/median (2.20).
     d_sampled = tmp_path / "sampled"
     d_sampled.mkdir()
-    log(d_sampled, sample_events((0.5, 2.0, 2.2, 2.5, 2.8)))
+    log(d_sampled, sample_events((1.5, 2.0, 2.2, 2.5, 2.8)))
     _, page_sampled = report(d_sampled, entries)
-    assert "where b is the larger of 2.20 and the turn's own β." in page_sampled
-    assert "Here 2.20 is the median of your 5 mid-turn samples." in page_sampled
+    assert (
+        "does (x&nbsp;/&nbsp;x<sub>before</sub>)<sup>b</sup> of what a request at "
+        "x<sub>before</sub> would have done, averaged over the β recorded in each of your "
+        "5 mid-turn samples (median 2.20, mean 2.20) as b, and never more than it would do "
+        "at the turn's own β." in page_sampled
+    )
+
+    d_uniform = tmp_path / "uniform"
+    d_uniform.mkdir()
+    log(d_uniform, sample_events((2.2, 2.2, 2.2, 2.2, 2.2)))
+    _, page_uniform = report(d_uniform, entries)
 
     work_row = lambda p: tuple(
         float(v)
@@ -819,11 +852,12 @@ def test_report_uses_logged_mid_turn_sample_median_for_work_done(tmp_path):
         )
     )
     assert work_row(page_few) == work_row(page_default)
-    # Higher mid-turn β (2.20 vs 1.50) reduces the 400K default's work done (which cuts mid-turn)
-    # and raises sparkjoy's work done relative to the default.
+    # Empirical average over (1.5, 2.0, 2.2, 2.5, 2.8) penalizes the 400k default more than 1.50,
+    # yet less than plugging in the sample mean/median 2.20 (convexity of r^b for r < 1).
     ran_def, cc_def, _ = work_row(page_default)
     ran_smp, cc_smp, _ = work_row(page_sampled)
-    assert cc_smp < cc_def
+    _, cc_uni, _ = work_row(page_uniform)
+    assert cc_uni < cc_smp < cc_def
     assert ran_smp / cc_smp > ran_def / cc_def
 
 
@@ -883,7 +917,7 @@ def test_prices_a_mid_turn_sample_as_a_question_that_decides_nothing(tmp_path):
 
 
 def test_keeps_claude_codes_own_compactions_where_they_ran(tmp_path):
-    """Claude Code compacted at 370k mid-turn after sparkjoy had compacted, as its 400K default does
+    """Claude Code compacted at 370k mid-turn after sparkjoy had compacted, as its 400k default does
     where sparkjoy can't hold it off. The replay as the session ran keeps that compaction where it
     ran, as it keeps one no one marked, rather than letting the context grow near the full window."""
 
@@ -1024,11 +1058,11 @@ def test_logged_idle_keep_refreshes_cache_in_as_ran_replay(tmp_path):
 
 
 def test_cold_pre_send_compaction_pricing_for_pending_and_user(tmp_path):
-    """Pre-send compactions (400K default `anywhere` and typed `/compact` after a lapse) price
+    """Pre-send compactions (400k default `anywhere` and typed `/compact` after a lapse) price
     their summary input as a cold cache write past P, while warm turn-end and idle compactions
     (including 5-minute idle compactions that finish past TTL and turn-end-only `moments`) do not."""
-    # 1. Background session hitting 400K default after a turn end, then sitting past 1h TTL:
-    #    no idle compaction runs, so Claude Code's pre-send 400K compaction runs cold; foreground
+    # 1. Background session hitting 400k default after a turn end, then sitting past 1h TTL:
+    #    no idle compaction runs, so Claude Code's pre-send 400k compaction runs cold; foreground
     #    runs Claude Code's 200k idle compaction warm at 55 min.
     lapsed_rows = compacted_then(
         prompt("10:02:00Z", "start"),
@@ -2313,27 +2347,27 @@ def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
     eq, near, full_eq, def_eq, fig_first_eq, fig_second_near = loaded(tmp_path, expr)
     assert eq == (
         "With sparkjoy, the main conversation of this session cost **$10.00**: "
-        "**the same** as keeping the full 1M window and **the same** as Claude Code's 400K "
+        "**the same** as keeping the full 1M window and **the same** as Claude Code's 400k "
         "default. By the cost model's estimate of work done per dollar, it was **just as** efficient as at "
-        "the full window and **just as** efficient as at the 400K default."
+        "the full window and **just as** efficient as at the 400k default."
     )
     assert near == (
         "With sparkjoy, the main conversation of this session cost **$10.04**: "
         "**about the same** as keeping the full 1M window and **about the same** as Claude Code's "
-        "400K default. By the cost model's estimate of work done per dollar, it was **just as** efficient "
-        "as at the full window and **just as** efficient as at the 400K default."
+        "400k default. By the cost model's estimate of work done per dollar, it was **just as** efficient "
+        "as at the full window and **just as** efficient as at the 400k default."
     )
     assert full_eq == (
         "With sparkjoy, the main conversation of this session cost **$8.00**: "
-        "**20% less** than keeping the full 1M window and **the same** as Claude Code's 400K "
+        "**20% less** than keeping the full 1M window and **the same** as Claude Code's 400k "
         "default. By the cost model's estimate of work done per dollar, it was **just as** efficient as at "
-        "the full window and **25% more** efficient than at the 400K default."
+        "the full window and **25% more** efficient than at the 400k default."
     )
     assert def_eq == (
         "With sparkjoy, the main conversation of this session cost **$10.00**: "
-        "**the same** as keeping the full 1M window and **25% more** than Claude Code's 400K "
+        "**the same** as keeping the full 1M window and **25% more** than Claude Code's 400k "
         "default. By the cost model's estimate of work done per dollar, it was **25% more** efficient than "
-        "at the full window and **just as** efficient as at the 400K default."
+        "at the full window and **just as** efficient as at the 400k default."
     )
     assert (
         "With your figures' starts, it is just as efficient (work done per dollar) as compacting only at the end "
@@ -2695,8 +2729,8 @@ def test_pi_report_two_arms_misses_bias_and_figures(tmp_path):
     )
     text = "\n".join(summary)
     assert "Without sparkjoy" in page
-    assert "400K default" not in page
-    assert "Against the 400K default" not in page
+    assert "400k default" not in page
+    assert "Against the 400k default" not in page
     assert "Build Pi report" in page
     assert "Pi, at its own threshold" in page
     assert (

@@ -13,7 +13,7 @@
 
 The page answers, in this order: what these sessions cost with sparkjoy and how often they
 compacted in the middle of a turn, against running without sparkjoy (and on Claude Code against
-its 400K default); how often they compacted, and who compacted them; where sparkjoy fell short,
+its 400k default); how often they compacted, and who compacted them; where sparkjoy fell short,
 such as checks that missed the prompt cache; each session, which opens into its checks and
 compactions; and the figures fitted to these sessions beside sparkjoy's defaults. Before sparkjoy
 has compacted it opens on what compacting where it would check, with figures fitted to these
@@ -77,7 +77,7 @@ ANSWERS = (
     ("bad", ("failed", "unreadable", "no verdict"), "failed or no verdict"),
 )
 # The ways of running these sessions the page compares, in its columns' order: as they ran, and
-# replayed without sparkjoy's compactions at Claude Code's 400K default and at the full window.
+# replayed without sparkjoy's compactions at Claude Code's 400k default and at the full window.
 ARMS = CLAUDE.arms
 # How docs/cost-model.md writes each measured figure.
 SYMBOLS = {
@@ -127,23 +127,23 @@ def mid_turn_samples(S):
     return [(s, v) for s in S for v in s.samples if v.beta is not None]
 
 
-# Fewest mid-turn samples before `/sparkjoy report` replaces `fit.MID_BETA` with the user's
-# median: at 5 samples, one or two noisy estimates cannot swing the median.
+# Fewest mid-turn samples before `/sparkjoy report` switches from `fit.MID_BETA` to the user's
+# logged mid-turn samples.
 MIN_MID_SAMPLES = 5
 
 
-def mid_turn_beta(rows):
-    """Median β of logged mid-turn samples in `rows` once at least `MIN_MID_SAMPLES` exist, or
-    `fit.MID_BETA` otherwise; returns `(mid_beta, sample_count)`."""
-    betas = [v.beta for _, v in mid_turn_samples(r.s for r in rows)]
+def mid_turn_betas(rows):
+    """Logged mid-turn β samples in `rows` once at least `MIN_MID_SAMPLES` exist, or
+    `(fit.MID_BETA,)` otherwise; returns `(betas, sample_count)`."""
+    betas = tuple(float(v.beta) for _, v in mid_turn_samples(r.s for r in rows))
     if len(betas) >= MIN_MID_SAMPLES:
-        return float(np.median(betas)), len(betas)
-    return fit.MID_BETA, len(betas)
+        return betas, len(betas)
+    return (fit.MID_BETA,), len(betas)
 
 
 def priced_work(r, mid_beta, h=CLAUDE):
     """A session's requests in each of `h.arms`, as `work_levels` counts them: each request's work at
-    its turn's β (fit.judged_betas, fit.request_work, pricing mid-turn compactions at `mid_beta`),
+    its turn's β (fit.judged_betas, fit.request_work, pricing mid-turn compactions across `mid_beta`),
     and the price of that work (fit.work_price). Over the requests that carry context in every arm;
     returns which those are too."""
     beta = fit.judged_betas(r.s)
@@ -162,7 +162,7 @@ def work_levels(rows, mid_beta=None, h=CLAUDE):
     """Each of `h.arms`' work done over the sessions with a price, in a unit common to them, by the
     GEKS index (`fit.geks`)."""
     if mid_beta is None:
-        mid_beta, _ = mid_turn_beta(rows)
+        mid_beta, _ = mid_turn_betas(rows)
     parts = [priced_work(r, mid_beta, h) for r in rows if r.ran.usd is not None]
     if not parts:
         return dict.fromkeys(h.arms, 0.0)
@@ -857,11 +857,11 @@ def lead(
                 f"With sparkjoy, the main {'conversation' if n == 1 else 'conversations'} of {these} "
                 f"cost **{usd(ran)}**: "
                 f"{than(full)} keeping the full 1M window and {than(default)} "
-                f"Claude Code's 400K default. By the cost model's estimate of work done per dollar, {subj} {verb} "
-                f"{per('full')} at the full window and {per('default')} at the 400K default."
+                f"Claude Code's 400k default. By the cost model's estimate of work done per dollar, {subj} {verb} "
+                f"{per('full')} at the full window and {per('default')} at the 400k default."
                 + (
                     f" **{mid[0]:,}** of {poss} compactions came in the middle of a turn, against "
-                    f"**{mid[1]:,}** at the 400K default."
+                    f"**{mid[1]:,}** at the 400k default."
                     if any(mid)
                     else ""
                 )
@@ -1223,7 +1223,7 @@ def lines(days, h=CLAUDE):
             for i, (d, v, part) in enumerate(days)
         ]
     aria = (
-        "Cost per day with sparkjoy, at the 400K default and at the full window"
+        "Cost per day with sparkjoy, at the 400k default and at the full window"
         if h.has_default
         else "Cost per day with sparkjoy and without sparkjoy"
     )
@@ -1234,7 +1234,7 @@ def work_against_cost(a, e, h=CLAUDE):
     """Each of `h.arms`' work done against its cost, both in percent of the baseline arm's, as a
     square SVG scatter, so that the two shares read alike, as the README's chart draws them: the
     diagonal along which efficiency is the same, an arrow toward more work for less cost, and
-    on Claude Code a hollow point at the 400K default's cost with the full window's work."""
+    on Claude Code a hollow point at the 400k default's cost with the full window's work."""
     full = as_shown(a["full"].usd)
     point = {
         name: (100 * as_shown(x.usd) / full, e[name][0], e[name][1])
@@ -1300,12 +1300,12 @@ def work_against_cost(a, e, h=CLAUDE):
         cost, _, _ = point["default"]
         parts.append(
             f'<circle class="goal" cx="{x(cost):.1f}" cy="{y(100):.1f}" r="5">'
-            "<title>The 400K default's cost with the full window's work</title></circle>"
+            "<title>The 400k default's cost with the full window's work</title></circle>"
             + label(
                 x(cost) + 10,
                 y(100) + 4,
                 "start",
-                "the 400K default's cost with the full",
+                "the 400k default's cost with the full",
                 f"window's work, {100 * 100 / cost:.1f}% efficiency",
             )
         )
@@ -1326,7 +1326,7 @@ def work_against_cost(a, e, h=CLAUDE):
             )
         )
     aria = (
-        "Work done against cost with sparkjoy, at the 400K default and at the full window"
+        "Work done against cost with sparkjoy, at the 400k default and at the full window"
         if h.has_default
         else "Work done against cost with sparkjoy and without sparkjoy"
     )
@@ -1483,7 +1483,7 @@ def events(s, h=CLAUDE):
 def legend(replayed, h=CLAUDE):
     """The legend of an opened session's chart, naming the replayed lines where there are any."""
     replayed_lines = (
-        '<span><i class="line default"></i>400K default</span>'
+        '<span><i class="line default"></i>400k default</span>'
         '<span><i class="line full"></i>full 1M window</span>'
         if h.has_default
         else '<span><i class="line full"></i>without sparkjoy</span>'
@@ -1971,11 +1971,11 @@ def glance(S, rows, misses_, verdicts, saving, h=CLAUDE):
     if h.has_default:
         default = a["default"]
         mid_sub = (
-            f"{default.mid_turn:,} at the 400K default, {a['full'].mid_turn:,} at the full window; "
+            f"{default.mid_turn:,} at the 400k default, {a['full'].mid_turn:,} at the full window; "
             "fewer is better"
         )
         comp_other = (
-            f"; the 400K default would compact every {default.requests / default.compactions:,.0f}"
+            f"; the 400k default would compact every {default.requests / default.compactions:,.0f}"
             if default.compactions
             else ""
         )
@@ -2111,7 +2111,7 @@ def cost_section(rows, since, until, h=CLAUDE):
     if h.has_default:
         note = (
             f"The same {a['ran'].requests:,} requests as they ran with sparkjoy, and replayed without "
-            "its compactions: at Claude Code's 400K default, which compacts after any request from "
+            "its compactions: at Claude Code's 400k default, which compacts after any request from "
             f"{tokens(fit.DEFAULT)}, and at the full 1M window, which compacts at about "
             f"{tokens(fit.AUTO)}."
         )
@@ -2126,24 +2126,35 @@ def cost_section(rows, since, until, h=CLAUDE):
         if h.has_default
         else "The two columns compare request by request using those costs as weights."
     )
-    mid_beta, mid_samples = mid_turn_beta(rows)
+    mid_betas, mid_samples = mid_turn_betas(rows)
     if mid_samples >= MIN_MID_SAMPLES:
-        mid_note = (
-            f"Here {beta_text(mid_beta)} is the median of your "
-            f"{plural(mid_samples, 'mid-turn sample')}."
+        mid_desc = (
+            "each later request in that turn does (x&nbsp;/&nbsp;x<sub>before</sub>)<sup>b</sup> "
+            "of what a request at x<sub>before</sub> would have done, averaged over the β "
+            f"recorded in each of your {plural(mid_samples, 'mid-turn sample')} "
+            f"(median {beta_text(float(np.median(mid_betas)))}, "
+            f"mean {beta_text(float(np.mean(mid_betas)))}) as b, "
+            "and never more than it would do at the turn's own β."
         )
-    elif mid_samples:
-        mid_note = (
-            f"Here {beta_text(mid_beta)} is sparkjoy's default until at least "
-            f"{MIN_MID_SAMPLES} mid-turn samples are logged "
-            f"(these sessions have {mid_samples})."
-        )
-    elif h.name != "claude":
-        mid_note = f"Here {beta_text(mid_beta)} is sparkjoy's default."
     else:
-        mid_note = (
-            f"Here {beta_text(mid_beta)} is sparkjoy's default until at least "
-            f"{MIN_MID_SAMPLES} mid-turn samples are logged."
+        default_b = beta_text(fit.MID_BETA)
+        if mid_samples:
+            mid_note = (
+                f"Here {default_b} is sparkjoy's default until at least "
+                f"{MIN_MID_SAMPLES} mid-turn samples are logged "
+                f"(these sessions have {mid_samples})."
+            )
+        elif h.name != "claude":
+            mid_note = f"Here {default_b} is sparkjoy's default."
+        else:
+            mid_note = (
+                f"Here {default_b} is sparkjoy's default until at least "
+                f"{MIN_MID_SAMPLES} mid-turn samples are logged."
+            )
+        mid_desc = (
+            "each later request in that turn does (x&nbsp;/&nbsp;x<sub>before</sub>)<sup>b</sup> "
+            f"of what a request at x<sub>before</sub> would have done, where b is the larger of "
+            f"{default_b} and the turn's own β. {mid_note}"
         )
     out = (
         table(
@@ -2161,23 +2172,20 @@ def cost_section(rows, since, until, h=CLAUDE):
         "where β says how much the work gains from context. A turn after a verdict that gave β "
         f"counts at that β, as if {h.possessive} estimates were always right; every other turn counts at "
         f"{fit.BASE:g}. After a compaction in the middle of a turn, while the context stays "
-        "below its size before the compaction (x<sub>before</sub>), each later request in that "
-        "turn does (x&nbsp;/&nbsp;x<sub>before</sub>)<sup>b</sup> of what a request at "
-        f"x<sub>before</sub> would have done, where b is the larger of {beta_text(mid_beta)} "
-        f"and the turn's own β. {mid_note} "
+        f"below its size before the compaction (x<sub>before</sub>), {mid_desc} "
         "Requests add up by what an ordinary request at their "
         "context costs, the context read from the cache plus input and output, so a compaction's "
         f"summary and the cache write after it count as cost but not as work. {cols_note}</p>"
         + "<h3>Work done against cost</h3>"
         + work_against_cost(a, e, h)
-        + (against_default(rows, a, e, mid_beta) if h.has_default else "")
+        + (against_default(rows, a, e, mid_betas) if h.has_default else "")
     )
     days = daily(rows, since, until, h)
     if len(days) > 1:
         line_legend = (
             '<p class="legend"><span><i class="line ran"></i>with sparkjoy</span>'
             + (
-                '<span><i class="line default"></i>400K default</span>'
+                '<span><i class="line default"></i>400k default</span>'
                 '<span><i class="line full"></i>full 1M window</span></p>'
                 if h.has_default
                 else '<span><i class="line full"></i>without sparkjoy</span></p>'
@@ -2193,7 +2201,7 @@ def cost_section(rows, since, until, h=CLAUDE):
 
 
 def against_default(rows, a, e, mid_beta):
-    """Where the sessions with sparkjoy cost more or less than at the 400K default, and got more or
+    """Where the sessions with sparkjoy cost more or less than at the 400k default, and got more or
     less done, by the turns the difference came in: those a verdict judged, by its answer; those
     the default cuts in the middle; the rest; the request after each compaction in either; and
     sparkjoy's questions. Each column's All row is the difference the cost table shows, and "" where
@@ -2201,7 +2209,7 @@ def against_default(rows, a, e, mid_beta):
     labels = {
         "keep": "Turns after Claude said keep",
         "compact": "Turns after Claude said compact",
-        "cut": "Turns with no check before them, which the 400K default cuts in the middle",
+        "cut": "Turns with no check before them, which the 400k default cuts in the middle",
         "other": "Other turns with no check before them",
         "compaction": "The request after each compaction",
         "questions": "sparkjoy's checks",
@@ -2292,13 +2300,13 @@ def against_default(rows, a, e, mid_beta):
         ),
     ]
     return (
-        "<h3>Against the 400K default</h3>"
+        "<h3>Against the 400k default</h3>"
         + table(
             [
                 "",
                 "Requests",
                 "Mean context with sparkjoy",
-                "Mean context at the 400K default",
+                "Mean context at the 400k default",
                 "Cost",
                 "Work done, points",
             ],
@@ -2307,7 +2315,7 @@ def against_default(rows, a, e, mid_beta):
             foot=foot,
         )
         + '<p class="small">Work done is in percentage points of the full window, showing each '
-        "group's share of the difference between sparkjoy and the 400K default. With sparkjoy the "
+        "group's share of the difference between sparkjoy and the 400k default. With sparkjoy the "
         f"requests carry {tokens(total[1] / total[0])} on average, against "
         f"{tokens(total[2] / total[0])} at the default, which is why they cost more. sparkjoy "
         "keeps more context than the default in the turns after Claude said keep, and in long turns that "
@@ -2438,7 +2446,7 @@ def compactions_section(
         (starts[0], f"turn ends, {whose}: {tokens(starts[0])}"),
     ]
     if h.has_default:
-        marks.append((fit.DEFAULT, f"400K default compacts at {tokens(fit.DEFAULT)}"))
+        marks.append((fit.DEFAULT, f"400k default compacts at {tokens(fit.DEFAULT)}"))
     chart = (
         '<div class="hist"><h3>Checks by the context they ran at</h3>'
         + histogram(sizes, marks, window=window)
@@ -3692,7 +3700,7 @@ def main():
                 "Costs replay each session's logged requests at the list prices of its model: as they "
                 "ran, with every compaction where it ran and sparkjoy's checks included "
                 f"({usd(saving[3])} of the total); and without sparkjoy's compactions, with each "
-                f"session compacting after any request from {tokens(fit.DEFAULT)}, Claude Code's 400K "
+                f"session compacting after any request from {tokens(fit.DEFAULT)}, Claude Code's 400k "
                 "default since "
                 f"2.1.334, or at about {tokens(fit.AUTO)}, the end of the full window. In both, Claude "
                 f"Code also compacts an idle context from {tokens(fit.CC_IDLE)} in a session someone "
