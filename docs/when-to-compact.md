@@ -1,13 +1,14 @@
 # When should Claude Code compact?
 
-On December 1, [Claude Code](https://github.com/anthropics/claude-code/releases/tag/v2.1.334) cut its default auto-compact window from 1M to 400K. Labs had made large investments to train models at longer context windows, and now we were going to cut the effective window by more than half?
+On December 1, [Claude Code](https://github.com/anthropics/claude-code/releases/tag/v2.1.334) cut its default auto-compact window from 1M to 400K. Labs had made large investments to train models at longer context windows, and now we were going to cut the effective window by more than half? I'd often manually run `/compact`, but without really knowing when it made sense to. To find out whether 400K was the right threshold, I built a [cost model](cost-model.md) from my own transcripts and replayed two weeks of sessions against it.
 
-I'd often manually run `/compact`, but without really knowing when it made sense to. So to find out whether 400K actually made sense, I built a [cost model](cost-model.md) from my own transcripts and replayed two weeks of sessions against it. The main takeaways:
+The main takeaways:
 
-- **400K is close to the most efficient single fixed threshold, but it can't adapt to how much context the work needs.** Depending on how much the work relies on prior context, the most efficient threshold ranges from well below 400K all the way to the full 1M window (measuring efficiency as work done per dollar).
+- **400K is close to the most efficient single fixed threshold** (measuring efficiency as work done per dollar), balancing compaction cost against reading a large context on every request.
+- **But a fixed threshold can't adapt to how much context the work needs.** Depending on how much the work relies on prior context, the most efficient threshold ranges from well below 400K all the way to the full 1M window.
 - **A warm compaction is cheap, about \$1 at any context size.** Half of it is writing instructions and skills to the cache on the subsequent request. Compacting after the cache expires is expensive: rewriting a full window back into the cache costs ~\$8.
 - **Forking a warm cached conversation for a single request is _very_ cheap**, a few cents on a cached context, adding only about 1% to session spend when asking whether to compact at every turn end.
-- **Claude can reliably answer when to compact.** In [evals](#testing-the-models-judgment), it matched the labeled verdict in 84% of runs.
+- **Claude can reliably answer whether to compact in a single forked check.** In [evals](#testing-the-models-judgment), it matched the labeled verdict in 84% of runs.
 
 I built a plugin, [sparkjoy](../README.md), from this work, though hopefully the post will be interesting regardless. The thresholds below fit my own heavy setup, while the cache mechanics apply to leaner ones. Dollar figures use Opus API list prices, about 10× Claude subscription rates. If you'd rather compact by hand, [the rules of thumb](#compacting-by-hand) are near the end.
 
@@ -44,7 +45,7 @@ That same 40× cache-write ratio also makes other forms of reducing context, suc
 
 So far we only minimized cost per request, treating every request as equally effective. But requests with more context are generally more effective! Once compaction drops useful history, later requests re-read files, repeat dead ends, or miss earlier constraints.
 
-A simple power law models how effectiveness scales with available context. Each doubling of context has the same proportional effect on how much a request gets done, written as a factor of $`2^\beta`$. Extra context adds nothing at $`\beta = 0`$. Transcripts do not measure effectiveness directly. As a base case, I assume $`\beta = 0.5`$, where a 250k request gets half as much done as one at 1M. At $`\beta = 1`$ effectiveness scales linearly, and values above 1 reflect work where losing context risks rework or mistakes.
+A simple power law models how effectiveness scales with available context. Each doubling of context has the same proportional effect on how much a request gets done, written as a factor of $`2^\beta`$. Extra context adds nothing at $`\beta = 0`$. As a base case, I assume $`\beta = 0.5`$, where a 250k request gets half as much done as one at 1M. At $`\beta = 1`$ effectiveness scales linearly, and values above 1 reflect work where losing context risks rework or mistakes.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-effectiveness-dark/68052c326244.svg">
@@ -111,7 +112,7 @@ The top panel below weighs keeping against compacting. The green line is the exp
 
 That cold-write risk raises the idle $`\beta`$ threshold well above the active turn-end threshold, so compacting is the more efficient choice at smaller contexts and even for context-heavy work. Average work compacts from 185k tokens instead of 380k, and context-heavy work at $`\beta = 1`$, which an active session keeps to 1M, compacts from 653k.
 
-Claude Code's built-in [`idleCompaction`](https://code.claude.com/docs/en/settings-reference#idlecompaction) compacts interactive sessions past 200k before the 1-hour cache expires, close to 185k for average work, though it [does not run](https://github.com/anthropics/claude-code/issues/103866) in `claude agents` (agent-view) sessions and cannot tell finished work from an active investigation. The idle inequality, continuation value, 5-minute cache $`\beta`$ thresholds, and why the $`\beta = 1`$ curve peaks near 515k are in the [cost model](cost-model.md#idle-sessions).
+Claude Code's built-in [`idleCompaction`](https://code.claude.com/docs/en/settings-reference#idlecompaction) compacts interactive sessions past 200k before the 1-hour cache expires, close to 185k for average work, though it [does not run](https://github.com/anthropics/claude-code/issues/103866) in `claude agents` sessions and cannot tell finished work from an active investigation. The idle inequality, continuation value, 5-minute cache $`\beta`$ thresholds, and why the $`\beta = 1`$ curve peaks near 515k are in the [cost model](cost-model.md#idle-sessions).
 
 ## Replaying two weeks of sessions
 
