@@ -13,9 +13,9 @@ fit.CC_IDLE. The charts:
   work.svg             the work the sessions get done against what they cost, each a share of the full
                        window's, at the 400K default and with sparkjoy, from the 14-day actual-run
                        report (docs.py's `recent_report`)
-  replay-summary.svg   four-panel horizontal comparison of sparkjoy, 400K default, and Full 1M on
-                       modeled work per dollar, 2-week cost, mid-turn breaks, and mean context after
-                       verdicts, from `recent_report["as_ran"]`
+  replay-summary.svg   three-panel horizontal comparison of sparkjoy, 400K default, and Full 1M on
+                       modeled work per dollar, 2-week cost, and mid-turn compactions, from
+                       `recent_report["as_ran"]`
 """
 
 import charts
@@ -167,7 +167,7 @@ def session_chart(traces, checks, made, t, path):
     charts.save(fig, path)
 
 
-def work_chart(against, t, path):
+def work_chart(against, t, path, theme):
     """The work the sessions get done against what they cost as they ran, each a share of the full
     window's, from `against`, each arm's {"cost", "work"}, on square equal-aspect axes so the two
     shares read alike. Marks the 1:1 diagonal of equal work per dollar, names the three arms, and
@@ -202,27 +202,40 @@ def work_chart(against, t, path):
         color=quiet,
     )
     # Direction cue in the open upper-left corner, pointing toward more work for less cost.
-    tail, head = (0.555, 0.945), (0.530, 0.970)
+    cue = charts.cost_ink(t, theme)
+    tail, head = (0.545, 0.942), (0.522, 0.965)
     ax.annotate(
         "",
         xy=head,
         xytext=tail,
         arrowprops={
             "arrowstyle": "->,head_width=0.22,head_length=0.26",
-            "color": quiet,
-            "lw": 1.0,
+            "color": cue,
+            "lw": 1.15,
             "shrinkA": 0,
             "shrinkB": 0,
         },
     )
     ax.text(
-        0.562,
-        0.958,
-        "more efficient",
+        0.556,
+        0.954,
+        "MORE EFFICIENT",
         ha="left",
         va="center",
-        fontsize=9.5,
-        color=quiet,
+        fontsize=8.8,
+        fontweight="bold",
+        color=cue,
+        bbox={
+            "boxstyle": "round,pad=0.30,rounding_size=0.14",
+            "facecolor": charts.tint(
+                t["cost"], t["page"], 0.10 if theme == "light" else 0.18
+            ),
+            "edgecolor": charts.tint(
+                t["cost"], t["page"], 0.42 if theme == "light" else 0.52
+            ),
+            "linewidth": 0.9,
+        },
+        zorder=3,
     )
 
     per_dollar = {key: v["work"] / v["cost"] for key, v in against.items()}
@@ -310,10 +323,9 @@ def work_chart(against, t, path):
 
 
 def summary_chart(as_ran, t, path):
-    """Four-panel horizontal strip comparing sparkjoy, 400K default, and Full 1M across the 14-day
+    """Three-panel horizontal strip comparing sparkjoy, 400K default, and Full 1M across the 14-day
     replay (`recent_report["as_ran"]`) on shared policy rows: modeled work per dollar, 2-week cost
-    (noting check overhead), mid-turn compactions, and mean context on turns after Claude said
-    compact (hollow dot) vs. keep (filled dot)."""
+    (noting check overhead), and mid-turn compactions."""
     arms = as_ran["arms"]
     keys = ("sparkjoy", *(k for k, _ in BASELINES))
     policies = [PLUGIN, *(name for _, name in BASELINES)]
@@ -330,12 +342,12 @@ def summary_chart(as_ran, t, path):
         ax.grid(axis="x", color=t["grid"], lw=0.7)
         ax.set_axisbelow(True)
 
-    fig, (a0, a1, a2, a3) = plt.subplots(
+    fig, (a0, a1, a2) = plt.subplots(
         1,
-        4,
-        figsize=(11.6, 2.85),
+        3,
+        figsize=(9.4, 2.75),
         sharey=True,
-        gridspec_kw={"width_ratios": (1.18, 1.08, 0.90, 1.18), "wspace": 0.24},
+        gridspec_kw={"width_ratios": (1.22, 1.15, 0.90), "wspace": 0.24},
     )
 
     # Panel 0: Modeled work per dollar relative to full window.
@@ -415,100 +427,10 @@ def summary_chart(as_ran, t, path):
             color=t["ink"],
         )
     a2.set_xlim(0, max(mids) * 1.28)
+    a2.set_ylim(-0.55, 2.8)
     a2.set_xticks([0, 400, 800])
     a2.set_title(
         "Mid-turn compactions", loc="left", fontsize=9.8, color=t["muted"], pad=12
-    )
-
-    # Panel 3: Mean context after keep vs. compact verdicts.
-    style_hbar(a3)
-    keeps = [arms[k]["mean_context_after_keep"] / 1000 for k in keys]
-    comps = [arms[k]["mean_context_after_compact"] / 1000 for k in keys]
-    for yi, ck, cc, col in zip(ys, keeps, comps, colors, strict=True):
-        keep_bold = yi == ys[0]
-        if abs(ck - cc) < 25:
-            dy = 0.17
-            a3.plot(cc, yi + dy, "o", ms=7.0, mfc=t["page"], mec=col, mew=2.0, zorder=4)
-            a3.plot(ck, yi - dy, "o", ms=7.0, mfc=col, mec=col, mew=1.5, zorder=5)
-            tx = max(ck, cc) + 22
-            a3.text(
-                tx,
-                yi + dy,
-                f"{cc:.0f}k",
-                va="center",
-                ha="left",
-                fontsize=8.4,
-                color=t["muted"],
-            )
-            a3.text(
-                tx,
-                yi - dy,
-                f"{ck:.0f}k",
-                va="center",
-                ha="left",
-                fontsize=8.4,
-                fontweight="bold" if keep_bold else "normal",
-                color=t["ink"] if keep_bold else t["muted"],
-            )
-        else:
-            a3.plot([cc, ck], [yi, yi], color=col, lw=2.4, alpha=0.55, zorder=2)
-            a3.plot(cc, yi, "o", ms=7.0, mfc=t["page"], mec=col, mew=2.0, zorder=4)
-            a3.plot(ck, yi, "o", ms=7.0, mfc=col, mec=col, mew=1.5, zorder=5)
-            lo_x, hi_x = min(cc, ck), max(cc, ck)
-            lo_bold = lo_x == ck and keep_bold
-            hi_bold = hi_x == ck and keep_bold
-            a3.text(
-                lo_x - 18,
-                yi,
-                f"{lo_x:.0f}k",
-                va="center",
-                ha="right",
-                fontsize=8.4,
-                fontweight="bold" if lo_bold else "normal",
-                color=t["ink"] if lo_bold else t["muted"],
-            )
-            a3.text(
-                hi_x + 18,
-                yi,
-                f"{hi_x:.0f}k",
-                va="center",
-                ha="left",
-                fontsize=8.4,
-                fontweight="bold" if hi_bold else "normal",
-                color=t["ink"] if hi_bold else t["muted"],
-            )
-    a3.plot(
-        125, 2.58, "o", ms=5.5, mfc=t["page"], mec=t["muted"], mew=1.6, clip_on=False
-    )
-    a3.text(
-        152,
-        2.58,
-        "compact",
-        va="center",
-        ha="left",
-        fontsize=8.0,
-        color=t["muted"],
-        clip_on=False,
-    )
-    a3.plot(
-        385, 2.58, "o", ms=5.5, mfc=t["muted"], mec=t["muted"], mew=1.2, clip_on=False
-    )
-    a3.text(
-        412,
-        2.58,
-        "keep",
-        va="center",
-        ha="left",
-        fontsize=8.0,
-        color=t["muted"],
-        clip_on=False,
-    )
-    a3.set_xlim(100, 680)
-    a3.set_ylim(-0.55, 2.8)
-    a3.set_xticks([200, 400, 600])
-    a3.set_xticklabels(["200k", "400k", "600k"])
-    a3.set_title(
-        "Context after verdicts", loc="left", fontsize=9.8, color=t["muted"], pad=12
     )
 
     charts.save(fig, path)
@@ -554,6 +476,7 @@ def draw(out, S, runs, session, recent):
             recent["as_ran"]["arms"],
             t,
             out / f"work-{theme}.svg",
+            theme,
         )
         summary_chart(
             recent["as_ran"],

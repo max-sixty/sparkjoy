@@ -6,23 +6,23 @@ I wanted to know what compaction costs and where a threshold should sit, so I bu
 
 - **400K is close to optimal for a single fixed threshold, but inflexible to how much context the work needs.** Finished tasks are cheaper to compact around 260k, while deep debugging gets more work done per dollar by keeping up to 1M.
 - **A warm compaction costs about \$1[^prices] at almost any context size**, and half of it is re-caching instructions and skills. Once the prompt cache expires, a full-window compaction costs over \$8.
-- **Forking a warm cached conversation for a short check costs about \$0.05 at 250k tokens** (\$0.20 at a full 1M window).
-- **Claude reliably spots finished tasks and idle pauses, though mid-task keeps are harder.** In [evals](#testing-the-models-judgment), it matched 40 of 50 turn-end runs (all finished tasks, 14 of 24 keeps) and 24 of 26 idle runs.
+- **Forking a warm cached conversation for a short check costs about \$0.05 at 250k tokens**, or \$0.20 at a full 1M window.
+- **Claude reliably spots finished tasks and idle pauses, though keeping context mid-task is harder.** In [evals](#testing-the-models-judgment), it matched 24 of 26 idle runs and 40 of 50 turn-end runs, catching every finished task and keeping context in 14 of 24 mid-task runs.
 
-I built a plugin ([sparkjoy](../README.md)) from this work, though hopefully you'll find the post interesting regardless. The thresholds below fit my own sessions while the cache mechanics carry over. If you'd rather compact by hand, [the rules of thumb](#compacting-by-hand) are near the end.
+I built a plugin, [sparkjoy](../README.md), from this work, though hopefully you'll find the post interesting regardless. The thresholds below fit my own sessions while the cache mechanics carry over. If you'd rather compact by hand, [the rules of thumb](#compacting-by-hand) are near the end.
 
 ## Minimizing cost per request
 
-Suppose extra context adds zero quality, so a request at 150k tokens gets as much done as one at 800k. Even then, compacting too early raises total cost because every reset has an upfront price. On Opus 5.5 with the 1-hour prompt cache, here is what a warm compaction costs across context sizes.
+Start with a really simple model: suppose extra context adds zero quality, so a request at 150k tokens gets as much done as one at 800k. Even then, compacting too early raises total cost because every reset has an upfront price. On Opus 5.5 with the 1-hour prompt cache, a warm compaction costs about \$1 at almost any context size[^parts]:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-inputs-dark/8f7d9ee1308c.svg">
   <img alt="A compaction's cost by part with the cache warm, against context size from 0 to 965k, in dollars (Opus 5.5, 1-hour cache; parts named in orange are fitted to my sessions), about $1 at any context: the compaction request's output, $0.13; the cache write of the context after it, $0.82, in three bands by source, the summary and the rest of the context $0.17, files re-attached or read again $0.12, and skills, instructions and memory $0.52; and the cache read of the context, the only part that grows; $1.09 in all at 700k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-inputs-light/4ef3168b7eb0.svg">
 </picture>
 
-A warm compaction costs about \$1 at almost any context size[^parts]. Only reading the cached conversation grows with context, and cached reads are cheap at \$0.20 per million tokens. Generating the summary adds \$0.13, so most of the bill lands on the _next_ request, which writes the reloaded context back into the cache at 40× the read price. In my setup, a session still holds about 139k tokens after a compaction, and re-caching skills, instructions, and memory alone is about half the total cost.
+Most of the cost comes from the _next_ request re-caching the reloaded portion of the ~140k tokens that remain after a compaction, at 40× the read price. That reloaded base is mainly skills, instructions, memory, files, and the summary. Reading the cached conversation is the only part that grows with context, reaching at most \$0.19 at a full window, and generating the summary adds only \$0.13.
 
-Because a reset leaves that reloaded base in place, compacting at 200k saves little per request and takes 73 requests to recover the ~\$1 cost. At 700k it pays back in 9 requests, though waiting that long means paying to re-read a large context across hundreds of requests. Three fixed thresholds show how compaction cost and read cost trade off across cycles.
+Because a reset leaves that reloaded base in place, compacting at 200k trims only ~60k tokens per request and takes 73 requests to recover the ~\$1 cost. At 700k it pays back in 9 requests, though waiting that long means paying to re-read a large context across hundreds of requests. Three fixed thresholds show how compaction cost and read cost trade off across cycles:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cycles-dark/5c48a809fc0d.svg">
@@ -38,7 +38,7 @@ Compacting at 175k pushes average cost to \$0.105 per request from frequent rese
 
 Average cost bottoms out at 259k tokens, where marginal cost meets the average at \$0.084 per request. Below that floor, compacting costs more than keeping the context even if extra tokens add zero value.
 
-That same 40× cache-write ratio also makes pruning old tool outputs mid-session expensive. Prompt caching reuses only the unchanged prefix before an edit, so deleting an old tool result forces the next request to rewrite everything after it. Once more than ~130k tokens follow the edit, rewriting them adds about \$1, matching a full warm compaction while freeing far less context.
+That same 40× cache-write ratio also makes other forms of reducing context, such as pruning old tool outputs, expensive. Prompt caching reuses only the unchanged prefix before an edit, so removing an earlier tool result or message forces the next request to rewrite everything after it. Once more than ~130k tokens follow the edit, rewriting them adds about \$1, matching a full warm compaction while freeing far less context.
 
 <details>
 <summary>Equations and symbols for cost per request</summary>
@@ -69,7 +69,7 @@ For deleting an old tool result instead of compacting at size $`x`$, rewriting $
 
 ## Adding context effectiveness
 
-A request at 150k tokens does not always get as much done as one at 800k. Once compaction drops useful history, later requests re-read files, repeat dead ends, or miss earlier constraints.
+Generally, requests with more context are more effective. Once compaction drops useful history, later requests re-read files, repeat dead ends, or miss earlier constraints.
 
 A simple power law models how much the work ahead needs old context. Each doubling of context has the same proportional effect on how much a request gets done, written as a factor of $`2^\beta`$. Plotted below relative to 1M, extra context adds nothing at $`\beta = 0`$. At $`\beta = 0.5`$, a 250k request gets half as much done as one at 1M, and at $`\beta = 1`$ effectiveness scales linearly.
 
@@ -78,16 +78,16 @@ A simple power law models how much the work ahead needs old context. Each doubli
   <img alt="Request effectiveness relative to 1M context against context size, for β of 0 (extra context adds nothing), 0.25, 0.5 (base case, drawn thicker), and 1 (scales linearly) on one blue ramp. β = 0 is flat at 100%; the others rise from 0 to 100% at 1M, β = 1 in a straight line. Doubling context multiplies effectiveness by 2^β." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-effectiveness-light/aab1465d7403.svg">
 </picture>
 
-Context rot, where stale or unrelated history hurts reasoning, sits below zero on the same scale ($`\beta < 0`$), pulling the right compaction point lower still or favoring a full reset over summarizing. [Salle et al.](https://arxiv.org/abs/2610.31778) find similar accuracy whether compaction fires at 160k or 380k, suggesting $`\beta`$ near zero in that range, though clutter from an unrelated task can still push it negative. The charts below focus on $`\beta \ge 0`$.
+Context rot, where stale or unrelated history hurts reasoning, sits at $`\beta < 0`$ on the same scale, pulling the right compaction point lower still or favoring a full reset over summarizing. The charts below focus on $`\beta \ge 0`$.
 
 For those four values of $`\beta`$, the top panel below compares cycle-average cost against cycle-average effectiveness, and the bottom panel plots their ratio, cost per unit of effectiveness, indexed to 100% at the full window.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cost-dark/605e724add69.svg">
-  <img alt="Two panels against the compaction threshold from 139k to 965k, each relative to the full window, where the session compacts at its end, 965k. Top, a request's cost and its effectiveness, each averaged over a cycle. The cost, its share of the compaction included, is the same at any β: it falls steeply from 139k to its lowest, 56% at 259k, and rises to 100% at 965k. The effectiveness, for β of 0, 0.25, 0.5 and 1 on one blue ramp, the base case, β = 0.5, drawn thicker, is flat at 100% for β = 0, and for the others rises from 72%, 52% and 25% at 139k to 100% at 965k. The cost line drops below the lines for β of 0, 0.25 and 0.5 at 157k, 171k and 213k and stays below them to 965k, and it is above the line for β = 1 everywhere. Bottom, their ratio, cost per unit of effectiveness, for the same β. The first three fall steeply from 139k to a minimum and rise to 100% at 965k; dots mark the minima: 55.6% at 259k for β = 0, 69.9% at 295k for 0.25 and 86.2% at 380k for 0.5. β = 1 stays above 100% and falls to it at 965k. A vertical dashed orange line marks Claude Code's 400K default (367k)." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cost-light/89c66d642863.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cost-dark/e727d15c2fd4.svg">
+  <img alt="Two panels against the compaction threshold from 139k to 965k, each relative to the full window, where the session compacts at its end, 965k. Top, a request's cost and its effectiveness, each averaged over a cycle. The cost, its share of the compaction included, is the same at any β: it falls steeply from 139k to its lowest, 56% at 259k, and rises to 100% at 965k. The effectiveness, for β of 0, 0.25, 0.5 and 1 on one blue ramp, the base case, β = 0.5, drawn thicker, is flat at 100% for β = 0, and for the others rises from 72%, 52% and 25% at 139k to 100% at 965k. The cost line drops below the lines for β of 0, 0.25 and 0.5 at 157k, 171k and 213k and stays below them to 965k, and it is above the line for β = 1 everywhere. Bottom, their ratio, cost per unit of effectiveness, for the same β. The first three fall steeply from 139k to a minimum and rise to 100% at 965k; dots mark the minima: 55.6% at 259k for β = 0, 69.9% at 295k for 0.25 and 86.2% at 380k for 0.5. β = 1 stays above 100% and falls to it at 965k. A vertical dashed orange line marks Claude Code's 400K default (367k)." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cost-light/4f23bc77431e.svg">
 </picture>
 
-At $`\beta = 0.5`$, cost per unit of effectiveness hits its minimum at 380k tokens, right next to Claude Code's 400K default. The trough is wide and flat, with any fixed cap from 311k to 476k staying within 1 percentage point, so Anthropic picked a reasonable default for average work.
+At $`\beta = 0.5`$, cost per unit of effectiveness hits its minimum at 380k tokens, right next to Claude Code's 400K default. The trough is wide and flat, with any fixed cap from 311k to 476k staying within 1 percentage point. For average work, 400K is a reasonable single default.
 
 <details>
 <summary>Effectiveness equation and thresholds by Claude model</summary>
@@ -111,21 +111,24 @@ At the minimum, the marginal cost per unit of effectiveness of one extra request
 
 ## Deciding turn by turn
 
-A coding session rarely stays at one $`\beta`$ for long. As the work shifts, the best threshold moves across the whole window, from the cost-only floor when old history adds nothing to the full window when work depends heavily on context. Halfway through debugging a failure or iterating on a design, losing exact tool output and earlier attempts is expensive. Once a PR merges and the next prompt starts a different task, old context adds little or nothing.
+Different tasks, and different stages of a session, get very different value from extra context. Halfway through debugging a failure or iterating on a design, losing exact tool output and earlier attempts is costly, and the best threshold reaches the full window. Once a PR merges and the next prompt starts a different task, old history adds little or nothing, and the best threshold drops to the cost-only floor.
 
 An alternative to a fixed ceiling is asking the session's own model whether the work ahead still needs the context. That is what sparkjoy does! Because the conversation is already cached at each turn end, forking it for a short check costs about \$0.05 at 250k tokens, or \$0.20 at 1M.
 
 Inverting the minima from the previous chart gives a cutoff $`\beta^*(x)`$ for each context size. Treating the upcoming work as if its $`\beta`$ held through the cycle, compacting now gets more done per dollar whenever $`\beta`$ falls below that cutoff.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-dark/9fedeb368e34.svg">
-  <img alt="Two stacked panels against context size from 0 to 965k showing how the turn-end β threshold joins the minima of the cost-per-effectiveness curves. Top, cost per unit of effectiveness relative to the full window for β of 0, 0.25, 0.5 (base case) and 1 on one blue ramp, with dots at their minima (259k for β = 0, 295k for 0.25, 380k for 0.5) and dotted drop lines descending into the panel below. Bottom, the turn-end β cutoff (compact when the work ahead's β is below this): below 259k sparkjoy does not check; from 259k the curve passes through those same minima (0 at 259k, 0.25 at 295k, 0.50 at 380k), 0.64 at 500k, and flattens toward 0.81 at 965k, the window limit. Shaded region below the curve is labeled COMPACT; the region above is labeled KEEP CONTEXT." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-light/7984d31f4a4e.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-dark/e248834d6440.svg">
+  <img alt="Two stacked panels against context size from 0 to 965k showing how the turn-end β threshold joins the minima of the cost-per-effectiveness curves. Top, cost per unit of effectiveness relative to the full window for β of 0, 0.25, 0.5 (base case) and 1 on one blue ramp, with dots at their minima (259k for β = 0, 295k for 0.25, 380k for 0.5) and dotted drop lines descending into the panel below. Bottom, the turn-end β cutoff (compact when the work ahead's β is below this): from 259k the curve passes through those same minima (0 at 259k, 0.25 at 295k, 0.50 at 380k), 0.64 at 500k, and flattens toward 0.81 at 965k, the window limit. Shaded region below the curve is labeled COMPACT; the region above is labeled KEEP CONTEXT." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-light/1790db5b328c.svg">
 </picture>
 
 Once context passes the cost floor at a turn end, sparkjoy forks the session's own model, gives it the context size and the cutoff from this curve, asks it to estimate $`\beta`$ for the work ahead, and compacts if the estimate falls below the cutoff. Each verdict prints as a single dim line in the transcript:
 
 ```text
 sparkjoy: Kept at 362k tokens · The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet · β 1.2 > 0.47
+```
+
+```text
 sparkjoy: Compacting at 404k tokens · Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read · β 0.1 < 0.54
 ```
 
@@ -156,11 +159,11 @@ Checking at 55 minutes, just before expiry, reads the context warm and resets th
 The top panel below weighs keeping against compacting. The green line is the expected cold-rewrite cost of keeping, or the 57% chance of a lapse times the cost to rewrite the conversation. Each blue curve is what compacting gives up at a given $`\beta`$: the work lost by restarting now if the session resumes, plus the summary wasted in the 7% of pauses that never resume. Where a blue curve drops below the cold-write line, compacting costs less than keeping.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-idle-dark/d6841f982ef8.svg">
-  <img alt="Two stacked panels against context size when a session goes idle from 0 to 965k (1-hour cache). Top, what compacting gives up for β of 0, 0.25, 0.5 (base case) and 1 on one blue ramp against the green expected cold-write cost line ($0.46 at 139k to $4.11 at 965k); β = 1 peaks at $3.02 near 515k and crosses green at 653k, while β = 0, 0.25 and 0.5 cross at 164k, 171k and 185k, each dropping a dotted line into the panel below. Bottom, the idle β cutoff shaded pink for COMPACT below the curve and labeled KEEP CONTEXT above, alongside the dashed active turn-end cutoff: below 164k sparkjoy does not check, and from 164k the cutoff passes through those crossings (0 at 164k, 0.25 at 171k, 0.5 at 185k, 1 at 653k) before climbing past 1.5 as auto-compact nears." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-idle-light/00fb6e5a28c1.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-idle-dark/b36cdd3be242.svg">
+  <img alt="Two stacked panels against context size when a session goes idle from 0 to 965k (1-hour cache). Top, what compacting gives up for β of 0, 0.25, 0.5 (base case) and 1 on one blue ramp against the green expected cold-write cost line ($0.46 at 139k to $4.11 at 965k); β = 1 peaks at $3.02 near 515k and crosses green at 653k, while β = 0, 0.25 and 0.5 cross at 164k, 171k and 185k, each dropping a dotted line into the panel below. Bottom, the idle β cutoff shaded pink for COMPACT below the curve and labeled KEEP CONTEXT above, alongside the dashed active turn-end cutoff: from 164k the cutoff passes through those crossings (0 at 164k, 0.25 at 171k, 0.5 at 185k, 1 at 653k) before climbing past 1.5 as auto-compact nears." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-idle-light/c16fb2900f84.svg">
 </picture>
 
-That cold-write risk pulls every threshold down. An idle session compacts routine work from 164k tokens, down from 259k while active, and average work from 185k. Even context-heavy work ($`\beta = 1`$), which an active session keeps to 1M, crosses the cold-write line at 653k when idle. Its curve peaks near 515k because at that point the session has already paid through the inefficient low-context start and still has the productive stretch to the full window ahead.
+That cold-write risk pushes the idle cutoff well above the active turn-end cutoff, making compaction worthwhile at smaller contexts and even when the work depends more heavily on context. An idle session compacts routine work from 164k tokens instead of 259k, and average work from 185k. Even context-heavy work at $`\beta = 1`$, which an active session keeps to 1M, crosses the cold-write line at 653k when idle. Its curve peaks near 515k because at that point the session has already paid through the inefficient low-context start and still has the productive stretch to the full window ahead.
 
 Claude Code's built-in [`idleCompaction`](https://code.claude.com/docs/en/settings-reference#idlecompaction) compacts interactive sessions past 200k before the 1-hour cache expires, close to 185k for average work, though it [does not run](https://github.com/anthropics/claude-code/issues/103866) in `claude --bg` or agent-view sessions and cannot tell finished work from an active investigation.
 
@@ -204,22 +207,20 @@ Because every request reads the full context, the area under each curve is total
 Replaying 234 sessions over two weeks holds the requests fixed and moves only the compactions.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/replay-summary-dark/051aae39a61d.svg">
-  <img alt="Four-panel horizontal comparison of sparkjoy, 400K default, and Full 1M window across 234 replayed sessions over two weeks. Work per dollar relative to Full 1M window: sparkjoy 123% (+19% vs. 400K), 400K default 103%, Full 1M window 100%. Two-week cost: sparkjoy $12,541 (67%, including $132 or 1.1% for checks), 400K default $12,072 (64%), Full 1M window $18,738 (100%). Mid-turn compactions: sparkjoy 18, 400K default 750, Full 1M window 147. Context after verdicts (compact vs. keep): sparkjoy 224k compact vs. 363k keep, 400K default 254k vs. 259k, Full 1M window 559k vs. 520k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/replay-summary-light/b6cf1cfd09e8.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/replay-summary-dark/5d89e4845efd.svg">
+  <img alt="Three-panel horizontal comparison of sparkjoy, 400K default, and Full 1M window across 234 replayed sessions over two weeks. Work per dollar relative to Full 1M window: sparkjoy 123% (+19% vs. 400K), 400K default 103%, Full 1M window 100%. Two-week cost: sparkjoy $12,541 (67%, including $132 or 1.1% for checks), 400K default $12,072 (64%), Full 1M window $18,738 (100%). Mid-turn compactions: sparkjoy 18, 400K default 750, Full 1M window 147." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/replay-summary-light/dba600d065bb.svg">
 </picture>
 
-Under the 400K default, 750 of 801 compactions (94%) would have fired mid-turn, compared with 18 under sparkjoy. sparkjoy kept larger contexts when Claude wanted to continue, compacted finished work earlier, and ran 13% of requests above 400k. Cost came out 22% to 33% below the full 1M window and 4% to 8% above 400K, depending on whether built-in idle compaction runs. Scoring modeled work per dollar with a mid-turn interruption penalty puts sparkjoy 19% ahead of 400K. Without that penalty, the two break even while sparkjoy avoids the interruptions.
+Under the 400K default, 750 of 801 compactions, or 94%, would have fired mid-turn, compared with 18 under sparkjoy. sparkjoy kept larger contexts when Claude wanted to continue, compacted finished work earlier, and ran 13% of requests above 400k. Cost came out 22% to 33% below the full 1M window and 4% to 8% above 400K, depending on whether built-in idle compaction runs. Scoring modeled work per dollar with a mid-turn interruption penalty puts sparkjoy 19% ahead of 400K. Without that penalty, the two break even while sparkjoy avoids the interruptions.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/b2f8454cd2eb.svg">
-  <img alt="Work done against cost across 234 sessions as they ran, each as a share of the full window's on a square 50% to 100% grid. The full 1M window sits at 100% of both, on the 1:1 diagonal of equal work per dollar, with an arrow pointing away from it toward more efficient. The 400K default sits slightly above the diagonal at 64% cost and 67% work done, and sparkjoy sits higher above it at 67% cost and 82% work done, labeled +19% work per dollar vs. 400K." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/ff25fd84a322.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/8d1a1c5680d0.svg">
+  <img alt="Work done against cost across 234 sessions as they ran, each as a share of the full window's on a square 50% to 100% grid. The full 1M window sits at 100% of both, on the 1:1 diagonal of equal work per dollar, with an arrow pointing away from it toward more efficient. The 400K default sits slightly above the diagonal at 64% cost and 67% work done, and sparkjoy sits higher above it at 67% cost and 82% work done, labeled +19% work per dollar vs. 400K." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/5e62937c4983.svg">
 </picture>
 
 ### Limits of the replay
 
-Most of that 19% comes from the mid-turn penalty, which even a fixed threshold avoids if compaction waits for turn ends. Asking the model separates finished work from deep debugging, averaging 363k after keep verdicts compared with 224k after compact verdicts, though the replay alone does not show that separation adding modeled work per dollar beyond turn-end timing.
-
-The replay also takes Claude's own $`\beta`$ estimates at face value rather than running controlled A/B tasks. Full derivations, replay variants, and sensitivity analysis are in [`docs/cost-model.md`](cost-model.md).
+The replay holds logged requests fixed instead of running controlled A/B tasks, so it scores work with the power-law model rather than measuring task outcomes. It takes Claude's own $`\beta`$ estimates at face value. The 125 turns after a check that recorded $`\beta`$ use that estimate, and the mid-turn interruption penalty behind the 19% gain over 400K uses the median of 11 mid-turn estimates from Claude. Every other turn uses $`\beta = 0.5`$. Full derivations, replay variants, and sensitivity analysis are in [`docs/cost-model.md`](cost-model.md).
 
 <details>
 <summary>Replay methodology and prior work</summary>
@@ -234,11 +235,12 @@ The replay also takes Claude's own $`\beta`$ estimates at face value rather than
 
 ## Testing the model's judgment
 
-To test verdict quality outside the replay, I built an [eval suite](../evals/README.md) from 25 turn-end cases and 13 idle cases drawn from my open-source sessions (mostly recorded moments labeled with hindsight from what the session did next, plus two synthetic high-context cases and turn-end moments re-asked as idle). Each case replays the exact request the live fork sends.
+To test verdicts outside the replay, I built an [eval suite](../evals/README.md) of 25 turn-end cases and 13 idle cases from my open-source sessions. Most are recorded moments labeled from what came next. The rest are two synthetic high-context cases and turn-end moments asked again as idle. Each case sends the exact request a live check sends. Across two runs per case, the shipped prompt matched 40 of 50 turn-end runs and 24 of 26 idle runs. It caught every finished task, and kept context in 14 of 24 mid-task runs, with every miss compacting early.
 
-Across two runs per case, the shipped prompt matched 40 of 50 turn-end runs and 24 of 26 idle runs. It caught every finished task. Keeping mid-task work was harder, matching 14 of 24 keep runs with every miss compacting early.
+Two eval findings shaped the prompt:
 
-Two findings from those evals shaped the prompt. First, varying the stated context size and payback math from 300k to 900k tokens did not move Claude's verdict with size. It judged whether the work was done and ignored the cost curve until the window limit was a few requests away. That is why sparkjoy splits the job, computing the size cutoff $`\beta^*(x)`$ in code while asking Claude to estimate $`\beta`$ for the work ahead and return a verdict against that cutoff. Second, requiring intermediate reasoning fields (naming what comes next and judging context need, now `next` and $`\beta`$) before the verdict raised mid-task accuracy from 3 of 16 to 13 of 16 in an earlier prompt ablation.
+- **Split the math from the judgment.** Changing the context size and payback figures stated in the prompt, from 300k to 900k, did not shift Claude's verdict with size. Claude judged the work and ignored the cost curve until the window was nearly full, so sparkjoy computes the cutoff $`\beta^*(x)`$ in code while Claude estimates $`\beta`$ and gives a verdict against it.
+- **Ask what comes next first.** Requiring intermediate reasoning fields before the verdict, now `next` and $`\beta`$, raised mid-task accuracy from 3 of 16 to 13 of 16 with an earlier prompt.
 
 ## Compacting by hand
 
@@ -247,8 +249,6 @@ If you manage compaction yourself with `/compact` or `/clear`, three rules captu
 - **While you're working, skip `/compact` below ~260k.** The reload cost takes too many requests to recover. If stale history is getting in the way, use `/clear`.
 - **Reset between tasks instead of mid-task.** Use `/clear` between unrelated tasks and `/compact` when staying in the same thread or project, and raise Claude Code's cap with `/autocompact` so the 400K ceiling does not fire mid-debug.
 - **Compact before a break that will outlast the cache.** If you know you are stepping away for more than an hour and plan to resume, compact above ~150k for average work and past ~430k even mid-debug. The higher 185k and 650k cutoffs above apply to uncertain pauses.
-
-These thresholds depend on the cache-write-to-read ratio and your reloaded context size rather than raw dollar prices, so they scale down on leaner setups. On a Claude subscription, they carry over only to the extent usage limits weight cache writes and reads in similar ratios. They are easy to apply by hand in one terminal, while sparkjoy automates them across parallel and background sessions.
 
 ## Trying sparkjoy
 
