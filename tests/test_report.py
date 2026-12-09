@@ -2966,3 +2966,29 @@ def test_post_compaction_context_distribution_chart(tmp_path):
     )
     assert "136k+" in svg
     assert "1 compaction</title>" in svg
+
+
+def test_the_user_claude_md_is_the_one_in_claude_config_dir(tmp_path):
+    """Claude Code reads the user's CLAUDE.md from CLAUDE_CONFIG_DIR when it is set, so context.py
+    counts the CLAUDE.md there as the user's, and the one under ~/.claude as a project's."""
+    config = tmp_path / "config"
+    code = f"""
+import json, sys
+sys.path.insert(0, "model")
+import context
+print(json.dumps([
+    context.instruction_type({str(config / "CLAUDE.md")!r}),
+    context.instruction_type({str(tmp_path / "home" / ".claude" / "CLAUDE.md")!r}),
+]))
+"""
+    run = subprocess.run(
+        ["uv", "run", "-q", "--with", "numpy", "--with", "scipy", "python", "-c", code],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env=isolated(
+            tmp_path, CLAUDE_CONFIG_DIR=str(config), HOME=str(tmp_path / "home")
+        ),
+        check=True,
+    )
+    assert json.loads(run.stdout) == ["User", "Project"]
