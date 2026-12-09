@@ -231,7 +231,7 @@ def session_with_compactions():
 
 
 def costs(page):
-    """What the page's table of cost and effectiveness gives as the cost with sparkjoy, at Claude
+    """What the page's table of cost and efficiency gives as the cost with sparkjoy, at Claude
     Code's 400K default and at the full window."""
     row = re.search(
         r'<tr><td>Cost<span class="hint">[^<]*</span></td>(.*?)</tr>', page
@@ -249,7 +249,7 @@ def test_counts_questions_compactions_and_misses(tmp_path):
     assert summary == [
         "With sparkjoy, the main conversation of this session cost $11.30: 90% more than keeping "
         "the full 1M window and 50% more than Claude Code's 400K default. By the cost model's "
-        "estimate, for each dollar it got 50% less work done than at the full window and 33% less "
+        "estimate, it was 50% less efficient than at the full window and 33% less efficient "
         "than at the 400K default.",
         "7 checks: 4 compact, 1 keep, 2 failed or no verdict; 2 compactions by sparkjoy.",
     ]
@@ -972,6 +972,55 @@ def test_models_no_idle_compaction_in_the_session_as_it_ran(tmp_path):
     )
     assert open_ran == bg_ran
     assert open_without != bg_without
+
+
+def test_logged_idle_keep_refreshes_cache_in_as_ran_replay(tmp_path):
+    """An idle check that kept the context at 55 minutes refreshed the 1-hour cache, so a warm
+    request arriving 20 minutes later (75 minutes after the earlier turn) is not billed as a cold
+    cache rewrite in the as-ran replay, while a logged rewrite still is."""
+
+    def replayed(name, *after_idle):
+        tmp = tmp_path / name
+        tmp.mkdir()
+        summary, _ = report(
+            tmp,
+            [
+                {**e, "sessionKind": "bg"}
+                for e in compacted_then(
+                    prompt("10:02:00Z", "next, the lexer"),
+                    request("10:02:10Z", 30_000, 420_000),
+                    *after_idle,
+                )
+            ],
+        )
+        return float(ran(summary).lstrip("$"))
+
+    with_refresh = replayed(
+        "refreshed",
+        line(
+            "10:57:10Z",
+            "sparkjoy: Kept at 450k tokens, idle 55 minutes: mid-task",
+        ),
+        prompt("11:17:00Z", "and the tests"),
+        request("11:17:10Z", 450_000, 10_000),
+    )
+    without_refresh = replayed(
+        "cold",
+        prompt("11:17:00Z", "and the tests"),
+        request("11:17:10Z", 450_000, 10_000),
+    )
+    logged_rewrite = replayed(
+        "rewrote",
+        line(
+            "10:57:10Z",
+            "sparkjoy: Kept at 450k tokens, idle 55 minutes: mid-task",
+        ),
+        prompt("11:17:00Z", "and the tests"),
+        request("11:17:10Z", 30_000, 430_000),
+    )
+    # Without refresh or when the log shows a rewrite, the 450k suffix pays a ~$3.30 cold write.
+    assert without_refresh - with_refresh > 2.5
+    assert logged_rewrite - with_refresh > 2.5
 
 
 def test_puts_what_each_sessions_subagents_cost_beside_it(tmp_path):
@@ -2130,35 +2179,35 @@ def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
     assert eq == (
         "With sparkjoy, the main conversation of this session cost **$10.00**: "
         "**the same** as keeping the full 1M window and **the same** as Claude Code's 400K "
-        "default. By the cost model's estimate, for each dollar it got **as much** work done as at "
-        "the full window and **as much** as at the 400K default."
+        "default. By the cost model's estimate, it was **just as** efficient as at "
+        "the full window and **just as** efficient as at the 400K default."
     )
     assert near == (
         "With sparkjoy, the main conversation of this session cost **$10.04**: "
         "**about the same** as keeping the full 1M window and **about the same** as Claude Code's "
-        "400K default. By the cost model's estimate, for each dollar it got **as much** work done "
-        "as at the full window and **as much** as at the 400K default."
+        "400K default. By the cost model's estimate, it was **just as** efficient "
+        "as at the full window and **just as** efficient as at the 400K default."
     )
     assert full_eq == (
         "With sparkjoy, the main conversation of this session cost **$8.00**: "
         "**20% less** than keeping the full 1M window and **the same** as Claude Code's 400K "
-        "default. By the cost model's estimate, for each dollar it got **as much** work done as at "
-        "the full window and **25% more** than at the 400K default."
+        "default. By the cost model's estimate, it was **just as** efficient as at "
+        "the full window and **25% more** efficient than at the 400K default."
     )
     assert def_eq == (
         "With sparkjoy, the main conversation of this session cost **$10.00**: "
         "**the same** as keeping the full 1M window and **25% more** than Claude Code's 400K "
-        "default. By the cost model's estimate, for each dollar it got **25% more** work done than "
-        "at the full window and **as much** as at the 400K default."
+        "default. By the cost model's estimate, it was **25% more** efficient than "
+        "at the full window and **just as** efficient as at the 400K default."
     )
     assert (
-        "With your figures' starts, it gets as much work per dollar as compacting only at the end "
-        "of the full window; with the default starts, it gets 16.7% less work per dollar than at "
+        "With your figures' starts, it is just as efficient as compacting only at the end "
+        "of the full window; with the default starts, it is 16.7% less efficient than at "
         "the full window." in fig_first_eq
     )
     assert (
-        "With your figures' starts, it gets 5.3% more work per dollar than compacting only at the "
-        "end of the full window; with the default starts, it gets as much work per dollar as at "
+        "With your figures' starts, it is 5.3% more efficient than compacting only at the "
+        "end of the full window; with the default starts, it is just as efficient as at "
         "the full window." in fig_second_near
     )
 
@@ -2832,3 +2881,61 @@ def test_empty_durable_report_names_no_temporary_folder(tmp_path):
         "No sessions to report. No Pi Durable conversation of more than one request "
         "ran in this window."
     )
+
+
+def test_post_compaction_context_distribution_chart(tmp_path):
+    """Fitted figures renders a histogram of first-request context after each compaction once at
+    least two compactions exist, omits it for a single compaction, and folds extreme high outliers
+    into an overflow bin."""
+    one = tmp_path / "one"
+    one.mkdir()
+    _, page_one = report(
+        one,
+        [
+            prompt("10:00:00Z", "fix the parser"),
+            request("10:00:05Z", 200_000, 10_000),
+            request("10:00:10Z", 210_000, 90_000),
+            line("10:00:20Z", "sparkjoy: Compacting at 300k tokens: the fix landed"),
+            boundary("10:00:59Z"),
+            compact_summary("10:00:59Z"),
+            prompt("10:02:00Z", "next"),
+            request("10:02:10Z", 30_000, 50_000),
+        ],
+    )
+    assert "<h3>Context after a compaction</h3>" not in page_one
+
+    two = tmp_path / "two"
+    two.mkdir()
+    _, page_two = report(
+        two,
+        [
+            prompt("10:00:00Z", "fix the parser"),
+            request("10:00:05Z", 200_000, 10_000),
+            request("10:00:10Z", 210_000, 90_000),
+            line("10:00:20Z", "sparkjoy: Compacting at 300k tokens: the fix landed"),
+            boundary("10:00:59Z"),
+            compact_summary("10:00:59Z"),
+            prompt("10:02:00Z", "next"),
+            request("10:02:10Z", 30_000, 30_000),  # 60k after first compaction
+            request("10:03:10Z", 60_000, 260_000),
+            line("10:03:20Z", "sparkjoy: Compacting at 320k tokens: done"),
+            boundary("10:03:59Z"),
+            compact_summary("10:03:59Z"),
+            prompt("10:04:00Z", "and then"),
+            request("10:04:10Z", 30_000, 90_000),  # 120k after second compaction
+        ],
+    )
+    assert "<h3>Context after a compaction</h3>" in page_two
+    assert (
+        "Context on the first request after each of the 2 compactions in these sessions: "
+        "60k to 120k, with a median of 90k."
+    ) in page_two
+    assert "median: 90k" in page_two
+    assert "default: 139k" in page_two
+
+    svg = loaded(
+        two,
+        "report.post_compaction_histogram([120_000] * 100 + [650_000], [(120_000, 'median: 120k', False)])",
+    )
+    assert "136k+" in svg
+    assert "1 compaction</title>" in svg

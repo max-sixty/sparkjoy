@@ -16,6 +16,13 @@ turn-end check from an idle check, and write "cost of checks", "including
 checks" or "cached reads for those checks" rather than noun stacks like "check
 costs" or "check reads".
 
+In user-facing text, reports, and charts, call work done per dollar
+**efficiency** (defined where a text first uses it), use **work done** (and
+**request effectiveness** for a single request in the model) for the numerator,
+**cost per unit of effectiveness** only for the minimized mathematical objective
+$J(X)$, and **most efficient threshold** for $X^*(\beta)$. Reserve "savings" for
+dollar cost rather than reductions in $J(X)$.
+
 Run the evals in `evals/` only when the maintainer has asked for that run. Each
 run sends Claude a recorded session's context, often several hundred thousand
 tokens, so a round of them costs tens to hundreds of dollars (`evals/README.md`
