@@ -36,6 +36,7 @@ matplotlib.use("Agg")
 import fit
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.offsetbox import AnnotationBbox, DrawingArea, HPacker, TextArea
 from matplotlib.patches import Patch
 from matplotlib.ticker import Formatter
 
@@ -49,10 +50,10 @@ plt.rcParams.update(
 
 # "page" is GitHub's background in each theme. Text in "fit" names what is measured in my
 # sessions; its marks stay neutral, so the colour says where a number comes from without drawing the
-# eye. "cost" colours what the charts count in dollars. Two ordinal ramps run from faint to strong
-# against the page: "beta" for β, an assumption, and "costs" for magnitudes of a cost. "beta" is the
-# dataviz reference palette's blue, "costs" OKLCH steps of its aqua, each validated as an ordinal
-# ramp against its page (validate_palette.js --ordinal). "parts" are the steps, faint to strong, that
+# eye. "cost" colours what the charts count in dollars and the work-per-dollar efficiency cue. Two
+# ordinal ramps run from faint to strong against the page: "beta" for β, an assumption, and "costs"
+# for magnitudes of a cost. "beta" is the dataviz reference palette's blue, "costs" OKLCH steps of its
+# aqua, each validated as an ordinal ramp against its page (validate_palette.js --ordinal). "parts" are the steps, faint to strong, that
 # `parts` takes from the page toward "cost" to colour a cost's parts. "lapse" colours the part a lapse of the
 # cache adds, the cache write of the context, apart from the parts that are there anyway; it uses a muted
 # crimson so the cold-cache penalty reads as a warning. "with" is sparkjoy,
@@ -133,9 +134,37 @@ def style(ax, t):
 
 def axis_name(ax, text, t):
     """Name the y-axis with its own label, set horizontal above the axis rather than rotated beside it;
-    `save` lines it up with the tick labels' left edge once their widths are known."""
-    ax.set_ylabel(
-        text, rotation=0, ha="left", va="bottom", fontsize=10, color=t["muted"]
+    `save` lines it up with the tick labels' left edge once their widths are known. `text` may be a
+    string or a sequence of `(span, colour, weight)` tuples for a multi-styled label."""
+    if isinstance(text, str):
+        ax.set_ylabel(
+            text, rotation=0, ha="left", va="bottom", fontsize=10, color=t["muted"]
+        )
+        return
+    ax.set_ylabel("")
+    children = []
+    for txt, col, wt in text:
+        if txt.startswith(" "):
+            children.append(DrawingArea(3.2, 0))
+        children.append(
+            TextArea(
+                txt.strip(),
+                textprops={"fontsize": 10, "color": col, "fontweight": wt},
+            )
+        )
+        if txt.endswith(" "):
+            children.append(DrawingArea(3.2, 0))
+    box = HPacker(children=children, align="baseline", pad=0, sep=0)
+    ax.add_artist(
+        AnnotationBbox(
+            box,
+            (0, 1.04),
+            xycoords="axes fraction",
+            box_alignment=(0, 0),
+            frameon=False,
+            pad=0,
+            gid="axis-name",
+        )
     )
 
 
@@ -159,7 +188,9 @@ def place_axis_names(fig):
     renderer = fig.canvas.get_renderer()
     fig.canvas.draw()
     for ax in fig.axes:
-        if not ax.get_ylabel() or ax.yaxis.label.get_rotation() != 0:
+        rich = next((a for a in ax.artists if a.get_gid() == "axis-name"), None)
+        plain = bool(ax.get_ylabel()) and ax.yaxis.label.get_rotation() == 0
+        if not plain and rich is None:
             continue
         lefts = [
             t.get_window_extent(renderer).x0
@@ -167,7 +198,11 @@ def place_axis_names(fig):
             if t.get_text()
         ]
         x = min(lefts, default=ax.get_window_extent(renderer).x0)
-        ax.yaxis.set_label_coords(ax.transAxes.inverted().transform((x, 0))[0], 1.04)
+        x_ax = ax.transAxes.inverted().transform((x, 0))[0]
+        if rich is not None:
+            rich.xy = rich.xybox = (x_ax, 1.04)
+        else:
+            ax.yaxis.set_label_coords(x_ax, 1.04)
 
 
 def label_ends(ax, items, gap):
@@ -401,7 +436,7 @@ def compaction_parts(x, p, c, parts):
     ]
 
 
-def _cost_ink(t, theme):
+def cost_ink(t, theme):
     """Readable green ink for in-plot cost labels, tuned per theme."""
     return tint(t["cost"], t["ink"], 0.65 if theme == "light" else 0.72)
 
@@ -821,7 +856,7 @@ def idle(out, p, c):
             ha="left",
             va="top",
             fontsize=8.8,
-            color=_cost_ink(t, theme),
+            color=cost_ink(t, theme),
         )
         top.text(
             peak_x,
@@ -917,16 +952,6 @@ def idle(out, p, c):
             va="top",
             fontsize=8.5,
             color=t["ink"],
-        )
-        low.text(
-            80_000,
-            0.70,
-            f"sparkjoy\ndoesn't check\nbelow {tokens(x_idle)}",
-            ha="center",
-            va="center",
-            fontsize=8.5,
-            color=t["fit"],
-            linespacing=1.2,
         )
         compact_style, keep_style = _badge_styles(t, theme)
         low.text(540_000, 0.35, "COMPACT", **compact_style)
@@ -1296,15 +1321,6 @@ def beta_threshold(out, p, c):
             fontsize=8.8,
             color=t["ink"],
         )
-        low.text(
-            x0 - 16_000,
-            0.06,
-            f"sparkjoy doesn't check\nbelow {tokens(x0)}",
-            ha="right",
-            va="bottom",
-            fontsize=8.8,
-            color=t["fit"],
-        )
         compact_style, keep_style = _badge_styles(t, theme)
         low.text(685_000, 0.27, "COMPACT", **compact_style)
         low.text(685_000, 0.90, "KEEP CONTEXT", **keep_style)
@@ -1419,7 +1435,7 @@ def cost_curve(out, p, c):
             va="center",
             fontsize=8.5,
             fontweight="bold",
-            color=_cost_ink(t, theme),
+            color=cost_ink(t, theme),
             linespacing=1.18,
             bbox=halo,
             zorder=2,
@@ -1438,7 +1454,13 @@ def cost_curve(out, p, c):
         _draw_cost_ratio(low, p, c, t)
         axis_name(
             low,
-            "Ratio: average cost / average effectiveness, relative to the full window",
+            [
+                ("Ratio: ", t["muted"], "normal"),
+                ("average cost", cost_ink(t, theme), "bold"),
+                (" / ", t["muted"], "normal"),
+                ("average effectiveness", shade(t, 0.8), "bold"),
+                (", relative to the full window", t["muted"], "normal"),
+            ],
             t,
         )
         low.text(
