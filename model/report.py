@@ -314,8 +314,7 @@ def returns(S, floor, p, h=CLAUDE):
                     * (
                         c.write * s.write[j]
                         - fit.question(context, c)
-                        - context
-                        - c.output * p.N
+                        - fit.compaction_cost(context, False, p, c)
                         - c.write * (p.K - p.P)
                     ),
                 )
@@ -598,10 +597,10 @@ FIGURES = (
     ("G", "g", "Context a request adds", "count"),
     ("OUT", "out", "Output per request", "count"),
     ("IN", "inp", "Uncached input per request", "decimal"),
-    ("READ", "h", "A context token's cost to a request, in cache reads", "ratio"),
-    ("INPUT", None, "An uncached input token, in cache reads", "price"),
-    ("WRITE", None, "A cache write, in cache reads", "price"),
-    ("OUTPUT", None, "An output token, in cache reads", "price"),
+    ("READ", "h", "A context token's cost to a request, in cached reads", "ratio"),
+    ("INPUT", None, "An uncached input token, in cached reads", "price"),
+    ("WRITE", None, "A cache write, in cached reads", "price"),
+    ("OUTPUT", None, "An output token, in cached reads", "price"),
     ("PRICE", None, "Dollars a million cached reads cost", "price"),
     (
         "LAPSED",
@@ -1001,30 +1000,12 @@ def tile(value, label, sub=""):
     )
 
 
-def iqr_strip(x25, x50, x75, y, show_iqr, med_tip, iqr_tip=""):
-    """SVG middle-50% (IQR) bar and median tick centered vertically at `y`."""
-    parts = []
-    if show_iqr:
-        tip = f"<title>{esc(iqr_tip)}</title>" if iqr_tip else ""
-        parts.append(
-            f'<rect class="iqr" x="{x25:.1f}" y="{y - 3.0:.1f}" '
-            f'width="{max(x75 - x25, 1.0):.1f}" height="6" rx="3">{tip}</rect>'
-        )
-    parts.append(
-        f'<line class="med" x1="{x50:.1f}" x2="{x50:.1f}" '
-        f'y1="{y - 5.5:.1f}" y2="{y + 5.5:.1f}"><title>{esc(med_tip)}</title></line>'
-    )
-    return parts
-
-
-def _bar_chart(
-    edges, series, tips, step, tick_every, marks, aria, axis, overflow=True, strip=None
-):
-    """Shared SVG bar histogram with optional `+` overflow bin, IQR strip, and non-crossing marks."""
+def _bar_chart(edges, series, tips, step, tick_every, marks, aria, axis, overflow=True):
+    """Shared SVG bar histogram with optional `+` overflow bin and non-crossing marks."""
     lo, hi = int(edges[0]), int(edges[-1]) if overflow else int(edges[-1] + step)
     steps = ticks(max(int(sum(col for _, col in series).max()), 4))
-    W, left, top = 900, 48, 44
-    H, right, bottom, tick_off = (232, 20, 52, 26) if strip else (250, 0, 40, 16)
+    W, H, left, bottom, top = 900, 250, 48, 40, 44
+    right = 0 if overflow else 20
     y_base = H - bottom
     slot = (W - left - right) / len(edges)
     width = min(slot - 2, 24)
@@ -1050,20 +1031,7 @@ def _bar_chart(
                 f'height="{y(base) - y(base + k):.1f}" rx="1.5"><title>{label}: {tips[i]}</title></rect>'
             )
             base += k
-    if strip:
-        p25, p50, p75 = strip
-        parts.extend(
-            iqr_strip(
-                x(p25),
-                x(p50),
-                x(p75),
-                y_base + 8.0,
-                p75 > p25,
-                f"median: {tokens(p50)}",
-                f"middle 50%: {tokens(p25)}–{tokens(p75)}",
-            )
-        )
-    tick_y = y_base + tick_off
+    tick_y = y_base + 16
     if overflow:
         hi_x = x(hi) + slot / 2
         for start in edges:
@@ -1146,13 +1114,12 @@ def histogram(questions, marks, window=fit.WINDOW):
 
 
 def post_compaction_histogram(sizes, marks):
-    """First-request context after each compaction, as an SVG histogram with a middle-50% (IQR)
-    strip below the baseline and vertical reference marks `[(tokens, label, dashed)]` above the
-    bars."""
+    """First-request context after each compaction, as an SVG histogram with vertical reference
+    marks `[(tokens, label, dashed)]` above the bars."""
     arr = np.asarray(sizes, dtype=float)
-    p25, p50, p75, p99 = np.percentile(arr, [25, 50, 75, 99])
+    p99 = float(np.percentile(arr, 99))
     mark_xs = [at for at, _, _ in marks if np.isfinite(at)]
-    lo_raw, upper = min([float(arr.min()), *mark_xs]), max([float(p99), *mark_xs])
+    lo_raw, upper = min([float(arr.min()), *mark_xs]), max([p99, *mark_xs])
     # Fold extreme high outliers into a trailing overflow bin so the bulk of compactions stays legible.
     overflow = float(arr.max()) > upper + max(
         40_000.0, 0.5 * (upper - float(arr.min()))
@@ -1188,7 +1155,6 @@ def post_compaction_histogram(sizes, marks):
         "Distribution of context on the first request after a compaction",
         "first request after a compaction",
         overflow=overflow,
-        strip=(p25, p50, p75),
     )
 
 
@@ -2946,7 +2912,7 @@ def figures_section(
         f"Priced at {model_name(fitted['model'])} list prices, "
         f"{'1-hour' if fitted['ttl'] == 3600 else '5-minute'} cache, where a cached read costs "
         f"${mine['PRICE'] * 1e6:.2f} a million: an output token costs "
-        f"{mine['OUTPUT']:g} cache reads, a cache write {mine['WRITE']:g} and an uncached input token "
+        f"{mine['OUTPUT']:g} cached reads, a cache write {mine['WRITE']:g} and an uncached input token "
         f"{mine['INPUT']:g}"
         + (
             ". Prices are left out of the saved file so each model keeps its own."
@@ -3012,28 +2978,24 @@ def figures_section(
             )
         else:
             spread = f"{tokens(arr.min())} to {tokens(arr.max())}, with a median of {tokens(med)}."
-        re_read = ""
+        growth = ""
         if np.isfinite(p.K) and tokens(p.K) != tokens(med):
             if p.E > 0:
-                re_read = (
+                growth = (
                     f" The {tokens(p.K)} figure above adds about {tokens(p.E)} for how much "
                     "faster the context grows in the few requests right after a compaction."
                 )
             elif p.E < 0:
-                re_read = (
+                growth = (
                     f" The {tokens(p.K)} figure above subtracts about {tokens(-p.E)} because the "
                     "requests right after a compaction grew less than other turns."
                 )
-        legend_items = []
-        if p75 > p25:
-            legend_items.append('<span><i class="sw iqr"></i>middle 50%</span>')
-        legend_items.append('<span><i class="bar"></i>median</span>')
         dist_html = (
             '<div class="hist"><h3>Context after a compaction</h3>'
             f'<p class="small">Context on the first request after each of the '
-            f"{plural(len(after_sizes), 'compaction')} in these sessions: {spread}{re_read}</p>"
+            f"{plural(len(after_sizes), 'compaction')} in these sessions: {spread}{growth}</p>"
             + post_compaction_histogram(after_sizes, k_marks)
-            + f'<p class="legend">{"".join(legend_items)}</p></div>'
+            + "</div>"
         )
     return section(
         "figures",
@@ -3335,22 +3297,23 @@ def beta_chart(streams, h=CLAUDE):
                     f'<circle class="d {code}" cx="{cx:.1f}" cy="{y_base - r - 1.5 - k * dy:.1f}" '
                     f'r="{r:g}"><title>{esc(tip)}</title></circle>'
                 )
-        show_iqr = len(bs) >= 2 and p75 > p25
-        has_iqr = has_iqr or show_iqr
+        strip_y = y_base + 9.0
+        if len(bs) >= 2 and p75 > p25:
+            has_iqr = True
+            x25, x75 = x(clamp(p25)), x(clamp(p75))
+            parts.append(
+                f'<rect class="iqr" x="{x25:.1f}" y="{strip_y - 3.5:.1f}" '
+                f'width="{max(x75 - x25, 1.0):.1f}" height="7" rx="3"/>'
+            )
         med_tip = (
             f"{label} median β {beta_text(p50)} (IQR {beta_text(p25)}–{beta_text(p75)})"
             if len(bs) >= 2
             else f"{label} β {beta_text(p50)}"
         )
-        parts.extend(
-            iqr_strip(
-                x(clamp(p25)),
-                x(clamp(p50)),
-                x(clamp(p75)),
-                y_base + 9.0,
-                show_iqr,
-                med_tip,
-            )
+        parts.append(
+            f'<line class="med" x1="{x(clamp(p50)):.1f}" x2="{x(clamp(p50)):.1f}" '
+            f'y1="{strip_y - 6.5:.1f}" y2="{strip_y + 6.5:.1f}">'
+            f"<title>{esc(med_tip)}</title></line>"
         )
         y_cursor = y_base + strip_below + row_gap
     chart = (
@@ -3416,7 +3379,7 @@ def turn_ends_to_check(turn_ends, h=CLAUDE):
                 ]
             )
     return (
-        "<h3>Turn ends to check</h3>"
+        "<h3>Turn ends to review</h3>"
         + table(
             ["β", "Threshold", "Context", "Session", "Reason"],
             rows,
@@ -3759,7 +3722,7 @@ def main():
         )
     if verdicts and any(not v.measured for _, v in verdicts):
         notes.append(
-            "sparkjoy's log records whether a check read the prompt cache since 28 November "
+            "sparkjoy's log records whether a check read the prompt cache since November 28, "
             "2026, so the miss rate counts only the checks since then."
         )
 
