@@ -1008,7 +1008,7 @@ class Params:
         float  # share of turn ends followed by a gap longer than the cache lives
     )
     # Of the turn ends from K after which the session sat idle long enough for sparkjoy's idle
-    # question, the share where the next request came after the cache the question renewed had
+    # question, the share where the next request came after the cache the question refreshed had
     # lapsed, ℓ in docs/cost-model.md, and the share where none came, e (`idle_returns`).
     idle_lapsed: float
     idle_ended: float
@@ -1586,8 +1586,8 @@ def idle_asked(s, j, ttl):
 def idle_returns(S, ttl, floor):
     """Of the turn ends at which sparkjoy would set its idle question's timer (`idle_turn_ends`),
     after which a session sat idle long enough for that question (IDLE[ttl]), the shares where the
-    next request came within `ttl` of the question, while the cache it renewed still held, after
-    that, and never. The question renews the cache by reading
+    next request came within `ttl` of the question, while the cache it refreshed still held, after
+    that, and never. The question refreshes the cache by reading
     it, so keeping the context costs a cache write only in the second share. After a session's
     last turn end in the window, the next turn starts at `Session.returned` and the next request
     comes at `Session.resumed`; a last turn end with neither less than SETTLED before now is left out. Every
@@ -1597,7 +1597,7 @@ def idle_returns(S, ttl, floor):
     now = time.time()
     for s in S:
         for j, _ in idle_turn_ends(s, floor):
-            # The question comes IDLE[ttl] after the turn end, and the cache it renews lives `ttl`.
+            # The question comes IDLE[ttl] after the turn end, and the cache it refreshes lives `ttl`.
             if idle_after(s, j) <= IDLE[ttl]:
                 continue
             if j < len(s.size) - 1:

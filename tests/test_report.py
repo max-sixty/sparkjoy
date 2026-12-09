@@ -1276,7 +1276,7 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     # Every request outputs 500 tokens and reads 2 uncached, and an uncached input token costs 20
     # reads on Opus 5.5, where a read costs $0.20 a million. LAPSED is 1 and ENDED 0, since each turn
     # end from K that sat idle long enough for an idle question, at 10:05 and 12:30, was followed by
-    # a request two and a half hours later, past the hour the question would have renewed the cache
+    # a request two and a half hours later, past the hour the question would have refreshed the cache
     # for; with them, compacting an idle session can first be worthwhile from 231k.
     assert json.loads(figures.read_text()) == {
         "K": 225_002,
@@ -1773,7 +1773,7 @@ def test_idle_returns_count_the_turn_ends_where_sparkjoy_sets_its_idle_timer(tmp
     """sparkjoy sets the idle question's timer after a turn whose last request read the idle start
     or more and whose requests wrote to the cache at one lifetime, as hooks/register.ts reads them,
     and the user's next prompt cancels it. Only the first turn counts: its last request wrote
-    nothing, and its user returned three hours later, after the cache the question renewed had
+    nothing, and its user returned three hours later, after the cache the question refreshed had
     lapsed. The second's last request read less than the start, though its reply takes the context
     past it. The third wrote at both lifetimes. The fourth's context is small. The last ends the
     window, and its user typed 54 minutes later, before the question, though the request came after

@@ -2136,7 +2136,7 @@ test('an idle session on a five-minute cache is asked after 4 minutes', async ($
   expect(forks.length).toBe(1)
   expect(forks[0]).toContain('Your turn ended 4 minutes ago')
   expect(forks[0]).toContain(
-    'Answering this reads the context from the cache, which renews it,',
+    'Answering this reads the context from the cache, which refreshes it,',
   )
 
   // Kept, the context stays as it was, and nothing asks again at 55 minutes.

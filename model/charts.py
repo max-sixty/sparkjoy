@@ -7,7 +7,7 @@ draws each of these as model-<name>-{light,dark}.svg, from one read of the sessi
   inputs         a compaction's cost by part while the cache holds the context, against the context,
                  the cache write after a compaction split by what fills the context (context.py's
                  measurement)
-  payback        how many later requests a compaction takes to pay for itself, against the context it
+  payback        how many later requests a compaction takes to offset its cost, against the context it
                  compacts, for the cost model's Costs section
   lapse          a compaction's cost by part after the prompt cache lapses, against the context, in the form
                  of inputs
@@ -651,11 +651,11 @@ def inputs(out, p, c, parts):
 
 
 def payback(out, p, c):
-    """How many later requests a compaction takes to pay for itself, against the context x it compacts:
+    """How many later requests a compaction takes to offset its cost, against the context x it compacts:
     its cost, x + F0 cached reads, over what each later request saves, h (x - K), with every request
     alike (β = 0). Each later request reads x - K less, so the curve rises without bound as x falls to
     K, which a line marks. Dots mark the three sizes the cost model's Costs section names. Returns, for each
-    size the docs name, the requests a compaction there takes to pay for itself, what it costs, how much
+    size the docs name, the requests a compaction there takes to offset its cost, what it costs, how much
     less each later request reads, and how many requests the context takes to grow back."""
     h, _, F0 = fit.terms(p, c)
     X = np.arange(p.K + 1_000, fit.AUTO + 1, 1_000.0)
@@ -716,7 +716,7 @@ def payback(out, p, c):
         ax.set_xlabel(
             "Context compacted at a turn end (tokens)", color=t["muted"], fontsize=10
         )
-        axis_name(ax, "Later requests until the compaction pays for itself", t)
+        axis_name(ax, "Later requests to offset the compaction cost", t)
         header_note(ax, "cost per request only · warm cache", t)
         save(fig, out / f"model-payback-{theme}.svg")
     return figures
