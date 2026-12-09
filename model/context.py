@@ -43,7 +43,6 @@ import json
 import re
 from collections import defaultdict
 from datetime import datetime
-from pathlib import Path
 from types import SimpleNamespace
 
 import fit
@@ -132,9 +131,11 @@ def bash_verb(command):
 
 
 def instruction_type(path):
+    """Whose instruction file `path` is: the user's CLAUDE.md sits in the config folder, which
+    Claude Code takes from CLAUDE_CONFIG_DIR as fit.CONFIG does."""
     if path.endswith("MEMORY.md"):
         return "MEMORY.md"
-    return "User" if path == str(Path.home() / ".claude/CLAUDE.md") else "Project"
+    return "User" if path == str(fit.CONFIG / "CLAUDE.md") else "Project"
 
 
 def residual_source(rest, role, last_user):
