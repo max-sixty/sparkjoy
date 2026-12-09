@@ -858,7 +858,7 @@ def lead(
                 f"With sparkjoy, the main {'conversation' if n == 1 else 'conversations'} of {these} "
                 f"cost **{usd(ran)}**: "
                 f"{than(full)} keeping the full 1M window and {than(default)} "
-                f"Claude Code's 400K default. By the cost model's estimate, {subj} {verb} "
+                f"Claude Code's 400K default. By the cost model's estimate of work done per dollar, {subj} {verb} "
                 f"{per('full')} at the full window and {per('default')} at the 400K default."
                 + (
                     f" **{mid[0]:,}** of {poss} compactions came in the middle of a turn, against "
@@ -871,7 +871,7 @@ def lead(
         return (
             f"With sparkjoy, the main {'conversation' if n == 1 else 'conversations'} of {these} "
             f"cost **{usd(ran)}**: "
-            f"{than(full)} running without sparkjoy. By the cost model's estimate, {subj} {verb} "
+            f"{than(full)} running without sparkjoy. By the cost model's estimate of work done per dollar, {subj} {verb} "
             f"{per('full')} running without sparkjoy."
             + (
                 f" **{mid[0]:,}** of {poss} compactions came in the middle of a turn, against "
@@ -2957,13 +2957,13 @@ def figures_section(
             f"{default_figures['INPUT']:g})."
         )
     )
-    more = lambda saved: compare(
-        1 / (1 - saved), "efficient", equal="just as", digits=1
+    more = lambda saved, gloss="": compare(
+        1 / (1 - saved), f"efficient{gloss}", equal="just as", digits=1
     )
     replay = (
         "A replay of these sessions at those prices compacts wherever sparkjoy checks, as if every "
         "verdict were compact. With your figures' starts, it is "
-        f"{more(fitted['saved'])} compacting only at the end of the full window; with the default "
+        f"{more(fitted['saved'], ' (work done per dollar)')} compacting only at the end of the full window; with the default "
         f"starts, it is {more(fitted['saved_author'])} at the full window. "
         "The idle start is the size at which that replay costs least: compacting an idle session "
         "saves writing its context again, which work done doesn't change."

@@ -249,7 +249,7 @@ def test_counts_questions_compactions_and_misses(tmp_path):
     assert summary == [
         "With sparkjoy, the main conversation of this session cost $11.30: 90% more than keeping "
         "the full 1M window and 50% more than Claude Code's 400K default. By the cost model's "
-        "estimate, it was 50% less efficient than at the full window and 33% less efficient "
+        "estimate of work done per dollar, it was 50% less efficient than at the full window and 33% less efficient "
         "than at the 400K default.",
         "7 checks: 4 compact, 1 keep, 2 failed or no verdict; 2 compactions by sparkjoy.",
     ]
@@ -2179,34 +2179,34 @@ def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
     assert eq == (
         "With sparkjoy, the main conversation of this session cost **$10.00**: "
         "**the same** as keeping the full 1M window and **the same** as Claude Code's 400K "
-        "default. By the cost model's estimate, it was **just as** efficient as at "
+        "default. By the cost model's estimate of work done per dollar, it was **just as** efficient as at "
         "the full window and **just as** efficient as at the 400K default."
     )
     assert near == (
         "With sparkjoy, the main conversation of this session cost **$10.04**: "
         "**about the same** as keeping the full 1M window and **about the same** as Claude Code's "
-        "400K default. By the cost model's estimate, it was **just as** efficient "
+        "400K default. By the cost model's estimate of work done per dollar, it was **just as** efficient "
         "as at the full window and **just as** efficient as at the 400K default."
     )
     assert full_eq == (
         "With sparkjoy, the main conversation of this session cost **$8.00**: "
         "**20% less** than keeping the full 1M window and **the same** as Claude Code's 400K "
-        "default. By the cost model's estimate, it was **just as** efficient as at "
+        "default. By the cost model's estimate of work done per dollar, it was **just as** efficient as at "
         "the full window and **25% more** efficient than at the 400K default."
     )
     assert def_eq == (
         "With sparkjoy, the main conversation of this session cost **$10.00**: "
         "**the same** as keeping the full 1M window and **25% more** than Claude Code's 400K "
-        "default. By the cost model's estimate, it was **25% more** efficient than "
+        "default. By the cost model's estimate of work done per dollar, it was **25% more** efficient than "
         "at the full window and **just as** efficient as at the 400K default."
     )
     assert (
-        "With your figures' starts, it is just as efficient as compacting only at the end "
+        "With your figures' starts, it is just as efficient (work done per dollar) as compacting only at the end "
         "of the full window; with the default starts, it is 16.7% less efficient than at "
         "the full window." in fig_first_eq
     )
     assert (
-        "With your figures' starts, it is 5.3% more efficient than compacting only at the "
+        "With your figures' starts, it is 5.3% more efficient (work done per dollar) than compacting only at the "
         "end of the full window; with the default starts, it is just as efficient as at "
         "the full window." in fig_second_near
     )
