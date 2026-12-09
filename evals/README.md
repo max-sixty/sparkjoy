@@ -177,7 +177,7 @@ its request up to the reply; a run sends them once they're published.
 worktrunk-repairs-merged, a natural break, is labelled keep because the context
 after a compaction is about 142k, so at 210k it saves each later request about
 68k while making a cache write of about 110k and losing detail. The idle
-question reads the context, which renews the prompt cache, so keeping costs a
+question reads the context, which refreshes the prompt cache, so keeping costs a
 cache write only if I come back after that lapses too. An idle case keeps where
 the next turns need detail a summary drops, as the [cost
 model](../docs/cost-model.md#idle-sessions)'s replay keeps before work that

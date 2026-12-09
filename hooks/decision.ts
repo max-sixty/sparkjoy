@@ -75,7 +75,7 @@ export const AUTHOR = {
   IN: 2,
   // Of the turn ends from K after which a session sat idle long enough for the
   // idle question, the share where the next request came after the cache the
-  // question renewed had lapsed, so that keeping the context cost a cache
+  // question refreshed had lapsed, so that keeping the context cost a cache
   // write (LAPSED, ℓ in docs/cost-model.md, "Idle sessions"), and the share
   // where none came, so that a compaction would have gone unused (ENDED): 112
   // and 13 of 198 in my sessions of 18-22 Nov 2026 on the one-hour cache. On
@@ -264,7 +264,7 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 // paragraph on what keeping the context costs there, and states
 // `idleThreshold`, the β below which docs/cost-model.md's model of an idle
 // session ("Idle sessions") compacts it. Answering reads the context, which
-// renews the cache, so keeping costs a cache write of the context only if the
+// refreshes the cache, so keeping costs a cache write of the context only if the
 // user returns after the cache lapses again. That threshold weighs the write,
 // and so lies above the turn end's: with the figures in `AUTHOR`, 0.62 at
 // 200k, where a turn end compacts no work, and 0.86 at 400k, against 0.53.
@@ -324,7 +324,7 @@ export function question(
   const lapse =
     idleMinutes === undefined
       ? ''
-      : `\n\nThe session's prompt cache is about to lapse. Answering this reads the context from the cache, which renews it, so keeping costs nothing more if the user returns before it lapses again. If they return after that, the next request writes all but ${thousands(P)} of the context to the cache again, against about ${thousands(K - P)} after a compaction. The threshold below weighs that write by how often a user returns after the cache lapses.`
+      : `\n\nThe session's prompt cache is about to lapse. Answering this reads the context from the cache, which refreshes it, so keeping costs nothing more if the user returns before it lapses again. If they return after that, the next request writes all but ${thousands(P)} of the context to the cache again, against about ${thousands(K - P)} after a compaction. The threshold below weighs that write by how often a user returns after the cache lapses.`
   const added = instructions
     ? `\n\nThe user added these instructions for this decision:\n${instructions}`
     : ''

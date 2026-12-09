@@ -70,7 +70,7 @@ from the prompt cache, \$0.20 per million tokens on Opus 5.5).
 | $`h`$     | Average per-request cost of holding one token in context (cached reads), blending normal reads (1) with cache-lapse rewrites ($`w`$).                                                              |
 | $`c_0`$   | Fixed per-request cost (cached reads): output, uncached input, and cache write for $`g`$ new tokens, minus $`(h - 1)(P + g)`$ to avoid charging lapses on $`P`$ or double-counting $`g`$.          |
 | $`F_0`$   | Fixed compaction cost (cached reads): compaction output plus cache-write premium for $`K - P`$ rebuilt tokens, $`F_0 = oN + (w - 1)(K - P)`$.                                                      |
-| $`\ell`$  | Probability that an idle check is followed by a user return after the renewed cache has lapsed, causing a cache write.                                                                             |
+| $`\ell`$  | Probability that an idle check is followed by a user return after the refreshed cache has lapsed, causing a cache write.                                                                           |
 | $`e`$     | Probability that an idle check is followed by no further requests (session ends).                                                                                                                  |
 
 **Results**
@@ -104,15 +104,15 @@ F(X) = F_0 + X, \qquad F_0 = o\,N + (w - 1)(K - P)
 A warm compaction costs about \$1 at most sizes[^parts], rising to \$1.14 at
 965k. Its fixed part, $`F_0 = 4.75\text{M}`$ cached reads, is \$0.13 for the
 summary and \$0.82 for the next request's cache write of reloaded files,
-skills, instructions, and memory. Larger contexts recover that cost in fewer
-requests: 9 at 700k, 18 at 400k, and 73 at 200k. The same 40× write ratio makes
-pruning an old tool result break even with full compaction's immediate cost once
-$`T = (F_0 + x) / (w - 1)`$ tokens follow the edit, or 127k–147k on the 1-hour
-cache.
+skills, instructions, and memory. At larger contexts, the lower read cost
+offsets that compaction cost in fewer requests: 9 at 700k, 18 at 400k, and 73 at
+200k. The same 40× write ratio makes pruning an old tool result cost as much as
+a full compaction once $`T = (F_0 + x) / (w - 1)`$ tokens follow the edit, or
+127k–147k on the 1-hour cache.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-payback-dark/679173acf9ab.svg">
-  <img alt="Later requests until a compaction pays for itself, against the context it compacts. The curve falls steeply from above 100 just past 139k, the context after a compaction, to 73 requests at 200k, where each later request reads 61k less, 18 at 400k, reading 261k less, and 9 at 700k, reading 561k less, then flattens toward 6 near 965k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-payback-light/e43df12b6abf.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-payback-dark/b27b2cc755ff.svg">
+  <img alt="Later requests to offset the compaction cost, against the context it compacts. The curve falls steeply from above 100 just past 139k, the context after a compaction, to 73 requests at 200k, where each later request reads 61k less, 18 at 400k, reading 261k less, and 9 at 700k, reading 561k less, then flattens toward 6 near 965k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-payback-light/791a332d5af4.svg">
 </picture>
 
 When every request is equally effective regardless of context size, compacting
@@ -159,7 +159,7 @@ context multiplies effectiveness by $`2^\beta`$:
 Higher $`\beta`$ represents work that depends on earlier conversation detail,
 $`\beta = 0`$ reduces to [Costs](#costs), and $`\beta < 0`$ captures context
 rot where stale history actively hurts reasoning. Transcripts do not measure
-$`\beta`$ directly, so comparisons that assume one $`\beta`$ for all work use a
+$`\beta`$ directly. Comparisons that assume one $`\beta`$ for all work use a
 base case of $`\beta = 0.5`$, where a request at 250k is half as effective as
 one at 1M:
 
@@ -254,14 +254,14 @@ and at 965k from \$1.14 to \$8.41:
 
 To avoid cold writes, sparkjoy checks an idle session once before its cache
 expires: at 55 minutes on the 1-hour cache, or 4 minutes on the 5-minute cache.
-Because running that check reads the context, it also renews the cache for
+Because running that check reads the context, it also refreshes the cache for
 another full lifetime, so keeping the context risks a cold write only if you
-return after the renewed cache expires. In my sessions, past idle pauses split
+return after the refreshed cache expires. In my sessions, past idle pauses split
 into three outcomes:
 
-- **Return within the renewed window** (37% on 1-hour; 22% on 5-minute): the
-  renewed cache is still warm, so keeping the context avoids an extra cache write.
-- **Return after the renewed cache lapses** (probability $`\ell`$: 57% on 1-hour;
+- **Return before the refreshed cache lapses** (37% on 1-hour; 22% on 5-minute): the
+  refreshed cache is still warm, so keeping the context avoids an extra cache write.
+- **Return after the refreshed cache lapses** (probability $`\ell`$: 57% on 1-hour;
   76% on 5-minute): the next request rewrites all $`x - P`$ tokens outside the
   shared system prompt, paying $`w - 1`$ cached reads per token above a read.
 - **Never return** (probability $`e`$: 7% on 1-hour; 2% on 5-minute): keeping
@@ -395,7 +395,7 @@ As the sessions ran, sparkjoy was 19% more efficient than the 400K default
 (staying about 10% ahead at a milder mid-turn estimate of
 $`\beta_{\text{mid}} = 1.0`$) and 23% more efficient than the full 1M window,
 with 13% of requests above 400k (versus 0% at the 400K default). Under the 400K default, 94%
-(750/801) of compactions fire mid-turn, and including subagents, which plugins
+(750/801) of compactions happen mid-turn, and including subagents, which plugins
 cannot manage, dilutes the cost savings against 1M from 33% to 16%. Replaying
 all 234 sessions as interactive
 terminal sessions, where Claude Code's idle compaction also runs on both
@@ -490,7 +490,7 @@ than a 10k-token span:
 | $`w`$, cache-write price                                   | 40 cached reads             | List price for 1-hour cache (25 cached reads for 5-minute cache).                                                                                                                                                                                                                                                                    |
 | $`o`$, output-token price                                  | 100 cached reads            | List price.                                                                                                                                                                                                                                                                                                                          |
 | $`\beta`$, context-effectiveness exponent                  | 0.5                         | Assumed base case (250k is half as effective as 1M).                                                                                                                                                                                                                                                                                 |
-| $`\ell`$, probability of a cache write after an idle check | 57%                         | Measured (51%–63%): 112 of 198 turn ends at context $`K`$ or larger after which the session sat idle long enough for an idle check, those where the next request came after the renewed cache lapsed (76% on 5-minute cache).                                                                                                        |
+| $`\ell`$, probability of a cache write after an idle check | 57%                         | Measured (51%–63%): 112 of 198 turn ends at context $`K`$ or larger after which the session sat idle long enough for an idle check, those where the next request came after the refreshed cache lapsed (76% on 5-minute cache).                                                                                                      |
 | $`e`$, probability a session ends after an idle check      | 7%                          | Measured (4%–10%): 13 of those same 198 turn ends, those with no further requests (2% on 5-minute cache).                                                                                                                                                                                                                            |
 | $`c_0`$, fixed cost of a request                           | 131k cached reads (\$0.026) | Derived.                                                                                                                                                                                                                                                                                                                             |
 | $`F_0`$, fixed cost of a compaction                        | 4.75M cached reads (\$0.95) | Derived.                                                                                                                                                                                                                                                                                                                             |

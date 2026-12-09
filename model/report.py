@@ -234,7 +234,7 @@ def follows(S):
     """What came after each compaction sparkjoy made, by its session's next request, for compactions
     at a turn end and in an idle session: "warm" where, without the compaction, that request would
     still have found the prompt cache (fit.lapsed, which times the cache from the request before,
-    or for an idle compaction from its question, which renewed the cache);
+    or for an idle compaction from its question, which refreshed the cache);
     "lapsed" where it would have found it gone; and "none" where no request has come yet, in the
     window or since."""
     out = {"turn end": Counter(), "idle": Counter()}
