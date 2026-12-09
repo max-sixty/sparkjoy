@@ -50,10 +50,9 @@ plt.rcParams.update(
 
 # "page" is GitHub's background in each theme. Text in "fit" names what is measured in my
 # sessions; its marks stay neutral, so the colour says where a number comes from without drawing the
-# eye. "cost" colours what the charts count in dollars and the work-per-dollar efficiency cue. Two
-# ordinal ramps run from faint to strong against the page: "beta" for β, an assumption, and "costs"
-# for magnitudes of a cost. "beta" is the dataviz reference palette's blue, "costs" OKLCH steps of its
-# aqua, each validated as an ordinal ramp against its page (validate_palette.js --ordinal). "parts" are the steps, faint to strong, that
+# eye. "cost" colours what the charts count in dollars and the work-per-dollar efficiency cue. "beta" is
+# an ordinal ramp from faint to strong against the page for β, an assumption: the dataviz reference
+# palette's blue, validated as an ordinal ramp against its page (validate_palette.js --ordinal). "parts" are the steps, faint to strong, that
 # `parts` takes from the page toward "cost" to colour a cost's parts. "lapse" colours the part a lapse of the
 # cache adds, the cache write of the context, apart from the parts that are there anyway; it uses a muted
 # crimson so the cold-cache penalty reads as a warning. "with" is sparkjoy,
@@ -70,7 +69,6 @@ THEMES = {
         "fit": "#a3500c",
         "cost": "#1baf7a",
         "beta": ("#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"),
-        "costs": ("#22b37d", "#088a5e", "#035f40"),
         "parts": (0.14, 0.22, 0.56),
         "lapse": "#c94a38",
         "band": 0.14,
@@ -86,7 +84,6 @@ THEMES = {
         "fit": "#e39457",
         "cost": "#199e70",
         "beta": ("#256abf", "#3987e5", "#6da7ec", "#9ec5f4", "#cde2fb"),
-        "costs": ("#049165", "#43ba8a", "#75e8b6"),
         "parts": (0.18, 0.30, 0.68),
         "lapse": "#b84333",
         "band": 0.18,
@@ -1355,15 +1352,14 @@ def beta_threshold(out, p, c):
 
 
 def cost_curve(out, p, c):
-    """The steady state's cost per unit of effectiveness against the compaction threshold, relative to Claude Code's
-    default, at the β the effectiveness chart draws, the base case thicker, under the two averages it is
+    """The steady state's cost per unit of effectiveness against the compaction threshold, relative to the full
+    window, at the β the effectiveness chart draws, the base case thicker, under the two averages it is
     the ratio of, on one panel and relative to the full window too: a request's mean cost over a cycle, its
     share of the compaction included, which no β changes, and its mean effectiveness, at each β. Dividing
     both by the full window compares an average with an average, and puts the cost line below a β's line
     wherever compacting there costs less per unit than the full window. A dot marks the lowest point of
-    each β's cost per unit (fit.steady), and each line is named by its β alone, since the axes give the
-    points' values. Returns, relative to the full window, the cost's lowest point, and for each β
-    the effectiveness at K, the threshold from which the cost line is below the effectiveness line, and
+    each β's cost per unit (fit.steady), labelled with its β and threshold. Returns, relative to the
+    full window, the cost's lowest point, and for each β the effectiveness at K, the threshold from which the cost line is below the effectiveness line, and
     the lowest cost per unit, or None where no threshold short of fit.AUTO costs less per unit than
     compacting at fit.AUTO."""
     betas = COST_BETAS
@@ -1402,7 +1398,6 @@ def cost_curve(out, p, c):
 
         # A request's mean effectiveness at each β, the cycle's effectiveness over its requests, and its mean
         # cost, the same at every β, each relative to the full window.
-        X, A = fit.curve(p, c, 0)
         halo = {"facecolor": t["page"], "edgecolor": "none", "pad": 1.2}
         for b in betas:
             base = b == fit.BASE

@@ -750,12 +750,12 @@ one at 1M:
 
 Over a cycle from $`K`$ to $`X`$ at $`1/g`$ requests per token, the most
 efficient threshold $`X^*(\beta)`$ minimizes cost per unit of effectiveness
-$`J(X)`$, i.e. maximizing efficiency (work done per dollar):
+$`J(X)`$, which maximizes efficiency (work done per dollar):
 
 $`\displaystyle J(X) = \frac{g\,F(X) + \int_K^X c(x)\,dx}{\int_K^X \eta(x)\,dx}`$
 
 At $`\beta = 0.5`$, $`X^*(0.5)`$ is 380k tokens, cutting cost per unit of
-effectiveness by 13.8% against the full 1M window, and the most efficient point is flat: any
+effectiveness by 13.8% against the full 1M window, and the minimum is flat: any
 threshold from 311k to 476k stays within 1 percentage point:
 
 <picture>
@@ -1000,7 +1000,8 @@ the replay does best at 280k (cutting cost per unit of effectiveness by 15.4%),
 while the steady-state model puts the most efficient threshold at 380k (13.8%).
 Plotting both against Claude Code's 400K default, which compacts at 367k, shows
 why the default works well near $`\beta = 0.5`$ yet compacts too early once
-$`\beta`$ passes about 0.65. The replay's most efficient threshold is 460k at 0.7 and 620k at 0.8:
+$`\beta`$ passes about 0.65. The replay's most efficient threshold is 460k at
+0.7 and 620k at 0.8:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-threshold-dark/0f6a166a384a.svg">
@@ -1020,9 +1021,9 @@ compaction, and mid-turn compactions priced at $`\beta_{\text{mid}} = 1.5`$:
 
 - Compacting after any request cuts cost per unit of effectiveness by 7.5% at
   350k (360 mid-turn compactions) and 9.6% at 400k (267 mid-turn compactions);
-  the best any-request threshold, 630k, cuts it by 12.9% with 95 mid-turn
-  compactions. Compacting only at turn ends at 350k cuts it by 16.6% with 0
-  mid-turn compactions, and adding a mid-turn backstop adds no gain.
+  the most efficient any-request threshold, 630k, cuts it by 12.9% with 95
+  mid-turn compactions. Compacting only at turn ends at 350k cuts it by 16.6%
+  with 0 mid-turn compactions, and adding a mid-turn backstop adds no gain.
 - Starting checks anywhere from 259k to 500k at turn ends stays within 1
   percentage point of the best pair (350k at turn ends and 164k in idle
   sessions), which cuts cost per unit of effectiveness by 16.2% in agent view

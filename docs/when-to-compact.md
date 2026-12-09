@@ -64,7 +64,7 @@ At the $`\beta = 0.5`$ base case, cost per unit of effectiveness bottoms out at 
 
 ## Deciding turn by turn
 
-Different tasks, and different stages of a session, get very different value from extra context. Halfway through debugging a failure or iterating on a design, losing exact tool output and earlier attempts is costly, and the most efficient threshold reaches the full window. Once a PR merges and the next prompt starts a different task, old history adds little or nothing, and the most efficient threshold drops to the cost-only floor.
+Different tasks, and different stages of a session, get very different value from extra context. Halfway through debugging a failure or iterating on a design, losing exact tool output and earlier attempts is costly, and the most efficient threshold reaches the full window. Once a PR merges and the next prompt starts a different task, old history adds little or nothing, and the most efficient threshold drops to the 259k cost floor.
 
 An alternative to a fixed threshold is asking the session's own model whether the work ahead still needs the context. That is what sparkjoy does! Because the conversation is already cached at each turn end, forking it for a short check averages about \$0.07 and runs after the reply without blocking your next prompt unless it decides to compact.
 
