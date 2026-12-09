@@ -972,10 +972,8 @@ def idle(out, p, c):
         low.set_xlabel(
             "Context when the session goes idle (tokens)", color=t["muted"], fontsize=10
         )
-        axis_name(
-            low, "Idle β threshold: compact when the work ahead's β is below this", t
-        )
-        header_note(low, "1-hour cache · dashed: active turn-end", t)
+        axis_name(low, "Idle β threshold: compact when β is below this", t)
+        header_note(low, "1-hour cache", t)
         save(fig, out / f"model-idle-{theme}.svg")
     return {f"beta_{b:g}": start[b] if start[b] < np.inf else None for b in IDLE_BETAS}
 
@@ -1251,7 +1249,7 @@ def beta_threshold(out, p, c):
         )
         style(top, t)
         minima = _draw_cost_ratio(top, p, c, t, drop_lines=True)
-        header_note(top, "each dot marks a curve's lowest point", t)
+        header_note(top, "each dot marks a curve's minimum", t)
 
         # Bottom panel: the minima joined into the turn-end β threshold.
         style(low, t)
@@ -1340,7 +1338,7 @@ def beta_threshold(out, p, c):
         low.set_yticks([0, 0.25, 0.5, 0.75, 1])
         low.yaxis.set_major_formatter(lambda v, _: f"{v:g}")
         low.set_xlabel("Context at a turn end (tokens)", color=t["muted"], fontsize=10)
-        axis_name(low, "Compact when the work ahead's β is below this", t)
+        axis_name(low, "Compact when β is below this", t)
         header_note(low, "those minima joined into a β threshold", t)
         save(fig, out / f"model-beta-threshold-{theme}.svg")
     return {
@@ -1482,7 +1480,7 @@ def cost_curve(out, p, c):
         low.xaxis.set_major_formatter(tokens)
         low.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
         low.set_xlabel("Compaction threshold (tokens)", color=t["muted"], fontsize=10)
-        header_note(low, "β: how much the work ahead gains from context", t)
+        header_note(low, "β: how much extra context helps", t)
         save(fig, out / f"model-cost-{theme}.svg")
     return figures
 
@@ -1500,7 +1498,7 @@ def sensitivity(out, p, c, boot):
         "P": f"size of the system prompt and tools ({p.P / 1e3:.1f}k)",
         "h": f"cost per request of a token in the context ({p.h:.2f} cached reads; the {p.h - 1:.2f} over one read halved and doubled)",
         "N": f"output of the compaction request ({p.N / 1e3:.1f}k)",
-        "β": f"how much the work ahead gains from context ({b:g}, not measured)",
+        "β": f"how much extra context helps ({b:g}, not measured)",
     }
     symbols = {**fit.MEASURED, "β": "β"}
     rows = fit.sensitivity(p, c, boot, b)
@@ -1735,7 +1733,7 @@ def thresholds(out, cost, effectiveness, BT, BX, p, c):
         ax.yaxis.set_major_formatter(tokens)
         ax.set_yticks([0, 250_000, 500_000, 750_000])
         ax.set_xlabel(
-            "β, how much the work ahead gains from context (0 = not at all, 1 = linearly)",
+            "β, how much extra context helps (0 = not at all, 1 = linearly)",
             color=t["muted"],
             fontsize=10,
         )
