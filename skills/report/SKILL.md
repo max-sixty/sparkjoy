@@ -37,7 +37,7 @@ heavy use, and longer for a longer window.
 
 Reply with the summary it printed and the page's path. The summary opens on the
 result: what the sessions cost with sparkjoy against Claude Code's 400K default
-and against keeping the full window, the work they got done for each dollar
+and against keeping the full window, their efficiency (work done per dollar)
 against both, and how many of their compactions came in the middle of a turn
 against the default; or, where sparkjoy made no compaction, such
 as on a first run, what compacting where it would check with figures fitted to
@@ -48,19 +48,19 @@ shows, each section only where it has something to show:
   a turn and at all, against the 400K default, what sparkjoy's checks cost,
   and the share of them that missed the prompt cache, with how many of those
   came while other sessions lost their cache too.
-- **Cost and effectiveness**: sparkjoy, the 400K default and the full window
+- **Cost and efficiency**: sparkjoy, the 400K default and the full window
   side by side, each row saying which way is better: cost, cost with the
   subagents (the same in every column, since sparkjoy leaves subagents to
   Claude Code), work done as the cost model estimates it from the context each
   request kept, counting each turn after a verdict at the β Claude gave for the
   work ahead (and 0.5 for other turns), and adding requests up by what an
-  ordinary request at their context costs, work per dollar, compactions in
+  ordinary request at their context costs, efficiency (work done per dollar), compactions in
   the middle of a turn, and all compactions with how many requests each came
   after. Below it, a square chart of work done against cost, with the diagonal of
-  equal work per dollar and an arrow toward more efficient; where the cost and work
+  equal efficiency and an arrow toward more efficient; where the cost and work
   done differ from the 400K default's by the turns the difference came in, with
   what each of the default's mid-turn compactions would have to cost in work for
-  sparkjoy to match its work per dollar, and the cost per day.
+  sparkjoy to match its efficiency, and the cost per day.
 - **Compactions**: every compaction by who made it, sparkjoy's split by whether
   a turn end or an idle session prompted its check; sparkjoy's checks by what
   prompted them and the verdict the model gave; a chart of the checks by the
@@ -77,8 +77,10 @@ shows, each section only where it has something to show:
 - **Fitted figures**: each figure fitted to these sessions beside sparkjoy's
   default: where it checks at turn ends and in idle sessions, the β thresholds
   its checks state at a few sizes, and the measured figures, and whether they
-  were saved. A window without compactions has nothing to fit them to, and the
-  plugin keeps the ones it had.
+  were saved. When at least two compactions exist, it also shows a histogram of
+  the context on the first request after each compaction, with its median and
+  the fitted and default figures. A window without compactions has nothing to
+  fit them to, and the plugin keeps the ones it had.
 - **Bias toward compacting**: a chart of the β below which Claude compacts at a turn end
   against the context, a line for biases -2, 0 and 2 and the one last used,
   with a dot for each turn-end verdict; then, at each bias from -2

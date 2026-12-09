@@ -14,7 +14,7 @@ fit.CC_IDLE. The charts:
                        window's, at the 400K default and with sparkjoy, from the 14-day actual-run
                        report (docs.py's `recent_report`)
   replay-summary.svg   three-panel horizontal comparison of sparkjoy, 400K default, and Full 1M on
-                       modeled work per dollar, 2-week cost, and mid-turn compactions, from
+                       modeled efficiency (work done per dollar), 2-week cost, and mid-turn compactions, from
                        `recent_report["as_ran"]`
 """
 
@@ -170,8 +170,8 @@ def session_chart(traces, checks, made, t, path):
 def work_chart(against, t, path, theme):
     """The work the sessions get done against what they cost as they ran, each a share of the full
     window's, from `against`, each arm's {"cost", "work"}, on square equal-aspect axes so the two
-    shares read alike. Marks the 1:1 diagonal of equal work per dollar, names the three arms, and
-    annotates sparkjoy's work-per-dollar gain over the 400K default; the table below holds the
+    shares read alike. Marks the 1:1 diagonal of equal efficiency, names the three arms, and
+    annotates sparkjoy's efficiency gain over the 400K default; the table below holds the
     rest."""
     fig, ax = plt.subplots(figsize=(6.4, 6.4))
     charts.style(ax, t)
@@ -179,7 +179,7 @@ def work_chart(against, t, path, theme):
     lo, hi = 0.50, 1.00
     ax.set_aspect("equal")
 
-    # Faint solid diagonal for equal work per dollar (100% of the full window's ratio).
+    # Faint solid diagonal for equal efficiency (100% of the full window's ratio).
     quiet = charts.tint(t["muted"], t["page"], 0.72)
     ax.plot(
         [lo, hi],
@@ -189,7 +189,7 @@ def work_chart(against, t, path, theme):
         zorder=1,
     )
     ax.annotate(
-        "equal work per dollar",
+        "equal efficiency",
         (0.84, 0.84),
         xytext=(6, -6),
         textcoords="offset points",
@@ -278,7 +278,7 @@ def work_chart(against, t, path, theme):
                 color=t["ink"],
             )
             ax.annotate(
-                f"{signed_gain} work per dollar vs. 400K",
+                f"{signed_gain} efficiency vs. 400K",
                 (x, y),
                 xytext=(0, 19),
                 textcoords="offset points",
@@ -324,8 +324,8 @@ def work_chart(against, t, path, theme):
 
 def summary_chart(as_ran, t, path):
     """Three-panel horizontal strip comparing sparkjoy, 400K default, and Full 1M across the 14-day
-    replay (`recent_report["as_ran"]`) on shared policy rows: modeled work per dollar, 2-week cost
-    (noting check overhead), and mid-turn compactions."""
+    replay (`recent_report["as_ran"]`) on shared policy rows: modeled efficiency (work done per
+    dollar), 2-week cost (noting check overhead), and mid-turn compactions."""
     arms = as_ran["arms"]
     keys = ("sparkjoy", *(k for k, _ in BASELINES))
     policies = [PLUGIN, *(name for _, name in BASELINES)]
@@ -350,7 +350,7 @@ def summary_chart(as_ran, t, path):
         gridspec_kw={"width_ratios": (1.22, 1.15, 0.90), "wspace": 0.24},
     )
 
-    # Panel 0: Modeled work per dollar relative to full window.
+    # Panel 0: Modeled efficiency (work done per dollar) relative to full window.
     style_hbar(a0)
     wpd = [arms[k]["work_per_dollar"] * 100 for k in keys]
     gain_vs_def = as_ran["sparkjoy_vs"]["default"]["work_per_dollar"]
@@ -376,7 +376,7 @@ def summary_chart(as_ran, t, path):
     a0.set_yticks(ys)
     a0.set_yticklabels(policies, fontsize=9.8, color=t["ink"])
     a0.get_yticklabels()[0].set_fontweight("bold")
-    a0.set_title("Work per dollar", loc="left", fontsize=9.8, color=t["muted"], pad=12)
+    a0.set_title("Efficiency", loc="left", fontsize=9.8, color=t["muted"], pad=12)
 
     # Panel 1: Total 2-week cost.
     style_hbar(a1)

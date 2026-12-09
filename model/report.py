@@ -702,9 +702,9 @@ def compare(ratio, noun="", *, digits=0, equal="as much", bold=False):
 
 
 def efficiency(a):
-    """Each of `arms`' work done and work per dollar as the page shows them, in percent of the full
-    window's: work done to a tenth, and work per dollar from that and the costs as `usd` shows
-    them, so that a reader's own division agrees."""
+    """Each of `arms`' work done and efficiency (work done per dollar) as the page shows them, in
+    percent of the full window's: work done to a tenth, and efficiency from that and the costs as
+    `usd` shows them, so that a reader's own division agrees."""
     full = a["full"]
     out = {}
     for name, x in a.items():
@@ -846,8 +846,11 @@ def lead(
             else f"the {priced:,} of these {n:,} sessions on a model this report has a price for"
         )
         e = efficiency(a)
-        per = lambda name, noun="": compare(e["ran"][1] / e[name][1], noun, bold=True)
+        per = lambda name: compare(
+            e["ran"][1] / e[name][1], "efficient", equal="just as", bold=True
+        )
         subj = "it" if n == 1 and priced == n else "they"
+        verb = "was" if subj == "it" else "were"
         poss = "its" if n == 1 and priced == n else "their"
         if h.has_default:
             mid = (a["ran"].mid_turn, a["default"].mid_turn)
@@ -855,9 +858,8 @@ def lead(
                 f"With sparkjoy, the main {'conversation' if n == 1 else 'conversations'} of {these} "
                 f"cost **{usd(ran)}**: "
                 f"{than(full)} keeping the full 1M window and {than(default)} "
-                "Claude Code's 400K default. By the cost model's estimate, for each dollar "
-                f"{subj} got {per('full', 'work done')} "
-                f"at the full window and {per('default')} at the 400K default."
+                f"Claude Code's 400K default. By the cost model's estimate of work done per dollar, {subj} {verb} "
+                f"{per('full')} at the full window and {per('default')} at the 400K default."
                 + (
                     f" **{mid[0]:,}** of {poss} compactions came in the middle of a turn, against "
                     f"**{mid[1]:,}** at the 400K default."
@@ -869,8 +871,8 @@ def lead(
         return (
             f"With sparkjoy, the main {'conversation' if n == 1 else 'conversations'} of {these} "
             f"cost **{usd(ran)}**: "
-            f"{than(full)} running without sparkjoy. By the cost model's estimate, for each dollar "
-            f"{subj} got {per('full', 'work done')} without sparkjoy."
+            f"{than(full)} running without sparkjoy. By the cost model's estimate of work done per dollar, {subj} {verb} "
+            f"{per('full')} running without sparkjoy."
             + (
                 f" **{mid[0]:,}** of {poss} compactions came in the middle of a turn, against "
                 f"**{mid[1]:,}** without sparkjoy."
@@ -999,6 +1001,115 @@ def tile(value, label, sub=""):
     )
 
 
+def iqr_strip(x25, x50, x75, y, show_iqr, med_tip, iqr_tip=""):
+    """SVG middle-50% (IQR) bar and median tick centered vertically at `y`."""
+    parts = []
+    if show_iqr:
+        tip = f"<title>{esc(iqr_tip)}</title>" if iqr_tip else ""
+        parts.append(
+            f'<rect class="iqr" x="{x25:.1f}" y="{y - 3.0:.1f}" '
+            f'width="{max(x75 - x25, 1.0):.1f}" height="6" rx="3">{tip}</rect>'
+        )
+    parts.append(
+        f'<line class="med" x1="{x50:.1f}" x2="{x50:.1f}" '
+        f'y1="{y - 5.5:.1f}" y2="{y + 5.5:.1f}"><title>{esc(med_tip)}</title></line>'
+    )
+    return parts
+
+
+def _bar_chart(
+    edges, series, tips, step, tick_every, marks, aria, axis, overflow=True, strip=None
+):
+    """Shared SVG bar histogram with optional `+` overflow bin, IQR strip, and non-crossing marks."""
+    lo, hi = int(edges[0]), int(edges[-1]) if overflow else int(edges[-1] + step)
+    steps = ticks(max(int(sum(col for _, col in series).max()), 4))
+    W, left, top = 900, 48, 44
+    H, right, bottom, tick_off = (232, 20, 52, 26) if strip else (250, 0, 40, 16)
+    y_base = H - bottom
+    slot = (W - left - right) / len(edges)
+    width = min(slot - 2, 24)
+    y = lambda v: y_base - v / steps[-1] * (y_base - top)
+    x = lambda tok: left + (tok - lo) / step * slot
+    parts = [
+        f'<line class="grid" x1="{left}" x2="{W - right}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
+        f'<text class="tick" x="{left - 6}" y="{y(v) + 4:.1f}" text-anchor="end">{v:,.0f}</text>'
+        for v in steps
+    ]
+    for i, start in enumerate(edges):
+        base, cx = 0, x(start) + (slot - width) / 2
+        label = (
+            f"{tokens(start)}+"
+            if overflow and start == hi
+            else f"{tokens(start)}–{tokens(start + step)}"
+        )
+        for cls, col in series:
+            if not (k := int(col[i])):
+                continue
+            parts.append(
+                f'<rect class="{cls}" x="{cx:.1f}" y="{y(base + k):.1f}" width="{width:.1f}" '
+                f'height="{y(base) - y(base + k):.1f}" rx="1.5"><title>{label}: {tips[i]}</title></rect>'
+            )
+            base += k
+    if strip:
+        p25, p50, p75 = strip
+        parts.extend(
+            iqr_strip(
+                x(p25),
+                x(p50),
+                x(p75),
+                y_base + 8.0,
+                p75 > p25,
+                f"median: {tokens(p50)}",
+                f"middle 50%: {tokens(p25)}–{tokens(p75)}",
+            )
+        )
+    tick_y = y_base + tick_off
+    if overflow:
+        hi_x = x(hi) + slot / 2
+        for start in edges:
+            if start == hi:
+                parts.append(
+                    f'<text class="tick" x="{hi_x:.1f}" y="{tick_y}" text-anchor="middle">{tokens(hi)}+</text>'
+                )
+            elif start % tick_every == 0 and hi_x - x(start) >= 34:
+                parts.append(
+                    f'<text class="tick" x="{x(start):.1f}" y="{tick_y}" text-anchor="middle">{tokens(start)}</text>'
+                )
+    else:
+        for val in range(
+            int(np.ceil(lo / tick_every)) * tick_every, hi + 1, tick_every
+        ):
+            parts.append(
+                f'<text class="tick" x="{x(val):.1f}" y="{tick_y}" text-anchor="middle">{tokens(val)}</text>'
+            )
+    # Left-anchored marks run top-down left-to-right, right-anchored right-to-left, so labels never cross lines.
+    shown = [(at, text, dashed) for at, text, dashed in marks if lo <= at <= hi]
+    ordered = [
+        (False, m)
+        for m in sorted(
+            (m for m in shown if x(m[0]) <= W - right - 160), key=lambda m: m[0]
+        )
+    ] + [
+        (True, m)
+        for m in sorted(
+            (m for m in shown if x(m[0]) > W - right - 160), key=lambda m: -m[0]
+        )
+    ]
+    for row, (flip, (at, text, dashed)) in enumerate(ordered):
+        mx, ly = x(at), top - 30 + 12 * (row % 3)
+        dash = ' stroke-dasharray="3 3"' if dashed else ""
+        parts.append(
+            f'<line class="ref"{dash} x1="{mx:.1f}" x2="{mx:.1f}" y1="{ly + 3}" y2="{y_base}"/>'
+            f'<text class="ref-label" x="{mx - 4 if flip else mx + 4:.1f}" y="{ly:.0f}" '
+            f'text-anchor="{"end" if flip else "start"}">{esc(text)}</text>'
+        )
+    return (
+        f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="{aria}">{"".join(parts)}'
+        f'<text class="axis" x="{(left + W - right) / 2:.0f}" y="{H - 4}" text-anchor="middle">'
+        f"{axis}</text></svg>"
+    )
+
+
 def histogram(questions, marks, window=fit.WINDOW):
     """Questions by the context they were asked at, each bar split by the answer, as an SVG, with
     the questions from HI on in one bar. `questions` is [(context, kind)]; `marks` is
@@ -1011,68 +1122,73 @@ def histogram(questions, marks, window=fit.WINDOW):
         tick_every = 50_000 if window <= 300_000 else 100_000
     lo = min(max(step * int(min(x for x, _ in questions) // step), 0), hi)
     edges = np.arange(lo, hi + step, step)
-    groups = ANSWERS
     counts = {
         g: np.histogram(
             np.minimum([x for x, k in questions if k in kinds], hi + step - 1),
             np.append(edges, hi + step),
         )[0]
-        for g, kinds, _ in groups
+        for g, kinds, _ in ANSWERS
     }
-    total = sum(counts.values())
-    steps = ticks(max(total.max(), 4))
-    W, H, left, bottom, top = 900, 250, 48, 40, 44
-    n = len(edges)
-    slot = (W - left) / n
-    width = min(slot - 2, 24)
-    y = lambda v: H - bottom - v / steps[-1] * (H - bottom - top)
-    x = lambda tok: left + (tok - lo) / step * slot
-    parts = [
-        f'<line class="grid" x1="{left}" x2="{W}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
-        f'<text class="tick" x="{left - 6}" y="{y(v) + 4:.1f}" text-anchor="end">{v:,.0f}</text>'
-        for v in steps
+    tips = [
+        ", ".join(f"{counts[g][i]:,} {name}" for g, _, name in ANSWERS if counts[g][i])
+        for i in range(len(edges))
     ]
-    for i, start in enumerate(edges):
-        base = 0
-        cx = x(start) + (slot - width) / 2
-        label = (
-            f"{tokens(start)}+"
-            if start == hi
-            else f"{tokens(start)}–{tokens(start + step)}"
-        )
-        tip = ", ".join(
-            f"{counts[g][i]:,} {name}" for g, _, name in groups if counts[g][i]
-        )
-        for g, _, _ in groups:
-            k = counts[g][i]
-            if not k:
-                continue
-            parts.append(
-                f'<rect class="{g}" x="{cx:.1f}" y="{y(base + k):.1f}" width="{width:.1f}" '
-                f'height="{y(base) - y(base + k):.1f}" rx="1.5"><title>{label}: {tip}</title></rect>'
-            )
-            base += k
-        if start % tick_every == 0 or start == hi:
-            parts.append(
-                f'<text class="tick" x="{x(start) + (slot / 2 if start == hi else 0):.1f}" '
-                f'y="{H - bottom + 16}" text-anchor="middle">{label if start == hi else tokens(start)}</text>'
-            )
-    # Each mark's label on a line of its own above the bars, so near marks don't overlap.
-    shown = [(at, text) for at, text in sorted(marks) if lo <= at <= hi]
-    for row, (at, text) in enumerate(shown):
-        mx = x(at)
-        ly = top - 30 + 12 * (row % 3)
-        flip = mx > W - 160
-        parts.append(
-            f'<line class="ref" x1="{mx:.1f}" x2="{mx:.1f}" y1="{ly + 3}" y2="{H - bottom}"/>'
-            f'<text class="ref-label" x="{mx - 4 if flip else mx + 4:.1f}" y="{ly:.0f}" '
-            f'text-anchor="{"end" if flip else "start"}">{esc(text)}</text>'
-        )
-    return (
-        f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="Checks by the '
-        f'context they ran at, split by verdict">{"".join(parts)}'
-        f'<text class="axis" x="{(left + W) / 2:.0f}" y="{H - 4}" text-anchor="middle">context when '
-        "checked</text></svg>"
+    return _bar_chart(
+        edges,
+        [(g, counts[g]) for g, _, _ in ANSWERS],
+        tips,
+        step,
+        tick_every,
+        [(at, text, False) for at, text in marks],
+        "Checks by the context they ran at, split by verdict",
+        "context when checked",
+    )
+
+
+def post_compaction_histogram(sizes, marks):
+    """First-request context after each compaction, as an SVG histogram with a middle-50% (IQR)
+    strip below the baseline and vertical reference marks `[(tokens, label, dashed)]` above the
+    bars."""
+    arr = np.asarray(sizes, dtype=float)
+    p25, p50, p75, p99 = np.percentile(arr, [25, 50, 75, 99])
+    mark_xs = [at for at, _, _ in marks if np.isfinite(at)]
+    lo_raw, upper = min([float(arr.min()), *mark_xs]), max([float(p99), *mark_xs])
+    # Fold extreme high outliers into a trailing overflow bin so the bulk of compactions stays legible.
+    overflow = float(arr.max()) > upper + max(
+        40_000.0, 0.5 * (upper - float(arr.min()))
+    )
+    hi_raw = upper if overflow else max([float(arr.max()), *mark_xs])
+    span = max(hi_raw - lo_raw, 40_000.0)
+    step = next(
+        (s for s in (2_000, 5_000, 10_000, 20_000, 25_000, 50_000) if span / s <= 32),
+        50_000,
+    )
+    lo = max(0, int(lo_raw // step) * step)
+    hi = max(lo + step * 8, int(np.ceil(hi_raw / step)) * step)
+    edges = np.arange(lo, hi + step if overflow else hi, step)
+    counts = np.histogram(
+        np.minimum(arr, hi + step - 1) if overflow else arr,
+        np.append(edges, edges[-1] + step),
+    )[0]
+    tick_every = next(
+        (
+            t
+            for t in (5_000, 10_000, 20_000, 25_000, 50_000, 100_000, 200_000)
+            if t >= step and (hi - lo) / t <= 8
+        ),
+        200_000,
+    )
+    return _bar_chart(
+        edges,
+        [("compact", counts)],
+        [plural(int(k), "compaction") for k in counts],
+        step,
+        tick_every,
+        marks,
+        "Distribution of context on the first request after a compaction",
+        "first request after a compaction",
+        overflow=overflow,
+        strip=(p25, p50, p75),
     )
 
 
@@ -1151,7 +1267,7 @@ def lines(days, h=CLAUDE):
 def work_against_cost(a, e, h=CLAUDE):
     """Each of `h.arms`' work done against its cost, both in percent of the baseline arm's, as a
     square SVG scatter, so that the two shares read alike, as the README's chart draws them: the
-    diagonal along which work per dollar is the same, an arrow toward more work for less cost, and
+    diagonal along which efficiency is the same, an arrow toward more work for less cost, and
     on Claude Code a hollow point at the 400K default's cost with the full window's work."""
     full = as_shown(a["full"].usd)
     point = {
@@ -1189,7 +1305,7 @@ def work_against_cost(a, e, h=CLAUDE):
         'stroke-dasharray="4 4"/>'
         f'<text class="tick" x="{x(at) + 5:.1f}" y="{y(at) + 5:.1f}" text-anchor="middle" '
         f'dominant-baseline="hanging" transform="rotate(-45 {x(at) + 5:.1f} {y(at) + 5:.1f})">'
-        "equal work per dollar</text>"
+        "equal efficiency</text>"
         f'<text class="axis" x="{left + side / 2:.0f}" y="{H - 4}" text-anchor="middle">'
         f"cost, % of {base_label}</text>"
         f'<text class="axis" x="12" y="{top + side / 2:.0f}" text-anchor="middle" '
@@ -1206,12 +1322,13 @@ def work_against_cost(a, e, h=CLAUDE):
 
     # The direction cue in the open space at the upper left, between the hollow point and the
     # arms, pointing up and left, toward more work for less cost.
-    tail = (x(lo + 0.15 * (hi - lo)), y(lo + 0.68 * (hi - lo)))
-    head = (tail[0] - 30, tail[1] - 30)
+    tail = (x(lo + 0.17 * (hi - lo)), y(lo + 0.69 * (hi - lo)))
+    head = (tail[0] - 26, tail[1] - 26)
     parts.append(
         f'<line class="cue" x1="{tail[0]:.1f}" y1="{tail[1]:.1f}" x2="{head[0]:.1f}" '
         f'y2="{head[1]:.1f}" marker-end="url(#head)"/>'
-        f'<text class="tick" x="{tail[0] + 6:.1f}" y="{tail[1] - 6:.1f}">more efficient</text>'
+        f'<rect class="pill" x="{tail[0] + 4:.1f}" y="{tail[1] - 18:.1f}" width="92" height="18" rx="4"/>'
+        f'<text class="pill-text" x="{tail[0] + 50:.1f}" y="{tail[1] - 6:.1f}" text-anchor="middle">MORE EFFICIENT</text>'
     )
     if "default" in point:
         cost, _, _ = point["default"]
@@ -1223,7 +1340,7 @@ def work_against_cost(a, e, h=CLAUDE):
                 y(100) + 4,
                 "start",
                 "the 400K default's cost with the full",
-                f"window's work, {100 * 100 / cost:.1f}% per dollar",
+                f"window's work, {100 * 100 / cost:.1f}% efficiency",
             )
         )
     # Each arm's label left of its point, clear of the diagonal right of and below them: the
@@ -1231,14 +1348,14 @@ def work_against_cost(a, e, h=CLAUDE):
     for name, (c, w, per) in point.items():
         parts.append(
             f'<circle class="pt {name}" cx="{x(c):.1f}" cy="{y(w):.1f}" r="5">'
-            f"<title>{h.arms[name]}: cost {c:.1f}%, work done {w:.1f}%, work per dollar "
+            f"<title>{h.arms[name]}: cost {c:.1f}%, work done {w:.1f}%, efficiency "
             f"{per:.1f}%</title></circle>"
             + label(
                 x(c) - (10 if name != "full" else -4),
                 y(w) + (16 if name == "default" else -22),
                 "end",
                 h.arms[name],
-                f"{per:.1f}% per dollar",
+                f"{per:.1f}% efficiency",
                 "ref-label",
             )
         )
@@ -1561,10 +1678,12 @@ def sessions_list(rows, replayed, h=CLAUDE):
 CSS = """
 :root { color-scheme: light dark; --page: #ffffff; --ink: #16161a; --muted: #5d5c57; --faint: #8a8983;
   --rule: #e6e4df; --tile: #f6f5f2; --ran: #bf397a; --default: #257de0; --full: #d97757;
-  --keep: #e9b3cc; --other: #a3a9b3; --bad: #d23b3c; --link: #b0306e; --hover: #faf9f7; }
+  --keep: #e9b3cc; --other: #a3a9b3; --bad: #d23b3c; --good: #1a7f37; --good-bg: #e6f6ec;
+  --good-border: #8fd3a4; --good-ink: #1a7f37; --link: #b0306e; --hover: #faf9f7; }
 @media (prefers-color-scheme: dark) { :root { --page: #0d1117; --ink: #f0efec; --muted: #a9a89f;
   --faint: #7d7c75; --rule: #2a2c31; --tile: #161b22; --ran: #e0569a; --default: #338ced;
-  --full: #d57353; --keep: #a35a80; --other: #8d97a6; --bad: #eb6263; --link: #ec6da9; --hover: #12171e; } }
+  --full: #d57353; --keep: #a35a80; --other: #8d97a6; --bad: #eb6263; --good: #3fb950;
+  --good-bg: #12281c; --good-border: #235935; --good-ink: #56d364; --link: #ec6da9; --hover: #12171e; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
@@ -1738,7 +1857,9 @@ svg .d.k { fill: var(--page); stroke: var(--ran); } svg .d.o, svg .d.x { fill: v
 .detail > .legend { margin: 6px 0 0; }
 svg .g { stroke: var(--rule); }
 .chart.square { max-width: 464px; }
-.chart .cue { stroke: var(--muted); stroke-width: 1.2; } .chart .head { stroke: var(--muted); stroke-width: 1.2; }
+.chart .cue, .chart .head { stroke: var(--good); stroke-width: 1.4; }
+.chart .pill { fill: var(--good-bg); stroke: var(--good-border); stroke-width: 0.8; }
+.chart .pill-text { fill: var(--good-ink); font-size: 9px; font-weight: 700; letter-spacing: 0.04em; }
 .chart .iso { fill: none; stroke: var(--muted); stroke-width: 1.2; } .chart .iso.mine { stroke: var(--ink); stroke-width: 2; } .chart text.mine { fill: var(--ink); }
 .chart circle.goal { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 2; }
 .chart .l { stroke-width: 2; } .chart .pt { stroke: var(--page); stroke-width: 1.5; }
@@ -1994,8 +2115,8 @@ def cost_section(rows, since, until, h=CLAUDE):
             [f"{work:.1f}%" for work, _ in e.values()],
         ),
         row(
-            "Work per dollar",
-            "higher is better; work done ÷ the Cost row, relative to "
+            "Efficiency",
+            "higher is better; work done per dollar, relative to "
             + ("the full window" if h.has_default else "running without sparkjoy"),
             [f"{per:.1f}%" for _, per in e.values()],
         ),
@@ -2102,7 +2223,7 @@ def cost_section(rows, since, until, h=CLAUDE):
             "request on the day it was made. A hollow point marks a day the window starts or ends "
             "within.</p>" + lines(days, h) + line_legend
         )
-    return section("cost", "Cost and effectiveness", note, out)
+    return section("cost", "Cost and efficiency", note, out)
 
 
 def against_default(rows, a, e, mid_beta):
@@ -2836,12 +2957,14 @@ def figures_section(
             f"{default_figures['INPUT']:g})."
         )
     )
-    more = lambda saved: compare(1 / (1 - saved), "work per dollar", digits=1)
+    more = lambda saved, gloss="": compare(
+        1 / (1 - saved), f"efficient{gloss}", equal="just as", digits=1
+    )
     replay = (
         "A replay of these sessions at those prices compacts wherever sparkjoy checks, as if every "
-        "verdict were compact. With your figures' starts, it gets "
-        f"{more(fitted['saved'])} compacting only at the end of the full window; with the default "
-        f"starts, it gets {more(fitted['saved_author'])} at the full window. "
+        "verdict were compact. With your figures' starts, it is "
+        f"{more(fitted['saved'], ' (work done per dollar)')} compacting only at the end of the full window; with the default "
+        f"starts, it is {more(fitted['saved_author'])} at the full window. "
         "The idle start is the size at which that replay costs least: compacting an idle session "
         "saves writing its context again, which work done doesn't change."
     )
@@ -2872,6 +2995,46 @@ def figures_section(
         f"Fitted to {'this session' if len(S) == 1 else f'these {len(S):,} sessions'}. The "
         f'<a href="{DOC}">cost model</a> explains each figure.'
     )
+    after_sizes = [int(size) for size, _ in fit.first_after_compaction(S)]
+    dist_html = ""
+    if len(after_sizes) >= 2:
+        arr = np.asarray(after_sizes, dtype=float)
+        p10, p25, med, p75, p90 = np.percentile(arr, [10, 25, 50, 75, 90])
+        k_marks = [(med, f"median: {tokens(med)}", False)]
+        if np.isfinite(p.K) and tokens(p.K) != tokens(med):
+            k_marks.append((p.K, f"fitted: {tokens(p.K)}", False))
+        if np.isfinite(dp.K):
+            k_marks.append((dp.K, f"default: {tokens(dp.K)}", True))
+        if len(after_sizes) >= 10:
+            spread = (
+                f"half fell between {tokens(p25)} and {tokens(p75)} "
+                f"(80% between {tokens(p10)} and {tokens(p90)}), with a median of {tokens(med)}."
+            )
+        else:
+            spread = f"{tokens(arr.min())} to {tokens(arr.max())}, with a median of {tokens(med)}."
+        re_read = ""
+        if np.isfinite(p.K) and tokens(p.K) != tokens(med):
+            if p.E > 0:
+                re_read = (
+                    f" The {tokens(p.K)} figure above adds about {tokens(p.E)} for how much "
+                    "faster the context grows in the few requests right after a compaction."
+                )
+            elif p.E < 0:
+                re_read = (
+                    f" The {tokens(p.K)} figure above subtracts about {tokens(-p.E)} because the "
+                    "requests right after a compaction grew less than other turns."
+                )
+        legend_items = []
+        if p75 > p25:
+            legend_items.append('<span><i class="sw iqr"></i>middle 50%</span>')
+        legend_items.append('<span><i class="bar"></i>median</span>')
+        dist_html = (
+            '<div class="hist"><h3>Context after a compaction</h3>'
+            f'<p class="small">Context on the first request after each of the '
+            f"{plural(len(after_sizes), 'compaction')} in these sessions: {spread}{re_read}</p>"
+            + post_compaction_histogram(after_sizes, k_marks)
+            + f'<p class="legend">{"".join(legend_items)}</p></div>'
+        )
     return section(
         "figures",
         "Fitted figures",
@@ -2879,6 +3042,7 @@ def figures_section(
         f'<p class="status">{status}</p>',
         body,
         f'<p class="small">{prices} {replay}</p>',
+        dist_html,
     )
 
 
@@ -3171,23 +3335,22 @@ def beta_chart(streams, h=CLAUDE):
                     f'<circle class="d {code}" cx="{cx:.1f}" cy="{y_base - r - 1.5 - k * dy:.1f}" '
                     f'r="{r:g}"><title>{esc(tip)}</title></circle>'
                 )
-        strip_y = y_base + 9.0
-        if len(bs) >= 2 and p75 > p25:
-            has_iqr = True
-            x25, x75 = x(clamp(p25)), x(clamp(p75))
-            parts.append(
-                f'<rect class="iqr" x="{x25:.1f}" y="{strip_y - 3.5:.1f}" '
-                f'width="{max(x75 - x25, 1.0):.1f}" height="7" rx="3"/>'
-            )
+        show_iqr = len(bs) >= 2 and p75 > p25
+        has_iqr = has_iqr or show_iqr
         med_tip = (
             f"{label} median β {beta_text(p50)} (IQR {beta_text(p25)}–{beta_text(p75)})"
             if len(bs) >= 2
             else f"{label} β {beta_text(p50)}"
         )
-        parts.append(
-            f'<line class="med" x1="{x(clamp(p50)):.1f}" x2="{x(clamp(p50)):.1f}" '
-            f'y1="{strip_y - 6.5:.1f}" y2="{strip_y + 6.5:.1f}">'
-            f"<title>{esc(med_tip)}</title></line>"
+        parts.extend(
+            iqr_strip(
+                x(clamp(p25)),
+                x(clamp(p50)),
+                x(clamp(p75)),
+                y_base + 9.0,
+                show_iqr,
+                med_tip,
+            )
         )
         y_cursor = y_base + strip_below + row_gap
     chart = (

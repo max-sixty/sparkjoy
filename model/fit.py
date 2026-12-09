@@ -1078,13 +1078,18 @@ def resolved(saved, defaults, window=WINDOW):
     return used, taken
 
 
-def measure(S, ttl, c):
-    """The parameters, for a cache that lives `ttl` seconds and the prices `c` at that lifetime."""
-    first = [
+def first_after_compaction(S):
+    """`(size, read)` for the first request after each compaction across sessions `S`."""
+    return [
         (s.size[j], s.read[j])
         for s in S
         for j in np.flatnonzero((s.kind == USER) | (s.kind == POLICY))
     ]
+
+
+def measure(S, ttl, c):
+    """The parameters, for a cache that lives `ttl` seconds and the prices `c` at that lifetime."""
+    first = first_after_compaction(S)
     normal = np.concatenate([s.kind == NORMAL for s in S])
     cat = lambda f: np.concatenate([f(s) for s in S])
     turns = [t for s in S for t in turn_list(s)]
@@ -1698,9 +1703,9 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
                 ctx += grew
                 written = ctx - P if cold else grew
             if ctx >= auto:
-                # The session compacts before sending, so after a lapse its summary reads uncached
-                # input.
-                cost += (P + c.input * (ctx - P) if cold else ctx) + c.output * p.N
+                # After a lapse, the compaction writes the context past P to the cache again, as
+                # the analytical model prices it.
+                cost += (P + c.write * (ctx - P) if cold else ctx) + c.output * p.N
                 compacted[j] += ctx
                 ctx, written = K + grew, K - P + grew
             cost += (
@@ -1813,11 +1818,21 @@ def as_logged(s):
     the log has them, wherever sparkjoy held Claude Code's off or didn't, as compactions the user
     typed, and the threshold `replay` takes to keep them: one after the session's last request has
     no request after it to mark, so a threshold of 0 after that request stands in for it, and the
-    replay prices its summary."""
+    replay prices its summary. A logged idle check that ran between requests refreshed the cache at
+    its own timestamp, so the next request's gap runs from that check rather than the earlier turn."""
     last = np.full(len(s.size), np.inf)
     if any(by in DECIDED and t > s.t[-1] for t, by, _ in s.compactions):
         last[-1] = 0
-    return replace(s, kind=np.where(np.isin(s.made, DECIDED), USER, s.kind)), last
+    gap = s.gap.copy()
+    for v in s.verdicts:
+        if v.idle is not None and v.tokens:
+            j = int(np.searchsorted(s.t, v.t))
+            if 0 < j < len(s.t) and s.t[j - 1] < v.t < s.t[j]:
+                gap[j] = min(gap[j], s.t[j] - v.t)
+    return (
+        replace(s, kind=np.where(np.isin(s.made, DECIDED), USER, s.kind), gap=gap),
+        last,
+    )
 
 
 def claude_code(window, auto=AUTO):
