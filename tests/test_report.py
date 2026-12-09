@@ -1949,6 +1949,33 @@ def test_the_replay_charges_no_compaction_due_after_the_window(tmp_path):
     assert loaded(tmp_path, costs) == [[True, True], [False, True], [False, False]]
 
 
+def test_the_replay_writes_the_context_again_for_a_compaction_after_a_lapse(tmp_path):
+    """In each session a tool call runs before the turn's next request, whose context reaches the
+    end of the window. In the first the call runs for two hours, so the 1-hour cache lapses and the
+    compaction writes the context past the prefix to the cache again, as the analytical model prices
+    it. In the second it runs for ten minutes, and the compaction reads the context from the warm
+    cache. The first compaction costs (w - 1)(x - P) more."""
+    for session, time, read, write in (
+        ("cold", "22:00:10Z", 0, 200_000),
+        ("warm", "20:10:10Z", 100_000, 100_000),
+    ):
+        transcript(
+            tmp_path,
+            [
+                prompt("20:00:00Z", "start"),
+                request("20:00:10Z", 0, 100_000, stop="tool_use"),
+                request(time, read, write),
+            ],
+            session=session,
+        )
+    costs = """(lambda p, c: [
+        [fit.replay(s, p, c, float("inf"), 3600, auto=150_000)[0] for s in S],
+        (c.write - 1) * (S[0].size[0] + S[0].grew[1] - p.P),
+    ])(*fit.defaults())"""
+    [[cold, warm], expected] = loaded(tmp_path, costs)
+    assert cold - warm == pytest.approx(expected)
+
+
 def test_mix_of_work_shows_streams_and_turn_ends_to_check(tmp_path):
     """Mix of work plots turn-end, idle and mid-turn β streams separately, handles negative β,
     notes dropped turn-end verdicts, and ranks up to three turn-end compactions and three
