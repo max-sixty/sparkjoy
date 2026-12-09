@@ -654,9 +654,9 @@ def test_replays_penalize_mid_turn_compactions(tmp_path):
         s := S[0],
         c := fit.prices(s.model, s.ttl),
         cc := fit.claude_code(fit.DEFAULT),
-        rep := fit.replay(s, p, c, cc[0], s.ttl, every=cc[1]),
+        rep := fit.replay(s, p, c, cc[0], s.ttl, anywhere=cc[1]),
         eta_def := float(fit.eta(rep[1], fit.BASE).sum()),
-        arm_eff := fit.arm(S, p, c, s.ttl, cc[0], (fit.BASE,), every=cc[1])[1],
+        arm_eff := fit.arm(S, p, c, s.ttl, cc[0], (fit.BASE,), anywhere=cc[1])[1],
         mo := fit.moments(S, p, c, s.ttl, (fit.BASE,), policies=[(fit.DEFAULT, fit.DEFAULT)]),
         [
             eta_def,
@@ -1021,6 +1021,114 @@ def test_logged_idle_keep_refreshes_cache_in_as_ran_replay(tmp_path):
     # Without refresh or when the log shows a rewrite, the 450k suffix pays a ~$3.30 cold write.
     assert without_refresh - with_refresh > 2.5
     assert logged_rewrite - with_refresh > 2.5
+
+
+def test_cold_pre_send_compaction_pricing_for_pending_and_user(tmp_path):
+    """Pre-send compactions (400K default `anywhere` and typed `/compact` after a lapse) price
+    their summary input as a cold cache write past P, while warm turn-end and idle compactions
+    (including 5-minute idle compactions that finish past TTL and turn-end-only `moments`) do not."""
+    # 1. Background session hitting 400K default after a turn end, then sitting past 1h TTL:
+    #    no idle compaction runs, so Claude Code's pre-send 400K compaction runs cold; foreground
+    #    runs Claude Code's 200k idle compaction warm at 55 min.
+    lapsed_rows = compacted_then(
+        prompt("10:02:00Z", "start"),
+        request("10:02:10Z", 30_000, 150_000),
+        request("10:02:20Z", 180_000, 200_000),
+        prompt("11:30:00Z", "after lapse"),
+        request("11:30:10Z", 30_000, 360_000),
+    )
+    bg = tmp_path / "bg"
+    bg.mkdir()
+    _, page_bg = report(bg, [{**e, "sessionKind": "bg"} for e in lapsed_rows])
+    fg = tmp_path / "fg"
+    fg.mkdir()
+    _, page_fg = report(fg, lapsed_rows)
+    bg_def = float(costs(page_bg)[1].lstrip("$"))
+    fg_def = float(costs(page_fg)[1].lstrip("$"))
+    # Cold 380k compaction adds (40 - 1) * (380k - P) * $0.20/M ≈ $2.70 over warm idle compaction.
+    assert bg_def - fg_def > 2.2
+
+    # 2. Typed `/compact` after a >1h lapse runs cold, vs. a warm `/compact` 10s after the turn.
+    def typed_cost(name, compact_ts):
+        d = tmp_path / name
+        d.mkdir()
+        summary, _ = report(
+            d,
+            compacted_then(
+                prompt("10:02:00Z", "work"),
+                request("10:02:10Z", 30_000, 350_000),
+                line(compact_ts, "/compact"),
+                boundary(compact_ts),
+                compact_summary(compact_ts),
+                prompt("11:30:00Z", "resume"),
+                request("11:30:10Z", 30_000, 90_000),
+            ),
+        )
+        return float(ran(summary).lstrip("$"))
+
+    cold_typed = typed_cost("typed-cold", "11:29:50Z")
+    warm_typed = typed_cost("typed-warm", "10:02:20Z")
+    assert cold_typed - warm_typed > 2.2
+
+    # 3. 5-minute cache: sparkjoy idle check at 4m triggers a 60s compaction ending 5m10s after
+    #    the last request, and the user returns 53m later. Compaction began warm (4m10s after the
+    #    request and right after the idle check), so as-ran must price it warm, not cold.
+    def idle_5m(name, idle_at, compact_end):
+        d = tmp_path / name
+        d.mkdir()
+        rows = compacted_then(
+            prompt("10:01:50Z", "work"),
+            five_minutes(request("10:02:00Z", 30_000, 350_000)),
+            *(
+                [
+                    line(
+                        idle_at,
+                        "sparkjoy: Compacting at 380k tokens, idle 4 minutes: done",
+                    )
+                ]
+                if idle_at
+                else []
+            ),
+            boundary(compact_end),
+            compact_summary(compact_end),
+            prompt("10:58:00Z", "resume"),
+            five_minutes(request("10:58:10Z", 30_000, 90_000)),
+        )
+        summary, _ = report(d, rows)
+        return float(ran(summary).lstrip("$"))
+
+    warm_idle_5m = idle_5m("idle-5m-warm", "10:06:00Z", "10:07:10Z")
+    cold_idle_5m = idle_5m("idle-5m-cold", None, "10:57:50Z")
+    assert cold_idle_5m - warm_idle_5m > 1.0
+
+    # 4. `moments()` turn-end-only policy compacts warm at turn end even when the next request
+    #    meets a lapsed/invalidated cache (not idled long enough for `idle_start`), whereas an
+    #    any-request policy at the same threshold compacts pre-send (cold).
+    mo_dir = tmp_path / "moments"
+    mo_dir.mkdir()
+    transcript(
+        mo_dir,
+        [
+            prompt("10:02:00Z", "work"),
+            request("10:02:10Z", 30_000, 350_000),
+            prompt("10:10:00Z", "after invalidation"),
+            request(
+                "10:10:10Z", 30_000, 360_000
+            ),  # >50% write -> s.rewrote (cold, not idled)
+        ],
+    )
+    mo_expr = """(lambda: (
+        p := fit.defaults()[0],
+        s := S[0],
+        c := fit.prices(s.model, s.ttl),
+        mo := fit.moments(S, p, c, s.ttl, (fit.BASE,), policies=[(300_000, float("inf")), (300_000, 300_000)]),
+        [
+            float(mo[300_000, float("inf")][0] * c.read),
+            float(mo[300_000, 300_000][0] * c.read),
+        ]
+    )[-1])()"""
+    turn_end_usd, any_req_usd = loaded(mo_dir, mo_expr)
+    assert any_req_usd - turn_end_usd > 2.2
 
 
 def test_puts_what_each_sessions_subagents_cost_beside_it(tmp_path):
@@ -2084,7 +2192,7 @@ def test_mix_of_work_shows_streams_and_turn_ends_to_check(tmp_path):
     assert ">−0.5<" in mix
     assert "compact, none followed" in mix
     # Top 3 compactions closest to threshold (gap 0.01, 0.05, 0.15) and top 3 keeps closest (gap 0.02, 0.06, 0.10).
-    boundary = mix.split("<h3>Turn ends to check</h3>")[1]
+    boundary = mix.split("<h3>Turn ends to review</h3>")[1]
     assert "compact gap 0.01" in boundary
     assert "compact gap 0.05" in boundary
     assert "classify mode" in boundary
@@ -2144,7 +2252,7 @@ def test_mix_of_work_renders_with_mid_turn_samples_only(tmp_path):
     assert "Turn ends" not in mix
     assert "Idle" not in mix
     assert "Mean β" not in mix
-    assert "Turn ends to check" not in mix
+    assert "Turn ends to review" not in mix
 
 
 def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):

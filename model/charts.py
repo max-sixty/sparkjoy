@@ -15,11 +15,11 @@ draws each of these as model-<name>-{light,dark}.svg, from one read of the sessi
                  marginal cost, counting cost per request only
   idle           two panels against the context: top, the expected cost of a cold write if an idle
                  session keeps its context against what compacting gives up at four β; bottom, the
-                 resulting idle β cutoff beside the active turn-end cutoff
+                 resulting idle β threshold beside the active turn-end threshold
   effectiveness  a request's effectiveness against its context, at the base case for β (fit.BASE),
                  at half and twice it, and at β = 0
   beta-threshold the turn-end β threshold β*(x) against the context, below which compacting costs no
-                 more per unit of work than waiting, marking the start, base case, 500k and window limit
+                 more per unit of work than waiting, marking the start, base case, 500k and end of window
   cost           the steady state's cost per unit of effectiveness against the compaction threshold, at the
                  same four β, with each one's lowest point, under a request's mean cost and mean
                  effectiveness, the averages it is the ratio of, on one panel, all relative to the full window
@@ -342,23 +342,33 @@ def cycles(out, p, c):
                 lw=0,
                 label="its share of the compaction ending its cycle",
             )
-            low.axhline(mean_usd, color=t["muted"], lw=0.9, label="mean over a cycle")
-            low.text(
-                0.02,
-                0.94,
+            low.axhline(
+                mean_usd,
+                color=t["ink"] if col == 1 else t["muted"],
+                lw=1.1 if col == 1 else 0.9,
+                label="mean over a cycle",
+            )
+            y_label = (
+                max(mean_usd, float((each + share)[at <= 180].max()))
+                if col < 2
+                else mean_usd
+            )
+            low.annotate(
                 f"mean ${mean_usd:.3f}",
-                transform=low.transAxes,
+                xy=(0.02, y_label),
+                xycoords=("axes fraction", "data"),
+                xytext=(0, 4),
+                textcoords="offset points",
                 ha="left",
-                va="top",
+                va="bottom",
                 fontsize=8.8,
                 color=t["ink"] if col == 1 else t["muted"],
                 fontweight="bold" if col == 1 else "normal",
             )
         axes[0, 0].set_ylim(0, 1_080_000)
         axes[0, 0].set_yticks([0, p.K, fit.AUTO], ["0", tokens(p.K), tokens(fit.AUTO)])
-        axes[0, 0].get_yticklabels()[1].set_color(t["fit"])
-        axes[1, 0].set_ylim(0, 0.32)
-        axes[1, 0].set_yticks([0, 0.10, 0.20, 0.30])
+        axes[1, 0].set_ylim(0, 0.28)
+        axes[1, 0].set_yticks([0, 0.10, 0.20])
         axes[1, 0].yaxis.set_major_formatter(DollarFormatter())
         for row, text in enumerate(("Context (tokens)", "Cost per request ($)")):
             axis_name(axes[row, 0], text, t)
@@ -440,7 +450,7 @@ def cost_ink(t, theme):
 
 def _badge_styles(t, theme):
     """Matching COMPACT (sparkjoy pink) and KEEP CONTEXT (deep blue) pill styles shared by the
-    turn-end and idle β cutoff panels."""
+    turn-end and idle β threshold panels."""
     keep_color = shade(t, 1.0)
     compact_style = {
         "ha": "center",
@@ -674,7 +684,7 @@ def payback(out, p, c):
             ha="left",
             va="bottom",
             fontsize=9,
-            color=t["fit"],
+            color=t["muted"],
         )
         ax.plot(X, N, color=t["ink"], lw=2, zorder=2)
         for x in marks:
@@ -774,9 +784,9 @@ def idle(out, p, c):
     context x-axis (`0` to `fit.AUTO`). Top: what compacting an idle session gives up at each of
     `IDLE_BETAS` (`fit.gives_up`, in dollars) against the expected cost of a cold write if the
     session keeps its context (`ℓ (w - 1)(x - P)`), with dotted vertical drop lines from each
-    crossing where a β curve falls below the green line. Bottom: the resulting idle β cutoff
+    crossing where a β curve falls below the green line. Bottom: the resulting idle β threshold
     (`fit.idle_beta`) shaded in sparkjoy pink (`COMPACT`) vs. `KEEP CONTEXT`, alongside the active
-    turn-end cutoff (`fit.beta_below`) as a dashed reference line so the active-to-idle shift reads
+    turn-end threshold (`fit.beta_below`) as a dashed reference line so the active-to-idle shift reads
     at a glance. Returns the crossings, by β."""
     x_all = np.append(np.arange(p.K, fit.AUTO, 4_000.0), fit.AUTO)
     risk = lambda v: p.idle_lapsed * (c.write - 1) * (v - p.P) * c.read
@@ -882,7 +892,7 @@ def idle(out, p, c):
             top, "each dot marks where a β curve drops below the cold-write line", t
         )
 
-        # Bottom panel: idle β cutoff with active turn-end cutoff dashed underneath.
+        # Bottom panel: idle β threshold with active turn-end threshold dashed underneath.
         style(low, t)
         low.fill_between(
             xs_fill,
@@ -895,10 +905,10 @@ def idle(out, p, c):
         low.plot(xs_idle, bs_idle, color=t["ink"], lw=2.2, zorder=3)
         low.plot(xs_turn, bs_turn, color=t["muted"], lw=1.4, ls="--", zorder=2.5)
         low.text(
-            725_000,
+            955_000,
             0.69,
-            "active turn-end cutoff",
-            ha="left",
+            "active turn-end threshold",
+            ha="right",
             va="top",
             fontsize=8.5,
             color=t["muted"],
@@ -962,8 +972,10 @@ def idle(out, p, c):
         low.set_xlabel(
             "Context when the session goes idle (tokens)", color=t["muted"], fontsize=10
         )
-        axis_name(low, "Idle cutoff: compact when the work ahead's β is below this", t)
-        header_note(low, "1-hour cache · dashed line shows active turn-end cutoff", t)
+        axis_name(
+            low, "Idle β threshold: compact when the work ahead's β is below this", t
+        )
+        header_note(low, "1-hour cache · dashed: active turn-end", t)
         save(fig, out / f"model-idle-{theme}.svg")
     return {f"beta_{b:g}": start[b] if start[b] < np.inf else None for b in IDLE_BETAS}
 
@@ -1007,7 +1019,7 @@ def average(out, p, c):
             ha="left",
             va="bottom",
             fontsize=9,
-            color=t["fit"],
+            color=t["muted"],
         )
         ax.plot(X, A_usd, color=t["cost"], lw=2.2)
         ax.plot(X, M_usd, color=t["muted"], lw=1.6)
@@ -1219,7 +1231,7 @@ def beta_threshold(out, p, c):
     (`fit.beta_below`). Stacked directly beneath the cost-per-effectiveness curves (`_draw_cost_ratio`)
     on a shared x-axis, with vertical dotted drop lines showing that β*(x) is those curves' minima
     joined together (β = 0 at 259k, 0.25 at 295k, 0.50 at 380k, up to 0.81 at 965k; β = 1 stays
-    above the cutoff across the whole window). Below X*(0), sparkjoy doesn't ask. Returns the
+    above the β threshold across the whole window). Below X*(0), sparkjoy doesn't ask. Returns the
     marked thresholds."""
     x0 = fit.asks_from(p, c)
     xs = np.append(np.arange(x0, fit.AUTO, 2_000.0), fit.AUTO)
@@ -1241,7 +1253,7 @@ def beta_threshold(out, p, c):
         minima = _draw_cost_ratio(top, p, c, t, drop_lines=True)
         header_note(top, "each dot marks a curve's lowest point", t)
 
-        # Bottom panel: the minima joined into the turn-end β cutoff.
+        # Bottom panel: the minima joined into the turn-end β threshold.
         style(low, t)
         low.fill_between(
             xs,
@@ -1309,7 +1321,7 @@ def beta_threshold(out, p, c):
             color=t["ink"],
         )
         low.annotate(
-            f"{tokens(fit.AUTO)}: β = {b_auto:.2f}\n(window limit)",
+            f"{tokens(fit.AUTO)}: β = {b_auto:.2f}\n(end of window)",
             (fit.AUTO, b_auto),
             xytext=(-10, -12),
             textcoords="offset points",
@@ -1329,7 +1341,7 @@ def beta_threshold(out, p, c):
         low.yaxis.set_major_formatter(lambda v, _: f"{v:g}")
         low.set_xlabel("Context at a turn end (tokens)", color=t["muted"], fontsize=10)
         axis_name(low, "Compact when the work ahead's β is below this", t)
-        header_note(low, "those minima joined into a cutoff", t)
+        header_note(low, "those minima joined into a β threshold", t)
         save(fig, out / f"model-beta-threshold-{theme}.svg")
     return {
         tokens(x0): 0.0,

@@ -198,6 +198,8 @@ class Session:
     t: np.ndarray  # when each request started, in seconds since the epoch
     done: np.ndarray  # when the last block of each request's reply was logged
     made: np.ndarray  # who made the compaction just before the request (`origin`), or "" where none did
+    # When that compaction started, in seconds since the epoch, or NaN where none did.
+    began: np.ndarray
     kind: np.ndarray  # one of the request kinds above
     size: np.ndarray  # prompt tokens: uncached input + cache read + cache write
     read: np.ndarray  # cache-read tokens
@@ -920,11 +922,13 @@ def session(reqs, comps, prompts, failed, prompted=None, exits=(), ttl=None, **m
     kind = np.full(n, NORMAL)
     kind[0] = FIRST
     made = np.full(n, "", dtype=object)
-    for ct, _, by, _ in comps:
+    began = np.full(n, np.nan)
+    for ct, took, by, _ in comps:
         j = np.searchsorted(t, ct)  # the first request after the compaction
         if 0 < j < n:
             kind[j] = POLICY if by in DECIDED else USER
             made[j] = by
+            began[j] = ct - took
     end = np.array([q[2] for q in reqs])
     # A turn starts at the first request after a prompt, or after the turn before it ended.
     begins = np.diff(np.searchsorted(prompts, t, side="right"), prepend=0) > 0
@@ -946,6 +950,7 @@ def session(reqs, comps, prompts, failed, prompted=None, exits=(), ttl=None, **m
         t=t,
         done=np.array([q[4] for q in reqs]),
         made=made,
+        began=began,
         kind=kind,
         size=size,
         read=read,
@@ -1632,24 +1637,34 @@ def question(size, c, read=None):
 # and only the compactions move.
 
 
-def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO):
+def compaction_cost(ctx, cold, p, c):
+    """Summary call's cost in cached reads: warm cache read, or cache write past `p.P` after a lapse."""
+    input_cost = min(ctx, p.P) + c.write * max(ctx - p.P, 0.0) if cold else ctx
+    return input_cost + c.output * p.N
+
+
+def replay(s, p, c, threshold, ttl, anywhere=np.inf, idle=None, asks=None, auto=AUTO):
     """One session's cost under a policy, with the context each request then carried, what each
     request cost, a compaction before it included, the context each compaction the policy or
     Claude Code made before a request compacted (0 where none did), and the context the one after
     the session's last request compacted (0 where none did).
-    The policy compacts at the end of any turn (or with `every`, after any request) whose
-    context reaches `threshold`, and with `idle`, at any turn end from that size after which
-    the session sits idle for IDLE[ttl] seconds, as sparkjoy's timer does. `threshold` can
-    instead hold one value per request: the threshold at a turn end after that request. With
-    `asks`, where sparkjoy starts
-    asking at a turn end and in an idle session (None for no idle question), each request's cost
-    also counts the `question` sparkjoy asks after it: at a turn end from the first, and once the
-    session has sat idle, from the second, unless the turn end compacted. An idle question that keeps the
-    context keeps its cache alive for `ttl` more. The session compacts at the end of its context
-    window, before sending any request whose context reaches `auto`."""
+    The policy compacts at the end of any turn whose context reaches `threshold` (while the cache
+    is warm), before sending the next request after any request whose input plus output reaches
+    `anywhere` (paying a cold cache write if the cache lapsed), and with `idle`, at any turn end
+    from that size after which the session sits idle for IDLE[ttl] seconds, as sparkjoy's timer
+    does. `threshold` and `anywhere` can instead hold one value per request. With `asks`, where
+    sparkjoy starts asking at a turn end and in an idle session (None for no idle question), each
+    request's cost also counts the `question` sparkjoy asks after it: at a turn end from the first,
+    and once the session has sat idle, from the second, unless the turn end compacted. An idle
+    question that keeps the context keeps its cache alive for `ttl` more. The session compacts at
+    the end of its context window, before sending any request whose context reaches `auto`."""
     K, P = p.K, p.P
     threshold = np.broadcast_to(threshold, len(s.size))
+    anywhere = np.broadcast_to(anywhere, len(s.size))
     lapse = lapsed(s, ttl)
+    # A logged USER compaction is cold when it began more than `ttl` after the last cache read
+    # (`t - gap` already reflects an idle check that `as_logged` placed between requests).
+    user_cold = s.began - (s.t - s.gap) > ttl
     # Each compaction an arm makes brings the context to K, the E tokens read again included, all
     # at once, so
     # the requests after a dropped one give up E of their growth, the earliest first, where the
@@ -1665,13 +1680,13 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
         np.empty(len(s.size)),
         np.zeros(len(s.size)),
     )
-    cost, ctx, pending, ended = 0.0, 0.0, False, False
+    cost, ctx, pending_turn, pending_any, ended = 0.0, 0.0, False, False, False
     for j in range(len(s.size)):
         before = cost
         kind, grew, inp, out = s.kind[j], growth[j], s.inp[j], s.out[j]
         if kind in (FIRST, USER):
             if kind == USER:
-                cost += ctx + c.output * p.N
+                cost += compaction_cost(ctx, user_cold[j], p, c)
             ctx = s.size[j]
             cost += s.read[j] + c.write * s.write[j] + c.input * inp + c.output * out
         else:
@@ -1680,7 +1695,7 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
                 asks is not None
                 and asks[1] is not None
                 and idled
-                and not pending
+                and not pending_turn
                 and ctx >= asks[1]
             )
             if asked:
@@ -1691,9 +1706,15 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
             cold = lapse[j] and not (
                 asked and ttl < s.gap[j] and s.t[j] - s.done[j - 1] <= IDLE[ttl] + ttl
             )
-            if pending or (idle is not None and ctx >= idle and idled):
-                # The compaction reads the context from the cache, which the turn end left warm.
-                cost += ctx + c.output * p.N
+            idle_hit = idle is not None and ctx >= idle and idled
+            if pending_turn or idle_hit or pending_any:
+                # Turn-end and idle compactions run while the cache is warm; any-request
+                # compactions (such as Claude Code's 400K default) run before the next request, so
+                # they pay a cold cache write after a lapse unless a turn-end or idle compaction
+                # ran first.
+                cost += compaction_cost(
+                    ctx, cold and not pending_turn and not idle_hit, p, c
+                )
                 compacted[j] += ctx
                 # After a compaction the context is K, or less where it held less to begin with,
                 # which happens only below K, at a session's first turn ends.
@@ -1703,9 +1724,7 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
                 ctx += grew
                 written = ctx - P if cold else grew
             if ctx >= auto:
-                # After a lapse, the compaction writes the context past P to the cache again, as
-                # the analytical model prices it.
-                cost += (P + c.write * (ctx - P) if cold else ctx) + c.output * p.N
+                cost += compaction_cost(ctx, cold, p, c)
                 compacted[j] += ctx
                 ctx, written = K + grew, K - P + grew
             cost += (
@@ -1723,11 +1742,8 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
         if asks is not None and ended and ctx >= asks[0]:
             cost += question(ctx + out, c)
         trace[j], paid[j] = ctx, cost - before
-        pending = (
-            (every or ended)
-            and inside
-            and (ctx + out if every else ctx) >= threshold[j]
-        )
+        pending_turn = ended and ctx >= threshold[j]
+        pending_any = inside and ctx + out >= anywhere[j]
     # A compaction after the session's last turn still runs its summary, and so does an idle
     # one within the window, with its question: the policy can't know the session is over.
     after = 0.0
@@ -1737,13 +1753,17 @@ def replay(s, p, c, threshold, ttl, every=False, idle=None, asks=None, auto=AUTO
         and asks[1] is not None
         and ended
         and idled
-        and not pending
+        and not pending_turn
         and ctx >= asks[1]
     ):
         after += question(ctx, c)
     closing = 0.0
-    if pending or (idle is not None and ended and idled and ctx >= idle):
-        after += ctx + c.output * p.N
+    if (
+        pending_turn
+        or pending_any
+        or (idle is not None and ended and idled and ctx >= idle)
+    ):
+        after += compaction_cost(ctx, False, p, c)
         closing = ctx
     cost += after
     paid[-1] += after
@@ -1761,10 +1781,23 @@ def arm(S, p, c, ttl, threshold, betas=(BASE,), **kw):
     return cost, effectiveness
 
 
-def grid(S, p, c, ttl, betas=CHART_BETAS, **kw):
+def grid(S, p, c, ttl, betas=CHART_BETAS, every=False, **kw):
     """cost[i, t] and effectiveness[i, t, k] for each session i, threshold t and β in `betas`, plus
-    the full window, compacting only near AUTO, as the last threshold."""
-    arms = [arm(S, p, c, ttl, t, betas, **kw) for t in [*THRESHOLDS, np.inf]]
+    the full window, compacting only near AUTO, as the last threshold. With `every`, sweeps
+    any-request thresholds (`anywhere=t`) rather than turn-end thresholds."""
+    arms = [
+        arm(
+            S,
+            p,
+            c,
+            ttl,
+            np.inf if every else t,
+            betas,
+            anywhere=t if every else np.inf,
+            **kw,
+        )
+        for t in [*THRESHOLDS, np.inf]
+    ]
     return np.stack([a[0] for a in arms], 1), np.stack([a[1] for a in arms], 1)
 
 
@@ -1836,10 +1869,10 @@ def as_logged(s):
 
 
 def claude_code(window, auto=AUTO):
-    """`replay`'s threshold and `every` for a session that compacts at `window`, the end of its
-    window: after any request from it, where it is short of `auto`, as Claude Code's 400K
+    """`replay`'s `(threshold, anywhere)` pair for a session that compacts at `window`, the end of
+    its window: before the next request from it, where it is short of `auto`, as Claude Code's 400K
     default does, and otherwise near `auto`, where `replay` compacts by default."""
-    return (window, True) if window < auto else (np.inf, False)
+    return (np.inf, window) if window < auto else (np.inf, np.inf)
 
 
 def mid_turn(s, made):
@@ -1889,9 +1922,11 @@ def as_run(s, p, opened=None, model=None, windows=None, idle_compact=None):
     questions = asked(s, c)
     logged, last = as_logged(s)
     # The log holds every compaction the harness made, so the replay as it ran makes none of its own.
-    # `every` keeps one after the last request where that request ended no turn, as automatic
-    # compactions mostly do; `last` holds no threshold below inf anywhere else.
-    cost, trace, paid, *_ = replay(logged, p, c, last, s.ttl, every=True, auto=np.inf)
+    # `anywhere=last` keeps one after the last request even where that request ended no turn, as
+    # automatic compactions mostly do; `last` holds no threshold below inf anywhere else.
+    cost, trace, paid, *_ = replay(
+        logged, p, c, np.inf, s.ttl, anywhere=last, auto=np.inf
+    )
     paid += questions
     # Decided compactions (sparkjoy and the harness), each of the context the request before it carried.
     compacted = np.where(np.isin(s.made, DECIDED), np.append(0, trace[:-1]), 0)
@@ -1901,9 +1936,9 @@ def as_run(s, p, opened=None, model=None, windows=None, idle_compact=None):
     kept = sum(by not in DECIDED for _, by, _ in s.compactions)
     without = []
     for window in windows:
-        threshold, every = claude_code(window, auto=s.auto)
+        threshold, anywhere = claude_code(window, auto=s.auto)
         cost, trace, paid, compacted, closing = replay(
-            s, p, c, threshold, s.ttl, every=every, idle=idle, auto=s.auto
+            s, p, c, threshold, s.ttl, anywhere=anywhere, idle=idle, auto=s.auto
         )
         made = int((compacted > 0).sum()) + (closing > 0) + kept
         without.append(Run(usd(cost), trace, compacted, usd(paid), made))
@@ -1931,9 +1966,14 @@ def moments(S, p, c, ttl, betas, policies=MOMENTS):
         cost = mid = 0.0
         effectiveness = np.zeros(len(betas))
         for s in S:
-            threshold = np.where(s.end, min(turn, anywhere), anywhere)
             spent, trace, _, at, _ = replay(
-                s, p, c, threshold, ttl, every=True, idle=idle
+                s,
+                p,
+                c,
+                np.inf if turn >= anywhere else turn,
+                ttl,
+                anywhere=anywhere,
+                idle=idle,
             )
             cost, mid = cost + spent, mid + mid_turn(s, at > 0).sum()
             effectiveness += [request_work(s, trace, at, b).sum() for b in betas]
