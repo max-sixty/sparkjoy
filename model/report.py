@@ -2936,11 +2936,14 @@ def figures_section(
     )
     replay = (
         "A replay of these sessions at those prices compacts wherever sparkjoy checks, as if every "
-        "verdict were compact. With your figures' starts, it is "
-        f"{more(fitted['saved'], ' (work done per dollar)')} compacting only at the end of the full window; with the default "
-        f"starts, it is {more(fitted['saved_author'])} at the full window. "
-        "The idle start is the size at which that replay costs least: compacting an idle session "
-        "saves writing its context again, which work done doesn't change."
+        "verdict were compact. Checking from the sizes your figures set, it is "
+        f"{more(fitted['saved'], ' (work done per dollar)')} compacting only at the end of the full "
+        f"window; checking from the default sizes, it is {more(fitted['saved_author'])} at the full "
+        "window. Idle sessions are checked from the smallest size at which compacting one costs "
+        "less than keeping it for work that barely depends on what came before; work that depends "
+        "more on it is better kept until the session is larger. From that size on, the likely cost "
+        "of writing the context to the cache again once the cache expires can outweigh what "
+        "compacting costs: the compaction itself, and the context the work ahead loses."
     )
     live_path = (
         fit.DATA / "figures.json"
@@ -2958,7 +2961,7 @@ def figures_section(
         )
     elif saved and saved_to == live_path:
         status = (
-            "Saved: from the next turn end, sparkjoy checks from these starts using these figures "
+            "Saved: from the next turn end, sparkjoy checks from these sizes using these figures "
             f"in place of its defaults{unused_clause}"
         )
     elif saved:
@@ -3797,10 +3800,15 @@ def main():
             f"{tokens(idle)} in idle sessions (default {tokens(def_idle)})."
         )
     elif saved:
+        # Prices aren't saved off Claude Code, so each model keeps its own rather than a default.
+        unmeasured = [
+            label[0].lower() + label[1:]
+            for name, _, label, _ in FIGURES
+            if name not in saved and (h.name == "claude" or name not in PRICE_KEYS)
+        ]
         print(
-            "Saved the figures these sessions measured; sparkjoy keeps its defaults for the rest: "
-            + ", ".join(sorted(saved))
-            + "."
+            "Saved the figures these sessions measured. For those they couldn't measure, sparkjoy "
+            "keeps its defaults: " + "; ".join(unmeasured) + "."
         )
     elif figures_path:
         print(f"sparkjoy keeps the figures it has: {kept}")

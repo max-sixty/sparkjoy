@@ -961,8 +961,8 @@ def compacted_then(*entries):
 
 def test_adds_no_compaction_the_log_lacks_to_the_session_as_it_ran(tmp_path):
     """After its compaction, sparkjoy held Claude Code's off until 967k, so the session ran on past
-    965k, the end of the context window, where it compacts without sparkjoy, and ended at 976k. The
-    replay as it ran keeps the 966k context to the end, and prices each request at the context the
+    967k, the end of the context window, where it compacts without sparkjoy, and ended at 978k. The
+    replay as it ran keeps the 968k context to the end, and prices each request at the context the
     log gives it."""
     summary, _ = report(
         tmp_path,
@@ -970,11 +970,11 @@ def test_adds_no_compaction_the_log_lacks_to_the_session_as_it_ran(tmp_path):
             prompt("10:02:00Z", "next, the lexer"),
             request("10:02:10Z", 30_000, 200_000, text=""),
             request("10:03:10Z", 230_000, 400_000, text=""),
-            request("10:04:10Z", 630_000, 336_000, text=""),
-            request("10:05:10Z", 966_000, 10_000),
+            request("10:04:10Z", 630_000, 338_000, text=""),
+            request("10:05:10Z", 968_000, 10_000),
         ),
     )
-    assert ran(summary) == "$9.85"
+    assert ran(summary) == "$9.87"
 
 
 def test_models_no_idle_compaction_in_the_session_as_it_ran(tmp_path):
@@ -1340,7 +1340,7 @@ def test_saves_the_figures_the_question_uses(tmp_path):
         '<tr><td>Context after a compaction <span class="small">(K)</span></td>'
         '<td class="num">139k</td><td class="num">225k</td>' in page
     )
-    assert "Saved: from the next turn end, sparkjoy checks from these starts" in page
+    assert "Saved: from the next turn end, sparkjoy checks from these sizes" in page
 
 
 def test_keeps_to_sparkjoys_data_folder_whatever_plugins_shell_it_runs_in(tmp_path):
@@ -1757,7 +1757,10 @@ def test_saves_what_a_window_too_short_to_fit_measured(tmp_path):
         "--figures",
     )
     assert "G" not in json.loads(figures.read_text())
-    assert summary[-1].startswith("Saved the figures these sessions measured;")
+    assert summary[-1] == (
+        "Saved the figures these sessions measured. For those they couldn't measure, sparkjoy "
+        "keeps its defaults: context a request adds."
+    )
 
 
 def loaded(tmp_path, expr):
@@ -2370,13 +2373,13 @@ def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
         "at the full window and **just as** efficient as at the 400k default."
     )
     assert (
-        "With your figures' starts, it is just as efficient (work done per dollar) as compacting only at the end "
-        "of the full window; with the default starts, it is 16.7% less efficient than at "
+        "Checking from the sizes your figures set, it is just as efficient (work done per dollar) as compacting "
+        "only at the end of the full window; checking from the default sizes, it is 16.7% less efficient than at "
         "the full window." in fig_first_eq
     )
     assert (
-        "With your figures' starts, it is 5.3% more efficient (work done per dollar) than compacting only at the "
-        "end of the full window; with the default starts, it is just as efficient as at "
+        "Checking from the sizes your figures set, it is 5.3% more efficient (work done per dollar) than "
+        "compacting only at the end of the full window; checking from the default sizes, it is just as efficient as at "
         "the full window." in fig_second_near
     )
 

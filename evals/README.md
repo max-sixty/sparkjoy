@@ -10,7 +10,7 @@ The cases test one claim: the right answer at a natural break depends on how
 much the work ahead would carry. A finished piece of work at 700k should
 compact, the same kind of moment at 200k–300k shouldn't, and a moment in the
 middle of a task should keep, unless the context is so near the end of the
-context window, 965k, that keeping would carry the detail through little more
+context window, 967k, that keeping would carry the detail through little more
 work.
 
 ## Running them

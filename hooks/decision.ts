@@ -142,6 +142,14 @@ export const WINDOW = 1_000_000
 // Otherwise the API keeps it for the hour: of my requests 5 to 60 minutes
 // after one they extended unchanged, on the same account, 11 of 2,392 found
 // it gone (1-22 Nov 2026).
+//
+// In a background session (`claude --bg` or `claude agents`), Claude Code
+// stops the process an hour after the turn ends unless someone has the
+// session open, and the process's timers stop with it. So the question and
+// the compaction it may start have to end within that hour too. In my
+// background sessions (3-10 Dec 2026), each idle compaction ended within 75
+// seconds of its question, and where Claude Code stopped the process, it did
+// so 5 to 6 minutes after the question.
 export const IDLE_MS = { '1h': 55 * 60_000, '5m': 4 * 60_000 } as const
 
 // Inside a turn, where the Claude Code mod can't compact, it samples instead:
@@ -486,7 +494,7 @@ function idleCompacts(figures: Figures, bias: number, beta: number, window: numb
 // less per unit of work than any later compaction up to `window`, for work of
 // that β, in the cycle model of docs/cost-model.md ("Cost and effectiveness"): it
 // inverts that model's most efficient threshold X*(β). With the figures in
-// `AUTHOR` it is 0 up to X*(0), 259k, 0.5 at 380k and 0.81 at 965k. Compacting
+// `AUTHOR` it is 0 up to X*(0) and rises with the context. Compacting
 // now is cheapest where J at `tokens` is no more than the lowest J at a later
 // X, found every STEP tokens and then by a ternary search around the lowest;
 // that holds for every β below the threshold and none above it, so a
