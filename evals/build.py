@@ -3,24 +3,24 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy>=2.1"]
 # ///
-"""Writes each case's request, as the plugin's fork would send it, from my
-Claude Code transcripts, for publishing.
+"""Writes each real eval session's scrubbed Claude Code transcript for
+publishing.
 
     uv run --script evals/build.py [case-id ...]
 
 Claude Code records each request a session sends in the session's transcript
-(the `api-request`, `api-request-shape` and `api-request-blob` lines). A
-case is the line of its reply in one of my sessions (`cases.json`).
-`fork_request` rebuilds the request that reply answered: its parameters,
-system prompt and tools as recorded, and its messages as
-`fit.request_messages` rebuilds them, each checked against the hash the record
-gives it, with the reply after them. `run.py` sends that with the question
-after it, as `$.model.fork` does. Only I can run the build, since the
-transcripts are mine; it is here to show what the requests hold and to add
-cases.
+(the `api-request`, `api-request-shape` and `api-request-blob` lines). A real
+case in `cases.json` names a session and the `uuid` of its turn's reply.
+`build.py` slices each session through its latest case, strips private text,
+thinking blocks, sidechains, progress lines, `toolUseResult` payloads, and
+images outside the cases' rebuilt requests, and remaps `api-request` message
+hashes so `fork_request` (used by `evals/run.py`) and `fit.transcript` /
+`context.measure` both read the published transcripts directly. Only I can run
+the build, since the raw transcripts are mine; it is here to show what the
+transcripts hold and to add cases.
 
-The requests are published, in the evals' data repository
-(`sparkjoy_assets.py`), so before writing one the build (`published`)
+The transcripts are published in the evals' data repository
+(`sparkjoy_assets.py`), so before writing one the build (`scrub_transcript`)
 removes:
 
 - each sentence that names my work outside open source, and the whole list
@@ -31,17 +31,22 @@ removes:
   prints it;
 - email addresses, other than those that name no person, private hostnames,
   page tokens and credentials;
-- the images `OMITTED_IMAGES` names;
-- every thinking block. Its signature carries reasoning the build can't read,
-  and covers all that comes before it, so after any removal the API would
-  drop it anyway.
+- every image in `OMITTED_IMAGES`, plus images from earlier compacted-away
+  cycles that no case's rebuilt request sends;
+- every thinking block. Its signature carries reasoning the build can't read
+  and is bound to the preceding prefix and generating account, so the API
+  would reject it after scrubbing or on another user's key anyway;
+- sidechain, `progress`, and `file-history-snapshot` lines, and the unread
+  `toolUseResult` field on transcript entries (which duplicates tool outputs
+  and raw base64 images).
 
-It then searches every string again for the terms, Claude Code's source and
-email addresses, and stops on any it finds. It prints how many sentences and
-lines it removed from each request and how many images the request holds. It
-can't read images, so each request waits, named for the hash of its JSON,
-until `sparkjoy_assets.py publish` publishes it after a look at each new
-image.
+It then searches every string again for the terms, Claude Code's source,
+email addresses, and unstripped base64 image payloads outside kept image
+blocks, verifies that `fork_request` on the scrubbed transcript matches the
+scrubbed raw request for every case in the session, and stops on any mismatch
+or leftover. Each transcript waits, named for the hash of its JSONL, until
+`sparkjoy_assets.py publish` publishes it after a look at any new image kept
+in a case's request.
 """
 
 import base64
@@ -66,6 +71,7 @@ OMITTED_IMAGES = {"d41e653d1e22", "6ecf715fb997"}
 OMITTED_IMAGE = "[An image is omitted from this request.]"
 
 THINKING = ("thinking", "redacted_thinking")
+DROP_TYPES = frozenset({"progress", "file-history-snapshot"})
 
 # Addresses that name no person.
 PUBLIC_EMAIL = re.compile(
@@ -96,6 +102,8 @@ SCRUB = [
 CLAUDE_CODE_SOURCE = re.compile(
     r"\btengu_\w+|\bfunction [A-Za-z_$][\w$]{0,2}\([\w$,]{0,20}\)\{"
 )
+# Base64 PNG, JPEG, GIF, or WebP payloads outside kept image blocks.
+BASE64_IMAGE = re.compile(r"(?:iVBORw0KGgo|/9j/|R0lGOD|UklGR)[A-Za-z0-9+/]{40,}")
 # The line that holds it goes whole, with its newline: grep prints a line of
 # the binary for each match, and a sentence there would end wherever one of
 # the bundle's strings holds ". ".
@@ -189,17 +197,40 @@ def scrub_text(text: str, removed: list[str]) -> str:
     return text
 
 
-def published(request: dict) -> tuple[dict, list[str]]:
-    """`request` as it can be published, and the sentences and lines taken out
-    of it."""
-    removed = []
-    return scrub(request, removed), removed
+def image_hash(value: dict) -> str | None:
+    """The first 12 hex digits of sha256 for a base64 image block, or None."""
+    if (
+        value.get("type") == "image"
+        and isinstance(value.get("source"), dict)
+        and value["source"].get("type") == "base64"
+    ):
+        return hashlib.sha256(base64.b64decode(value["source"]["data"])).hexdigest()[
+            :12
+        ]
+    return None
 
 
-def scrub(value, removed: list[str]):
+def image_hashes(value) -> set[str]:
+    """The 12-hex-digit sha256 prefixes of every base64 image in `value`."""
+    if isinstance(value, list):
+        out: set[str] = set()
+        for item in value:
+            out.update(image_hashes(item))
+        return out
+    if isinstance(value, dict):
+        if digest := image_hash(value):
+            return {digest}
+        out = set()
+        for item in value.values():
+            out.update(image_hashes(item))
+        return out
+    return set()
+
+
+def scrub(value, removed: list[str], keep_images: set[str] | None = None):
     """`value` with what mustn't be published removed from every string in it
-    (`scrub_text`), the images OMITTED_IMAGES names replaced by a line saying
-    so, and every thinking block dropped."""
+    (`scrub_text`), images in `OMITTED_IMAGES` (or outside `keep_images`, when
+    given) replaced by a line saying so, and every thinking block dropped."""
     if isinstance(value, str):
         return scrub_text(value, removed)
     if isinstance(value, list):
@@ -207,7 +238,7 @@ def scrub(value, removed: list[str]):
         for item in value:
             if isinstance(item, dict) and item.get("type") in THINKING:
                 continue
-            item = scrub(item, removed)
+            item = scrub(item, removed, keep_images)
             if (
                 isinstance(item, dict)
                 and item.get("type") == "text"
@@ -217,25 +248,27 @@ def scrub(value, removed: list[str]):
             out.append(item)
         return out
     if isinstance(value, dict):
-        if value.get("type") == "image" and value["source"].get("type") == "base64":
-            digest = hashlib.sha256(
-                base64.b64decode(value["source"]["data"])
-            ).hexdigest()
-            if digest[:12] in OMITTED_IMAGES:
+        if digest := image_hash(value):
+            if digest in OMITTED_IMAGES or (
+                keep_images is not None and digest not in keep_images
+            ):
                 return {"type": "text", "text": OMITTED_IMAGE}
             return value
-        return {k: scrub(v, removed) for k, v in value.items()}
+        return {k: scrub(v, removed, keep_images) for k, v in value.items()}
     return value
 
 
 def strings(value):
-    """Every string in a decoded JSON value but images' data."""
+    """Every string in a decoded JSON value except `source.data` of a base64
+    image block."""
     if isinstance(value, str):
         yield value
     elif isinstance(value, list):
         for item in value:
             yield from strings(item)
-    elif isinstance(value, dict) and value.get("type") != "image":
+    elif isinstance(value, dict):
+        if image_hash(value) is not None:
+            return
         for item in value.values():
             yield from strings(item)
 
@@ -251,11 +284,17 @@ def is_id(text: str, start: int, end: int) -> bool:
     return len(token) >= 20 and any(c.isdigit() for c in token)
 
 
-def left_over(request: dict) -> list[str]:
+def left_over(request: dict | list, keep_images: set[str] | None = None) -> list[str]:
     """What a search finds in `request` that mustn't be published: the private
     terms anywhere in the text, inside words too, emails that name a person,
-    and Claude Code's source."""
+    Claude Code's source, omitted or unkept image blocks, and base64 image
+    payloads anywhere else."""
     found = []
+    for digest in sorted(image_hashes(request)):
+        if digest in OMITTED_IMAGES or (
+            keep_images is not None and digest not in keep_images
+        ):
+            found.append(f"unstripped image block {digest}")
     for text in strings(request):
         lower = text.lower()
         found += [
@@ -272,6 +311,10 @@ def left_over(request: dict) -> list[str]:
             f"Claude Code source at {text[max(0, m.start() - 40) : m.end() + 40]!r}"
             for m in CLAUDE_CODE_SOURCE.finditer(text)
         ]
+        found += [
+            f"unstripped base64 image at {text[max(0, m.start() - 20) : m.start() + 30]!r}"
+            for m in BASE64_IMAGE.finditer(text)
+        ]
     return found
 
 
@@ -285,32 +328,40 @@ def uncached(value):
 
 
 def made_up(case: dict) -> bool:
-    """Whether the case in cases.json is made up (`ceiling.py`), with no
-    session behind it, so `ceiling.py` builds its request."""
+    """Whether the case in cases.json is a frozen made-up fixture with no
+    session transcript behind it."""
     return "source" not in case
 
 
-def transcript_of(case: dict) -> Path:
-    """The case's session's transcript. A made-up case has none, as a case
-    whose session isn't on this machine has none here."""
-    if made_up(case):
-        raise LookupError(f"{case['id']} is made up, with no transcript")
-    session = case["source"]["session"]
+def transcript_path(session: str) -> Path:
+    """The raw transcript of `session` on this machine."""
     path = next(fit.PROJECTS.glob(f"*/{session}.jsonl"), None)
     if path is None:
         raise LookupError(f"no transcript of session {session}")
     return path
 
 
-def entries_of(case: dict) -> list[dict]:
-    """The case's session, up to its turn's reply."""
-    path, end = transcript_of(case), case["source"]["line"]
-    entries = []
+def entries_until(entries: list[dict], uuid: str) -> list[dict]:
+    """`entries` sliced through the entry whose `uuid` matches."""
+    for i, entry in enumerate(entries):
+        if entry.get("uuid") == uuid:
+            return entries[: i + 1]
+    raise LookupError(f"entry {uuid} not found in transcript")
+
+
+def session_entries(session: str, uuids: set[str]) -> list[dict]:
+    """Raw entries of `session` through the latest entry in `uuids`."""
+    path = transcript_path(session)
+    entries, remaining = [], set(uuids)
     with path.open() as f:
-        for n, raw in enumerate(f):
-            if n > end:
+        for raw in f:
+            entry = json.loads(raw)
+            entries.append(entry)
+            remaining.discard(entry.get("uuid"))
+            if not remaining:
                 break
-            entries.append(json.loads(raw))
+    if remaining:
+        raise LookupError(f"entries {sorted(remaining)} not found in {session}")
     return entries
 
 
@@ -357,55 +408,90 @@ def fork_request(entries: list[dict]) -> dict:
     )
 
 
-def images(value) -> int:
-    if isinstance(value, list):
-        return sum(images(v) for v in value)
-    if isinstance(value, dict):
-        return (
-            1
-            if value.get("type") == "image"
-            else sum(images(v) for v in value.values())
+def scrub_transcript(
+    entries: list[dict], keep_images: set[str] | None = None
+) -> tuple[list[dict], list[str]]:
+    """Scrub a Claude Code JSONL transcript while keeping `api-request` message
+    hashes valid for `fit.request_messages` and `fork_request`."""
+    removed: list[str] = []
+    _, messages = fit.request_messages(entries)
+    out: list[dict] = []
+
+    for entry in entries:
+        if entry.get("isSidechain") or entry.get("type") in DROP_TYPES:
+            continue
+        cleaned = scrub(
+            {k: v for k, v in entry.items() if k != "toolUseResult"},
+            removed,
+            keep_images,
         )
-    return 0
+        kind = cleaned.get("type")
+        if kind == "api-request-blob":
+            cleaned["hash"] = fit.digest(cleaned["message"])
+        elif kind == "api-request":
+            msgs = messages(cleaned["id"])
+            tail_msgs = msgs[len(msgs) - len(cleaned["tail"]) :]
+            if None in tail_msgs:
+                raise RuntimeError(
+                    f"api-request {cleaned['id']}: unresolved message in tail"
+                )
+            cleaned["tail"] = [fit.digest(scrub(m, [], keep_images)) for m in tail_msgs]
+        out.append(cleaned)
+    return out, removed
 
 
-def build(case: dict) -> Path:
-    entries = entries_of(case)
-    # The question states the context's size as the plugin does: what the
-    # reply's request held, not counting the reply.
-    usage = entries[-1]["message"]["usage"]
-    size = sum(
-        usage.get(k) or 0
-        for k in (
-            "input_tokens",
-            "cache_read_input_tokens",
-            "cache_creation_input_tokens",
+def build_session(session: str, scases: list[dict]) -> Path:
+    """Scrub `session` through its latest eval case, verify every case in
+    `scases`, and leave the gzipped JSONL waiting to publish."""
+    raw_entries = session_entries(session, {c["source"]["uuid"] for c in scases})
+    raw_requests: dict[str, dict] = {}
+    keep_images: set[str] = set()
+    for case in scases:
+        sliced = entries_until(raw_entries, case["source"]["uuid"])
+        # The question states the context's size as the plugin does: what the
+        # reply's request held, not counting the reply.
+        usage = sliced[-1]["message"]["usage"]
+        size = sum(
+            usage.get(k) or 0
+            for k in (
+                "input_tokens",
+                "cache_read_input_tokens",
+                "cache_creation_input_tokens",
+            )
         )
-    )
-    if case["tokens"] != size:
-        raise SystemExit(
-            f"{case['id']}: cases.json says {case['tokens']} tokens, but the reply's request held {size}"
-        )
-    return write(case["id"], fork_request(entries))
+        if case["tokens"] != size:
+            raise SystemExit(
+                f"{case['id']}: cases.json says {case['tokens']} tokens, but the reply's request held {size}"
+            )
+        req = fork_request(sliced)
+        raw_requests[case["id"]] = req
+        keep_images.update(image_hashes(req) - OMITTED_IMAGES)
 
-
-def write(case: str, request: dict) -> Path:
-    """Leave `request`, as it can be published, waiting to publish as `case`'s."""
-    request, removed = published(request)
-    if found := left_over(request):
-        raise SystemExit(f"{case}: " + "\n".join(found))
-    body = json.dumps(request, ensure_ascii=False).encode()
+    scrubbed, removed = scrub_transcript(raw_entries, keep_images)
+    if found := left_over(scrubbed, keep_images):
+        raise SystemExit(f"{session}: " + "\n".join(found))
+    for case in scases:
+        expected = scrub(raw_requests[case["id"]], [])
+        got = fork_request(entries_until(scrubbed, case["source"]["uuid"]))
+        if got != expected:
+            raise SystemExit(
+                f"{case['id']}: scrubbed transcript rebuilt a different request than scrub()"
+            )
+    body = (
+        "\n".join(json.dumps(entry, ensure_ascii=False) for entry in scrubbed) + "\n"
+    ).encode()
     target = sparkjoy_assets.wait(
-        f"evals/requests/{case}",
+        f"evals/transcripts/{session}",
         body,
         # mtime=0, and no file name in the header, so that an unchanged
-        # request writes the same bytes.
+        # transcript writes the same bytes.
         gzip.compress(body, compresslevel=9, mtime=0),
-        ".json.gz",
+        ".jsonl.gz",
     )
     print(
-        f"{case}: {target.stat().st_size / 1e6:.1f} MB, {len(removed)} sentences and lines"
-        f" ({sum(map(len, removed))} characters) removed, {images(request)} images"
+        f"{session[:8]} ({len(scases)} cases): {target.stat().st_size / 1e6:.1f} MB, "
+        f"{len(removed)} sentences and lines ({sum(map(len, removed))} characters) removed, "
+        f"{len(keep_images)} images"
     )
     return target
 
@@ -415,13 +501,17 @@ def main() -> None:
     wanted = set(sys.argv[1:])
     if unknown := wanted - {c["id"] for c in cases}:
         sys.exit(f"Unknown cases: {sorted(unknown)}")
+    by_session: dict[str, list[dict]] = {}
     for case in cases:
-        if wanted and case["id"] not in wanted:
-            continue
         if made_up(case):
-            print(f"{case['id']}: made up, so `ceiling.py` builds it")
+            if wanted and case["id"] in wanted:
+                print(f"{case['id']}: frozen made-up fixture in sparkjoy-assets")
             continue
-        build(case)
+        by_session.setdefault(case["source"]["session"], []).append(case)
+    for session, scases in by_session.items():
+        if wanted and not any(c["id"] in wanted for c in scases):
+            continue
+        build_session(session, scases)
 
 
 if __name__ == "__main__":

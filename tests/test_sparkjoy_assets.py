@@ -1,4 +1,4 @@
-"""Publishes eval results, requests and images from two checkouts of sparkjoy
+"""Publishes eval results, transcripts and images from two checkouts of sparkjoy
 to a local copy of sparkjoy-assets, as model/sparkjoy_assets.py publishes them
 to GitHub: `uvx pytest tests`."""
 
@@ -31,6 +31,7 @@ def sparkjoy(path: Path):
         (path / directory).mkdir(parents=True)
     shutil.copy(ROOT / "model/sparkjoy_assets.py", path / "model/sparkjoy_assets.py")
     (path / "evals/requests.json").write_text(json.dumps({"case": "seed"}))
+    (path / "evals/transcripts.json").write_text(json.dumps({"sess": "seed"}))
     (path / "README.md").write_text(f"![A chart]({CHART.format('0' * 12)})\n")
     git(path, "init", "--quiet", "--initial-branch", path.name)
     git(path, "add", "README.md")
@@ -56,8 +57,10 @@ def test_two_checkouts_publish_to_sparkjoy_assets(tmp_path, monkeypatch):
     seed = tmp_path / "seed"
     (seed / "evals/results").mkdir(parents=True)
     (seed / "evals/requests/case").mkdir(parents=True)
+    (seed / "evals/transcripts/sess").mkdir(parents=True)
     (seed / "evals/results/0-seed.jsonl").write_text('{"case": "seed"}\n')
     (seed / "evals/requests/case/seed.json.gz").write_text("seed")
+    (seed / "evals/transcripts/sess/seed.jsonl.gz").write_text("seed-t")
     git(seed, "init", "--quiet", "--initial-branch", "main")
     git(seed, "add", "--all")
     git(seed, "commit", "--quiet", "--message", "seed")
@@ -74,12 +77,12 @@ def test_two_checkouts_publish_to_sparkjoy_assets(tmp_path, monkeypatch):
 
     checkouts = [sparkjoy(tmp_path / name) for name in ("one", "other")]
     for checkout in checkouts:
-        # Each rebuilds the case's request, then runs a batch.
+        # Each rebuilds the session's transcript, then runs a batch.
         name = checkout.ROOT.name
-        waiting = checkout.UNPUBLISHED / f"evals/requests/case/{name}.json.gz"
+        waiting = checkout.UNPUBLISHED / f"evals/transcripts/sess/{name}.jsonl.gz"
         waiting.parent.mkdir(parents=True)
-        waiting.write_text(name)
-        (waiting.parent / "notes.txt").write_text("not a request")
+        waiting.write_text(f"t-{name}")
+        (waiting.parent / "notes.txt").write_text("not a transcript")
         with checkout.batch() as results:
             results.write(json.dumps({"case": name}) + "\n")
             # A publish meanwhile leaves the running batch's file alone.
@@ -89,7 +92,8 @@ def test_two_checkouts_publish_to_sparkjoy_assets(tmp_path, monkeypatch):
     # A batch a signal stopped leaves its file unfinished and unlocked.
     killed = one.UNPUBLISHED / "evals/results/1-killed.jsonl.part"
     killed.write_text('{"case": "killed"}\n')
-    assert one.read("evals/requests/case/seed.json.gz") == b"seed"
+    assert one.request("case") == b"seed"
+    assert one.transcript("sess") == b"seed-t"
     assert not one.publish(one.RESULTS)
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     # The other checkout's publish skips its first fetch, as though this one
@@ -104,16 +108,18 @@ def test_two_checkouts_publish_to_sparkjoy_assets(tmp_path, monkeypatch):
     monkeypatch.setattr(other, "fetch", stale)
     for checkout in checkouts:
         checkout.publish(checkout.RESULTS)
-    assert git(remote, "ls-tree", "--name-only", "main", "evals/requests/case/") == (
-        "evals/requests/case/seed.json.gz"
+    assert git(remote, "ls-tree", "--name-only", "main", "evals/transcripts/sess/") == (
+        "evals/transcripts/sess/seed.jsonl.gz"
     )
     for checkout in checkouts:
         checkout.publish()
 
-    assert git(remote, "ls-tree", "-r", "--name-only", "main", "evals/requests/") == (
-        "evals/requests/case/one.json.gz\n"
-        "evals/requests/case/other.json.gz\n"
-        "evals/requests/case/seed.json.gz"
+    assert git(
+        remote, "ls-tree", "-r", "--name-only", "main", "evals/transcripts/"
+    ) == (
+        "evals/transcripts/sess/one.jsonl.gz\n"
+        "evals/transcripts/sess/other.jsonl.gz\n"
+        "evals/transcripts/sess/seed.jsonl.gz"
     )
     # Both batches started in the same second, so either can sort first.
     assert sorted(json.loads(p.read_text())["case"] for p in one.results()) == [
@@ -124,16 +130,17 @@ def test_two_checkouts_publish_to_sparkjoy_assets(tmp_path, monkeypatch):
     ]
     for checkout in checkouts:
         name = checkout.ROOT.name
-        assert checkout.request("case") == name.encode()
+        assert checkout.request("case") == b"seed"
+        assert checkout.transcript("sess") == f"t-{name}".encode()
         waiting = [p for p in checkout.UNPUBLISHED.rglob("*") if p.is_file()]
         assert [p.name for p in waiting] == ["notes.txt"]
-    # A request is named for its JSON, so other bytes under a published name
-    # leave main's copy as it is.
-    regzipped = other.UNPUBLISHED / "evals/requests/case/one.json.gz"
-    regzipped.write_text("one, gzipped by another Python")
+    # A transcript is named for its uncompressed JSONL, so other bytes under a
+    # published name leave main's copy as it is.
+    regzipped_t = other.UNPUBLISHED / "evals/transcripts/sess/one.jsonl.gz"
+    regzipped_t.write_text("t-one, gzipped by another Python")
     other.publish()
-    assert git(remote, "show", "main:evals/requests/case/one.json.gz") == "one"
-    assert other.request("case") == b"one"
+    assert git(remote, "show", "main:evals/transcripts/sess/one.jsonl.gz") == "t-one"
+    assert other.transcript("sess") == b"t-one"
     # Results are published once under each name.
     results = other.UNPUBLISHED / "evals/results/1-killed.jsonl"
     results.write_text('{"case": "another"}\n')

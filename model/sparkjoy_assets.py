@@ -4,15 +4,19 @@
 # ///
 """Fetches and publishes what sparkjoy keeps in max-sixty/sparkjoy-assets, so
 that neither its history nor an installation of the plugin carries it: the evals'
-requests and results, and the images the README and docs show.
+transcripts, frozen requests and results, and the images the README and docs
+show.
 
     uv run --script model/sparkjoy_assets.py publish
     uv run --script model/sparkjoy_assets.py image FILE...
 
 That repository only ever gains files, each under a name no other file takes:
 
-- each case's request at `evals/requests/<case>/<hash>.json.gz`, named for the
-  hash of its JSON;
+- each real eval session's scrubbed transcript at
+  `evals/transcripts/<session>/<hash>.jsonl.gz`, named for the hash of its
+  JSONL;
+- each frozen made-up case's request at `evals/requests/<case>/<hash>.json.gz`,
+  named for the hash of its JSON;
 - each image at `images/<name>/<hash>.<extension>`, named for the hash of its
   bytes, where `<name>` is the file's name without its extension, as in
   `images/savings-dark/<hash>.svg`;
@@ -20,22 +24,24 @@ That repository only ever gains files, each under a name no other file takes:
   `evals/results/<started>-<random>.jsonl`.
 
 So its `main` holds every file ever published, and nothing pins a commit of it.
-Here, `evals/requests.json` names the hash of the request each case sends, and
-the Markdown files link each image at its URL in that repository.
+Here, `evals/transcripts.json` names the hash of each session's transcript,
+`evals/requests.json` names the hash of each made-up case's request, and the
+Markdown files link each image at its URL in that repository.
 
 `fetch()` clones the repository into `.tmp/sparkjoy-assets` without file
 contents, then checks out only the batches' directory, `BATCHES`. Offline, it
-reads the clone as it is. `read()` fetches a request the first time it is asked for. A new file
-waits in `.tmp/sparkjoy-assets-unpublished`, at its path in the repository,
-until it is published:
+reads the clone as it is. `read()` fetches a transcript or request the first
+time it is asked for. A new file waits in `.tmp/sparkjoy-assets-unpublished`, at
+its path in the repository, until it is published:
 
 - `run.py` writes a running batch's results to a `.part` file there, locked
   while the batch runs. When the batch ends, it renames the file and
   publishes it, with any results an earlier batch didn't publish. That
   includes a batch a signal stopped, whose lock went with its process;
-- `build.py` writes each request there, and `publish` publishes it, with any
-  waiting results, once each new image in it has had a look. It then points
-  `evals/requests.json` at it, so that the file names only published requests;
+- `build.py` writes each scrubbed transcript there, and `publish` publishes it,
+  with any waiting results, once each new image in it has had a look. It then
+  points `evals/transcripts.json` at it, so that the file names only published
+  transcripts;
 - `model/docs.py` writes each chart it draws there and publishes them, and
   `image` does the same for an image made by hand, such as a screenshot of the
   report. Once an image is published, each link in a Markdown file here to an
@@ -45,9 +51,9 @@ A publish commits the waiting files onto the repository's `main`, in an index
 of its own, pushes the commit, and deletes them. Since no two files share a
 name, it never conflicts with another publish; where another moved `main`
 before its push, it builds its commit again on top. Where `main` holds a
-request's name already, it holds the request, whatever bytes another gzip
-made of it; for results, a publish stops before it would replace `main`'s
-copy. A push that fails for any other reason leaves the files waiting.
+transcript's name already, it holds the transcript, whatever bytes another gzip
+made of it; for results, a publish stops before it would replace `main`'s copy.
+A push that fails for any other reason leaves the files waiting.
 """
 
 import contextlib
@@ -71,9 +77,10 @@ REPOSITORY = "https://github.com/max-sixty/sparkjoy-assets.git"
 CLONE = ROOT / ".tmp/sparkjoy-assets"
 UNPUBLISHED = ROOT / ".tmp/sparkjoy-assets-unpublished"
 POINTERS = ROOT / "evals/requests.json"
+TRANSCRIPT_POINTERS = ROOT / "evals/transcripts.json"
 # The waiting files a publish takes: a running batch writes to a `.part` file
 # and renames it to match only once it ends.
-REQUESTS = "evals/requests/*/*.json.gz"
+TRANSCRIPTS = "evals/transcripts/*/*.jsonl.gz"
 # The directory batches of results go to.
 BATCHES = "evals/results"
 RESULTS = f"{BATCHES}/*.jsonl"
@@ -146,6 +153,12 @@ def request(case: str) -> bytes | None:
     """The gzipped request `evals/requests.json` names for `case`, or None."""
     digest = json.loads(POINTERS.read_text()).get(case)
     return digest and read(f"evals/requests/{case}/{digest}.json.gz")
+
+
+def transcript(session: str) -> bytes | None:
+    """The gzipped transcript `evals/transcripts.json` names for `session`, or None."""
+    digest = json.loads(TRANSCRIPT_POINTERS.read_text()).get(session)
+    return digest and read(f"evals/transcripts/{session}/{digest}.jsonl.gz")
 
 
 def results() -> list[Path]:
@@ -223,13 +236,13 @@ def image(file: Path) -> Path:
 
 
 def publish(*patterns: str) -> bool:
-    """Publish the waiting files `patterns` match, by default every request,
+    """Publish the waiting files `patterns` match, by default every transcript,
     batch of results and image, and say whether the push went through. A push
     that fails leaves them waiting."""
     abandoned()
     files = sorted(
         file
-        for pattern in patterns or (REQUESTS, RESULTS, IMAGES)
+        for pattern in patterns or (TRANSCRIPTS, RESULTS, IMAGES)
         for file in UNPUBLISHED.glob(pattern)
     )
     if not files:
@@ -249,13 +262,17 @@ def publish(*patterns: str) -> bool:
 
 
 def point(paths: list[str]) -> None:
-    """Point `evals/requests.json` at each published request, and each link in a
-    Markdown file to an image of a published image's name at it."""
-    if requests := [p.split("/")[2:] for p in paths if p.startswith("evals/requests/")]:
-        pointers = json.loads(POINTERS.read_text())
-        for case, name in requests:
-            pointers[case] = name.removesuffix(".json.gz")
-        POINTERS.write_text(json.dumps(pointers, indent=2) + "\n")
+    """Point `evals/transcripts.json` at each published transcript, and each
+    link in a Markdown file to an image of a published image's name at it."""
+    if transcripts := [
+        p.split("/")[2:] for p in paths if p.startswith("evals/transcripts/")
+    ]:
+        pointers = json.loads(TRANSCRIPT_POINTERS.read_text())
+        for session, name in transcripts:
+            pointers[session] = name.removesuffix(".jsonl.gz")
+        TRANSCRIPT_POINTERS.write_text(
+            json.dumps(dict(sorted(pointers.items())), indent=2) + "\n"
+        )
     images = {
         re.compile(
             re.escape(LINKS + p.rsplit("/", 1)[0]) + r"/[0-9a-f]{12}\.[a-z0-9]+"
@@ -286,12 +303,13 @@ def push(files: list[Path], paths: list[str]) -> None:
         base = git("rev-parse", "HEAD")
         listed = git("ls-tree", "--format=%(path)%x09%(objectname)", base, "--", *paths)
         held = dict(line.split("\t") for line in listed.splitlines())
-        # A request is named for its JSON, so main holds it already where it
-        # holds the name, whatever bytes another gzip made of it.
+        # A transcript is named for its uncompressed JSONL, so main holds it
+        # already where it holds the name, whatever bytes another gzip made of
+        # it.
         adding = [
             (file, path)
             for file, path in zip(files, paths, strict=True)
-            if not (path in held and path.startswith("evals/requests/"))
+            if not (path in held and path.startswith("evals/transcripts/"))
         ]
         if not adding:
             return
