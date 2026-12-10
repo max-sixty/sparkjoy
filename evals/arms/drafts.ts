@@ -419,7 +419,7 @@ export function draft(
   bias = 0,
   // The last threshold: the cost model compacts there whatever beta, as in the cost
   // model, whose thresholds run up to AUTO in model/fit.py.
-  last = 965_000,
+  last = 967_000,
 ) {
   if (idleMinutes !== undefined) return current(tokens, idleMinutes, figures)
   const now = thousands(tokens)

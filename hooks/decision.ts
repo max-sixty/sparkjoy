@@ -486,7 +486,7 @@ function idleCompacts(figures: Figures, bias: number, beta: number, window: numb
 // less per unit of work than any later compaction up to `window`, for work of
 // that β, in the cycle model of docs/cost-model.md ("Cost and effectiveness"): it
 // inverts that model's most efficient threshold X*(β). With the figures in
-// `AUTHOR` it is 0 up to X*(0), 259k, 0.5 at 380k and 0.81 at 965k. Compacting
+// `AUTHOR` it is 0 up to X*(0) and rises with the context. Compacting
 // now is cheapest where J at `tokens` is no more than the lowest J at a later
 // X, found every STEP tokens and then by a ternary search around the lowest;
 // that holds for every β below the threshold and none above it, so a

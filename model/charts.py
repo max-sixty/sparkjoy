@@ -342,7 +342,7 @@ def cycles(out, p, c):
                 mean_usd,
                 color=t["ink"] if col == 1 else t["muted"],
                 lw=1.1 if col == 1 else 0.9,
-                label="mean over a cycle",
+                label="average over a cycle",
             )
             y_label = (
                 max(mean_usd, float((each + share)[at <= 180].max()))
@@ -350,7 +350,7 @@ def cycles(out, p, c):
                 else mean_usd
             )
             low.annotate(
-                f"mean ${mean_usd:.3f}",
+                f"avg ${mean_usd:.3f}",
                 xy=(0.02, y_label),
                 xycoords=("axes fraction", "data"),
                 xytext=(0, 4),
@@ -732,7 +732,7 @@ def lapse(out, p, c, parts):
     lapse_write = (c.write - 1) * np.maximum(x - p.P, 0)
     stack = [
         *held[:-1],
-        ("cache write of the context after a lapse", lapse_write, True, "lapse"),
+        ("cold write of expired context", lapse_write, True, "lapse"),
         held[-1],
     ]
     _, _, F0 = fit.terms(p, c)
@@ -758,7 +758,7 @@ def lapse(out, p, c, parts):
         )
         axis_name(
             ax,
-            "Cost per compaction after a cache lapse ($, Opus 5.5, 1-hour cache)",
+            "Cost per compaction after the cache expires ($, Opus 5.5, 1-hour cache)",
             t,
         )
         header_note(
@@ -1220,9 +1220,8 @@ def beta_threshold(out, p, c):
     costs no more per unit of work than any later compaction up to the end of the 1M window
     (`fit.beta_below`). Stacked directly beneath the cost-per-effectiveness curves (`_draw_cost_ratio`)
     on a shared x-axis, with vertical dotted drop lines showing that β*(x) is those curves' minima
-    joined together (β = 0 at 259k, 0.25 at 295k, 0.50 at 380k, up to 0.81 at 965k; β = 1 stays
-    above the β threshold across the whole window). Below X*(0), sparkjoy doesn't ask. Returns the
-    marked thresholds."""
+    joined together, with β = 1 above the threshold across the whole window. Below X*(0), sparkjoy
+    doesn't ask. Returns the marked thresholds."""
     x0 = fit.asks_from(p, c)
     xs = np.append(np.arange(x0, fit.AUTO, 2_000.0), fit.AUTO)
     bs = np.array([fit.beta_below(p, c, v) for v in xs])
