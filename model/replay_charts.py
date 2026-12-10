@@ -22,6 +22,7 @@ import charts
 import fit
 import numpy as np
 from charts import plt
+from matplotlib.ticker import MaxNLocator
 
 PLUGIN = "sparkjoy"
 # The two windows without sparkjoy, as docs.py's `windows` and charts.THEMES' colours name them, and
@@ -322,6 +323,21 @@ def work_chart(against, t, path, theme):
     charts.save(fig, path)
 
 
+def _bar_ticks(top, *, integer=False):
+    """Two round intervals spanning 0 to `top` so bars never run past the last tick."""
+    return MaxNLocator(
+        nbins=2, steps=[1, 2, 2.5, 4, 5, 10], integer=integer
+    ).tick_values(0, top)
+
+
+def _dollar_tick(v):
+    if not v:
+        return "$0"
+    if abs(v) >= 1e6:
+        return f"${v / 1e6:g}M"
+    return f"${v / 1e3:g}k" if abs(v) >= 1e3 else f"${v:g}"
+
+
 def summary_chart(as_ran, t, path):
     """Three-panel horizontal strip comparing sparkjoy, 400k default, and Full 1M across the 14-day
     replay (`recent_report["as_ran"]`) on shared policy rows: modeled efficiency (work done per
@@ -381,11 +397,13 @@ def summary_chart(as_ran, t, path):
     # Panel 1: Total 2-week cost.
     style_hbar(a1)
     usds = [arms[k]["usd"] for k in keys]
+    usd_top = max(usds)
+    usd_ticks = _bar_ticks(usd_top)
     pcts = [round(arms[k]["cost"] * 100) for k in keys]
     a1.barh(ys, usds, height=0.52, color=colors, zorder=3)
     for yi, usd, pct in zip(ys, usds, pcts, strict=True):
         a1.text(
-            usd + max(usds) * 0.024,
+            usd + usd_top * 0.024,
             yi,
             f"${usd:,.0f} ({pct}%)",
             va="center",
@@ -397,8 +415,8 @@ def summary_chart(as_ran, t, path):
         )
     a1.text(
         0,
-        2.58,
-        f"sparkjoy includes ${as_ran['checks_usd']:.0f} ({as_ran['checks_share']:.1%}) for checks",
+        ys[0] + 0.58,
+        f"sparkjoy includes ${as_ran['checks_usd']:,.0f} ({as_ran['checks_share']:.1%}) for checks",
         va="center",
         ha="left",
         fontsize=8.0,
@@ -406,29 +424,32 @@ def summary_chart(as_ran, t, path):
         parse_math=False,
         clip_on=False,
     )
-    a1.set_xlim(0, max(usds) * 1.75)
-    a1.set_xticks([0, 10000, 20000])
-    a1.set_xticklabels(["$0", "$10k", "$20k"])
+    a1.set_xlim(0, max(usd_top * 1.75, usd_ticks[-1]))
+    a1.set_xticks(usd_ticks)
+    a1.set_xticklabels([_dollar_tick(v) for v in usd_ticks])
     a1.set_title("2-week cost", loc="left", fontsize=9.8, color=t["muted"], pad=12)
 
     # Panel 2: Mid-turn compactions.
     style_hbar(a2)
     mids = [arms[k]["mid_turn_compactions"] for k in keys]
+    mid_top = max(mids)
+    mid_ticks = _bar_ticks(mid_top, integer=True)
     a2.barh(ys, mids, height=0.52, color=colors, zorder=3)
     for yi, v in zip(ys, mids, strict=True):
         a2.text(
-            v + max(mids) * 0.028,
+            v + mid_top * 0.028,
             yi,
-            f"{v}",
+            f"{v:,}",
             va="center",
             ha="left",
             fontsize=9.0,
             fontweight="bold" if yi == ys[0] else "normal",
             color=t["ink"],
         )
-    a2.set_xlim(0, max(mids) * 1.28)
-    a2.set_ylim(-0.55, 2.8)
-    a2.set_xticks([0, 400, 800])
+    a2.set_xlim(0, max(mid_top * 1.28, mid_ticks[-1]))
+    a2.set_ylim(-0.55, ys[0] + 0.8)
+    a2.set_xticks(mid_ticks)
+    a2.set_xticklabels([f"{v:,.0f}" for v in mid_ticks])
     a2.set_title(
         "Mid-turn compactions", loc="left", fontsize=9.8, color=t["muted"], pad=12
     )

@@ -3097,7 +3097,8 @@ def test_post_compaction_context_distribution_chart(tmp_path):
     assert "<h3>Context after a compaction</h3>" in page_two
     assert (
         "Context on the first request after each of the 2 compactions in these sessions: "
-        "60k to 120k, with a median of 90k."
+        "60k to 120k, with a median of 90k. "
+        "The dashed line marks 139k, sparkjoy's default for the context after a compaction."
     ) in page_two
     assert "median: 90k" in page_two
     assert "default: 139k" in page_two
@@ -3108,6 +3109,62 @@ def test_post_compaction_context_distribution_chart(tmp_path):
     )
     assert "136k+" in svg
     assert "1 compaction</title>" in svg
+
+
+def _turn(minute, start, step, count=20):
+    """A `count`-request turn starting at `start` tokens and growing by `step` each request."""
+    entries = [prompt(f"10:{minute:02d}:00Z", "work")]
+    size = start
+    for i in range(count):
+        stop = "end_turn" if i == count - 1 else "tool_use"
+        entries.append(
+            request(f"10:{minute:02d}:{i + 1:02d}Z", size - step, step, stop=stop)
+        )
+        size += step
+    return entries
+
+
+def test_post_compaction_histogram_explains_fitted_mark_for_both_signs_of_E(tmp_path):
+    """When post-compaction turns grow faster (E > 0) or slower (E < 0) than other turns, the
+    histogram shows the fitted K mark alongside median and default, and explains both."""
+
+    def session(normal_step, after_step):
+        return [
+            # Initial turn so the next turn begins after a turn end ("turn"), not session start.
+            prompt("10:00:00Z", "start"),
+            request("10:00:05Z", 100_000, 10_000),
+            *_turn(1, 120_000, normal_step),
+            line("10:02:00Z", "sparkjoy: Compacting at 200k tokens: done"),
+            boundary("10:02:10Z"),
+            compact_summary("10:02:10Z"),
+            *_turn(3, 100_000, after_step),
+            line("10:04:00Z", "sparkjoy: Compacting at 200k tokens: done"),
+            boundary("10:04:10Z"),
+            compact_summary("10:04:10Z"),
+            *_turn(5, 100_000, after_step),
+        ]
+
+    pos = tmp_path / "pos"
+    pos.mkdir()
+    _, page_pos = report(pos, session(normal_step=1_000, after_step=3_000))
+    assert "fitted: 138k" in page_pos
+    assert (
+        "The fitted line marks 138k, the context after a compaction in the table above. "
+        "It is the median plus about 38k, because the context grew faster in the first few "
+        "requests after a compaction than in the first few requests of other turns. "
+        "The dashed line marks 139k, sparkjoy's default for the context after a compaction."
+    ) in page_pos
+
+    neg = tmp_path / "neg"
+    neg.mkdir()
+    _, page_neg = report(neg, session(normal_step=3_000, after_step=1_000))
+    assert "fitted: 62k" in page_neg
+    assert (
+        "The fitted line marks 62k, the context after a compaction in the table above. "
+        "It is the median less about 38k, because the context grew more slowly in the first few "
+        "requests after a compaction than in the first few requests of other turns. "
+        "The dashed line marks 139k, sparkjoy's default for the context after a compaction."
+    ) in page_neg
 
 
 def test_the_user_claude_md_is_the_one_in_claude_config_dir(tmp_path):

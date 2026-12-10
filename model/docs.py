@@ -60,11 +60,6 @@ REPORT_SINCE, REPORT_UNTIL = "2026-11-22T21:30Z", "2026-12-06T21:30Z"
 SESSION = "00e0c1c4"
 
 
-def k(x):
-    """A context as the figures name it: "250k", or "never" for no threshold."""
-    return "never" if x == np.inf else f"{x / 1e3:.0f}k"
-
-
 def interval(v, values, **kw):
     return {"value": v, "interval_90": np.percentile(values, [5, 95], **kw)}
 
@@ -108,7 +103,7 @@ def parameters(S, p, c, boot):
             "summaries": summaries,
         },
         "growth_by_context": {
-            f"{k(lo)}-{k(lo + 100_000)}": grew[
+            f"{charts.tokens(lo)}-{charts.tokens(lo + 100_000)}": grew[
                 (size >= lo) & (size < lo + 100_000)
             ].mean()
             for lo in range(100_000, 800_000, 100_000)
@@ -141,10 +136,10 @@ def steady_state(p, c, boot, BX):
             (b for b in np.arange(0, 5.001, 0.01) if fit.steady(p, c, b) >= level), None
         )
         if beta is None:
-            reach[k(level)] = None
+            reach[charts.tokens(level)] = None
             continue
         X = fit.steady(p, c, beta)
-        reach[k(level)] = {
+        reach[charts.tokens(level)] = {
             "beta": beta,
             "threshold": X,
             "effectiveness_after_compaction": fit.eta(p.K, beta),
@@ -165,7 +160,8 @@ def steady_state(p, c, boot, BX):
         "threshold_with_twice_the_summary": fit.steady(replace(p, N=2 * p.N), c, BASE),
         # As for a user with few instructions.
         "threshold_with_K": {
-            k(K): fit.steady(replace(p, K=K), c, BASE) for K in (60_000, 70_000)
+            charts.tokens(K): fit.steady(replace(p, K=K), c, BASE)
+            for K in (60_000, 70_000)
         },
         "sensitivity": {
             ("beta" if field == "β" else field): {
@@ -197,11 +193,11 @@ def replayed(p, c, cost, effectiveness, cost_r, work_r, BT):
         # Its interval resamples sessions with K, P and N held at their fitted values.
         "threshold": interval(T[ib], BT[:, ib], method="nearest"),
         "saved": 1 - saved[ib],
-        "saved_from": {k(x): 1 - Jb[at[x]] for x in (250_000, 400_000)},
+        "saved_from": {charts.tokens(x): 1 - Jb[at[x]] for x in (250_000, 400_000)},
         "within_a_point": [near.min(), near.max()],
         # How much more than the best compacting at each threshold costs.
         "extra_cost": {
-            k(x): {
+            charts.tokens(x): {
                 "steady": fit.per_unit(p, c, x, BASE) / fit.per_unit(p, c, X0, BASE)
                 - 1,
                 "replay": Jb[at[x]] / Jb.min() - 1,
@@ -211,7 +207,7 @@ def replayed(p, c, cost, effectiveness, cost_r, work_r, BT):
         "threshold_by_beta": {f"{b:g}": t for b, t in zip(CHART_BETAS, T, strict=True)},
         # The saving each turn-end threshold gives up against the most efficient one, by β.
         "saving_given_up_by_beta": {
-            k(x): {
+            charts.tokens(x): {
                 f"{b:g}": v
                 for b, v in zip(CHART_BETAS, J[at[x]] / J[-1] - saved, strict=True)
             }
@@ -268,7 +264,10 @@ def pairs_of_starts(S, p, c, ttl, cost, effectiveness):
         if (t, i) not in saved:
             ((cost, work),) = fit.pairs(S, p, c, ttl, (t,), (i,)).values()
             saved[t, i] = 1 - cost / work[0] / Jn
-    policies = {f"{k(t)}_and_{k(i) if i else 'none'}": pair(t, i) for t, i in shown}
+    policies = {
+        f"{charts.tokens(t)}_and_{charts.tokens(i) if i else 'none'}": pair(t, i)
+        for t, i in shown
+    }
     return {
         "claude_code_usd": never * c.read,
         "policies": policies,
@@ -286,7 +285,10 @@ def pairs_of_starts(S, p, c, ttl, cost, effectiveness):
         "idle_start": idle,
         # Saved by pair: rows the turn-end start, columns the idle start, "none" for none.
         "saved_by_pair": {
-            k(t): {(k(i) if i else "none"): saved[t, i] for i in idles} for t in turns
+            charts.tokens(t): {
+                (charts.tokens(i) if i else "none"): saved[t, i] for i in idles
+            }
+            for t in turns
         },
         "claude_code_idle_compaction_saved": claude_open,
     }
@@ -326,10 +328,10 @@ def idle_model(S, p, c, ttl, boot):
         "ended": interval(p.idle_ended, [b.idle_ended for b in boot]),
         "closed_form_threshold": fit.closed_form(p, c),
         "by_size": {
-            k(x): {
+            charts.tokens(x): {
                 "beta": fit.idle_beta(p, c, x, window=AUTO),
                 "beta_at_turn_end": fit.idle_beta(at_turn_end, c, x, window=AUTO),
-                "cache_write_usd": p.idle_lapsed * (c.write - 1) * (x - p.P) * c.read,
+                "cache_write_usd": fit.idle_cache_write(p, c, x) * c.read,
                 "gives_up_usd": fit.gives_up(p, c, x, 0, window=AUTO) * c.read,
             }
             for x in IDLE_SIZES
@@ -456,7 +458,7 @@ def mid_turn(S, p, c, ttl, cost, effectiveness):
         out[f"beta_{b:g}"] = {
             "policies": {kind: policy(lowest(kind, i), i) for kind in PLACES},
             "after_any_request_by_threshold": {
-                k(t): policy((t, y), i)
+                charts.tokens(t): policy((t, y), i)
                 for t, y in mo
                 if t == y and t % 50_000 == 0 and t >= 200_000
             },
