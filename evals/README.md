@@ -191,6 +191,21 @@ its question holds all the next turn needed.
 
 ## Results
 
+The shipped prompt (`low-finished-unwritten` in the tables below) ran twice on
+each case on 5 December 2026, on requests rebuilt from my local transcripts:
+
+| slice    | cases | matched         | labelled compact / keep |
+| -------- | ----- | --------------- | ----------------------- |
+| turn-end | 25    | 80% (40/50)     | 26/26, 14/24            |
+| idle     | 13    | 92% (24/26)     | 19/20, 5/6              |
+| combined | 38    | **84% (64/76)** | 45/46, 19/30            |
+
+Because the prompt was tuned on this suite, these are dev-set numbers rather
+than a held-out benchmark. [How far β spreads](#how-far-β-spreads) and
+[Cache-expiry cases](#cache-expiry-cases) have the full tables.
+
+### Questions before β
+
 From `run.py --report`, on requests rebuilt from the transcripts as the live
 fork sends them, on 25 and 26 November 2026. Each cell counts the runs that
 matched the label, and in brackets those in which the model thought before it
