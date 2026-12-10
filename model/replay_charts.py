@@ -203,41 +203,7 @@ def work_chart(against, t, path, theme):
         color=quiet,
     )
     # Direction cue in the open upper-left corner, pointing toward more work for less cost.
-    cue = charts.cost_ink(t, theme)
-    tail, head = (0.545, 0.942), (0.522, 0.965)
-    ax.annotate(
-        "",
-        xy=head,
-        xytext=tail,
-        arrowprops={
-            "arrowstyle": "->,head_width=0.22,head_length=0.26",
-            "color": cue,
-            "lw": 1.15,
-            "shrinkA": 0,
-            "shrinkB": 0,
-        },
-    )
-    ax.text(
-        0.556,
-        0.954,
-        "MORE EFFICIENT",
-        ha="left",
-        va="center",
-        fontsize=8.8,
-        fontweight="bold",
-        color=cue,
-        bbox={
-            "boxstyle": "round,pad=0.30,rounding_size=0.14",
-            "facecolor": charts.tint(
-                t["cost"], t["page"], 0.10 if theme == "light" else 0.18
-            ),
-            "edgecolor": charts.tint(
-                t["cost"], t["page"], 0.42 if theme == "light" else 0.52
-            ),
-            "linewidth": 0.9,
-        },
-        zorder=3,
-    )
+    charts.efficiency_badge(ax, 0.556, 0.954, (0.545, 0.942), (0.522, 0.965), t, theme)
 
     per_dollar = {key: v["work"] / v["cost"] for key, v in against.items()}
     gain_vs_default = per_dollar["sparkjoy"] / per_dollar["default"] - 1
