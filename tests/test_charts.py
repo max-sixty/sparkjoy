@@ -344,6 +344,7 @@ def test_context_measure_runs_on_synthetic_transcript(tmp_path):
     writes (instructions with CLAUDE_CONFIG_DIR, tag-stripped system-role skill blob, summary blob,
     and shape-changed system prompt), and decomposes E into exact per-source tokens."""
     config = tmp_path / "config"
+    home = tmp_path / "home"
     user_md = "U" * 800
     proj_md = "P" * 1_200
     rendered_instructions = f"<system-reminder>\n{user_md}{proj_md}\n</system-reminder>"
@@ -364,7 +365,8 @@ def test_context_measure_runs_on_synthetic_transcript(tmp_path):
                 "type": "instructions",
                 "files": [
                     {"path": str(config / "CLAUDE.md"), "content": user_md},
-                    {"path": "/repo/AGENTS.md", "content": proj_md},
+                    # ~/.claude/CLAUDE.md counts as Project when CLAUDE_CONFIG_DIR is set.
+                    {"path": str(home / ".claude" / "CLAUDE.md"), "content": proj_md},
                 ],
             },
             "rendered": [{"content": rendered_instructions}],
@@ -411,7 +413,11 @@ def test_context_measure_runs_on_synthetic_transcript(tmp_path):
 
     parts = json.loads(
         run_script(
-            tmp_path, MEASURE_CONTEXT, session_path, CLAUDE_CONFIG_DIR=str(config)
+            tmp_path,
+            MEASURE_CONTEXT,
+            session_path,
+            CLAUDE_CONFIG_DIR=str(config),
+            HOME=str(home),
         )
     )
     assert parts["compactions"] == 3
