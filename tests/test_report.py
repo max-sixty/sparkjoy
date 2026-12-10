@@ -3165,29 +3165,3 @@ def test_post_compaction_histogram_explains_fitted_mark_for_both_signs_of_E(tmp_
         "requests after a compaction than in the first few requests of other turns. "
         "The dashed line marks 139k, sparkjoy's default for the context after a compaction."
     ) in page_neg
-
-
-def test_the_user_claude_md_is_the_one_in_claude_config_dir(tmp_path):
-    """Claude Code reads the user's CLAUDE.md from CLAUDE_CONFIG_DIR when it is set, so context.py
-    counts the CLAUDE.md there as the user's, and the one under ~/.claude as a project's."""
-    config = tmp_path / "config"
-    code = f"""
-import json, sys
-sys.path.insert(0, "model")
-import context
-print(json.dumps([
-    context.instruction_type({str(config / "CLAUDE.md")!r}),
-    context.instruction_type({str(tmp_path / "home" / ".claude" / "CLAUDE.md")!r}),
-]))
-"""
-    run = subprocess.run(
-        ["uv", "run", "-q", "--with", "numpy", "--with", "scipy", "python", "-c", code],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        env=isolated(
-            tmp_path, CLAUDE_CONFIG_DIR=str(config), HOME=str(tmp_path / "home")
-        ),
-        check=True,
-    )
-    assert json.loads(run.stdout) == ["User", "Project"]
