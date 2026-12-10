@@ -602,7 +602,7 @@ def transcript(path, since=None, until=None):
             continue
         if e.get("timestamp", "") < lo:
             continue
-        t = datetime.fromisoformat(e["timestamp"].replace("Z", "+00:00")).timestamp()
+        t = epoch(e["timestamp"])
         if e.get("isCompactSummary"):
             # From "Summary:", which Claude Code puts before what the request wrote, to the note it
             # appends on where the transcript is, which the summary can quote.
@@ -1084,11 +1084,9 @@ def resolved(saved, defaults, window=WINDOW):
 
 
 def first_after_compaction(S):
-    """`(size, read)` for the first request after each compaction across sessions `S`."""
+    """`(session, index)` for the first request after each compaction across sessions `S`."""
     return [
-        (s.size[j], s.read[j])
-        for s in S
-        for j in np.flatnonzero((s.kind == USER) | (s.kind == POLICY))
+        (s, j) for s in S for j in np.flatnonzero((s.kind == USER) | (s.kind == POLICY))
     ]
 
 
@@ -1110,12 +1108,12 @@ def measure(S, ttl, c):
     # likelier below 250k (0.35% of requests) than from it (0.21%).
     lapses = cat(lambda s: lapsed(s, ttl) & (s.kind == NORMAL))
     requests = cat(lambda s: s.kind != FIRST)
-    K = float(np.median([a for a, _ in first])) + E
+    K = float(np.median([s.size[j] for s, j in first])) + E
     returns = idle_returns(S, ttl, K)
     return Params(
         K=K,
         E=E,
-        P=float(np.median([b for _, b in first])),
+        P=float(np.median([s.read[j] for s, j in first])),
         N=summary_output(S)[0],
         # g leaves out the requests just after a compaction, whose extra reading E counts.
         rereads=rereads(S),
@@ -1254,6 +1252,20 @@ def per_unit(p, c, X, beta):
     over the cycle, its share of the compaction included."""
     cost, effectiveness = cycle(p, c, X, beta)
     return cost / effectiveness
+
+
+def payback(p, c, x):
+    """Later requests a warm compaction at `x` tokens takes to offset its cost, counting cost per
+    request only (β = 0): its cost `x + F0` over what each later request saves, `h (x - K)`."""
+    h, _, F0 = terms(p, c)
+    return (x + F0) / (h * (x - p.K))
+
+
+def marginal_cost(p, c, x):
+    """Cost of one more request before compacting at `x`, in cached reads: the request's own cost
+    `h x + c0` plus the `g` tokens more the compaction will read, d(cycle cost)/d(requests)."""
+    h, c0, _ = terms(p, c)
+    return h * x + c0 + p.g
 
 
 def curve(p, c, beta, step=1_000):
@@ -1442,13 +1454,19 @@ def gives_up(p, c, x, beta, bias=0, window=WINDOW):
     ) + p.idle_ended * biased(bias) * (x + c.output * p.N)
 
 
+def idle_cache_write(p, c, x):
+    """Expected cost, in cached reads, of keeping an idle session's `x` tokens of context: after the
+    share `p.idle_lapsed` of idle checks, the cache has lapsed and the next request writes the
+    context but P again."""
+    return p.idle_lapsed * (c.write - 1) * (x - p.P)
+
+
 def idle_compacts(p, c, x, beta, bias=0, window=WINDOW):
     """Whether compacting an idle session with `x` tokens of context costs less than keeping it,
-    for work at `beta`: where the cache write that keeping risks, the context but P written again
-    after the share `p.idle_lapsed` of idle questions, comes to at least what compacting gives up
-    (`gives_up`). At a turn end, where keeping risks no cache write and the session goes on, the
-    same rule compacts only from the most efficient threshold."""
-    return x > p.K and p.idle_lapsed * (c.write - 1) * (x - p.P) >= gives_up(
+    for work at `beta`: where the cache write that keeping risks (`idle_cache_write`) comes to at
+    least what compacting gives up (`gives_up`). At a turn end, where keeping risks no cache write
+    and the session goes on, the same rule compacts only from the most efficient threshold."""
+    return x > p.K and idle_cache_write(p, c, x) >= gives_up(
         p, c, x, beta, bias, window
     )
 

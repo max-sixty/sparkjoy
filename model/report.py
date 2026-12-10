@@ -2969,7 +2969,7 @@ def figures_section(
         f"Fitted to {'this session' if len(S) == 1 else f'these {len(S):,} sessions'}. The "
         f'<a href="{DOC}">cost model</a> explains each figure.'
     )
-    after_sizes = [int(size) for size, _ in fit.first_after_compaction(S)]
+    after_sizes = [int(s.size[j]) for s, j in fit.first_after_compaction(S)]
     dist_html = ""
     if len(after_sizes) >= 2:
         arr = np.asarray(after_sizes, dtype=float)
@@ -2986,22 +2986,32 @@ def figures_section(
             )
         else:
             spread = f"{tokens(arr.min())} to {tokens(arr.max())}, with a median of {tokens(med)}."
-        growth = ""
+        notes = []
         if np.isfinite(p.K) and tokens(p.K) != tokens(med):
             if p.E > 0:
-                growth = (
-                    f" The {tokens(p.K)} figure above adds about {tokens(p.E)} for how much "
-                    "faster the context grows in the few requests right after a compaction."
+                notes.append(
+                    f"The fitted line marks {tokens(p.K)}, the context after a compaction in the "
+                    f"table above. It is the median plus about {tokens(p.E)}, because the context "
+                    "grew faster in the first few requests after a compaction than in the first "
+                    "few requests of other turns."
                 )
             elif p.E < 0:
-                growth = (
-                    f" The {tokens(p.K)} figure above subtracts about {tokens(-p.E)} because the "
-                    "requests right after a compaction grew less than other turns."
+                notes.append(
+                    f"The fitted line marks {tokens(p.K)}, the context after a compaction in the "
+                    f"table above. It is the median less about {tokens(-p.E)}, because the context "
+                    "grew more slowly in the first few requests after a compaction than in the "
+                    "first few requests of other turns."
                 )
+        if np.isfinite(dp.K):
+            notes.append(
+                f"The dashed line marks {tokens(dp.K)}, sparkjoy's default for the context after "
+                "a compaction."
+            )
+        extra = f" {' '.join(notes)}" if notes else ""
         dist_html = (
             '<div class="hist"><h3>Context after a compaction</h3>'
             f'<p class="small">Context on the first request after each of the '
-            f"{plural(len(after_sizes), 'compaction')} in these sessions: {spread}{growth}</p>"
+            f"{plural(len(after_sizes), 'compaction')} in these sessions: {spread}{extra}</p>"
             + post_compaction_histogram(after_sizes, k_marks)
             + "</div>"
         )
