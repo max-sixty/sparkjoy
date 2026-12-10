@@ -444,6 +444,41 @@ def cost_ink(t, theme):
     return tint(t["cost"], t["ink"], 0.65 if theme == "light" else 0.72)
 
 
+def efficiency_badge(ax, x, y, tail, head, t, theme, *, zorder=3):
+    """Draw the green MORE EFFICIENT direction badge with its arrow from `tail` to `head`."""
+    cue = cost_ink(t, theme)
+    ax.annotate(
+        "",
+        xy=head,
+        xytext=tail,
+        arrowprops={
+            "arrowstyle": "->,head_width=0.22,head_length=0.26",
+            "color": cue,
+            "lw": 1.15,
+            "shrinkA": 0,
+            "shrinkB": 0,
+        },
+        zorder=zorder,
+    )
+    ax.text(
+        x,
+        y,
+        "MORE EFFICIENT",
+        ha="left",
+        va="center",
+        fontsize=8.8,
+        fontweight="bold",
+        color=cue,
+        bbox={
+            "boxstyle": "round,pad=0.30,rounding_size=0.14",
+            "facecolor": tint(t["cost"], t["page"], 0.10 if theme == "light" else 0.18),
+            "edgecolor": tint(t["cost"], t["page"], 0.42 if theme == "light" else 0.52),
+            "linewidth": 0.9,
+        },
+        zorder=zorder,
+    )
+
+
 def _badge_styles(t, theme):
     """Matching COMPACT (sparkjoy pink) and KEEP CONTEXT (deep blue) pill styles shared by the
     turn-end and idle β threshold panels."""
@@ -968,7 +1003,7 @@ def idle(out, p, c):
         low.set_xlabel(
             "Context when the session goes idle (tokens)", color=t["muted"], fontsize=10
         )
-        axis_name(low, "Idle β threshold: compact when β is below this", t)
+        axis_name(low, "Idle β threshold: compact when the task's β is below this", t)
         header_note(low, "1-hour cache", t)
         save(fig, out / f"model-idle-{theme}.svg")
     return {f"beta_{b:g}": start[b] if start[b] < np.inf else None for b in IDLE_BETAS}
@@ -1329,7 +1364,7 @@ def beta_threshold(out, p, c):
         low.set_yticks([0, 0.25, 0.5, 0.75, 1])
         low.yaxis.set_major_formatter(lambda v, _: f"{v:g}")
         low.set_xlabel("Context at a turn end (tokens)", color=t["muted"], fontsize=10)
-        axis_name(low, "Compact when β is below this", t)
+        axis_name(low, "Compact when the task's β is below this", t)
         header_note(low, "those minima joined into a β threshold", t)
         save(fig, out / f"model-beta-threshold-{theme}.svg")
     return {
@@ -1467,6 +1502,9 @@ def cost_curve(out, p, c):
             va="bottom",
             fontsize=9,
             color=default_label,
+        )
+        efficiency_badge(
+            low, 770_000, 0.52, (752_000, 0.556), (752_000, 0.484), t, theme, zorder=4
         )
         low.xaxis.set_major_formatter(tokens)
         low.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
