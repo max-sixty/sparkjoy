@@ -2,13 +2,13 @@
 
 _December 10, 2026_
 
-Typing `/compact` into Claude Code feels a bit like recycling litter: I'm doing something virtuous, but I'm not making some thoughtful decision. Should I do it when my immediate task is done? Once I see `60%` in my statusline? Once I sense that the context might be corrupted?
+Typing `/compact` into Claude Code feels a bit like recycling litter: I'm doing something virtuous, even though I'm not thinking through the exact tradeoffs. Should I do it when my immediate task is done? Once I see `60%` in my statusline? Once I sense that the context might be corrupted?
 
 And then last week, Claude Code [cut its default auto-compact window from 1M to 400k](https://x.com/lydiahallie/status/2127937350835806672); has the correct number now been revealed?
 
 Why were we deciding when to compact ourselves? Is this really the final bastion of carbon-based intelligence, to decide when to compact coding sessions??
 
-So I set out to see whether this could be automated. The outcome of this is a small plugin, [sparkjoy](https://github.com/max-sixty/sparkjoy), which I think is _great_, but even if you don't want another plugin, I hope you'll find the post useful, and there are some [rules of thumb](#compacting-by-hand) near the end.
+So I set out to see whether this could be automated. The outcome of this is a small open-source plugin, [sparkjoy](https://github.com/max-sixty/sparkjoy), which I think is _great_, but even if you don't want another plugin, I hope you'll find the post useful, and there are some [rules of thumb](#compacting-by-hand) near the end.
 
 The tldr of the post:
 
@@ -16,14 +16,12 @@ The tldr of the post:
 - **But a fixed threshold can't adapt to how much context the work needs.** Depending on the task, the threshold that gets the highest efficiency ranges from well below 400k to the full 1M window.
 - **Forking a cached conversation for a single request is _very_ cheap**, a few cents, adding only about 1% to session cost when asking whether to compact at every turn end.
 - **Claude can reliably answer whether to compact in a single forked check.** In [evals](#testing-the-models-judgment), it matched the labeled verdict in 84% of runs.
-- **A warm compaction is cheap, about \$1 at any context size.** Half of it is writing instructions and skills to the cache on the next request. Compacting after the cache expires is expensive: at the full window it costs ~\$8.
+- **A warm compaction is cheap, about \$1 at any context size.** Compacting after the cache expires is expensive: at the full window it costs ~\$8. To take advantage of the warm cache, the check can also be run just before the cache expires.
 - **So choosing when to compact can be delegated to the model** (with sparkjoy!), and we can save our brain cells for other things.
-
-> Note that example costs use Opus API list prices; the thresholds depend only on how those prices compare with each other.
 
 ## Minimizing cost per request
 
-Let's start with a really simple model: suppose extra context doesn't make requests any more effective, so a request at 150k tokens gets as much done as one at 800k. Even then, compacting too early raises total cost because every compaction has an upfront cost. On Opus 5.5 with the 1-hour prompt cache, a warm compaction costs about \$1 at any context size:
+Let's start with a really simple model: suppose extra context doesn't make requests any more effective, so a request at 150k tokens gets as much done as one at 800k. Even then, compacting too early raises total cost because every compaction has an upfront cost. On Opus 5.5 with the 1-hour prompt cache (a default we're going to use throughout, though other models mostly scale linearly), a warm compaction costs about \$1 at any context size:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-inputs-dark/eaa35d765220.svg">
