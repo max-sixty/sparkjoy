@@ -15,7 +15,7 @@ TL;DR:
 - **400k is a good threshold if we have to pick a fixed one**, balancing compaction cost, reading a larger context, and how much more work that context gets done.
 - **But a fixed threshold can't adapt to how much context the work needs.** Depending on the task, the threshold that gets the highest efficiency ranges from well below 400k to the full 1M window.
 - **A warm compaction is cheap, about \$1 at any context size.** Compacting after the cache expires is expensive: at the full window it costs ~\$8, so it's worth compacting before the cache expires if a session goes idle.
-- **Forking a cached conversation for a single request is _very_ cheap**, a few cents, adding only about 1% to session cost at sparkjoy's frequency.
+- **Forking a cached conversation for a single request is _very_ cheap**, a few cents.
 - **Claude can reliably answer whether to compact in a single forked check.** In [evals](#testing-the-models-judgment), it matched the labeled verdict in 84% of runs.
 - **Letting Claude decide beats both fixed windows in practice.** In a [two-week replay](#replaying-two-weeks-of-sessions), sparkjoy is 15% more efficient than the 400k default and 18% more efficient than the full 1M window, at a third less cost than 1M.
 - **So choosing when to compact can be delegated to the model** (with sparkjoy!), and we can attend to the joyful parts of our work.
@@ -142,7 +142,7 @@ Across all 234 sessions from those two weeks, the replay compares the same three
 
 **sparkjoy comes out well ahead of both fixed windows: 15% more efficient than the 400k default and 18% more efficient than the full 1M window.**
 
-- **Near 400k's cost, with almost no mid-turn compactions.** Only 2% of sparkjoy's compactions happen mid-turn, down from 94% under 400k, and active work can still grow past 400k when needed. Avoiding those mid-turn interruptions accounts for nearly all of the gain over 400k, estimated from 11 mid-turn checks, which sparkjoy logs but never acts on.
+- **Near 400k's cost, with almost no mid-turn compactions.** Checks add 1.1% to main-conversation cost. Only 2% of sparkjoy's compactions happen mid-turn, down from 94% under 400k, and active work can still grow past 400k when needed. Avoiding those mid-turn interruptions accounts for nearly all of the gain over 400k, estimated from 11 mid-turn checks, which sparkjoy logs but never acts on.
 - **A third cheaper than the full 1M window** in the main conversation. Compacting finished work and idle pauses early cuts out the cost of re-reading stale context, saving 33% across these sessions as they ran, or 22% in interactive terminal sessions where built-in idle compaction already runs. Including subagents, which Claude Code plugins cannot manage, dilutes that 33% savings to 16%.
 
 <picture>
@@ -174,14 +174,7 @@ If you manage compaction yourself with `/compact` or `/clear`, three rules cover
 
 ## Install sparkjoy
 
-From all this work comes [sparkjoy](https://github.com/max-sixty/sparkjoy), which lets the model decide when to compact; and I hope I've demonstrated that it does so with the thoughtfulness and robustness your sessions deserve.
-
-Briefly (more details in the [README](../README.md#what-it-does)), sparkjoy will:
-
-- **Ask the model whether to compact, and compact when it decides to.** It checks at turn ends and just before the cache expires, printing each verdict as a dim line. Run `/sparkjoy classify` to watch verdicts without compacting, then `/sparkjoy on` to turn compaction back on.
-- **Fit thresholds to your setup.** `/sparkjoy report` reads your last 14 days of local transcripts, saves your fitted parameters, and compares sparkjoy against replays of the 400k default and full 1M window.
-
-sparkjoy is MIT-licensed; checks go only to the model your session already uses, and `/sparkjoy report` runs locally.
+From all this work comes [sparkjoy](https://github.com/max-sixty/sparkjoy)! sparkjoy checks at turn ends & before the cache expires, compacts when the model decides to, and prints each verdict as a dim line.
 
 Install into Claude Code (at the prompt or in a terminal):
 
@@ -204,6 +197,8 @@ Or Pi Durable (see the [README](../README.md#install) for wiring up the extensio
 ```bash
 npm install @max-sixty/sparkjoy
 ```
+
+See the [README](../README.md#what-it-does) for `/sparkjoy report`, `/sparkjoy classify`, and [other settings](../README.md#settings). sparkjoy is MIT-licensed; checks go only to the model your session already uses, and `/sparkjoy report` runs locally.
 
 ---
 
