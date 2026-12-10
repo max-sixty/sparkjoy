@@ -21,7 +21,7 @@ The tldr of the post:
 
 ## Minimizing cost per request
 
-Let's start with a really simple model: suppose extra context doesn't make requests any more effective, so a request at 150k tokens gets as much done as one at 800k. Even then, compacting too early raises total cost because every compaction has an upfront cost. On Opus 5.5 with the 1-hour prompt cache (a default we're going to use throughout, though other models mostly scale linearly), a warm compaction costs about \$1 at any context size:
+Let's start with a really simple model: suppose extra context doesn't make requests any more effective, so a request at 150k tokens gets as much done as one at 800k. Even then, compacting too early raises total cost because every compaction has an upfront cost. At Opus 5.5 API list prices with the 1-hour prompt cache (used for examples throughout; thresholds on [other models](cost-model.md#prices-by-model) depend only on their price ratios), a warm compaction costs about \$1 at any context size:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-inputs-dark/eaa35d765220.svg">
