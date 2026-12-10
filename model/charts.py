@@ -1166,7 +1166,7 @@ def effectiveness_curve(out):
 COST_BETAS = (0, fit.BASE / 2, fit.BASE, fit.BASE * 2)
 
 
-def _draw_cost_ratio(ax, p, c, t, *, drop_lines=False):
+def _draw_cost_ratio(ax, p, c, t, theme, *, drop_lines=False):
     """Draw the cost-per-effectiveness curves (relative to the full window) for COST_BETAS, marking
     each interior minimum with a dot and optional vertical drop line to the bottom spine. Shared by
     `cost_curve` and `beta_threshold` so the two charts stay in step. Returns `(b, best, least)` for
@@ -1246,7 +1246,20 @@ def _draw_cost_ratio(ax, p, c, t, *, drop_lines=False):
     ax.set_ylim(0.4, 1.3)
     ax.set_yticks([0.4, 0.6, 0.8, 1, 1.2])
     ax.yaxis.set_major_formatter(percent)
-    axis_name(ax, "Cost per unit of effectiveness, relative to the full window", t)
+    axis_name(
+        ax,
+        [
+            ("Ratio: ", t["muted"], "normal"),
+            ("average cost", cost_ink(t, theme), "bold"),
+            (" / ", t["muted"], "normal"),
+            ("average effectiveness", shade(t, 0.8), "bold"),
+            (", relative to the full window", t["muted"], "normal"),
+        ],
+        t,
+    )
+    efficiency_badge(
+        ax, 770_000, 0.52, (752_000, 0.556), (752_000, 0.484), t, theme, zorder=4
+    )
     return minima
 
 
@@ -1274,7 +1287,7 @@ def beta_threshold(out, p, c):
             gridspec_kw={"height_ratios": (1.15, 1.05), "hspace": 0.30},
         )
         style(top, t)
-        minima = _draw_cost_ratio(top, p, c, t, drop_lines=True)
+        minima = _draw_cost_ratio(top, p, c, t, theme, drop_lines=True)
         header_note(top, "each dot marks a curve's minimum", t)
 
         # Bottom panel: the minima joined into the turn-end β threshold.
@@ -1482,18 +1495,7 @@ def cost_curve(out, p, c):
         header_note(top, "averaged over each compaction cycle", t)
 
         # Their ratio, relative to the full window.
-        _draw_cost_ratio(low, p, c, t)
-        axis_name(
-            low,
-            [
-                ("Ratio: ", t["muted"], "normal"),
-                ("average cost", cost_ink(t, theme), "bold"),
-                (" / ", t["muted"], "normal"),
-                ("average effectiveness", shade(t, 0.8), "bold"),
-                (", relative to the full window", t["muted"], "normal"),
-            ],
-            t,
-        )
+        _draw_cost_ratio(low, p, c, t, theme)
         low.text(
             fit.DEFAULT + 12_000,
             0.43,
@@ -1502,9 +1504,6 @@ def cost_curve(out, p, c):
             va="bottom",
             fontsize=9,
             color=default_label,
-        )
-        efficiency_badge(
-            low, 770_000, 0.52, (752_000, 0.556), (752_000, 0.484), t, theme, zorder=4
         )
         low.xaxis.set_major_formatter(tokens)
         low.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
