@@ -2,11 +2,11 @@
 
 _December 10, 2026_
 
-Typing `/compact` into Claude Code feels a bit like recycling litter: I'm doing something virtuous, even though I'm not thinking through the exact tradeoffs. Should I do it when my immediate task is done? Once I see `60%` in my statusline? Once I sense that the context might be corrupted?
+Typing `/compact` into Claude Code feels a bit like recycling: virtuous, mostly on faith, unsure how much good it's doing. Should I do it when my immediate task is done? Once I see `60%` in my statusline? Once I sense that the context might be corrupted?
 
 And then last week, Claude Code [cut its default auto-compact window from 1M to 400k](https://x.com/lydiahallie/status/2127937350835806672); has the correct number now been revealed?
 
-Why were we deciding when to compact ourselves? Is this really the final bastion of carbon-based intelligence, to decide when to compact coding sessions??
+Also why are we deciding when to compact ourselves? Is this really the final bastion of carbon-based intelligence, to decide when to compact coding sessions??
 
 So I set out to see whether this could be automated. The outcome of this is a small open-source plugin, [sparkjoy](https://github.com/max-sixty/sparkjoy), which I think is _great_, but even if you don't want another plugin, I hope you'll find the post useful, and there are some [rules of thumb](#compacting-by-hand) near the end.
 
@@ -17,7 +17,7 @@ The tldr of the post:
 - **Forking a cached conversation for a single request is _very_ cheap**, a few cents, adding only about 1% to session cost when asking whether to compact at every turn end.
 - **Claude can reliably answer whether to compact in a single forked check.** In [evals](#testing-the-models-judgment), it matched the labeled verdict in 84% of runs.
 - **A warm compaction is cheap, about \$1 at any context size.** Compacting after the cache expires is expensive: at the full window it costs ~\$8. To take advantage of the warm cache, the check can also be run just before the cache expires.
-- **So choosing when to compact can be delegated to the model** (with sparkjoy!), and we can save our brain cells for other things.
+- **So choosing when to compact can be delegated to the model** (with sparkjoy!), and we can attend to the joyful parts of our work.
 
 ## Minimizing cost per request
 
@@ -59,9 +59,9 @@ A simple power law models how effectiveness scales with context. Each doubling o
   <img alt="Request effectiveness relative to 1M context against context size, for β of 0 (extra context adds nothing), 0.25, 0.5 (base case, drawn thicker), and 1 (scales linearly) on one blue ramp. β = 0 is flat at 100%; the others rise from 0 to 100% at 1M, β = 1 in a straight line. Doubling context multiplies effectiveness by 2^β." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-effectiveness-light/aab1465d7403.svg">
 </picture>
 
-Current models hold up much better at high context than earlier ones, yet stale or unrelated history from an earlier task can still hurt reasoning. That case is $`\beta < 0`$, where the threshold is lower still, and `/clear` is better when none of that history is worth keeping.
+Current models hold up much better at long context than earlier ones, yet stale or unrelated history from an earlier task can still hurt reasoning. That case is $`\beta < 0`$, where the threshold is lower still, and `/clear` is better when none of that history is worth keeping.
 
-For $`\beta \ge 0`$, the top panel below compares cycle-average cost and effectiveness, and the bottom panel plots their ratio, cost per unit of effectiveness, indexed to 100% at the full window. Lower means higher efficiency, which is more work done per dollar. The lowest point on each curve is its most efficient threshold.
+The top panel below compares cycle-average cost and effectiveness, and the bottom panel plots their ratio, cost per unit of effectiveness, indexed to 100% at the full window. Lower means higher efficiency, which is more work done per dollar. The lowest point on each curve is its most efficient threshold.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cost-dark/ed4ddcaf79b3.svg">
@@ -79,8 +79,8 @@ An alternative to a fixed threshold is asking the session's own model whether it
 Inverting the minima from the previous chart gives a threshold curve for how much the work needs to rely on context: compacting now is more efficient whenever $`\beta`$ is below the curve (assuming that need held from here on).
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-dark/567957452660.svg">
-  <img alt="Two stacked panels against context size from 0 to 967k showing how the turn-end β threshold joins the minima of the cost-per-effectiveness curves. Top, cost per unit of effectiveness relative to the full window for β of 0, 0.25, 0.5 (base case) and 1 on one blue ramp, with dots at their minima (259k for β = 0, 295k for 0.25, 380k for 0.5) and dotted drop lines descending into the panel below. Bottom, the turn-end β threshold (compact when the task's β is below this): from 259k the curve passes through those same minima (0 at 259k, 0.25 at 295k, 0.50 at 380k), 0.64 at 500k, and flattens toward 0.81 at 967k, the end of the context window. Shaded region below the curve is labeled COMPACT; the region above is labeled KEEP CONTEXT." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-light/d64baace8e6b.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-dark/f6e0e65983c0.svg">
+  <img alt="Two stacked panels against context size from 0 to 967k showing how the turn-end β threshold joins the minima of the cost-per-effectiveness curves. Top, ratio of average cost to average effectiveness relative to the full window for β of 0, 0.25, 0.5 (base case) and 1 on one blue ramp, with a green MORE EFFICIENT badge and downward arrow in the lower right, dots at their minima (259k for β = 0, 295k for 0.25, 380k for 0.5), and dotted drop lines descending into the panel below. Bottom, the turn-end β threshold (compact when the task's β is below this): from 259k the curve passes through those same minima (0 at 259k, 0.25 at 295k, 0.50 at 380k), 0.64 at 500k, and flattens toward 0.81 at 967k, the end of the context window. Shaded region below the curve is labeled COMPACT; the region above is labeled KEEP CONTEXT." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-light/43c3b40c7485.svg">
 </picture>
 
 Once context passes the cost floor at a turn end, sparkjoy forks the conversation, gives the model the context size and the threshold from this curve, asks it to estimate $`\beta`$ and decide, and follows its verdict. Each verdict prints as a single dim line in the transcript:
@@ -119,7 +119,7 @@ The top panel below weighs keeping against compacting. The green line is the exp
 
 That cold-write risk pushes an idle session to compact much earlier than an active one. At the base case, an idle session compacts from 185k tokens instead of 380k, and context-heavy work where effectiveness scales linearly, which an active session keeps to 1M, compacts from 655k.
 
-Claude Code's built-in [`idleCompaction`](https://code.claude.com/docs/en/settings-reference#idlecompaction) compacts interactive sessions past 200k before the 1-hour cache expires, close to the base case's 185k, though it [does not run](https://github.com/anthropics/claude-code/issues/103866) in `claude agents` sessions and cannot tell finished work from an active investigation. The [cost model](cost-model.md#idle-sessions) covers the 5-minute cache (where idle checks start at 155k) and why the $`\beta = 1`$ curve peaks near 515k.
+Once an idle session passes the 164k floor, sparkjoy checks again at 55 minutes using this steeper curve, either compacting while the cache is warm or keeping the context and refreshing the cache for another hour. Claude Code's built-in [`idleCompaction`](https://code.claude.com/docs/en/settings-reference#idlecompaction) compacts interactive sessions past 200k before the 1-hour cache expires, close to the base case's 185k, though it [does not run](https://github.com/anthropics/claude-code/issues/103866) in `claude agents` sessions and cannot tell finished work from an active investigation. The [cost model](cost-model.md#idle-sessions) covers the 5-minute cache (where idle checks start at 155k) and why the $`\beta = 1`$ curve peaks near 515k.
 
 ## Replaying two weeks of sessions
 
@@ -142,7 +142,7 @@ Across all 234 sessions from those two weeks, the replay compares the same three
 **sparkjoy comes out well ahead of both fixed windows: 15% more efficient than the 400k default and 18% more efficient than the full 1M window.**
 
 - **Near 400k's cost, with almost no mid-turn compactions.** Only 2% of sparkjoy's compactions happen mid-turn, down from 94% under 400k, and active work can still grow past 400k when needed. Avoiding those mid-turn interruptions accounts for nearly all of the gain over 400k, estimated from 11 logged mid-turn samples.
-- **A third cheaper than the full 1M window in the main conversation.** Compacting finished work and idle pauses early cuts out the cost of re-reading stale context, saving 33% across these sessions as they ran, or 22% in interactive terminal sessions where built-in idle compaction already runs. Including subagents, which Claude Code plugins cannot manage, dilutes that 33% savings to 16%.
+- **A third cheaper than the full 1M window** in the main conversation. Compacting finished work and idle pauses early cuts out the cost of re-reading stale context, saving 33% across these sessions as they ran, or 22% in interactive terminal sessions where built-in idle compaction already runs. Including subagents, which Claude Code plugins cannot manage, dilutes that 33% savings to 16%.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/4e0b1f72f196.svg">
@@ -168,19 +168,28 @@ If you manage compaction yourself with `/compact` or `/clear`, three rules captu
 - **Compact between tasks, not mid-task.** Raise Claude Code's auto-compact window with `/autocompact` so the 400k default does not interrupt an active problem, then run `/compact` (or `/clear` on a new topic) once the task finishes.
 - **Compact before a break that will outlast the cache.** Claude Code handles this by default past 200k, except in `claude agents` sessions. Otherwise, when stepping away for over an hour to resume later, compact above ~150k for average work and ~430k for most mid-task work, unless a summary would drop exact details or constraints you still need. The 185k and 650k thresholds above are for uncertain pauses.
 
-## Trying sparkjoy
+## Install sparkjoy
 
-[sparkjoy](https://github.com/max-sixty/sparkjoy) is MIT-licensed and installs in Claude Code:
+[sparkjoy](https://github.com/max-sixty/sparkjoy) is MIT-licensed. Install it at the Claude Code prompt:
 
 ```text
 /plugin install sparkjoy --marketplace max-sixty/sparkjoy
 ```
 
+Or in a terminal:
+
+```bash
+claude plugin install sparkjoy --marketplace max-sixty/sparkjoy
+```
+
 It also runs in the Pi coding agent via `pi install npm:@max-sixty/sparkjoy`.
 
-To watch verdicts without compacting, run `/sparkjoy classify`, then `/sparkjoy on` to turn compaction back on. Run `/sparkjoy report` to read your last 14 days of local transcripts, fit and save thresholds for your setup, and compare your actual compactions against replays of the 400k default and full 1M window.
+Once installed, sparkjoy:
 
-sparkjoy sends your conversation only to the model your session already uses, and `/sparkjoy report` runs locally. See [README.md](../README.md) for compatibility, settings, network access, and undoing a compaction.
+- **Asks the model whether to compact, and compacts when it decides to.** Checks at turn ends and just before the cache expires, printing each verdict as a dim line. Run `/sparkjoy classify` to watch verdicts without compacting, then `/sparkjoy on` to turn compaction back on.
+- **Fits thresholds to your setup.** `/sparkjoy report` reads your last 14 days of local transcripts, saves your fitted parameters, and compares sparkjoy against replays of the 400k default and full 1M window.
+
+Checks go only to the model your session already uses, and `/sparkjoy report` runs locally. See [what sparkjoy does](../README.md#what-it-does) in the README for more detail.
 
 ---
 
