@@ -127,7 +127,7 @@ Everything so far comes from a simplified model of steady context growth. To see
 
 Because every request reads the full context, the area under each curve is total tokens read. In that stretch, sparkjoy let context grow to 700k across 16 consecutive checks while the work still needed it, then compacted at idle pauses and when tasks finished, as low as 206k. Over the full session, the 400k default would have compacted mid-turn 24 times, while sparkjoy never did.
 
-Across all 234 sessions, the replay compares the same three approaches, pricing each session at its own model's list rates.
+Across all 234 sessions from those two weeks, the replay compares the same three approaches, pricing each session at its own model's list rates.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/replay-summary-dark/95604a76b6f3.svg">
