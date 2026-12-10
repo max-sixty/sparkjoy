@@ -1,10 +1,15 @@
-"""Draws the cost-model and replay charts and exercises docs.py in CI without local transcripts:
-`uvx pytest tests`. It needs uv."""
+"""Draws the cost-model and replay charts and exercises docs.py and context.py in CI without local
+transcripts: `uvx pytest tests`. It needs uv."""
 
+import hashlib
+import json
 import subprocess
 
+import pytest
 from test_report import (
+    DAY,
     ROOT,
+    _turn,
     boundary,
     compact_summary,
     isolated,
@@ -90,7 +95,7 @@ docs.mid_turn(S, p, c, s.ttl, cost, effectiveness)
 """
 
 
-def run_script(tmp_path, code, *args):
+def run_script(tmp_path, code, *args, **env_extra):
     run = subprocess.run(
         [
             "uv",
@@ -111,10 +116,11 @@ def run_script(tmp_path, code, *args):
         cwd=ROOT,
         capture_output=True,
         text=True,
-        env=isolated(tmp_path),
+        env=isolated(tmp_path, **env_extra),
     )
     assert run.returncode == 0, run.stderr
     assert "Warning" not in run.stderr, run.stderr
+    return run.stdout
 
 
 def test_charts_draw_produces_every_svg_with_plain_labels(tmp_path):
@@ -177,3 +183,307 @@ def test_replay_charts_and_docs_run_on_synthetic_session(tmp_path):
     assert "$20k" not in scaled_svg
     assert "3,750" in scaled_svg
     assert "4,000" in scaled_svg
+
+
+MEASURE_CONTEXT = """
+import json, sys
+from pathlib import Path
+sys.path.insert(0, "model")
+import context, fit
+
+s = fit.transcript(Path(sys.argv[1]))
+c = fit.prices(fit.MODEL, s.ttl)
+p = fit.measure([s], s.ttl, c)
+parts = context.measure([s], p)
+print(json.dumps(fit.jsonable(parts)))
+"""
+
+
+def _digest(message):
+    return hashlib.sha256(
+        json.dumps(
+            message, separators=(",", ":"), sort_keys=True, ensure_ascii=False
+        ).encode()
+    ).hexdigest()
+
+
+def _msg_chars(message):
+    """Characters in a message's text and tool_result blocks (4 chars per synthetic token)."""
+    content = message["content"]
+    if isinstance(content, str):
+        return len(content)
+    return sum(
+        len(b.get("text") or "")
+        if b.get("type") == "text"
+        else len(b.get("content") or "")
+        if b.get("type") == "tool_result"
+        else 0
+        for b in content
+    )
+
+
+def _with_api_requests(entries, shape_after=()):
+    """Annotate synthetic transcript entries with `api-request-shape` and `api-request` records,
+    turn each compaction summary into an `api-request-blob`, and derive each request's token usage
+    from its messages at 4 characters per token so `context.measure` recovers closed-form ratios
+    and attributions."""
+    prompt_read = 20_000
+    out = [
+        {
+            "type": "api-request-shape",
+            "shapeHash": name,
+            "shape": {
+                "system": [{"text": "a" * 400}, {"text": "b" * 400}, {"text": text}]
+            },
+        }
+        for name, text in (("sh1", "c" * 1_000), ("sh2", "d" * 2_000))
+    ]
+    base, keep, msg_count, tail = None, 0, 0, []
+    compactions, req_n = 0, 0
+    shape = "sh1"
+    prev_size, prev_out, pending_chars = 0, 0, 0
+    for e in entries:
+        if e.get("subtype") == "compact_boundary":
+            compactions += 1
+            base, keep, msg_count, tail = None, 0, 0, []
+            pending_chars = 0
+            if compactions in shape_after:
+                shape = "sh2"
+            out.append(e)
+        elif e.get("type") == "api-request-blob":
+            tail.append(e["hash"])
+            pending_chars += _msg_chars(e["message"])
+            out.append(e)
+        elif e.get("type") == "user":
+            msg = {"role": "user", "content": e["message"]["content"]}
+            if e.get("isCompactSummary"):
+                out.append(
+                    {
+                        "type": "api-request-blob",
+                        "hash": "blob-summary",
+                        "message": msg,
+                    }
+                )
+                tail.append("blob-summary")
+            else:
+                tail.append(_digest(msg))
+            pending_chars += _msg_chars(msg)
+            out.append(e)
+        elif e.get("type") == "assistant":
+            req_id = f"req_{req_n}"
+            req_n += 1
+            out.append(
+                {
+                    "type": "api-request",
+                    "id": req_id,
+                    "shapeHash": shape,
+                    "base": base,
+                    "keep": keep,
+                    "tail": tail,
+                }
+            )
+            # First request after a compaction (or session start) writes its messages at 4 chars/tok
+            # plus the changed session block on sh2; later requests grow by prev_out + new chars/4.
+            msg_tokens = pending_chars / 4
+            if base is None:
+                extra = 500 if shape == "sh2" else 0
+                read_tok, write_tok = prompt_read - extra, msg_tokens + extra
+            else:
+                read_tok, write_tok = prev_size, prev_out + msg_tokens
+            usage = {
+                **e["message"]["usage"],
+                "input_tokens": 0,
+                "cache_read_input_tokens": read_tok,
+                "cache_creation_input_tokens": write_tok,
+                "cache_creation": {"ephemeral_1h_input_tokens": write_tok},
+            }
+            entry = {
+                **e,
+                "requestRef": req_id,
+                "message": {**e["message"], "usage": usage},
+            }
+            out.append(entry)
+            prev_size = read_tok + write_tok
+            prev_out = usage["output_tokens"]
+            pending_chars = 0
+            msg_count += len(tail)
+            base, keep = req_id, msg_count
+            tail = [_digest({"role": "assistant", "content": e["message"]["content"]})]
+        else:
+            out.append(e)
+    return out
+
+
+def _read_turn(minute, step, file_path):
+    """A 20-request turn that reads `file_path` on every tool step, adding `step * 4` characters of
+    file text per step."""
+    first, *steps, last = _turn(minute, 100_000, step)
+    out = [first]
+    for i, req in enumerate(steps):
+        tid = f"tool_{minute}_{i}"
+        req["message"]["content"] = [
+            {
+                "type": "tool_use",
+                "id": tid,
+                "name": "Read",
+                "input": {"file_path": file_path},
+            }
+        ]
+        result = {
+            "type": "tool_result",
+            "tool_use_id": tid,
+            "content": "x" * (step * 4),
+        }
+        out.extend([req, prompt(req["timestamp"][len(DAY) :], [result])])
+    out.append(last)
+    return out
+
+
+def test_context_measure_runs_on_synthetic_transcript(tmp_path):
+    """`context.measure` recovers the planted 4 chars/token ratios, attributes post-compaction
+    writes (instructions with CLAUDE_CONFIG_DIR, tag-stripped system-role skill blob, summary blob,
+    and shape-changed system prompt), and decomposes E into exact per-source tokens."""
+    config = tmp_path / "config"
+    home = tmp_path / "home"
+    user_md = "U" * 800
+    proj_md = "P" * 1_200
+    rendered_instructions = f"<system-reminder>\n{user_md}{proj_md}\n</system-reminder>"
+    skill_body = "S" * 1_600
+    summary_tokens = len(compact_summary("10:02:05Z")["message"]["content"]) / 4
+
+    entries = [
+        # Turn 0 (session start) and Turn 1 (20-request turn after a turn end, reading a.py).
+        prompt("10:00:00Z", "start"),
+        request("10:00:05Z", 0, 0),
+        *_read_turn(1, 1_000, "/repo/a.py"),
+        # Compaction 1 (cached, sh1): instructions + tag-stripped skill blob + 20-request turn.
+        boundary("10:02:00Z"),
+        {
+            "type": "attachment",
+            "isSidechain": False,
+            "attachment": {
+                "type": "instructions",
+                "files": [
+                    {"path": str(config / "CLAUDE.md"), "content": user_md},
+                    # ~/.claude/CLAUDE.md counts as Project when CLAUDE_CONFIG_DIR is set.
+                    {"path": str(home / ".claude" / "CLAUDE.md"), "content": proj_md},
+                ],
+            },
+            "rendered": [{"content": rendered_instructions}],
+        },
+        {
+            "type": "attachment",
+            "isSidechain": False,
+            "attachment": {"type": "invoked_skills"},
+            "rendered": [
+                {"content": f"<system-reminder>\n{skill_body}\n</system-reminder>"}
+            ],
+        },
+        {
+            "type": "api-request-blob",
+            "hash": "blob-skill",
+            "message": {
+                "role": "system",
+                "content": [{"type": "text", "text": skill_body}],
+            },
+        },
+        compact_summary("10:02:05Z"),
+        prompt("10:02:06Z", rendered_instructions),
+        *_read_turn(3, 3_000, "/repo/a.py"),
+        # Compaction 2 (cached, sh1) so LOO and bootstrap have >= 2 cached compactions.
+        boundary("10:04:00Z"),
+        compact_summary("10:04:05Z"),
+        prompt("10:04:10Z", "another task" + "z" * 400),
+        request("10:04:15Z", 0, 0),
+        # Compaction 3 (shape changes to sh2) to exercise the changed_or_lapsed path.
+        boundary("10:05:00Z"),
+        compact_summary("10:05:05Z"),
+        prompt("10:05:10Z", "after shape change"),
+        request("10:05:15Z", 0, 0),
+        # One >1h gap before a normal request so fit.measure observes a cache lapse.
+        prompt("12:06:00Z", "later"),
+        request("12:06:05Z", 0, 0),
+    ]
+    projects = transcript(
+        tmp_path,
+        _with_api_requests(entries, shape_after=(3,)),
+        session="ctx-session",
+    )
+    session_path = projects / "project" / "ctx-session.jsonl"
+
+    parts = json.loads(
+        run_script(
+            tmp_path,
+            MEASURE_CONTEXT,
+            session_path,
+            CLAUDE_CONFIG_DIR=str(config),
+            HOME=str(home),
+        )
+    )
+    assert parts["compactions"] == 3
+    assert parts["first_request_ratios"]["compactions"] == 2
+    assert parts["first_request_ratios"]["characters_per_token"][
+        "prose"
+    ] == pytest.approx(4.0)
+    assert parts["first_request_ratios"]["median_abs_relative_error"] == pytest.approx(
+        0.0, abs=1e-6
+    )
+    assert parts["checks"]["cached"]["remainder_p90_abs"] == pytest.approx(
+        0.0, abs=1e-6
+    )
+    assert parts["checks"]["changed_or_lapsed"]["compactions"] == 1
+    assert parts["checks"]["changed_or_lapsed"]["remainder_median"] == pytest.approx(
+        500.0
+    )
+    assert parts["checks"]["changed_or_lapsed"][
+        "session_block_median"
+    ] == pytest.approx(500.0)
+
+    first_means = {
+        k: v["mean"]["value"]
+        for k, v in parts["first_request"].items()
+        if abs(v["mean"]["value"]) > 1e-6
+    }
+    assert first_means == pytest.approx(
+        {
+            "summary": summary_tokens,
+            "skill_bodies": 400 / 3,
+            "user_claude_md": 200 / 3,
+            "project_instructions": 300 / 3,
+            "instructions_wrapper": 37 / 4 / 3,
+            "next_message": (4 + 412 + 18) / 4 / 3,
+            "system_prompt": 500 / 3,
+        }
+    )
+
+    assert parts["growth_ratios"]["characters_per_token"]["file_text"] == pytest.approx(
+        4.0
+    )
+    assert parts["growth_ratios"]["response_tokens_per_output_token"] == pytest.approx(
+        1.0
+    )
+    assert parts["growth_ratios"]["median_abs_error"] == pytest.approx(0.0, abs=1e-6)
+
+    e_nonzero = {
+        f"{k} {col}": val
+        for k, row in parts["E"].items()
+        for col, val in (
+            ("after_compaction", row["after_compaction"]),
+            ("after_turn_end", row["after_turn_end"]),
+            ("difference", row["difference"]["value"]),
+        )
+        if abs(val) > 1e-6
+    }
+    assert e_nonzero == pytest.approx(
+        {
+            "response_before after_compaction": 9_500.0,
+            "response_before after_turn_end": 9_500.0,
+            "read_across_compaction after_compaction": 3_000.0,
+            "read_across_compaction difference": 3_000.0,
+            "read_since_compaction after_compaction": 54_000.0,
+            "read_since_compaction after_turn_end": 18_000.0,
+            "read_since_compaction difference": 36_000.0,
+            "read_new_file after_turn_end": 1_000.0,
+            "read_new_file difference": -1_000.0,
+        }
+    )
