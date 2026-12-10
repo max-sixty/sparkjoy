@@ -142,7 +142,7 @@ Across all 234 sessions from those two weeks, the replay compares the same three
 
 **sparkjoy comes out well ahead of both fixed windows: 15% more efficient than the 400k default and 18% more efficient than the full 1M window.**
 
-- **Near 400k's cost, with almost no mid-turn compactions.** Checks add 1.1% to main-conversation cost, only 2% of sparkjoy's compactions happen mid-turn (down from 94% under 400k), and active work can still grow past 400k when needed. Avoiding those mid-turn interruptions accounts for nearly all of the gain over 400k, estimated from 11 mid-turn checks, which sparkjoy logs but never acts on.
+- **Near 400k's cost, with almost no mid-turn compactions.** Checks add 1.1% to main-conversation cost. Only 2% of sparkjoy's compactions happen mid-turn, down from 94% under 400k, and active work can still grow past 400k when needed. Avoiding those mid-turn interruptions accounts for nearly all of the gain over 400k, estimated from 11 mid-turn checks, which sparkjoy logs but never acts on.
 - **A third cheaper than the full 1M window** in the main conversation. Compacting finished work and idle pauses early cuts out the cost of re-reading stale context, saving 33% across these sessions as they ran, or 22% in interactive terminal sessions where built-in idle compaction already runs. Including subagents, which Claude Code plugins cannot manage, dilutes that 33% savings to 16%.
 
 <picture>
