@@ -236,7 +236,9 @@ def label_ends(ax, items, gap):
 
 
 def tokens(v, _=None):
-    """A count of tokens: 0, 500k, 1.5M."""
+    """A count of tokens: 0, 500k, 1.5M, or "never" for no threshold (inf)."""
+    if v == np.inf:
+        return "never"
     return "0" if not v else f"{v / 1e6:g}M" if abs(v) >= 1e6 else f"{v / 1e3:.0f}k"
 
 
@@ -275,12 +277,6 @@ def save(fig, path, labels=None):
         path.write_text(s)
 
 
-def cycle(p, c, X):
-    """A cycle compacting at X: its requests, and a request's mean cost, its share of the compaction
-    included, which is J at β = 0."""
-    return (X - p.K) / p.g, fit.per_unit(p, c, X, 0)
-
-
 def cycles(out, p, c):
     """The trade a compaction makes, request by request: the context, and a request's cost in dollars
     with its share of the compaction that ends its cycle, at each of fit.points, which are also points
@@ -289,12 +285,12 @@ def cycles(out, p, c):
     h, c0, F0 = fit.terms(p, c)
     R = 600  # requests drawn
     X = fit.points(p, c)
-    rows = [cycle(p, c, x) for x in X]
+    rows = [((x - p.K) / p.g, fit.per_unit(p, c, x, 0)) for x in X]
 
     r = np.arange(R + 1)
     titles = (
         f"Compact early ({tokens(X[0])})",
-        f"min(cost/request) ({tokens(X[1])})",
+        f"Lowest cost per request ({tokens(X[1])})",
         f"Full window ({tokens(X[2])})",
     )
     for theme, t in THEMES.items():
@@ -657,12 +653,12 @@ def payback(out, p, c):
     K, which a line marks. Dots mark the three sizes the cost model's Costs section names. Returns, for each
     size the docs name, the requests a compaction there takes to offset its cost, what it costs, how much
     less each later request reads, and how many requests the context takes to grow back."""
-    h, _, F0 = fit.terms(p, c)
+    _, _, F0 = fit.terms(p, c)
     X = np.arange(p.K + 1_000, fit.AUTO + 1, 1_000.0)
-    N = (X + F0) / (h * (X - p.K))
+    N = fit.payback(p, c, X)
     marks = (200_000, 400_000, 700_000)
     sizes = (200_000, 250_000, 300_000, 400_000, 500_000, 600_000, 700_000)
-    each = {x: int(np.ceil((x + F0) / (h * (x - p.K)))) for x in sizes}
+    each = {x: int(np.ceil(fit.payback(p, c, x))) for x in sizes}
     figures = {
         tokens(x): {
             "requests": each[x],
@@ -680,7 +676,7 @@ def payback(out, p, c):
         ax.text(
             p.K + 12_000,
             3,
-            f"{p.K / 1e3:.0f}k, the context after a compaction",
+            f"{tokens(p.K)}, the context after a compaction",
             ha="left",
             va="bottom",
             fontsize=9,
@@ -701,8 +697,8 @@ def payback(out, p, c):
             ax.text(
                 x + 14_000,
                 each[x] + 4,
-                f"{each[x]} requests at {x / 1e3:.0f}k,\neach reading "
-                f"{(x - p.K) / 1e3:.0f}k less",
+                f"{each[x]} requests at {tokens(x)},\neach reading "
+                f"{tokens(x - p.K)} less",
                 ha="left",
                 va="bottom",
                 fontsize=9,
@@ -789,7 +785,7 @@ def idle(out, p, c):
     turn-end threshold (`fit.beta_below`) as a dashed reference line so the active-to-idle shift reads
     at a glance. Returns the crossings, by β."""
     x_all = np.append(np.arange(p.K, fit.AUTO, 4_000.0), fit.AUTO)
-    risk = lambda v: p.idle_lapsed * (c.write - 1) * (v - p.P) * c.read
+    risk = lambda v: fit.idle_cache_write(p, c, v) * c.read
     worth = {
         b: np.array([fit.gives_up(p, c, v, b, window=fit.AUTO) for v in x_all]) * c.read
         for b in IDLE_BETAS
@@ -983,20 +979,16 @@ def average(out, p, c):
     the compaction threshold, a request's cost averaged over the cycle (its share of the compaction
     included) and the marginal cost of one more request before compacting. The average is least where
     they cross, which a dot marks."""
-    h, c0, _ = fit.terms(p, c)
     X, A = fit.curve(
         p, c, 0
     )  # with every request alike, cost per unit of effectiveness is cost per request
-    # d/dX of the cycle's cost, g (X + F0) + h (X² - K²)/2 + c0 (X - K), over d/dX of its requests: the
-    # next request's cost, plus the g tokens more the compaction will read.
-    M = h * X + c0 + p.g
+    M = fit.marginal_cost(p, c, X)
     j = A.argmin()
     cross = np.abs(M - A)[: len(X) - 1].argmin()
     best = fit.points(p, c)[1]
-    least = cycle(p, c, best)[
-        1
-    ]  # exactly, as the cycles chart computes it, rather than off the 1k grid
-    default = cycle(p, c, fit.AUTO)[1]  # the full window, compacting at its end
+    # Exactly, as the cycles chart computes it, rather than off the 1k grid.
+    least = fit.per_unit(p, c, best, 0)
+    default = fit.per_unit(p, c, fit.AUTO, 0)  # the full window, compacting at its end
     figures = {
         "least_at": X[j],
         "least_usd": A[j] * c.read,
@@ -1042,7 +1034,7 @@ def average(out, p, c):
         ax.text(
             best + 18_000,
             least_usd - 0.014,
-            f"min(cost/request): {tokens(best)} (${least_usd:.3f})",
+            f"lowest cost per request: {tokens(best)} (${least_usd:.3f})",
             ha="left",
             va="top",
             fontsize=9,
@@ -1505,13 +1497,12 @@ def sensitivity(out, p, c, boot):
     base = fit.steady(p, c, b)
     # The measured parameters from the bottom up by how far halving and doubling them moves the point, then β.
     order = [*sorted(fit.MEASURED, key=lambda f: abs(rows[f][1] - rows[f][0])), "β"]
-    k = lambda v: f"{v / 1e3:.0f}k"
     labels = {
-        f"sens-{f}": f"{symbols[f]}, {names[f]}: {k(rows[f][0])} at half, {k(rows[f][1])} at twice"
+        f"sens-{f}": f"{symbols[f]}, {names[f]}: {tokens(rows[f][0])} at half, {tokens(rows[f][1])} at twice"
         + (
             ""
             if rows[f][2] is None
-            else f", {k(rows[f][2][0])}–{k(rows[f][2][1])} across its 90% interval"
+            else f", {tokens(rows[f][2][0])}–{tokens(rows[f][2][1])} across its 90% interval"
         )
         for f in order
     }
@@ -1530,7 +1521,7 @@ def sensitivity(out, p, c, boot):
         ax.text(
             base + 8_000,
             len(order) - 0.3,
-            f"{k(base)}, with every parameter as measured",
+            f"{tokens(base)}, with every parameter as measured",
             ha="left",
             va="bottom",
             fontsize=9,
@@ -1590,7 +1581,7 @@ def sensitivity(out, p, c, boot):
             ax.text(
                 min(lo, hi) - 9_000,
                 y,
-                k(min(lo, hi)),
+                tokens(min(lo, hi)),
                 ha="right",
                 va="center",
                 fontsize=9,
@@ -1602,7 +1593,7 @@ def sensitivity(out, p, c, boot):
                 ax.text(
                     right,
                     y - 0.2,
-                    f"{k(right)}, the end of the context window",
+                    f"{tokens(right)}, the end of the context window",
                     ha="right",
                     va="top",
                     fontsize=9,
@@ -1612,7 +1603,7 @@ def sensitivity(out, p, c, boot):
                 ax.text(
                     right + 9_000,
                     y,
-                    k(right),
+                    tokens(right),
                     ha="left",
                     va="center",
                     fontsize=9,

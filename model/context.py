@@ -42,7 +42,6 @@ fit.py's E, in `E_total`. Its 90% intervals come from resampling sessions.
 import json
 import re
 from collections import defaultdict
-from datetime import datetime
 from types import SimpleNamespace
 
 import fit
@@ -204,9 +203,7 @@ def read_requests(path, s):
                     and m.get("id") not in first_seen
                 ):
                     first_seen[m["id"]] = (
-                        datetime.fromisoformat(
-                            e["timestamp"].replace("Z", "+00:00")
-                        ).timestamp(),
+                        fit.epoch(e["timestamp"]),
                         e.get("requestRef"),
                     )
     ref_at = {}
@@ -460,26 +457,26 @@ def measure(S, p):
     """The figures of what fills the context after a compaction, for the sessions `S` that
     `fit.read` returns and `fit.measure`'s parameters `p` for them, as the module docstring
     describes them."""
-    R, shapes = [], {}
+    R, shapes = {}, {}
     for s in S:
         reqs, sh = read_requests(s.path, s)
-        R.append(reqs)
+        R[id(s)] = reqs
         shapes.update(sh)
     rng = np.random.default_rng(0)
 
     # ---- 1. The first request after a compaction ----
     first = []  # (session, index, request, its system prompt was all read from the cache)
-    for si, s in enumerate(S):
-        for j in np.flatnonzero((s.kind == fit.USER) | (s.kind == fit.POLICY)):
-            r, prev = R[si][j], R[si][j - 1]
-            cached = bool(
-                prev
-                and r
-                and prev["shape"] == r["shape"]
-                and s.t[j] - s.t[j - 1] < 3600
-                and s.read[j] > 0
-            )
-            first.append((s, j, r, cached))
+    for s, j in fit.first_after_compaction(S):
+        reqs = R[id(s)]
+        r, prev = reqs[j], reqs[j - 1]
+        cached = bool(
+            prev
+            and r
+            and prev["shape"] == r["shape"]
+            and s.t[j] - s.t[j - 1] < 3600
+            and s.read[j] > 0
+        )
+        first.append((s, j, r, cached))
     assert all(r for _, _, r, _ in first), "a first request without a request record"
     W = np.array([s.size[j] - s.read[j] for s, j, _, _ in first], float)
     cached = np.array([c for *_, c in first])
@@ -544,7 +541,8 @@ def measure(S, p):
         )
 
     XB, yB = [], []
-    for s, reqs in zip(S, R, strict=True):
+    for s in S:
+        reqs = R[id(s)]
         for j in range(1, len(reqs)):
             if s.kind[j] == fit.NORMAL and exact(reqs[j - 1], reqs[j]):
                 XB.append(
@@ -565,7 +563,8 @@ def measure(S, p):
 
     # Each request's growth (fit.py's grew) by source; what its logged tail doesn't account for is unattributed.
     turns = []  # per session, fit.turn_list's turns with each request's growth by source
-    for s, reqs in zip(S, R, strict=True):
+    for s in S:
+        reqs = R[id(s)]
         G = np.zeros((len(s.size), len(E_PARTS) + 1))
         for j in range(1, len(reqs)):
             if s.kind[j] == fit.NORMAL and exact(reqs[j - 1], reqs[j]):
