@@ -44,7 +44,7 @@ DATA = Path(
     os.environ.get("SPARKJOY_DATA") or CONFIG / "plugins" / "data" / "sparkjoy-sparkjoy"
 )
 WINDOW = 1_000_000
-AUTO = 965_000  # the end of a 1M context window, where a session compacts
+AUTO = 967_000  # the end of a 1M context window (1M minus Claude Code's 33k buffer)
 # Where Claude Code's default compacts a 1M-context model since 2.1.334 (1 December 2026), after any
 # request: its sessions then compacted at 366.6k to 372.7k, on a window of about 400k.
 DEFAULT = 367_000

@@ -961,8 +961,8 @@ def compacted_then(*entries):
 
 def test_adds_no_compaction_the_log_lacks_to_the_session_as_it_ran(tmp_path):
     """After its compaction, sparkjoy held Claude Code's off until 967k, so the session ran on past
-    965k, the end of the context window, where it compacts without sparkjoy, and ended at 976k. The
-    replay as it ran keeps the 966k context to the end, and prices each request at the context the
+    967k, the end of the context window, where it compacts without sparkjoy, and ended at 978k. The
+    replay as it ran keeps the 968k context to the end, and prices each request at the context the
     log gives it."""
     summary, _ = report(
         tmp_path,
@@ -970,11 +970,11 @@ def test_adds_no_compaction_the_log_lacks_to_the_session_as_it_ran(tmp_path):
             prompt("10:02:00Z", "next, the lexer"),
             request("10:02:10Z", 30_000, 200_000, text=""),
             request("10:03:10Z", 230_000, 400_000, text=""),
-            request("10:04:10Z", 630_000, 336_000, text=""),
-            request("10:05:10Z", 966_000, 10_000),
+            request("10:04:10Z", 630_000, 338_000, text=""),
+            request("10:05:10Z", 968_000, 10_000),
         ),
     )
-    assert ran(summary) == "$9.85"
+    assert ran(summary) == "$9.87"
 
 
 def test_models_no_idle_compaction_in_the_session_as_it_ran(tmp_path):

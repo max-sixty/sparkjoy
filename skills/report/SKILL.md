@@ -104,7 +104,7 @@ The savings come from replaying each session's logged requests with sparkjoy's
 compactions where it made them and without them, at list prices for the
 session's model, so they are estimates. In the replay as the sessions ran,
 every compaction that wasn't sparkjoy's stays where it ran. Without sparkjoy's,
-the replay compacts each session two ways: at about 965k, the end of the full 1M
+the replay compacts each session two ways: at about 967k, the end of the full 1M
 window, and after any request from about 367k, Claude Code's 400k default. Work
 done is the cost model's estimate of what the requests got done at each turn's β
 (0.5 where no verdict gave one), which depends only on how much context each
