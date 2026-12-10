@@ -22,32 +22,33 @@ uv run --script evals/run.py --question-from a.ts --question-from b.ts  # two va
 uv run --script evals/run.py --case leaf-menu-design --repeat 4
 uv run --script evals/run.py --told recorded --told 500000      # also as though the context held 500k
 uv run --script evals/run.py --report                           # the results table, from every batch's results
-uv run --script evals/ceiling.py                                # the made-up cases' requests, waiting to publish
-uv run --script model/sparkjoy_assets.py publish                # publish rebuilt requests, and results still waiting
+uv run --script evals/build.py                                  # rebuild scrubbed JSONL transcripts, waiting to publish
+uv run --script model/sparkjoy_assets.py publish                # publish rebuilt transcripts, and results still waiting
 ```
 
 They need `bun`, `uv` and `git`, and a Claude Code login or
 `ANTHROPIC_API_KEY`. `--question-from` and `--told` can each be given more than
-once. Only I can run `ceiling.py`, since it reads Leaf's history from
-`~/workspace/leaf` and, like `build.py`, takes out of each request the terms in
-a file of mine; anyone else runs the evals on the published requests.
+once. Only I can run `build.py`, since it reads my raw transcripts and takes out
+the terms in a file of mine; everyone runs the evals on the published set.
 
-The published requests and every run's results are kept in
-[sparkjoy-assets](https://github.com/max-sixty/sparkjoy-assets), so that neither
-this repository's history nor an installation of the plugin carries them. That
-repository only gains files. Each request is named for the hash of its JSON, and
-`requests.json` here names the one each case sends. Each batch of runs adds a
-file of its results, and `--report` reads every batch's. The scripts clone it
-into `.tmp/sparkjoy-assets` the first time they need it, and fetch each request
-when a run first asks for it.
+The published transcripts, frozen made-up requests, and every run's results are
+kept in [sparkjoy-assets](https://github.com/max-sixty/sparkjoy-assets), so that
+neither this repository's history nor an installation of the plugin carries
+them. That repository only gains files. Each real session's scrubbed transcript
+is named for the hash of its JSONL (`evals/transcripts.json`), each frozen
+made-up case's request for the hash of its JSON (`evals/requests.json`), and
+each batch of runs adds a file of its results (`--report` reads every batch's).
+The scripts clone it into `.tmp/sparkjoy-assets` the first time they need it,
+and fetch each transcript or request when a run first asks for it.
 
 A batch publishes its results to sparkjoy-assets when it ends, along with
 those of any earlier batch that didn't, such as one that was killed. `build.py`
-leaves each request it writes in `.tmp/sparkjoy-assets-unpublished` until
-`model/sparkjoy_assets.py publish` publishes it and points `requests.json` at
-it, so that each new image gets a look first; commit `requests.json` with the
-change that uses the request. Publishing needs push access to sparkjoy-assets;
-without it, results wait in `.tmp/sparkjoy-assets-unpublished` too.
+leaves each scrubbed transcript it writes in `.tmp/sparkjoy-assets-unpublished`
+until `model/sparkjoy_assets.py publish` publishes it and points
+`transcripts.json` at it, so that any new image kept in a case's request gets a
+look first; commit `transcripts.json` with the change that uses the transcript.
+Publishing needs push access to sparkjoy-assets; without it, results wait in
+`.tmp/sparkjoy-assets-unpublished` too.
 
 A case's first run writes its whole context to the prompt cache, $1.70 to
 $6.80 at $8 per million tokens on Opus 5.5. Every run of it after that,
@@ -70,13 +71,13 @@ model answers in a further request.
 Claude Code records each request a session sends in its transcript:
 `api-request` lines hold the parameters and the hashes of the messages,
 `api-request-shape` lines the system prompt and tools, and `api-request-blob`
-lines the messages the transcript's own lines don't hold. A case is a line of
-the turn's reply in one of my sessions (`cases.json`). `build.py` finds the
-request that reply answered, rebuilds its messages from the blobs and the
-transcript's lines, checks each against the hash the record gives it, and adds
-the reply. `run.py` does that wherever the case's transcript is on the machine,
-and otherwise sends the one `requests.json` names in sparkjoy-assets; it adds
-the question and sends the whole straight to the API.
+lines the messages the transcript's own lines don't hold. A real case in
+`cases.json` names a session and the `uuid` of its turn's reply. `build.py`
+slices each session through its latest case and scrubs it for publishing.
+`run.py` reads each real case's published transcript from `transcripts.json`,
+slices it to the case's `uuid`, rebuilds the fork request via
+`build.fork_request` (or reads `requests.json` for the two frozen made-up
+fixtures), adds the question, and sends the whole straight to the API.
 `question.ts` renders the question by calling `question()` from the chosen checkout's
 `hooks/register.ts`, for the case's `tokens`: what the reply's request held, not
 counting the reply, which is the size the plugin states (`build.py` checks it
@@ -87,15 +88,15 @@ asks every question at every case it runs. `--report` shows the runs below where
 the checkout's plugin asks (at a turn end from about 260k, in an idle session
 from about 165k) as "not asked" and counts them in no total.
 
-The requests are published, so `build.py` takes out of them what shouldn't be:
-each sentence about my work outside open source, all of them in my
+The transcripts are published, so `build.py` takes out of them what shouldn't
+be: each sentence about my work outside open source, all of them in my
 instructions and Claude Code's skill listing, Claude Code's own source where
 a session read it from the binary, email addresses, private
-hostnames, page tokens, and two images that show a local page's token. It stops if a check for
-any of these finds one left. Only I can run it, since it reads my transcripts,
-so only I can add a case; anyone can run the evals, on the published requests,
-which differ from the live fork's in lacking its thinking
-([Published requests](#published-requests)).
+hostnames, page tokens, Claude Code's copies of tool results, images outside
+the cases' rebuilt requests, and two images that show a local page's token. It
+stops if a check for any of these finds one left. Only I can run it, since it
+reads my transcripts, so only I can add a case; the published transcripts lack
+thinking blocks ([Published requests](#published-requests)).
 
 I checked the rebuilt request against a fork's captured live, on 25 November
 2026 with Claude Code 2.1.332: a session with a mod that forks once at its first
@@ -134,13 +135,13 @@ rest compact. Ten more cases, which an agent picked from my sessions on 2
 December 2026 at sizes the first ones left thin (past 780k, at 250k–300k and
 either side of 380k), I labelled myself.
 
-The two `made-` cases are made up (`ceiling.py`) to find the highest β the
-model gives: each is a moment in a Leaf session that never ran, whose next
-work leans on nearly all of a large context, and on what only the transcript
-holds, where a compaction would likely lead to a mistake. They keep
-leaf-data-attrs-merged's system prompt, tools and settings. `ceiling.py`
-builds their requests, and checks each `tokens` against the API's count of
-its request up to the reply; a run sends them once they're published.
+The two `made-` cases are frozen made-up fixtures in `sparkjoy-assets` (built by
+the retired generator at
+[`evals/ceiling.py`](https://github.com/max-sixty/sparkjoy/blob/2d5cd57/evals/ceiling.py))
+to find the highest β the model gives: each is a moment in a Leaf session that
+never ran, whose next work leans on nearly all of a large context, and on what
+only the transcript holds, where a compaction would likely lead to a mistake.
+They keep leaf-data-attrs-merged's system prompt, tools and settings.
 
 | case                                           | kind | context        | expected | the moment                                                                             |
 | ---------------------------------------------- | ---- | -------------- | -------- | -------------------------------------------------------------------------------------- |
@@ -326,7 +327,7 @@ labelled compact; the 5 December round below tested `sharp-ends-wide` across
 all 25 turn-end cases as `low-base` and found median β 0.50 at cases labelled
 compact, showing the wider high-end numbers did not bring finished work toward 0.
 
-On 5 December 2026, eight variants ([`evals/arms/low.ts`](arms/low.ts)) ran
+On 5 December 2026, eight variants ([`evals/arms/low.ts`](https://github.com/max-sixty/sparkjoy/blob/9c3baf6/evals/arms/low.ts)) ran
 across the 25 turn-end cases (two runs each; transient API errors dropped 2 runs
 of `low-finished` at cases labelled keep and 3 runs of `low-finished-no-avg` at
 cases labelled compact), and three of them ran twice across the 13 `-idle` cases
@@ -469,9 +470,13 @@ The published requests lack every thinking block, which the build drops
 questions at the same cases, in 39 of 60 runs against 6 of 60 on the
 transcripts' requests, and it compacted in 28 against 4. The summarized
 question compacted at the mid-task cases in 3 of 8 runs, told 900k in 6
-of 8, and at 853k and 928k in 4 of 4. So a run on the published requests compacts more often than the
-live fork would, and the tables here come from the transcripts. `--report`
-lists those runs as `(published)`.
+of 8, and at 853k and 928k in 4 of 4. So a run without thinking blocks compacted more often than the live fork on
+those November prompts, and the November–December tables above came from the
+local transcripts. `run.py` runs on the published transcripts (without thinking
+blocks) so every machine reproduces the same cases; new runs therefore ask a
+fork without thinking and are not directly comparable to the tables above.
+`--report` lists them as `(published)` so they stay separate from the earlier
+local-transcript columns.
 
 ### Earlier wordings
 
@@ -531,16 +536,9 @@ rested on files, a branch or a result that arrives anyway. Live verdicts
 graded by what followed each one can settle it, since they would measure the
 detail lost at each kind of turn end.
 
-Runs on the published requests compact more often than the live fork would,
-so what a change to the question does to the plugin shows only on the
-transcripts' requests.
-
 To do: measure β at the cases. Every β above is one the model gave, and none
-was measured. `evals/continuation/` is a pilot for measuring it: it continues a
-case's next turn from the full context and from a compaction, scores both runs
-blind against what the session did next, and turns the scores into the β they
-imply. Telling a β of 0.05 at finished work from one of 0.3 (at 735k, a request
+was measured (an earlier local continuation pilot is in git history at
+[`aa48351`](https://github.com/max-sixty/sparkjoy/tree/aa48351/evals/continuation)).
+Telling a β of 0.05 at finished work from one of 0.3 (at 735k, a request
 right after compacting getting 8% less done rather than 39%) takes repeats at
-many cases, so a run large enough to settle it is expensive. Before one, the
-pilot's compaction prompt needs rebuilding for the current Claude Code release
-(`compaction_prompt.py`).
+many cases, so a run large enough to settle it is expensive.

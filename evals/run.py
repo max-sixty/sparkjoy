@@ -6,7 +6,7 @@
 """Asks a checkout's question at each case, as the plugin's fork asks it,
 and scores the verdicts.
 
-    uv run --script evals/run.py [--question-from CHECKOUT ...] [--case ID ...] [--repeat N] [--told TOKENS] [--published]
+    uv run --script evals/run.py [--question-from CHECKOUT ...] [--case ID ...] [--repeat N] [--told TOKENS]
     uv run --script evals/run.py --report
 
 A case's request is the one the turn's reply answered, with the reply after
@@ -16,14 +16,12 @@ so a run sends the same straight to the API, with the question the checkout's
 checkout from before it) for the case's recorded context size
 (`question.ts`), or for `--told` tokens. It asks every question at every case
 it runs, and `--report` shows runs below where that checkout's plugin asks as
-"not asked" and counts them in no total. Where the
-case's session is on this
-machine, a run rebuilds the request from its transcript, as the live fork
-sends it (`build.fork_request`); elsewhere, or with `--published`, it sends the
-one published in the evals' data repository (`sparkjoy_assets.py`), without
-the thinking and the words the build took out of it. Each row records which it
-sent. A tool call is answered as the fork answers it, with the error the fork
-returns, and the request sent again. Each result is appended to a file of
+"not asked" and counts them in no total. Every run reads the published scrubbed
+transcript (or frozen made-up request) from the evals' data repository
+(`sparkjoy_assets.py`), without thinking blocks or the passages `build.py`
+removed, and rebuilds the fork request via `build.fork_request`. A tool call is
+answered as the fork answers it, with the error the fork returns, and the
+request sent again. Each result is appended to a file of
 the batch's results, which the batch publishes to that repository's
 `evals/results/` when it ends (`sparkjoy_assets.batch`). `--report` prints the table
 README.md shows from every batch's results, and for each question asked at
@@ -334,23 +332,23 @@ def label(source: Path, told: int | None = None) -> str:
     return commit + suffix
 
 
-def request_of(case: dict, published: bool) -> tuple[dict, str] | None:
-    """The case's request, and where it came from: rebuilt from the session's
-    transcript where it is on this machine, as the live fork sends it, or else
-    as published, without what the build took out of it (build.py). None
-    where there is neither."""
-    if not published:
-        try:
-            return build.fork_request(build.entries_of(case)), "transcript"
-        except LookupError:
-            pass
+def request_of(case: dict) -> dict | None:
+    """The case's request from sparkjoy-assets: rebuilt via `build.fork_request`
+    from its published scrubbed transcript for real cases, or read directly for
+    frozen made-up fixtures. None where unpublished."""
+    if source := case.get("source"):
+        found = sparkjoy_assets.transcript(source["session"])
+        if not found:
+            return None
+        entries = [
+            json.loads(line) for line in gzip.decompress(found).decode().splitlines()
+        ]
+        return build.fork_request(build.entries_until(entries, source["uuid"]))
     found = sparkjoy_assets.request(case["id"])
-    return (json.loads(gzip.decompress(found)), "published") if found else None
+    return json.loads(gzip.decompress(found)) if found else None
 
 
-def row_of(
-    case: dict, question: str, request: dict, origin: str, text: str, used: dict
-) -> dict:
+def row_of(case: dict, question: str, request: dict, text: str, used: dict) -> dict:
     verdict = parse(text)
     got = None if verdict is None else ("compact" if verdict["compact"] else "keep")
     row = {
@@ -370,7 +368,7 @@ def row_of(
         "cost": round(cost_of(used, request["params"]["model"]), 4),
         # The Claude Code release that recorded the request.
         "client": request["version"],
-        "request": origin,
+        "request": "published",
     }
     # The answer's other fields, such as whether the next turns need the
     # transcript's detail, for a question that asks for them, apart from the
@@ -386,7 +384,6 @@ def run(
     cases: list[dict],
     sources: list[Path],
     told: list[int | None],
-    published: bool,
     repeat: int,
     jobs: int,
 ) -> None:
@@ -401,10 +398,9 @@ def run(
 
     def one_case(case: dict) -> list[dict]:
         pairs = [(source, size) for source in sources for size in told]
-        if (found := request_of(case, published)) is None:
-            print(f"SKIP {case['id']}: no transcript or published request", flush=True)
+        if (request := request_of(case)) is None:
+            print(f"SKIP {case['id']}: no published request", flush=True)
             return []
-        request, origin = found
         if request["params"]["model"] not in fit.PRICES:
             print(
                 f"SKIP {case['id']}: fit.PRICES has no price for its model", flush=True
@@ -427,7 +423,7 @@ def run(
                 except (RuntimeError, OSError) as error:
                     print(f"ERROR {case['id']} [{question}]: {error}", flush=True)
                     continue
-                row = row_of(case, question, request, origin, text, used)
+                row = row_of(case, question, request, text, used)
                 results.write(json.dumps(row) + "\n")
                 results.flush()
                 mark = "PASS" if row["got"] == row["expected"] else "FAIL"
@@ -550,11 +546,6 @@ def main() -> None:
         action="append",
         help="context size the question states, in tokens, or `recorded` for the case's own (default: recorded)",
     )
-    parser.add_argument(
-        "--published",
-        action="store_true",
-        help="send the published requests even where the transcripts are on this machine",
-    )
     parser.add_argument("--jobs", type=int, default=3, help="cases run at once")
     parser.add_argument(
         "--report", action="store_true", help="print the results table and exit"
@@ -570,7 +561,7 @@ def main() -> None:
         return report(cases)
     sources = [p.expanduser().resolve() for p in args.question_from or [HERE.parent]]
     told = [None if t == "recorded" else int(t) for t in args.told or ["recorded"]]
-    run(cases, sources, told, args.published, args.repeat, args.jobs)
+    run(cases, sources, told, args.repeat, args.jobs)
 
 
 if __name__ == "__main__":
