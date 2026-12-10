@@ -1451,7 +1451,7 @@ def gives_up(p, c, x, beta, bias=0, window=WINDOW):
     summary, which nothing uses."""
     return (1 - p.idle_ended) * keep_worth(
         p, c, x, beta, bias, window
-    ) + p.idle_ended * biased(bias) * (x + c.output * p.N)
+    ) + p.idle_ended * biased(bias) * compaction_cost(x, False, p, c)
 
 
 def idle_cache_write(p, c, x):
@@ -1867,9 +1867,9 @@ def asked(s, c):
 def as_logged(s):
     """The session as it ran, with the compactions sparkjoy and Claude Code made (DECIDED) kept where
     the log has them, wherever sparkjoy held Claude Code's off or didn't, as compactions the user
-    typed, and the threshold `replay` takes to keep them: one after the session's last request has
-    no request after it to mark, so a threshold of 0 after that request stands in for it, and the
-    replay prices its summary. A logged idle check that ran between requests refreshed the cache at
+    typed, and the `anywhere` value `replay` takes to keep them: one after the session's last
+    request has no request after it to mark, so a value of 0 at that request stands in for it, and
+    the replay prices its summary. A logged idle check that ran between requests refreshed the cache at
     its own timestamp, so the next request's gap runs from that check rather than the earlier turn."""
     last = np.full(len(s.size), np.inf)
     if any(by in DECIDED and t > s.t[-1] for t, by, _ in s.compactions):
