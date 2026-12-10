@@ -2939,9 +2939,10 @@ def figures_section(
         "verdict were compact. Checking from the sizes your figures set, it is "
         f"{more(fitted['saved'], ' (work done per dollar)')} compacting only at the end of the full "
         f"window; checking from the default sizes, it is {more(fitted['saved_author'])} at the full "
-        "window. The size idle sessions are checked from is the one at which that replay costs "
-        "least, since compacting an idle session saves writing its context to the cache again but "
-        "doesn't change the work done."
+        "window. Idle sessions are checked from the smallest size at which compacting one costs "
+        "less than keeping it, even for work that barely depends on what came before: from there, "
+        "the likely cost of writing its context to the cache again once the cache expires "
+        "outweighs what compacting gives up."
     )
     live_path = (
         fit.DATA / "figures.json"
