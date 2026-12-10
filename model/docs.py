@@ -257,7 +257,7 @@ def pairs_of_starts(S, p, c, ttl, cost, effectiveness):
             else 1 - (1 - saved[t, i]) / (1 - claude_open),
         }
 
-    # Sparkjoy's pair, and 400k with and without the 200k from which Claude Code compacts an idle
+    # sparkjoy's pair, and 400k with and without the 200k from which Claude Code compacts an idle
     # session, which the grid lacks where sparkjoy starts asking idle sessions past it.
     shown = ((start, None), (start, idle), (400_000, None), (400_000, 200_000))
     for t, i in shown:
