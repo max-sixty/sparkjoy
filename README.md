@@ -593,9 +593,13 @@ when you approve the draft.
   Python and `numpy` on first use) and never upload your transcripts; `/sparkjoy
   bug` files a report only after you approve the draft.
 - **Commands and settings.** `/sparkjoy on`, `classify`, and `off` update
-  sparkjoy's `mode` setting; `/sparkjoy report` and `/sparkjoy bug` ask Claude
-  to run that skill (`bug` includes the session ID and current `/sparkjoy`
-  settings). sparkjoy watches `/compact` so an in-flight check drops its verdict
+  sparkjoy's `mode` setting; `/sparkjoy report` and `/sparkjoy bug` run that
+  skill as though you typed `/sparkjoy:report` or `/sparkjoy:bug` (`bug` adds
+  the session ID and current `/sparkjoy` settings). For the rest of that turn,
+  each skill lets Claude run its own script (`uv run --script --locked
+  <plugin>/model/report.py …` or `…/bug.py …`) without asking you, in `dontAsk`
+  mode too; anything else Claude runs, filing the bug report included, asks as
+  usual. sparkjoy watches `/compact` so an in-flight check drops its verdict
   instead of compacting twice. Where it raises Claude Code's 400k auto-compact
   window (see [Limits](#limits)), it sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and
   `SPARKJOY_AUTO_COMPACT_WINDOW` in Claude Code's process environment, clearing
@@ -611,8 +615,8 @@ when you approve the draft.
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is set, when auto-update is on or
   controlled by managed settings or `--settings`, or when installed from a fork,
   mirror, branch, tag, local folder, or versioned package. `/sparkjoy bug`
-  writes a local draft and files a public issue on `max-sixty/sparkjoy` only
-  after you review and approve it.
+  files a public issue on `max-sixty/sparkjoy` only after you review and
+  approve its draft.
 
 </details>
 

@@ -6,8 +6,8 @@
 """Writes a page about what sparkjoy did in your sessions (Claude Code, Pi, or Pi Durable), and opens it.
 
     uv run --script model/report.py                                    # Claude Code, last 14 days
-    uv run --script model/report.py --figures --draft [DIR]            # write summary.json, report.md, bundle.json
-    uv run --script model/report.py --render DIR                       # render edited report.md + bundle.json to HTML
+    uv run --script model/report.py --figures --draft [DIR]            # print facts and Markdown, write bundle.json
+    uv run --script model/report.py --render DIR < page.md             # render edited Markdown + bundle.json to HTML
     uv run --script model/report.py --harness pi                       # Pi sessions
     uv run --script model/report.py --harness durable --projects DIR   # Pi Durable, as generateReport exports it
     uv run --script model/report.py --since 2026-11-01 --until 2026-11-08
@@ -23,17 +23,18 @@ coverage and activity instead of a savings claim, leaves out the cost tiles and 
 work, the bias and the fitted figures, and lists each session's cost as it ran without comparing
 it, while keeping all sections available in bundle.json.
 
-With --draft [DIR] it writes summary.json (structured facts for an agent), report.md (a short
-editable Markdown template with {{section}} placeholders), and bundle.json (pre-rendered HTML/SVG
-sections and session explorer data) into DIR or a new private temp directory, without writing HTML.
-With --render DIR it renders the edited report.md against bundle.json to a private HTML file and
-opens it. Running without --draft or --render runs the same template and renderer in one shot.
+With --draft [DIR] it prints structured facts about the window as JSON, for an agent, and the page
+as a short editable Markdown template with {{section}} placeholders, and writes bundle.json
+(pre-rendered HTML/SVG sections and session explorer data) into DIR or a new private temp
+directory, without writing HTML. With --render DIR it renders the Markdown it reads from stdin
+against bundle.json to a private HTML file and opens it. Running without --draft or --render runs
+the same template and renderer in one shot.
 
 On Claude Code it leaves out sessions compacted before 200k, as in a 200k context window, where
 sparkjoy doesn't act; on Pi and Pi Durable sparkjoy acts on any context window. With --figures it
 also saves, as JSON, the figures sparkjoy's check uses, fitted to the same sessions, to
-figures.json in the harness's data folder or to the file it names. It prints a short summary and
-the page's (or draft directory's) path.
+figures.json in sparkjoy's data folder (--data, or else the harness's own) or to the file it
+names. It prints a short summary and the page's (or draft directory's) path.
 """
 
 import argparse
@@ -41,6 +42,7 @@ import base64
 import html
 import json
 import re
+import sys
 import tempfile
 import warnings
 import webbrowser
@@ -3996,7 +3998,7 @@ NAV_SECTIONS = (
 
 
 def render_markdown(md_text, bundle):
-    """Render an edited `report.md` template against precomputed HTML components in `bundle`."""
+    """Render an edited Markdown template against precomputed HTML components in `bundle`."""
     # Imported lazily so model/bug.py and model/docs.py can import helpers without markdown-it-py.
     from markdown_it import MarkdownIt
 
@@ -4099,7 +4101,7 @@ def _arm_summary(rows, h=CLAUDE):
 
 
 def draft_markdown(headline, default_order):
-    """Build the editable `report.md` template with the default lead and section placeholders."""
+    """Build the editable Markdown template with the default lead and section placeholders."""
     placeholders = "\n".join(f"{{{{{key}}}}}" for key in default_order)
     return "\n\n".join(p for p in (headline, placeholders) if p) + "\n"
 
@@ -4134,7 +4136,7 @@ def build_summary(
     default_c,
     sections_map,
 ):
-    """Compact JSON facts written to `summary.json` for the agent editing `report.md`."""
+    """Compact JSON facts --draft prints for the agent editing the page's Markdown."""
     counts = Counter(v.kind for _, v in verdicts)
     measured = sum(v.measured for _, v in verdicts)
     turn_betas = [
@@ -4287,6 +4289,13 @@ def build_summary(
     )
 
 
+# What --draft prints above the window's facts and above the page's Markdown, for the model that
+# edits the page to read: the skill that runs it can't read files outside the user's project
+# without asking, and so takes both from the draft's output and passes the page back on stdin.
+DRAFT_FACTS = "Facts about this window, as JSON:"
+DRAFT_PAGE = "The page as Markdown, which --render reads from stdin:"
+
+
 def write_html(html_text):
     """Write a private HTML report file (`0600`) in the temp directory and return its path."""
     fd, path = tempfile.mkstemp(prefix="sparkjoy-report-", suffix=".html")
@@ -4315,6 +4324,13 @@ def main():
         help="where the harness stores sessions (defaults to the harness's own)",
     )
     ap.add_argument(
+        "--data",
+        type=Path,
+        default=None,
+        help="sparkjoy's data folder, which holds its log and the figures it reads (defaults to "
+        "the harness's own)",
+    )
+    ap.add_argument(
         "--no-open", action="store_true", help="write the page without opening it"
     )
     ap.add_argument(
@@ -4332,30 +4348,38 @@ def main():
         nargs="?",
         const=True,
         metavar="DIR",
-        help="write summary.json, report.md, and bundle.json into DIR (or a new private temp "
-        "directory) without rendering HTML",
+        help="print the window's facts as JSON and the page as Markdown, and write the page's "
+        "sections to bundle.json in DIR (or a new private temp directory), without rendering HTML",
     )
     mode_group.add_argument(
         "--render",
         type=Path,
         metavar="DIR",
-        help="render edited report.md against bundle.json in DIR to a self-contained HTML file",
+        help="render the page's Markdown, read from stdin, against bundle.json in DIR to a "
+        "self-contained HTML file",
     )
     a = ap.parse_args()
 
     if a.render is not None:
-        if a.figures or a.since or a.until or a.projects is not None:
+        if (
+            a.figures
+            or a.since
+            or a.until
+            or a.projects is not None
+            or a.data is not None
+        ):
             ap.error(
-                "--render cannot be combined with --figures, --since, --until, or --projects"
+                "--render cannot be combined with --figures, --since, --until, --projects, or "
+                "--data"
             )
-        md_path = a.render / "report.md"
         bundle_path = a.render / "bundle.json"
-        if not md_path.is_file() or not bundle_path.is_file():
-            ap.error(f"--render expects report.md and bundle.json in {a.render}")
+        if not bundle_path.is_file():
+            ap.error(f"--render expects bundle.json in {a.render}")
+        md_text = sys.stdin.read()
+        if not md_text.strip():
+            ap.error("--render reads the page's Markdown from stdin, and got none")
         try:
-            html_text = render_markdown(
-                md_path.read_text(), json.loads(bundle_path.read_text())
-            )
+            html_text = render_markdown(md_text, json.loads(bundle_path.read_text()))
         except (ValueError, json.JSONDecodeError) as e:
             ap.error(str(e))
         path = write_html(html_text)
@@ -4370,7 +4394,7 @@ def main():
         ap.error(
             f"--harness {h.name} requires --projects (run through sparkjoy/report generateReport)"
         )
-    data_dir = h.default_data()
+    data_dir = a.data if a.data is not None else h.default_data()
     default_figures_path = (
         data_dir / "figures.json"
         if data_dir is not None
@@ -4719,13 +4743,14 @@ def main():
             default_c,
             sections_map,
         )
-        (draft_dir / "summary.json").write_text(
-            json.dumps(summary_data, indent=2, ensure_ascii=False) + "\n"
-        )
-        (draft_dir / "report.md").write_text(md_text)
         (draft_dir / "bundle.json").write_text(
             json.dumps(bundle, separators=(",", ":"), ensure_ascii=False)
         )
+        print(f"\n{DRAFT_FACTS}")
+        print(json.dumps(summary_data, indent=2, ensure_ascii=False))
+        print(f"\n{DRAFT_PAGE}")
+        print(md_text.rstrip("\n"))
+        print()
         print(draft_dir)
         return
 

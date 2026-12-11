@@ -426,6 +426,7 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
       '--harness',
       options.harness,
       ...(sourceDir ? ['--projects', sourceDir] : []),
+      ...(dataDir ? ['--data', dataDir] : []),
       ...(options.figures === true
         ? ['--figures']
         : typeof options.figures === 'string'
@@ -436,7 +437,6 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
     return await new Promise<ReportResult>((resolve, reject) => {
       const child = spawn('uv', args, {
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: dataDir ? { ...process.env, SPARKJOY_DATA: dataDir } : process.env,
         signal: options.signal,
       })
       let stdout = ''

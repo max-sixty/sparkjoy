@@ -1,7 +1,6 @@
 """Runs model/bug.py on a synthetic transcript: `uvx pytest tests`. It needs uv."""
 
 import subprocess
-from pathlib import Path
 
 from test_report import (
     ROOT,
@@ -54,14 +53,15 @@ def test_drafts_sparkjoys_lines_beside_the_requests_around_them(tmp_path):
             "ab12cd34-0000",
             "--projects",
             projects,
+            "--data",
+            tmp_path / "plugin-data",
         ],
         capture_output=True,
         text=True,
-        env=isolated(tmp_path, TZ="UTC", SPARKJOY_DATA=str(tmp_path / "plugin-data")),
+        env=isolated(tmp_path, TZ="UTC"),
         check=True,
     )
-    path, where = run.stdout.splitlines()
-    draft = Path(path).read_text()
+    draft, where = run.stdout.rstrip("\n").rsplit("\n", 1)
     assert where == "File it at https://github.com/max-sixty/sparkjoy/issues/new"
     assert draft.startswith(
         "## What happened\n\n_What the user saw and expected, and which of the lines below it "
