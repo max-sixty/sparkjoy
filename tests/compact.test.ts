@@ -1,5 +1,6 @@
 import type {
   ContextWindowSource,
+  ModelForkResult,
   ModelUsage,
   On,
   SessionContextBreakdown,
@@ -28,6 +29,7 @@ const ANNOUNCED = {
     at: '489k tokens',
     tokens: 489_000,
     messages: [messageKey(said('m0'))],
+    t: 0,
   },
 }
 
@@ -65,10 +67,11 @@ const DATA = `${HOME}/.claude/plugins/data/sparkjoy-inline`
 // otherwise), a fork that answers `verdict` after a turn and `idleVerdict`
 // after an idle wait, each after `forkMs` (`null`: an empty reply) and
 // reporting `forkUsage` (the whole context read from the cache unless told
-// otherwise),
+// otherwise), or with `forkResult` where set,
 // compactions that take `compactMs` and fail `compactFailures` times before
 // one succeeds, a turn whose end settles after `endMs`, a store holding
-// `stored` (what an earlier process left), a conversation of user messages
+// `stored` (what an earlier process left) on a machine where sparkjoy has said
+// what it does already (`welcomed`), a conversation of user messages
 // with the texts `conversation`, which a turn adds a message to and a
 // compaction its summary, a data folder at DATA (omitted when `hasData` is
 // false, leaving no home or configuration directory in the environment),
@@ -90,6 +93,7 @@ function engine(
     idleVerdict = COMPACT as string | null,
     forkMs = 0,
     forkUsage = undefined as ModelUsage | undefined,
+    forkResult = undefined as ModelForkResult | undefined,
     endMs = 0,
     compactMs = 0,
     compactFailures = 0,
@@ -144,7 +148,7 @@ function engine(
   // The files the mod wrote, by path.
   const files: Record<string, string> = {}
 
-  mock.store(on, stored)
+  mock.store(on, { welcomed: true, ...stored })
   on('env.get', (_, e) => ({ value: env[e.name] }))
   on('env.set', (_, e) => {
     const isWindow = e.name === 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'
@@ -241,6 +245,7 @@ function engine(
     // What the fork read: the context as it was sent.
     const usage = forkUsage ?? { ...USAGE, cache_read_input_tokens: size ?? 0 }
     await clock.sleep(forkMs)
+    if (forkResult !== undefined) return { value: forkResult }
     const answer = e.prompt.includes('minutes ago') ? idleVerdict : verdict
     if (answer === null)
       return { value: { isAnswered: false, reason: 'empty-reply', usage } }
@@ -346,7 +351,11 @@ function engine(
 
   // The records the mod logged on each day, as it wrote them.
   const records = (day: string) =>
-    (files[`${DATA}/log/s1/${day}.jsonl`] ?? '')
+    Object.keys(files)
+      .filter(path => path.startsWith(`${DATA}/log/s1/${day}`))
+      .sort()
+      .map(path => files[path])
+      .join('')
       .split('\n')
       .filter(line => line !== '')
       .map(line => JSON.parse(line))
@@ -778,7 +787,7 @@ test('the report’s figures decide where sparkjoy asks an idle session', async 
 
   const { text } = await type($, 'sparkjoy')
   expect(text).toContain(
-    'and in an idle session from 145k, where compacting can first be worthwhile.',
+    'and in idle sessions from 145k, the sizes where compacting can first be worthwhile.',
   )
 })
 
@@ -859,7 +868,7 @@ test('the report’s measure of the context after a compaction counts anywhere b
   )
   const { text } = await type($, 'sparkjoy')
   expect(text).toContain(
-    'in an idle session from 338k, where compacting can first be worthwhile.',
+    'in idle sessions from 338k, the sizes where compacting can first be worthwhile.',
   )
 })
 
@@ -1191,7 +1200,7 @@ test('a fork with no answer says so', async ($, on) => {
   await turn($, 't1')
 
   expect(compactions).toEqual([])
-  expect(logs).toEqual(['No verdict at 500k tokens · empty-reply'])
+  expect(logs).toEqual(['No verdict at 500k tokens · the model replied with no text'])
 })
 
 test('a fork whose request was refused, and so read nothing, says nothing of the cache', async ($, on) => {
@@ -1200,7 +1209,7 @@ test('a fork whose request was refused, and so read nothing, says nothing of the
 
   await turn($, 't1')
 
-  expect(logs).toEqual(['No verdict at 500k tokens · empty-reply'])
+  expect(logs).toEqual(['No verdict at 500k tokens · the model replied with no text'])
 })
 
 // What the question at 500k read and wrote: on a hit, all but the question
@@ -1762,11 +1771,97 @@ test('a compaction the engine refuses says why, and is tried again once the sess
   // The log's end of the compaction carries the same error.
   const refused = logs[1] ?? ''
   const end = records('1970-01-01').find(r => r.phase === 'end')
-  expect(end?.error).toBe(refused.slice(refused.indexOf(' · ') + 3))
+  expect(end?.error).toEndWith(refused.slice(refused.indexOf(' · ') + 3))
 
   await clock.advance(IDLE)
   await clock.settle()
   expect(compactions).toEqual([''])
+})
+
+test('a fork the API refused says which error, and the log keeps its kind and status', async ($, on) => {
+  const { begin, logs, records, turn } = engine(on, {
+    forkResult: {
+      isAnswered: false,
+      reason: 'api-error',
+      status: 529,
+      error: 'overloaded',
+      usage: USAGE,
+    },
+  })
+  await begin($)
+
+  await turn($, 't1')
+
+  expect(logs).toEqual(['No verdict at 500k tokens · API error: overloaded, HTTP 529'])
+  expect(records('1970-01-01').find(r => r.event === 'verdict')).toEqual(
+    expect.objectContaining({ api_status: 529, api_error: 'overloaded' }),
+  )
+})
+
+test('a compaction by another plugin while the judge runs drops its verdict', async ($, on) => {
+  const { begin, clock, compactions, logs } = engine(on, { forkMs: 1_000 })
+  await begin($)
+
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await $.turn.complete({
+    answer: 'Merged #12. ✅',
+    durationMs: 1,
+    isAborted: false,
+    turnId: 't1',
+    reason: 'answer',
+    usage: HOUR,
+  })
+  await clock.advance(500)
+  // Another plugin compacts between turns, raising no turn start.
+  await $.session.compact({ trigger: 'plugin', messages: [said('m0')] } as never)
+  await clock.advance(1_000)
+  await clock.settle()
+
+  expect(compactions).toEqual([''])
+  expect(logs).toEqual([
+    'Dropped the verdict at 500k tokens · the conversation moved on · β 0.1 < 0.64',
+  ])
+})
+
+test('the first session on a machine says what sparkjoy does, once', async ($, on) => {
+  const { begin, clock, logs } = engine(on, { stored: { welcomed: undefined } })
+
+  await begin($)
+  await clock.settle()
+  await begin($)
+  await clock.settle()
+
+  expect(logs).toEqual([
+    'sparkjoy is on. It asks the model whether to compact at turn ends from 259k and in idle sessions from 164k, the sizes where compacting can first be worthwhile, and compacts when the model says to. /sparkjoy shows where a session stands.',
+  ])
+})
+
+test('the first session on a machine, on a 200k window, says sparkjoy is inactive there', async ($, on) => {
+  const { begin, clock, logs } = engine(on, {
+    stored: { welcomed: undefined },
+    tokens: 20_000,
+    window: 200_000,
+  })
+
+  await begin($)
+  await clock.settle()
+
+  expect(logs).toEqual([
+    "sparkjoy is installed, but inactive here: this session's context window is 200k, and sparkjoy acts only in sessions with a 1M window. /sparkjoy shows where a session stands.",
+  ])
+})
+
+test('an announcement older than any restart takes is dropped, not finished', async ($, on) => {
+  // As a person leaves it by closing a session during its compaction.
+  const { begin, clock, compactions, logs } = engine(on, {
+    stored: { 'compacting:s1': { ...ANNOUNCED['compacting:s1'], t: -11 * 60_000 } },
+  })
+
+  await begin($)
+  await clock.settle()
+
+  expect(compactions).toEqual([])
+  expect(logs).toEqual([])
 })
 
 test('a compaction whose process ended first is finished when the next process starts', async ($, on) => {
@@ -2253,7 +2348,9 @@ test('/sparkjoy off sets the mode off', async ($, on) => {
   const { text } = await type($, 'sparkjoy', 'off')
 
   expect(sets).toEqual([{ key: 'sparkjoy.mode', value: 'off' }])
-  expect(text).toBe('Off. It runs no checks and compacts nothing until /sparkjoy on.')
+  expect(text).toBe(
+    'Off. It runs no checks, and Claude Code compacts on its own again, until /sparkjoy on.',
+  )
 })
 
 test('/sparkjoy classify sets the mode to classify', async ($, on) => {
@@ -2280,7 +2377,7 @@ test('/sparkjoy on sets the mode on', { options: { mode: 'off' } }, async ($, on
 
 // Where `/sparkjoy` says sparkjoy asks from with the author's figures.
 const STARTS =
-  'at a turn end from 259k, where compacting can first be worthwhile, and in an idle session from 164k, where compacting can first be worthwhile'
+  'at turn ends from 259k and in idle sessions from 164k, the sizes where compacting can first be worthwhile'
 
 test('/sparkjoy says where each question starts and why', async ($, on) => {
   const { begin, type, save } = engine(on, {
@@ -2293,12 +2390,12 @@ test('/sparkjoy says where each question starts and why', async ($, on) => {
   const authors = await type($, 'sparkjoy')
 
   expect(text).toBe(
-    'On. It checks whether to compact at a turn end from 259k, where compacting can first be worthwhile, and in an idle session from 145k, where compacting can first be worthwhile.\n' +
+    'On. It checks whether to compact at turn ends from 259k and in idle sessions from 145k, the sizes where compacting can first be worthwhile.\n' +
       'This session holds about 500k tokens and compacts at 967k, the end of its context window.\n' +
       'sparkjoy has run no checks in this session yet.\n' +
-      'Next, sparkjoy runs its turn-end check at the next turn end and its idle check from 145k, once the session sits idle after a turn.\n' +
+      'Next, sparkjoy runs its turn-end check at the next turn end, and its idle check from 145k, once the session sits idle after a turn.\n' +
       'Its checks carry no instructions of yours.\n' +
-      'Its cost model takes figures /sparkjoy report fitted to your sessions just now: you return to 100% of idle sessions after their cache lapses, and never to 0%.\n' +
+      'Its cost model takes figures /sparkjoy report fitted to your sessions just now: you return to 100% of idle sessions after their cache expires, and never to 0%.\n' +
       '/sparkjoy on lets the model decide when to compact, /sparkjoy classify only shows verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the mid-turn samples and the instructions.',
   )
   expect(authors.text).toContain(`${STARTS}.`)
@@ -2360,9 +2457,10 @@ test('/sparkjoy says when the session’s window leaves it nothing to ask', asyn
 
   const { text } = await type($, 'sparkjoy')
 
-  expect(text?.split('\n')[1]).toBe(
-    "This session's context window is 200k, and sparkjoy acts only in sessions with a 1M window, so it runs no checks here.",
+  expect(text?.split('\n')[0]).toBe(
+    "On, but inactive here: this session's context window is 200k, and sparkjoy acts only in sessions with a 1M window. Where active, it checks whether to compact at turn ends from 259k and in idle sessions from 164k, the sizes where compacting can first be worthwhile.",
   )
+  expect(text?.split('\n')[1]).toBe('Its checks carry no instructions of yours.')
 })
 
 test(
@@ -2429,7 +2527,7 @@ test(
         `> On. It checks whether to compact ${STARTS}.\n` +
         '> This session holds about 500k tokens and compacts at 967k, the end of its context window.\n' +
         '> sparkjoy has run no checks in this session yet.\n' +
-        '> Next, sparkjoy runs its turn-end check at the next turn end and its idle check from 164k, once the session sits idle after a turn.\n' +
+        '> Next, sparkjoy runs its turn-end check at the next turn end, and its idle check from 164k, once the session sits idle after a turn.\n' +
         `> Its checks carry your instructions: "${INSTRUCTIONS}"\n` +
         `> ${DEFAULT_FIGURES}`,
     ])
@@ -2468,7 +2566,7 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
   expect(text?.split('\n').slice(1, 4)).toEqual([
     'This session holds about 500k tokens and compacts at 967k, the end of its context window.',
     `sparkjoy's latest verdict, 5 min ago: "Kept at 500k tokens · mid-debug · β 0.9 > 0.64"`,
-    'Next, sparkjoy runs its turn-end check at the next turn end and its idle check in 50 min, if the session sits idle.',
+    'Next, sparkjoy runs its turn-end check at the next turn end, and its idle check in 50 min if the session stays idle.',
   ])
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await row($, surface, text!)
@@ -2487,7 +2585,7 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
       text: ' · β 0.9 > 0.64',
     })
     expect(drawn).toContain('┃ turn-end check at the next turn end')
-    expect(drawn).toContain('┃ idle check in 50 min, if the session sits idle')
+    expect(drawn).toContain('┃ idle check in 50 min if the session stays idle')
     expect(drawn).toContain('┃ compaction at 967k, the end of the context window')
     expect(drawn).toContain(
       '/config sets the bias toward compacting, the mid-turn samples and the instructions',
@@ -2516,12 +2614,12 @@ test('/sparkjoy says a compaction sparkjoy made, what it cost, and no idle quest
   // and the next requests writing 105k to the cache at 39 reads more a token.
   expect(text?.split('\n').slice(2, 4)).toEqual([
     `sparkjoy's latest verdict, just now: "Compacted at 500k tokens · the PR merged · β 0.1 < 0.64". The cost model puts that compaction at $1.05, counting the cache write of the context after it.`,
-    'Next, sparkjoy runs its idle check from 164k (164k away) and its turn-end check from 259k (259k away).',
+    'Next, sparkjoy runs its idle check from 164k (164k away), and its turn-end check from 259k (259k away).',
   ])
   const ui = await row($, 'terminal', text!)
   const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)
   expect(drawn).toContain(
-    'Compacted at 500k tokens · just now · about $1.05 with the cache rewrite',
+    'Compacted at 500k tokens · just now · about $1.05, counting the cache write after it',
   )
   expect(drawn).toContain('the PR merged · β 0.1 < 0.64')
   await ui.unmount()
@@ -2551,7 +2649,7 @@ test('/sparkjoy states what the report measured and when, leaving out what it co
   const { text } = await type($, 'sparkjoy')
 
   expect(text?.split('\n').at(-2)).toBe(
-    'Its cost model takes figures /sparkjoy report fitted to your sessions 2 h ago: compactions output 8k; compactions leave 120k, 20k of it system prompt and tools; requests output 500 and read 3 uncached; cache lapses add 24% to the context’s cost.',
+    'Its cost model takes figures /sparkjoy report fitted to your sessions 2 h ago: compactions output 8k; compactions leave 120k, 20k of it system prompt and tools; requests output 500 and read 3 uncached; cache expiries add 24% to the context’s cost.',
   )
   const ui = await row($, 'terminal', text!)
   const drawn = await ui.findAll({ type: 'Text' })

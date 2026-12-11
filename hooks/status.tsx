@@ -37,7 +37,13 @@ export const HOW =
 // aren't the default (`samplesLines`), then what the report fitted.
 export function statusText(status: Status, isWhole = false) {
   return [
-    ...formatStatusLines(status.settings, status, sessionLines(status), isWhole),
+    ...formatStatusLines(
+      status.settings,
+      status,
+      sessionLines(status),
+      isWhole,
+      inactive(status),
+    ),
     ...samplesLines(status.settings),
     fittedLine(status),
   ]
@@ -54,16 +60,23 @@ function samplesLines({ mode, samples_per_million: n }: Status['settings']) {
   ]
 }
 
-// What the text says of the session: its context and where it compacts, at the
-// end of which window, or that its window leaves sparkjoy nothing to ask,
-// then the latest verdict and when sparkjoy asks next. A user whose sessions
-// run on a smaller window would otherwise see the mod on and never see it act.
-function sessionLines(status: Status) {
-  const { tokens, window, compactsAt, last } = status
+// Why sparkjoy runs no checks in the session, where it runs none for a reason
+// other than its mode: a host with no person at a terminal prompt, or a window
+// under 1M. A user there would otherwise see the mod on and never see it act.
+function inactive({ isInteractive, window }: Status) {
+  if (!isInteractive)
+    return "sparkjoy acts only where Claude Code runs in a terminal, not in the VS Code extension's panel, the desktop app, claude -p or the Agent SDK"
   if (window < WINDOW)
-    return [
-      `This session's context window is ${size(window)}, and sparkjoy acts only in sessions with a 1M window, so it runs no checks here.`,
-    ]
+    return `this session's context window is ${size(window)}, and sparkjoy acts only in sessions with a 1M window`
+}
+
+// What the text says of the session: its context and where it compacts, at the
+// end of which window, then the latest verdict and when sparkjoy asks next;
+// nothing where it runs no checks for a reason the first line gives
+// (`inactive`).
+function sessionLines(status: Status) {
+  const { tokens, compactsAt, last } = status
+  if (inactive(status) !== undefined) return []
   const end =
     compactsAt === undefined
       ? ", and Claude Code's automatic compaction is off for it."
@@ -79,7 +92,7 @@ function sessionLines(status: Status) {
       ? 'sparkjoy has run no checks in this session yet.'
       : `sparkjoy's latest verdict, ${ago(last.agoMs)}: "${lastLine(last)}"${last.cost === undefined ? '' : `. The cost model puts that compaction at ${dollars(last.cost)}, counting the cache write of the context after it.`}`,
     ...(isLive && next.length > 0
-      ? [`Next, sparkjoy runs ${(isTurnFirst ? next.reverse() : next).join(' and ')}.`]
+      ? [`Next, sparkjoy runs ${(isTurnFirst ? next.reverse() : next).join(', and ')}.`]
       : []),
   ]
 }
@@ -122,7 +135,7 @@ function fittedItems({ figures: f, fitted }: Status): Part[][] {
     [
       ['READ'],
       [
-        'cache lapses add ',
+        'cache expiries add ',
         v(`${Math.round(100 * (f.READ - 1))}%`),
         ' to the context’s cost',
       ],
@@ -132,7 +145,7 @@ function fittedItems({ figures: f, fitted }: Status): Part[][] {
       [
         'you return to ',
         v(`${Math.round(100 * f.LAPSED)}%`),
-        ' of idle sessions after their cache lapses, and never to ',
+        ' of idle sessions after their cache expires, and never to ',
         v(`${Math.round(100 * f.ENDED)}%`),
       ],
     ],
@@ -182,7 +195,7 @@ function when({
   const idle = !comes(idleFrom)
     ? undefined
     : isLive && idleInMs !== undefined
-      ? `in ${minutes(idleInMs)}, if the session sits idle`
+      ? `in ${minutes(idleInMs)} if the session stays idle`
       : isLive && tokens >= idleFrom
         ? `${from(idleFrom)}, once the session sits idle after a turn`
         : from(idleFrom)
@@ -251,6 +264,10 @@ export function drawStatus(
   const fits = fittedItems(status)
   const look = LOOKS[settings.mode]
   const isActing = window >= WINDOW
+  const does =
+    !isActing && settings.mode !== 'off'
+      ? `inactive in this ${size(window)} session`
+      : look.does
   // What sparkjoy does from a context of `x`, and its color: none where it
   // does nothing there, as while off, but for the compaction at the end of
   // the context window.
@@ -360,7 +377,7 @@ export function drawStatus(
         <Text color={look.color} bold>
           {look.mark} sparkjoy {MODES[settings.mode].state}
         </Text>
-        <Text dimColor> · {look.does}</Text>
+        <Text dimColor> · {does}</Text>
       </Text>
       <Box marginTop={1} flexDirection="column">
         {row(
@@ -390,7 +407,10 @@ export function drawStatus(
                   : ` at ${askedAt(last.tokens, last.idleMinutes)}`}
                 <Text dimColor> · {ago(last.agoMs)}</Text>
                 {last.cost !== undefined && (
-                  <Text> · about {dollars(last.cost)} with the cache rewrite</Text>
+                  <Text>
+                    {' '}
+                    · about {dollars(last.cost)}, counting the cache write after it
+                  </Text>
                 )}
               </Text>,
               <Text>

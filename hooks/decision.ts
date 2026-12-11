@@ -114,7 +114,7 @@ export const MODES: Record<
       `Classifying. It checks whether to compact ${starts}, and shows each verdict without compacting.`,
   },
   off: {
-    set: 'Off. It runs no checks and compacts nothing until /sparkjoy on.',
+    set: 'Off. It runs no checks, and Claude Code compacts on its own again, until /sparkjoy on.',
     state: 'off',
     status: starts =>
       `Off, so it runs no checks and compacts nothing. When on, it checks ${starts}.`,
@@ -858,24 +858,35 @@ export type Starts = {
   idleFrom?: number
 }
 
+// Where each question starts and why, as the status says it: "at turn ends
+// from 259k and in idle sessions from 164k, the sizes where compacting can
+// first be worthwhile".
+export function startsClause({ asksFrom, idleFrom }: Starts) {
+  const where = 'where compacting can first be worthwhile'
+  if (asksFrom !== undefined && idleFrom !== undefined)
+    return `at turn ends from ${thousands(asksFrom)} and in idle sessions from ${thousands(idleFrom)}, the sizes ${where}`
+  const turnClause =
+    asksFrom === undefined
+      ? 'at no turn end, as its cost model finds compacting at one never worthwhile'
+      : `at turn ends from ${thousands(asksFrom)}, ${where}`
+  const idleClause =
+    idleFrom === undefined
+      ? 'in no idle session, as its cost model finds compacting one never worthwhile'
+      : `in idle sessions from ${thousands(idleFrom)}, ${where}`
+  return `${turnClause}, and ${idleClause}`
+}
+
 // Formats `/sparkjoy` status lines shared by Claude Code and Pi: where each
 // question starts and why, then the bias, `sessionLines`, and the user's
-// instructions, whole where `isWhole`.
+// instructions, whole where `isWhole`. `inactive` says why the session runs
+// no checks where it runs none though on or classifying.
 export function formatStatusLines(
   settings: Settings,
   { asksFrom, idleFrom }: Starts,
   sessionLines: string[] = [],
   isWhole = false,
+  inactive?: string,
 ): string[] {
-  const turnClause =
-    asksFrom === undefined
-      ? 'at no turn end, as its cost model finds compacting at one never worthwhile'
-      : `at a turn end from ${thousands(asksFrom)}, where compacting can first be worthwhile`
-  const idleClause =
-    idleFrom === undefined
-      ? 'in no idle session, as its cost model finds compacting one never worthwhile'
-      : `in an idle session from ${thousands(idleFrom)}, where compacting can first be worthwhile`
-  const asks = `${turnClause}, and ${idleClause}`
   const { mode, compact_bias: bias, instructions } = settings
   const biasLine =
     bias === 0
@@ -883,8 +894,13 @@ export function formatStatusLines(
       : [
           `With your bias toward compacting at ${bias}, its checks count a compaction at ${biasShare(bias)} of its cost.`,
         ]
+  const asks = startsClause({ asksFrom, idleFrom })
+  const modeLine =
+    inactive === undefined || mode === 'off'
+      ? MODES[mode].status(asks)
+      : `${mode === 'on' ? 'On' : 'Classifying'}, but inactive here: ${inactive}. Where active, it checks whether to compact ${asks}.`
   return [
-    MODES[mode].status(asks),
+    modeLine,
     ...biasLine,
     ...sessionLines,
     instructions
