@@ -575,10 +575,10 @@ when you approve the draft.
   bug` files a report only after you approve the draft.
 - **Commands and settings.** `/sparkjoy on`, `classify`, and `off` update
   sparkjoy's `mode` setting; `/sparkjoy report` and `/sparkjoy bug` ask Claude
-  to run that skill (`bug` includes the session ID and current `/sparkjoy`
-  settings). sparkjoy watches `/compact` so an in-flight check drops its verdict
-  instead of compacting twice. Where it raises Claude Code's 400k auto-compact
-  window (see [Limits](#limits)), it sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and
+  to run that skill (`bug` includes the current `/sparkjoy` settings). sparkjoy
+  watches `/compact` so an in-flight check drops its verdict instead of
+  compacting twice. Where it raises Claude Code's 400k auto-compact window (see
+  [Limits](#limits)), it sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and
   `SPARKJOY_AUTO_COMPACT_WINDOW` in Claude Code's process environment, clearing
   them while `/autocompact` or `/config` is open so you can still change that
   setting.
