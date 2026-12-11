@@ -51,3 +51,7 @@ gives the prices). Where a change would gain from their evidence, including
 where a task or other instructions ask for it, propose the run with its cases,
 question variants, repeats and estimated cost, and wait for the maintainer's
 go-ahead.
+
+Weave links into prose rather than appending parenthetical tags like
+`([methodology](#…))` or `([details](…))`; academic citations in parentheses are
+fine.

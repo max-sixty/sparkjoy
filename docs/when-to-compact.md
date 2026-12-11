@@ -87,11 +87,11 @@ The previous chart's minima map each $`\beta`$ to its most efficient threshold. 
 Once context passes the cost floor at a turn end, sparkjoy forks the conversation, gives the model the context size and the threshold from this curve, asks it to estimate $`\beta`$ and decide, and follows its verdict. Each verdict prints as a single dim line in the transcript:
 
 ```text
-sparkjoy: Kept at 362k tokens · The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet · β 1.2 > 0.47
+sparkjoy: Kept at 362k tokens · The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet · value of context 1.2 > 0.47 threshold
 ```
 
 ```text
-sparkjoy: Compacting at 404k tokens · Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read · β 0.1 < 0.54
+sparkjoy: Compacting at 404k tokens · Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read · value of context 0.1 < 0.54 threshold
 ```
 
 See [README.md](../README.md#the-prompt) for the full prompt.
@@ -157,8 +157,8 @@ To test verdicts directly, I built an [eval suite](../evals/README.md#cases) of 
 <details>
 <summary>A couple of things I learned from the evals</summary>
 
-- **We can give it sovereignty over the decision, while nudging it with a threshold.** Telling the model the context size (300–900k) barely shifted verdicts ([details](../evals/README.md#size)), so sparkjoy computes the threshold in code. Asking it to estimate $`\beta`$ alongside that threshold gives it a number to compare against, while leaving it the final call for factors the number might not consider.
-- **Asking it what comes next helps the model attend to that.** The hook acts only on the final verdict, but the prompt asks the model for a few words on what likely comes next before deciding, so it looks ahead instead of only reacting to the turn that just ended. On four mid-task cases with an earlier prompt, asking for two such fields before the verdict raised accuracy from 19% (3/16) to 81% (13/16) ([details](../evals/README.md#fields-the-hook-doesnt-act-on)).
+- **We can give it sovereignty over the decision, while nudging it with a threshold.** Telling the model the context size (300–900k) [barely shifted verdicts](../evals/README.md#size), so sparkjoy computes the threshold in code. Asking it to estimate $`\beta`$ alongside that threshold gives it a number to compare against, while leaving it the final call for factors the number might not consider.
+- **Asking it what comes next helps the model attend to that.** The hook acts only on the final verdict, but the prompt asks the model for a few words on what likely comes next before deciding, so it looks ahead instead of only reacting to the turn that just ended. On four mid-task cases with an earlier prompt, [asking for two such fields before the verdict](../evals/README.md#fields-the-hook-doesnt-act-on) raised accuracy from 19% (3/16) to 81% (13/16).
 
 These results are from tuning on this suite rather than a held-out benchmark; the [eval write-up](../evals/README.md#results) has the full results, size sweeps, and prompt findings.
 

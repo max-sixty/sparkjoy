@@ -95,8 +95,8 @@ a session read it from the binary, email addresses, private
 hostnames, page tokens, Claude Code's copies of tool results, images outside
 the cases' rebuilt requests, and two images that show a local page's token. It
 stops if a check for any of these finds one left. Only I can run it, since it
-reads my transcripts, so only I can add a case; the published transcripts lack
-thinking blocks ([Published transcripts](#published-transcripts)).
+reads my transcripts, so only I can add a case; the [published transcripts](#published-transcripts) lack
+thinking blocks.
 
 I checked the rebuilt request against a fork's captured live, on 25 November
 2026 with Claude Code 2.1.332: a session with a mod that forks once at its first
@@ -242,7 +242,7 @@ The published question compacted at the three mid-task cases from 519k to
 569k in all 12 runs, without thinking. The summarized question kept there in
 16 of 18 runs, and
 gave every other case the same verdicts but leaf-menu-build-wait, where it
-kept at 853k against its label ([Size](#size)). Its two misses are
+[kept at 853k](#size) against its label. Its two misses are
 at tend-eval-rerun-wait, where the next turn opened a PR from the rerun's
 report and the run's earlier findings, which the runs that compact say a
 summary would carry. Both followed thinking.
@@ -269,8 +269,8 @@ leaf-menu-build-wait.
 
 The question asks for β, and the answers stay in a narrow band: in 2,641 runs
 of 28 wordings on 3 and 4 December 2026, none gave less than 0.1 and one gave
-more than 1.5. On 4 December, ten variants of the question
-([`evals/arms/sharp.ts`](https://github.com/max-sixty/sparkjoy/blob/40d32a1/evals/arms/sharp.ts)) tried to spread them. Each was asked twice at the 25
+more than 1.5. On 4 December, ten variants of the question in
+[`evals/arms/sharp.ts`](https://github.com/max-sixty/sparkjoy/blob/40d32a1/evals/arms/sharp.ts) tried to spread them. Each was asked twice at the 25
 turn-end cases sparkjoy asks at, for $167 in all:
 
 | variant             | change from the question                                                                 | matched labels | median β, labelled compact | median β, labelled keep | runs with β ≤ 0.1 | runs with β ≥ 1.5 |
@@ -342,7 +342,7 @@ labelled compact; the 5 December round below tested `sharp-ends-wide` across
 all 25 turn-end cases as `low-base` and found median β 0.50 at cases labelled
 compact, showing the wider high-end numbers did not bring finished work toward 0.
 
-On 5 December 2026, eight variants ([`evals/arms/low.ts`](https://github.com/max-sixty/sparkjoy/blob/9c3baf6/evals/arms/low.ts)) ran
+On 5 December 2026, eight variants in [`evals/arms/low.ts`](https://github.com/max-sixty/sparkjoy/blob/9c3baf6/evals/arms/low.ts) ran
 across the 25 turn-end cases (two runs each; transient API errors dropped 2 runs
 of `low-finished` at cases labelled keep and 3 runs of `low-finished-no-avg` at
 cases labelled compact), and three of them ran twice across the 13 `-idle` cases
@@ -530,7 +530,7 @@ thinking blocks, so a verdict sparkjoy logged at a real turn end is not directly
 comparable to a run there, even once the question it asked is the one the run
 asks. The difference runs one way: without thinking blocks a run compacts more
 often than the live fork did, in 28 of 60 runs against 4 of 60 on the same
-cases ([Published transcripts](#published-transcripts)). sparkjoy writes every verdict into
+cases of the [published transcripts](#published-transcripts). sparkjoy writes every verdict into
 the transcript, so turn ends asked under the question as it stands will give
 live verdicts to compare against, and to grade by what each session did next.
 

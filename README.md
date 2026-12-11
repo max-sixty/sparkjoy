@@ -16,18 +16,20 @@
 > — Marie Kondo, _The Life-Changing Magic of Tidying Up_
 
 sparkjoy is a Claude Code plugin that lets the model decide when to compact. By
-default, Claude Code compacts once context passes ~367k tokens[^window], almost
-always mid-turn. sparkjoy lets sessions run longer when they need the context
-and compacts them early when they don't. You get close to full-window
-performance at roughly the cost of the default window. sparkjoy is 15% more
-efficient than the 400k default and 18% more efficient than the full 1M window
-([methodology](#efficiency)). Read [When should Claude Code compact?](docs/when-to-compact.md)
-for the write-up and rules of thumb for compacting by hand.
+default, Claude Code compacts when its
+[400k window](https://x.com/lydiahallie/status/2127937350835806672) fills,
+almost always mid-turn. With sparkjoy, sessions can use the full 1M window when
+they need the context and compact between turns once they don't. Sessions get
+most of the full window's work done for about what the default costs, making
+Claude Code [~15% more efficient](#efficiency) than with either fixed window.
+
+[When should Claude Code compact?](docs/when-to-compact.md) explains the
+findings behind sparkjoy.
 
 |                    | When it compacts                                                                       |
 | ------------------ | -------------------------------------------------------------------------------------- |
 | `/compact`         | when you run it                                                                        |
-| Claude Code        | at ~367k tokens, almost always mid-turn                                                |
+| Claude Code        | when its 400k window fills, almost always mid-turn                                     |
 | Claude Code (idle) | from 200k, just before the 1-hour cache expires[^idle]                                 |
 | **sparkjoy**       | when the model decides to, at turn ends or just before an idle session's cache expires |
 
@@ -41,14 +43,8 @@ requests under Claude Code's 400k default and its full 1M window:
 
 Every request reads the full context, so the area under each line is total
 tokens read. Over the whole session, the 400k default would have compacted mid-turn 24
-times, while sparkjoy never did and kept context past 367k while the work still
+times, while sparkjoy never did and kept context past 400k while the work still
 needed it.
-
-[^window]:
-    [Claude Code 2.1.334](https://github.com/anthropics/claude-code/releases/tag/v2.1.334)
-    (December 1, 2026) set the default auto-compact window
-    to about 400k tokens, compacting at ~367k. `/config` shows it as
-    Auto-compact window.
 
 [^idle]:
     Claude Code's built-in [`idleCompaction`](https://code.claude.com/docs/en/settings-reference#idlecompaction)
@@ -139,14 +135,14 @@ await generateReport({
 - **Prints each verdict** in the transcript as a dim line with its reason:
 
   ```
-  sparkjoy: Kept at 362k tokens · The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet · β 1.2 > 0.47
-  sparkjoy: Compacting at 404k tokens · Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read · β 0.1 < 0.54
+  sparkjoy: Kept at 362k tokens · The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet · value of context 1.2 > 0.47 threshold
+  sparkjoy: Compacting at 404k tokens · Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read · value of context 0.1 < 0.54 threshold
   ```
 
-  Each line ends with `β`, the model's estimate of how much extra context helps
-  what comes next, and how it compares with the threshold. The model weighs `β`
-  against that threshold and returns a verdict, compact or keep, which sparkjoy
-  acts on.
+  Each line ends with the value of context (`β`), the model's estimate of how
+  much extra context helps what comes next, and how it compares with the
+  threshold. The model weighs `β` against that threshold and returns a verdict,
+  compact or keep, which sparkjoy acts on.
 
 - **Fits its parameters to your sessions** and saves them for future checks.
   Running `/sparkjoy report` fits the [cost model](docs/cost-model.md) to your
@@ -364,7 +360,7 @@ schema ablations.
 | --------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `mode`                | `on`    | `on`, `classify`, or `off`, matching the commands above                                                                                                                                                                                                                             |
 | `compact_bias`        | `0`     | Compacts more often when positive and less often when negative (`2` halves the modeled compaction cost, `4` quarters it, `-2` doubles it); `/sparkjoy report` previews values                                                                                                       |
-| `instructions`        | none    | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                                                                                                                                                                  |
+| `instructions`        | none    | Custom guidance appended to [the prompt](#the-prompt)                                                                                                                                                                                                                               |
 | `samples_per_million` | `1`     | How many times sparkjoy checks per 1M tokens the context grows inside a turn, past where it checks at turn ends (~260k by default). It logs each verdict for `/sparkjoy report` without acting on it or printing it; in my sessions this costs about \$0.50 a day. `0` turns it off |
 
 These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
@@ -491,8 +487,8 @@ definition to cap its window earlier.
 <summary>sparkjoy compacts once my work is finished, just before I close the session. Isn't that a waste?</summary>
 
 Only a tiny one. Most of a compaction's cost is the cache write on the request
-that follows it: at 500k tokens, that accounts for \$0.82 of the \$1.05 total
-([Costs](docs/cost-model.md#costs)). Closing the
+that follows it: at 500k tokens, that accounts for \$0.82 of the
+[\$1.05 compaction cost](docs/cost-model.md#costs). Closing the
 session right afterward avoids that \$0.82; the compaction itself costs \$0.23
 (\$0.10 to read the warm cached context plus \$0.13 for the summary).
 
@@ -1264,7 +1260,7 @@ as sessions change, so sparkjoy checks at every turn end past $`X^*(0)`$.
     requests in my sessions. The post-compaction cache write is broken down by
     characters contributed per source to the first request after each of the 478
     compactions and the requests following it, converted at characters per token
-    fitted to logged usage ([`model/context.py`](model/context.py)).
+    fitted to logged usage in [`model/context.py`](model/context.py).
 
 </details>
 <!-- End of the generated copy. -->

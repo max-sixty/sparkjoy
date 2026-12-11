@@ -436,7 +436,9 @@ test('a finished turn compacts with no instructions and no /compact row', async 
   expect(forks.length).toBe(1)
   expect(compactions).toEqual([''])
   expect(commands).toEqual([])
-  expect(logs).toEqual(['Compacting at 500k tokens · the PR merged · β 0.1 < 0.64'])
+  expect(logs).toEqual([
+    'Compacting at 500k tokens · the PR merged · value of context 0.1 < 0.64 threshold',
+  ])
 })
 
 test('in the desktop app a finished turn compacts through /compact', async ($, on) => {
@@ -450,7 +452,9 @@ test('in the desktop app a finished turn compacts through /compact', async ($, o
 
   expect(commands).toEqual(['compact'])
   expect(own).toEqual(['manual'])
-  expect(logs).toEqual(['Compacting at 500k tokens · the PR merged · β 0.1 < 0.64'])
+  expect(logs).toEqual([
+    'Compacting at 500k tokens · the PR merged · value of context 0.1 < 0.64 threshold',
+  ])
   const { skip, error } = records('1970-01-01').find(r => r.phase === 'end')!
   expect([skip, error]).toEqual([undefined, undefined])
 })
@@ -1025,7 +1029,9 @@ test('a verdict to keep leaves the conversation alone and says why, comparing β
 
   expect(forks.length).toBe(1)
   expect(compactions).toEqual([])
-  expect(logs).toEqual(['Kept at 500k tokens · mid-debug · β 0.9 > 0.64'])
+  expect(logs).toEqual([
+    'Kept at 500k tokens · mid-debug · value of context 0.9 > 0.64 threshold',
+  ])
 })
 
 test('an exact tie between β and its threshold formats with =', async ($, on) => {
@@ -1036,7 +1042,9 @@ test('an exact tie between β and its threshold formats with =', async ($, on) =
 
   await turn($, 't1')
 
-  expect(logs).toEqual(['Kept at 500k tokens · borderline · β 0.64 = 0.64'])
+  expect(logs).toEqual([
+    'Kept at 500k tokens · borderline · value of context 0.64 = 0.64 threshold',
+  ])
 })
 
 test('a request is sampled with a chance of its growth over the request before, times the samples per 1M tokens', () => {
@@ -1331,7 +1339,9 @@ test('a question read from the prompt cache says nothing of it', async ($, on) =
 
   await turn($, 't1')
 
-  expect(logs).toEqual(['Compacting at 500k tokens · the PR merged · β 0.1 < 0.64'])
+  expect(logs).toEqual([
+    'Compacting at 500k tokens · the PR merged · value of context 0.1 < 0.64 threshold',
+  ])
 })
 
 test('a question that read the whole context from the cache hit it, however long the reply after it', async ($, on) => {
@@ -1342,7 +1352,9 @@ test('a question that read the whole context from the cache hit it, however long
 
   await turn($, 't1')
 
-  expect(logs).toEqual(['Compacting at 500k tokens · the PR merged · β 0.1 < 0.64'])
+  expect(logs).toEqual([
+    'Compacting at 500k tokens · the PR merged · value of context 0.1 < 0.64 threshold',
+  ])
 })
 
 test('near the context window the model still decides, at a turn end and in an idle session', async ($, on) => {
@@ -1782,7 +1794,7 @@ test('a question at a turn’s end that missed the prompt cache says so and poin
 
   expect(compactions).toEqual([''])
   expect(logs).toEqual([
-    'Compacting at 500k tokens, after missing the prompt cache (read 30k of 502k; /sparkjoy report lists the misses) · the PR merged · β 0.1 < 0.64',
+    'Compacting at 500k tokens, after missing the prompt cache (read 30k of 502k; /sparkjoy report lists the misses) · the PR merged · value of context 0.1 < 0.64 threshold',
   ])
 })
 
@@ -1836,7 +1848,9 @@ test('a valid verdict caps a long reason in both its line and log record', async
 
   await turn($, 't1')
 
-  expect(logs).toEqual([`Kept at 500k tokens · ${head}… · β 0.9 > 0.64`])
+  expect(logs).toEqual([
+    `Kept at 500k tokens · ${head}… · value of context 0.9 > 0.64 threshold`,
+  ])
   expect(records('1970-01-01').find(r => r.event === 'verdict')?.reason).toBe(
     `${head}…`,
   )
@@ -1854,7 +1868,7 @@ test('an idle question that missed the prompt cache says so in its verdict’s l
   await clock.settle()
 
   expect(logs).toEqual([
-    'Compacting at 200k tokens, idle 55 minutes, after missing the prompt cache (read 30k of 202k; /sparkjoy report lists the misses) · the PR merged · β 0.1 < 0.62',
+    'Compacting at 200k tokens, idle 55 minutes, after missing the prompt cache (read 30k of 202k; /sparkjoy report lists the misses) · the PR merged · value of context 0.1 < 0.62 threshold',
   ])
 })
 
@@ -1868,7 +1882,9 @@ test('a compaction the engine refuses says why, and is tried again once the sess
 
   // The test engine skips a hook that throws and rejects with its own error.
   expect(logs.length).toBe(2)
-  expect(logs[0]).toBe('Compacting at 500k tokens · the PR merged · β 0.1 < 0.64')
+  expect(logs[0]).toBe(
+    'Compacting at 500k tokens · the PR merged · value of context 0.1 < 0.64 threshold',
+  )
   expect(logs[1]).toStartWith("Didn't compact at 500k tokens · ")
   // The log's end of the compaction carries the same error.
   const refused = logs[1] ?? ''
@@ -1921,7 +1937,7 @@ test('a compaction by another plugin while the judge runs drops its verdict', as
 
   expect(compactions).toEqual([''])
   expect(logs).toEqual([
-    'Dropped the verdict at 500k tokens · the conversation moved on · β 0.1 < 0.64',
+    'Dropped the verdict at 500k tokens · the conversation moved on · value of context 0.1 < 0.64 threshold',
   ])
 })
 
@@ -2173,7 +2189,7 @@ test('a session left idle is asked again before its prompt cache lapses', async 
   expect(forks[0]).toContain('compact when `β < 0.62`')
   expect(compactions).toEqual([''])
   expect(logs).toEqual([
-    'Compacting at 200k tokens, idle 55 minutes · the PR merged · β 0.1 < 0.62',
+    'Compacting at 200k tokens, idle 55 minutes · the PR merged · value of context 0.1 < 0.62 threshold',
   ])
 })
 
@@ -2222,7 +2238,7 @@ test('a session kept at its turn’s end is asked again once it sits idle', asyn
   expect(compactions).toEqual([''])
   expect(logs).toEqual([
     'Kept at 500k tokens · mid-debug',
-    'Compacting at 500k tokens, idle 55 minutes · the PR merged · β 0.1 < 0.91',
+    'Compacting at 500k tokens, idle 55 minutes · the PR merged · value of context 0.1 < 0.91 threshold',
   ])
 })
 
@@ -2241,7 +2257,7 @@ test('a compaction while the idle question runs drops its verdict', async ($, on
 
   expect(compactions).toEqual([])
   expect(logs).toEqual([
-    'Dropped the verdict at 200k tokens, idle 55 minutes · the conversation moved on · β 0.1 < 0.62',
+    'Dropped the verdict at 200k tokens, idle 55 minutes · the conversation moved on · value of context 0.1 < 0.62 threshold',
   ])
 })
 
@@ -2451,8 +2467,8 @@ test(
     expect(forks.length).toBe(2)
     expect(compactions).toEqual([])
     expect(logs).toEqual([
-      'Would compact at 500k tokens · the PR merged · β 0.1 < 0.64',
-      'Would compact at 500k tokens, idle 55 minutes · the PR merged · β 0.1 < 0.91',
+      'Would compact at 500k tokens · the PR merged · value of context 0.1 < 0.64 threshold',
+      'Would compact at 500k tokens, idle 55 minutes · the PR merged · value of context 0.1 < 0.91 threshold',
     ])
   },
 )
@@ -2705,7 +2721,7 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
 
   expect(text?.split('\n').slice(1, 4)).toEqual([
     'This session holds about 500k tokens and compacts at 967k, the end of its context window.',
-    `sparkjoy's latest verdict, 5 min ago: "Kept at 500k tokens · mid-debug · β 0.9 > 0.64"`,
+    `sparkjoy's latest verdict, 5 min ago: "Kept at 500k tokens · mid-debug · value of context 0.9 > 0.64 threshold"`,
     'Next, sparkjoy runs its turn-end check at the next turn end, and its idle check in 50 min if the session stays idle.',
   ])
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -2714,15 +2730,20 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
     expect(drawn).toContain('● sparkjoy on')
     expect(drawn).toContain(' 500k of 1M')
     expect(drawn).toContain('Kept at 500k tokens · 5 min ago')
-    expect(drawn).toContain('mid-debug · β 0.9 > 0.64')
+    expect(drawn).toContain('mid-debug · value of context 0.9 > 0.64 threshold')
     // The reason, on a line of its own in italics, followed by the dimmed comparison.
     expect(await ui.find({ type: 'Text', text: /^mid-debug$/ })).toMatchObject({
       props: { italic: true },
       text: 'mid-debug',
     })
-    expect(await ui.find({ type: 'Text', text: /^ · β 0\.9 > 0\.64$/ })).toMatchObject({
+    expect(
+      await ui.find({
+        type: 'Text',
+        text: /^ · value of context 0\.9 > 0\.64 threshold$/,
+      }),
+    ).toMatchObject({
       props: { dimColor: true },
-      text: ' · β 0.9 > 0.64',
+      text: ' · value of context 0.9 > 0.64 threshold',
     })
     expect(drawn).toContain('┃ turn-end check at the next turn end')
     expect(drawn).toContain('┃ idle check in 50 min if the session stays idle')
@@ -2753,7 +2774,7 @@ test('/sparkjoy says a compaction sparkjoy made, what it cost, and no idle quest
   // cached reads: reading the context, a 6.4k summary at 100 reads a token,
   // and the next requests writing 105k to the cache at 39 reads more a token.
   expect(text?.split('\n').slice(2, 4)).toEqual([
-    `sparkjoy's latest verdict, just now: "Compacted at 500k tokens · the PR merged · β 0.1 < 0.64". The cost model puts that compaction at $1.05, counting the cache write of the context after it.`,
+    `sparkjoy's latest verdict, just now: "Compacted at 500k tokens · the PR merged · value of context 0.1 < 0.64 threshold". The cost model puts that compaction at $1.05, counting the cache write of the context after it.`,
     'Next, sparkjoy runs its idle check from 164k (164k away), and its turn-end check from 259k (259k away).',
   ])
   const ui = await row($, 'terminal', text!)
@@ -2761,7 +2782,7 @@ test('/sparkjoy says a compaction sparkjoy made, what it cost, and no idle quest
   expect(drawn).toContain(
     'Compacted at 500k tokens · just now · about $1.05, counting the cache write after it',
   )
-  expect(drawn).toContain('the PR merged · β 0.1 < 0.64')
+  expect(drawn).toContain('the PR merged · value of context 0.1 < 0.64 threshold')
   await ui.unmount()
 })
 
@@ -2838,7 +2859,7 @@ test('/sparkjoy says a compaction the engine refused, as its line did', async ($
   const reason = logs[1]!.slice(logs[1]!.indexOf(' · ') + 3)
   expect(reason).not.toMatch(/^\w*Error: /)
   expect(text?.split('\n')[2]).toBe(
-    `sparkjoy's latest verdict, just now: "Didn't compact at 500k tokens · ${reason} · β 0.1 < 0.64"`,
+    `sparkjoy's latest verdict, just now: "Didn't compact at 500k tokens · ${reason} · value of context 0.1 < 0.64 threshold"`,
   )
 })
 

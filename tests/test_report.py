@@ -662,22 +662,37 @@ def test_breaks_the_difference_from_the_400k_default_down_by_turn(tmp_path):
 def test_counts_each_turn_at_the_beta_its_verdict_gave(tmp_path):
     """A turn after a verdict that gave β counts at that β; a turn with no verdict, or after a
     verdict without β, counts at BASE (0.5)."""
+    log(
+        tmp_path,
+        [
+            logged(
+                "10:00:20",
+                event="verdict",
+                kind="Kept",
+                reason="the fix is half done",
+                tokens=300_000,
+                answer={"beta": 1.1, "compact": False},
+            ),
+            logged(
+                "10:01:30",
+                event="verdict",
+                kind="Compacting",
+                reason="the fix landed",
+                tokens=320_000,
+                answer={"beta": 0.2, "compact": True},
+            ),
+        ],
+    )
     transcript(
         tmp_path,
         [
             prompt("10:00:00Z", "fix the parser"),
             request("10:00:10Z", 290_000, 10_000),
-            line(
-                "10:00:20Z",
-                "sparkjoy: Kept at 300k tokens · the fix is half done · β 1.1 > 0.50",
-            ),
+            line("10:00:20Z", "sparkjoy: Kept at 300k tokens · the fix is half done"),
             prompt("10:01:00Z", "go on"),
             request("10:01:10Z", 300_000, 10_000, stop="tool_use"),
             request("10:01:20Z", 310_000, 10_000),
-            line(
-                "10:01:30Z",
-                "sparkjoy: Compacting at 320k tokens · the fix landed · β 0.2 < 0.40",
-            ),
+            line("10:01:30Z", "sparkjoy: Compacting at 320k tokens · the fix landed"),
             prompt("10:02:00Z", "next"),
             request("10:02:10Z", 320_000, 10_000),
             line("10:02:20Z", "sparkjoy: Kept at 330k tokens: pre-beta verdict"),
@@ -716,7 +731,7 @@ def test_replays_penalize_mid_turn_compactions(tmp_path):
         request("10:00:10Z", 290_000, 10_000),
         line(
             "10:00:20Z",
-            "sparkjoy: Compacting at 300k tokens · done · β 0.2 < 0.30",
+            "sparkjoy: Compacting at 300k tokens · done · value of context 0.2 < 0.30 threshold",
         ),
         compact_summary("10:00:30Z"),
         prompt("10:01:00Z", "deep task"),
@@ -724,7 +739,10 @@ def test_replays_penalize_mid_turn_compactions(tmp_path):
         request("10:01:20Z", 220_000, 180_000, stop="tool_use"),
         request("10:01:30Z", 400_000, 100_000, stop="tool_use"),
         request("10:01:40Z", 500_000, 50_000),
-        line("10:01:50Z", "sparkjoy: Kept at 550k tokens · active · β 1.4 > 0.64"),
+        line(
+            "10:01:50Z",
+            "sparkjoy: Kept at 550k tokens · active · value of context 1.4 > 0.64 threshold",
+        ),
         prompt("10:02:00Z", "finish"),
         request("10:02:10Z", 550_000, 100_000),
     ]
@@ -2137,9 +2155,9 @@ def test_bias_chart_handles_negative_beta(tmp_path):
 def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
     """A session whose log records the first and last of three verdicts to keep at turn ends, then
     one in the idle session after them: the middle one's record was lost, as when its process exited
-    with the write still queued. All four count, the recorded ones as their records give them. The
-    mix-of-work summary comes from the β of the three at turn ends, the middle one's from its line;
-    the idle question's β is left out."""
+    with the write still queued. All four count, the recorded ones as their records give them, and
+    the middle one shows what its line said. The mix-of-work summary comes from the β recorded at
+    the two turn ends; the idle question's β is left out."""
     log(
         tmp_path,
         [
@@ -2181,7 +2199,7 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
             request("11:00:10Z", 290_000, 10_000),
             line(
                 "11:00:59Z",
-                "sparkjoy: Kept at 300k tokens · the fix is half done · β 0.4 > 0.17",
+                "sparkjoy: Kept at 300k tokens · the fix is half done · value of context 0.4 > 0.17 threshold",
             ),
             prompt("12:00:00Z", "and on"),
             request("12:00:10Z", 290_000, 10_000),
@@ -2189,17 +2207,20 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
         ],
     )
     assert summary[-1] == "4 checks: 4 to keep; 0 compactions by sparkjoy."
-    assert 'the fix is half done <span class="small">· β 0.4 &gt; 0.17</span>' in page
-    assert 'as recorded idle <span class="small">· β 3 &gt; 0.77</span>' in page
+    assert "the fix is half done · value of context 0.4 &gt; 0.17 threshold" in page
+    assert (
+        'as recorded idle <span class="small">· value of context 3 &gt; 0.77 threshold</span>'
+        in page
+    )
     assert "as recorded first" in page and "as recorded last" in page
     assert "as the line said" not in page
     mix = page.split('<section id="mix-of-work">')[1].split("</section>")[0]
-    assert "At 3 turn ends in 1 session," in mix
+    assert "At 2 turn ends in 1 session," in mix
     assert (
-        "At these turn ends, β averaged 0.70, with a median of 0.40, and 33% were above 1."
+        "At these turn ends, β averaged 0.85, with a median of 0.85, and 50% were above 1."
         in mix
     )
-    assert "from contexts of 300k to 301k" in mix
+    assert "from contexts of 301k" in mix
 
 
 def test_prices_claude_codes_compaction_after_a_last_request_that_ended_no_turn(
@@ -3166,7 +3187,9 @@ def test_pi_report_two_arms_misses_bias_and_figures(tmp_path):
                 "id": "x1",
                 "customType": "sparkjoy",
                 "timestamp": f"{DAY}10:00:20.000Z",
-                "data": {"text": "Kept at 300k tokens · still editing · β 1.2 > 0.45"},
+                "data": {
+                    "text": "Kept at 300k tokens · still editing · value of context 1.2 > 0.45 threshold"
+                },
             },
             pi_user("10:01:00.000Z", "finish it", "u2"),
             pi_assistant(
@@ -3179,7 +3202,9 @@ def test_pi_report_two_arms_misses_bias_and_figures(tmp_path):
                 "id": "x2",
                 "customType": "sparkjoy",
                 "timestamp": f"{DAY}10:01:20.000Z",
-                "data": {"text": "Compacting at 450k tokens · done · β 0.1 < 0.55"},
+                "data": {
+                    "text": "Compacting at 450k tokens · done · value of context 0.1 < 0.55 threshold"
+                },
             },
             pi_compaction("10:01:25.000Z", 450_000, out_tokens=4200, entry_id="c-sj"),
             pi_user("10:02:00.000Z", "next task", "u3"),
@@ -4107,17 +4132,17 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
             request("10:00:10Z", 290_000, 10_000),
             line(
                 "10:00:20Z",
-                "sparkjoy: Would compact at 300k tokens · done · β 0.1 < 0.30",
+                "sparkjoy: Would compact at 300k tokens · done · value of context 0.1 < 0.30 threshold",
             ),
             prompt("10:01:00Z", "next"),
             request("10:01:10Z", 300_000, 80_000),
             line(
                 "10:01:20Z",
-                "sparkjoy: Would compact at 380k tokens · done · β 0.1 < 0.30",
+                "sparkjoy: Would compact at 380k tokens · done · value of context 0.1 < 0.30 threshold",
             ),
             line(
                 "10:01:30Z",
-                "sparkjoy: Kept at 380k tokens · still going · β 0.8 > 0.30",
+                "sparkjoy: Kept at 380k tokens · still going · value of context 0.8 > 0.30 threshold",
             ),
             boundary("10:02:00Z", "auto", 380_000),
             compact_summary("10:02:00Z"),
