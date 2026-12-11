@@ -153,14 +153,14 @@ await generateReport({
 - **Prints each verdict** in the transcript as a dim line with its reason:
 
   ```
-  sparkjoy: Kept at 362k tokens · The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet · β 1.2 > 0.47
-  sparkjoy: Compacting at 404k tokens · Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read · β 0.1 < 0.54
+  sparkjoy: Kept at 362k tokens · The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet · value of context 1.2 > 0.47 threshold
+  sparkjoy: Compacting at 404k tokens · Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read · value of context 0.1 < 0.54 threshold
   ```
 
-  Each line ends with `β`, the model's estimate of how much extra context helps
-  what comes next, and the `β` below which the cost model says to compact at
-  that context size. The model weighs one against the other and returns a
-  verdict to compact or to keep the context, which sparkjoy acts on.
+  Each line ends with the value of context (`β`), the model's estimate of how much
+  extra context helps what comes next, and how it compares with the threshold.
+  The model weighs one against the other and returns a verdict to compact or to
+  keep the context, which sparkjoy acts on.
 
 - **Raises Claude Code's 400k auto-compact window to 1M** while it is on, so
   its checks rather than a fixed size decide when the main conversation
