@@ -882,13 +882,11 @@ export function startsClause({ asksFrom, idleFrom }: Starts) {
   const where = 'where compacting can first be worthwhile'
   if (asksFrom !== undefined && idleFrom !== undefined)
     return `at turn ends from ${thousands(asksFrom)} and in idle sessions from ${thousands(idleFrom)}, the sizes ${where}`
-  const turnClause =
-    asksFrom === undefined
-      ? 'at no turn end, as the session compacts anyway before that is worthwhile'
-      : `at turn ends from ${thousands(asksFrom)}, ${where}`
-  return idleFrom === undefined
-    ? turnClause
-    : `${turnClause}, and in idle sessions from ${thousands(idleFrom)}, ${where}`
+  if (asksFrom !== undefined)
+    return `at turn ends from ${thousands(asksFrom)}, ${where}`
+  if (idleFrom !== undefined)
+    return `only in idle sessions, from ${thousands(idleFrom)}, ${where}`
+  return "at no point in this session's window"
 }
 
 // Formats `/sparkjoy` status lines shared by Claude Code and Pi: where each

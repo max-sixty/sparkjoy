@@ -228,8 +228,7 @@ export function drawStatus(
   // The sizes of context from which sparkjoy does more, smallest first, with the
   // session where it stands among them, and dimmed where it hasn't reached them.
   // While off, only where the session compacts.
-  const { idleFrom, asksFrom } =
-    settings.mode === 'off' ? ({} as Partial<Status>) : status
+  const { idleFrom, asksFrom } = settings.mode === 'off' ? {} : status
   const sizes = [
     {
       at: idleFrom,

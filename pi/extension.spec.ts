@@ -882,7 +882,7 @@ describe('pi/extension', () => {
       expect(ctx.events.map(e => e.idle_minutes)).toEqual([55])
 
       expect(await status(ctx)).toContain(
-        'at no turn end, as the session compacts anyway before that is worthwhile, and in idle sessions from 25k, where compacting can first be worthwhile.',
+        'It checks whether to compact only in idle sessions, from 25k, where compacting can first be worthwhile.',
       )
     } finally {
       ctx.cleanup()
@@ -907,7 +907,7 @@ describe('pi/extension', () => {
 
       // As on the 50k window above, not the 1M fallback a router's own
       // undeclared window would give.
-      expect(await status(ctx)).toContain('at no turn end,')
+      expect(await status(ctx)).toContain('only in idle sessions,')
     } finally {
       ctx.cleanup()
     }
