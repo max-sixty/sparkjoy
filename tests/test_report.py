@@ -20,12 +20,13 @@ PROXY = [
     "https_proxy",
     "no_proxy",
 ]
+WINDOWS = ["SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA"]
 
 
 def isolated(tmp_path, **extra):
     """An environment for uv that keeps out the user's settings but keeps any proxy, which a
-    sandbox may need to reach the script's dependencies."""
-    env = {name: os.environ[name] for name in PROXY if name in os.environ}
+    sandbox may need to reach the script's dependencies, and the folders programs on Windows need."""
+    env = {name: os.environ[name] for name in PROXY + WINDOWS if name in os.environ}
     return {**env, "PATH": os.environ["PATH"], "TMPDIR": str(tmp_path), **extra}
 
 
@@ -215,6 +216,7 @@ def render(draft_dir, markdown):
         input=markdown,
         capture_output=True,
         text=True,
+        env=isolated(draft_dir),
     )
 
 
