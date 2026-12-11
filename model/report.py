@@ -488,7 +488,7 @@ def usual_prices(S, model, ttl):
     for s in S:
         if s.model == model and s.prices is not None:
             return s.prices
-    key = harnesses._model_key(model)
+    key = fit.model_key(model)
     if key in fit.PRICES:
         return fit.prices(key, ttl)
     return fit.prices("claude-opus-5-5", ttl)

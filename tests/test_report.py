@@ -1310,6 +1310,36 @@ def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
     assert 'id="figures"' not in page
 
 
+def test_prices_a_model_by_the_name_bedrock_vertex_or_a_gateway_gives_it(tmp_path):
+    """Amazon Bedrock, Google Vertex AI and gateways each name a model their own way. The report
+    prices a session by the model its id names, and leaves an alias it can't read unpriced."""
+    ids = [
+        "us.anthropic.claude-opus-5-5-v1:0",
+        "claude-sonnet-5-5@20261101",
+        "anthropic/claude-haiku-5-5",
+        "arn:aws:bedrock:us-east-1:123456789012:inference-profile/global.anthropic.claude-opus-5-5-v1:0",
+        "team-opus",
+    ]
+    for n, model in enumerate(ids):
+        transcript(
+            tmp_path,
+            [
+                prompt("10:00:00Z", "start"),
+                request("10:00:10Z", 0, 20_000, model=model),
+                prompt("10:01:00Z", "go on"),
+                request("10:01:10Z", 20_000, 1_000, model=model),
+            ],
+            session=f"s{n}",
+        )
+    assert loaded(tmp_path, "[(s.model, fit.session_prices(s) is not None) for s in S]") == [
+        ["claude-opus-5-5", True],
+        ["claude-sonnet-5-5", True],
+        ["claude-haiku-5-5", True],
+        ["claude-opus-5-5", True],
+        ["team-opus", False],
+    ]
+
+
 def test_a_session_below_where_sparkjoy_asks_had_nothing_to_ask(tmp_path):
     summary, _ = report(
         tmp_path,

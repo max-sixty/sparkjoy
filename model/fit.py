@@ -271,6 +271,19 @@ class Prices:
 MODEL = "claude-opus-5-5"  # whose list prices the docs' figures are at
 
 
+def model_key(model):
+    """`model` as PRICES names it where it names one of those models through a provider: Amazon
+    Bedrock (`us.anthropic.claude-opus-5-5-v1:0`, or an inference profile's ARN), Google Vertex AI
+    (`claude-opus-5-5@20261101`), or a gateway's provider prefix (`anthropic/claude-opus-5-5`).
+    Any other id, such as a gateway's alias, stays as it is, with no price here."""
+    if not model or model in PRICES:
+        return model
+    bare = model.rsplit("/", 1)[-1].split("@", 1)[0]
+    bare = re.sub(r"^(?:[a-z]+\.)?anthropic\.", "", bare)
+    bare = re.sub(r"(?:-v\d+(?::\d+)?|-\d{8})$", "", bare)
+    return bare if bare in PRICES else model
+
+
 def prices(model, ttl):
     i, o, w5, w1, r = PRICES[model]
     return Prices(i / r, o / r, (w5 if ttl == 300 else w1) / r, r * 1e-6)
@@ -521,7 +534,7 @@ def subagents(path, since, until):
                 (u.get("cache_creation_input_tokens") or 0) - short,
                 u.get("output_tokens") or 0,
             )
-            model, old = last.get(m["id"], (m.get("model"), v))
+            model, old = last.get(m["id"], (model_key(m.get("model")), v))
             last[m["id"]] = model, tuple(map(max, old, v))
         for model, v in last.values():
             used[model] = used.get(model, np.zeros(len(USAGE))) + v
@@ -663,7 +676,7 @@ def transcript(path, since=None, until=None):
             # Claude Code logs each content block as an entry of its own,
             # each repeating the usage, which streaming grows.
             if m["id"] not in reqs:
-                models[m.get("model")] += 1
+                models[model_key(m.get("model"))] += 1
             q = reqs.setdefault(m["id"], [t, (0,) * 6, False, set(), t, {}])
             q[4] = t  # when its last block was logged
             q[1] = tuple(map(max, q[1], v))
