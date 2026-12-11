@@ -140,7 +140,7 @@ Across all 234 sessions from those two weeks, the replay compares the same three
 
 **sparkjoy comes out well ahead of both fixed windows: 15% more efficient than the 400k default and 18% more efficient than the full 1M window.**
 
-- **Near 400k's cost, with almost no mid-turn compactions.** Checks add 1.1% to main-conversation cost. Only 2% of compactions with sparkjoy happen mid-turn, down from 94% under 400k, and active work can still grow past 400k when needed.
+- **Near 400k's cost, with almost no mid-turn compactions.** Checks add 1.1% to main-conversation cost. Only 2% of compactions with sparkjoy happen mid-turn, down from 94% under 400k, which accounts for most of the efficiency gain. Active work can still grow past 400k when needed.
 - **A third cheaper than the full 1M window** in the main conversation. Compacting finished work and idle pauses early cuts out the cost of re-reading stale context, saving 33% across these sessions as they ran. Including subagents, which Claude Code plugins cannot manage, dilutes that 33% savings to 16%.
 
 <picture>
@@ -148,7 +148,7 @@ Across all 234 sessions from those two weeks, the replay compares the same three
   <img alt="Work done against cost across 234 sessions as they ran, each as a share of the full window's on a square 50% to 100% grid. The full 1M window sits at 100% of both, on the 1:1 diagonal of equal efficiency, with a green MORE EFFICIENT badge and arrow pointing up and left. The 400k default sits slightly above the diagonal at 64% cost and 66% work done, and sparkjoy sits higher above it at 67% cost and 79% work done, labeled +15% efficiency vs. 400k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/406b10e7bdac.svg">
 </picture>
 
-The replay holds logged requests fixed rather than running A/B tasks, so it estimates work done with the cost model. See [My sessions](cost-model.md#my-sessions) for replay variants and limits, and the [cost model](cost-model.md) for full derivations and [prior work](cost-model.md#questions-about-the-model).
+The replay holds logged requests fixed rather than running A/B tasks, so it calculates work done with the cost model, based on the model's $`\beta`$ estimate at each check. See [My sessions](cost-model.md#my-sessions) for replay variants and limits, and the [cost model](cost-model.md) for full derivations and [prior work](cost-model.md#questions-about-the-model).
 
 ## Testing the model's judgment
 
