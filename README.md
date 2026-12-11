@@ -19,11 +19,12 @@ sparkjoy is a Claude Code plugin that lets the model decide when to compact. By
 default, Claude Code compacts when its
 [400k window](https://x.com/lydiahallie/status/2127937350835806672) fills,
 almost always mid-turn. With sparkjoy, sessions can use the full 1M window when
-they need the context and compact between turns once they don't. That makes
+they need the context and compact between turns once they don't. Sessions get
+most of the full window's work done for about what the default costs, making
 Claude Code [~15% more efficient](#efficiency) than with either fixed window.
 
 [When should Claude Code compact?](docs/when-to-compact.md) explains the
-findings behind sparkjoy and gives rules of thumb for compacting by hand.
+findings behind sparkjoy.
 
 |                    | When it compacts                                                                       |
 | ------------------ | -------------------------------------------------------------------------------------- |
