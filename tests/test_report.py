@@ -20,12 +20,13 @@ PROXY = [
     "https_proxy",
     "no_proxy",
 ]
+WINDOWS = ["SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA"]
 
 
 def isolated(tmp_path, **extra):
     """An environment for uv that keeps out the user's settings but keeps any proxy, which a
-    sandbox may need to reach the script's dependencies."""
-    env = {name: os.environ[name] for name in PROXY if name in os.environ}
+    sandbox may need to reach the script's dependencies, and the folders programs on Windows need."""
+    env = {name: os.environ[name] for name in PROXY + WINDOWS if name in os.environ}
     return {**env, "PATH": os.environ["PATH"], "TMPDIR": str(tmp_path), **extra}
 
 
@@ -116,14 +117,19 @@ def boundary(time, trigger="manual", before=None):
     }
 
 
+def jsonl(records):
+    """`records` as Claude Code and sparkjoy write them, in which only JSON's own syntax is escaped."""
+    return "".join(
+        json.dumps(r, separators=(",", ":"), ensure_ascii=False) + "\n" for r in records
+    )
+
+
 def transcript(tmp_path, entries, session="session"):
     """Writes `entries` as Claude Code writes the transcript of the session with the id `session`,
     under the projects directory in `tmp_path`, and returns that directory."""
     path = tmp_path / "projects" / "project" / f"{session}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        "".join(json.dumps(e, separators=(",", ":")) + "\n" for e in entries)
-    )
+    path.write_text(jsonl(entries), encoding="utf-8")
     return tmp_path / "projects"
 
 
@@ -132,7 +138,7 @@ def log(tmp_path, records, session="session"):
     folder in `tmp_path` that the report reads."""
     path = tmp_path / "plugin-data" / "log" / session / f"{DAY[:-1]}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join(json.dumps(r) + "\n" for r in records))
+    path.write_text(jsonl(records), encoding="utf-8")
 
 
 def logged(time, **facts):
@@ -215,6 +221,7 @@ def render(draft_dir, markdown):
         input=markdown,
         capture_output=True,
         text=True,
+        env=isolated(draft_dir),
     )
 
 
@@ -3935,8 +3942,10 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
     assert "{{glance}}" in md_text and "{{cost}}" in md_text
     assert not md_text.startswith("---") and "<!--" not in md_text
 
-    # --draft writes to a new private 0o700 temp directory and prints its path.
-    assert (draft_dir.stat().st_mode & 0o777) == 0o700
+    # --draft writes to a new private temp directory and prints its path. On Windows its folder in
+    # the user's profile keeps it private, and it has no such mode.
+    if os.name != "nt":
+        assert (draft_dir.stat().st_mode & 0o777) == 0o700
 
     # Unedited --render matches one-shot HTML verbatim.
     render_run = render(draft_dir, md_text)
