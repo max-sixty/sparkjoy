@@ -1329,6 +1329,10 @@ async function readStatus($: EngineInterface, settings: Settings, watch: Watch) 
   const savedAt = await fittedAt($)
   const { tokens, window, autoWindow, threshold } = await autoCompaction($)
   const now = await $.clock.now()
+  // The first Claude Code release whose turns say how long their cache lasts,
+  // which sets the idle question's wait (`afterTurn`).
+  const { version } = await $.session.version()
+  const hasIdle = version.localeCompare('2.1.326', 'en', { numeric: true }) >= 0
   const pending = watch.idle
   const isDue =
     pending !== undefined && pending.due > now && (await isUntouched($, watch, pending))
@@ -1341,11 +1345,13 @@ async function readStatus($: EngineInterface, settings: Settings, watch: Watch) 
       Math.max(window, WINDOW),
     ),
     // Where the session's window is under 1M, where it would ask in one.
-    idleFrom: idleStart(
-      figures,
-      settings.compact_bias,
-      window < WINDOW ? WINDOW : (threshold ?? window),
-    ),
+    idleFrom: hasIdle
+      ? idleStart(
+          figures,
+          settings.compact_bias,
+          window < WINDOW ? WINDOW : (threshold ?? window),
+        )
+      : undefined,
     figures,
     fitted: fit,
     fitAgoMs: savedAt === undefined ? undefined : now - savedAt,

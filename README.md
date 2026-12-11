@@ -70,10 +70,8 @@ Or in a terminal:
 claude plugin install sparkjoy --marketplace max-sixty/sparkjoy
 ```
 
-sparkjoy requires Claude Code 2.1.321 or later, run in a terminal, on a model
-with a 1M context window (the default, Opus 5.5, has one). It stays inactive in
-the VS Code extension's chat panel, the desktop app, `claude -p` runs, and the
-Agent SDK. `/sparkjoy report` and `/sparkjoy bug` also require
+sparkjoy runs in terminal sessions on a model with a 1M context window (the
+default, Opus 5.5, has one). `/sparkjoy report` and `/sparkjoy bug` also require
 [uv](https://docs.astral.sh/uv/), and on Windows Git Bash, from Git for Windows.
 
 sparkjoy is on once installed, in the session you installed it from; a session
@@ -227,7 +225,8 @@ things about compaction costs[^prices] surprisingly interesting (!):
 
 Replaying my 234 sessions from November 22 to December 6, 2026 (125,891
 requests) as they ran with sparkjoy's verdicts, measuring efficiency as work done
-per dollar under the [cost model](docs/cost-model.md#my-sessions):
+per dollar under the [cost model](docs/cost-model.md#my-sessions), based on the
+model's `β` estimate at each check:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/4e0b1f72f196.svg">
@@ -405,10 +404,8 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 
 ## Limits
 
-- **Terminal sessions on 1M windows only.** sparkjoy stays inactive on smaller
-  context windows and wherever Claude Code runs without its terminal prompt:
-  the VS Code extension's chat panel, the desktop app, `claude -p` runs, and the
-  Agent SDK. `/sparkjoy` says so in each.
+- **1M windows only.** sparkjoy stays inactive on smaller context windows, and
+  `/sparkjoy` says so there.
 - **Defaults are fitted to my sessions.** My sessions still hold ~140k tokens
   after a compaction (about half of it instructions, skills, and memory), so by default sparkjoy
   starts checking from ~260k tokens at a turn end and ~165k in an idle session. If
@@ -489,6 +486,18 @@ transcript, and neither tells the model what keeping or compacting costs.
 sparkjoy asks the session's own model over the full cached transcript and gives
 it the threshold from the cost model for the current context size. Run one
 compaction plugin at a time: each compacts by its own rule.
+
+</details>
+
+<details>
+<summary>What versions of Claude Code are supported?</summary>
+
+sparkjoy requires Claude Code 2.1.321 or later (November 9, 2026). The check in
+an idle session needs 2.1.326, the first release that reports how long the prompt
+cache lasts.
+
+It runs in terminal sessions, and stays inactive in the desktop app, the VS Code
+extension's chat panel, `claude -p` runs, and the Agent SDK.
 
 </details>
 

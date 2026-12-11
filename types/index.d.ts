@@ -9,7 +9,8 @@
 // there is no file of them to read.
 // `asksFrom` is where it first asks at a turn end (`firstAsked`), and
 // `idleFrom` where it first asks in an idle session (`idleStart`): where
-// compacting at each can first be worthwhile, absent where it never can.
+// compacting at each can first be worthwhile, absent where it never can, and
+// `idleFrom` also on a Claude Code release that can't run the idle check.
 // `isInteractive` is whether a person is at Claude Code's terminal prompt,
 // where alone the mod runs checks.
 // `tokens` is the session's context as Claude Code estimates it, as /context
