@@ -75,8 +75,8 @@ shows, each section only where it has something to show:
   in that cost more with it than at the full window. Misses that keep coming
   with no other session losing its cache are worth `/sparkjoy bug`.
 - **Mix of work**: a dotplot of Claude's β estimates (how much more a request gets
-  done with more context) from the verdicts the conversation waited for, split across
-  turn ends, idle sessions and mid-turn samples,
+  done with more context) at turn ends and in idle sessions, from the verdicts the
+  conversation waited for, and in mid-turn samples,
   showing each stream's stacked estimates, middle 50% (IQR) and median; the turn-end
   mean β, median β, and share of turns above β = 1; and the turn ends to
   check — the decisions to compact above or nearest to their β threshold and to keep

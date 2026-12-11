@@ -1872,16 +1872,15 @@ function draw(d, W, H, pad, lines, full) {
     el('text', { class: 't', x: W - r, y: H - 4, 'text-anchor': 'end' }, svg).textContent = d.to + ` · ${d.n.toLocaleString()} requests`
   }
   const radius = d.dots.length > 150 ? 2.5 : d.dots.length > 60 ? 3 : 4
-  const dot = ([j, k, code, tip]) => {
+  // The marks go under the lines, which take no pointer: a run of checks at every turn end
+  // would otherwise draw a band of dots over the line it marks.
+  if (full) for (const [j, k, code, tip] of d.dots) {
     // Another's compaction is a square, each answer a circle.
     const c = code === 'x'
       ? el('rect', { class: 'd x', x: x(j, d.n) - radius, y: y(k) - radius, width: 2 * radius, height: 2 * radius }, svg)
       : el('circle', { class: 'd ' + code, cx: x(j, d.n), cy: y(k), r: radius }, svg)
     el('title', {}, c).textContent = tip
   }
-  // The marks go under the lines, which take no pointer: a run of checks at every turn end
-  // would otherwise draw a band of haloed dots over the line it marks.
-  if (full) d.dots.forEach(dot)
   for (const name of lines.filter(name => d[name])) {
     const v = d[name].match(/../g).map(p => parseInt(p, 36))
     el('polyline', { class: 'l ' + name, points: v.map((k, i) => `${x(i, v.length).toFixed(1)},${y(k).toFixed(1)}`).join(' ') }, svg)
@@ -2525,25 +2524,31 @@ def compactions_section(
         if after_rows
         else ""
     )
-    # A size sparkjoy never checks from, as where an idle check can't pay, goes unnamed.
-    idle_at = (
-        f", and in sessions idle for {fit.IDLE[3600] // 60} minutes "
-        f"({fit.IDLE[300] // 60} on the 5-minute cache) from {tokens(defaults[1])}"
-        if np.isfinite(defaults[1])
-        else ""
-    )
+
+    def checks(turn, idle, wait=""):
+        """Where sparkjoy checks at turn ends from `turn` and in idle sessions from `idle`, leaving
+        out a kind of check whose size is never, as where an idle check can't pay."""
+        return ", and ".join(
+            f"{where} from {tokens(at)}"
+            for where, at in (("at turn ends", turn), (f"in idle sessions{wait}", idle))
+            if np.isfinite(at)
+        )
+
+    wait = f" ({fit.IDLE[3600] // 60} minutes idle, {fit.IDLE[300] // 60} on the 5-minute cache)"
     note = (
-        f"By default, sparkjoy checks at turn ends from {tokens(defaults[0])}{idle_at}: "
-        "where compacting can first be worthwhile."
+        (
+            f"By default, sparkjoy checks {by_default}: where compacting can first be "
+            "worthwhile."
+            if (by_default := checks(*defaults, wait))
+            else ""
+        )
         + (
-            f" With the figures fitted below, it checks from {tokens(starts[0])}"
-            + (f" and {tokens(starts[1])}" if np.isfinite(starts[1]) else "")
-            + "."
-            if fitted
+            f" With the figures fitted below, it checks {with_fit}."
+            if fitted and (with_fit := checks(*starts))
             else ""
         )
         + " Each check here ran under the figures sparkjoy had at the time."
-    )
+    ).strip()
     return section(
         "compactions",
         "Compactions",
@@ -3015,7 +3020,7 @@ def figures_section(
             for key, (at, names) in named.items()
         ]
         fitted = np.isfinite(p.K) and tokens(p.K) != tokens(med)
-        shared = np.isfinite(dp.K) and len(named[tokens(dp.K)][1]) > 1
+        alone = np.isfinite(dp.K) and named[tokens(dp.K)][1] == ["default"]
         if len(after_sizes) >= 10:
             spread = (
                 f"half fell between {tokens(p25)} and {tokens(p75)} "
@@ -3039,11 +3044,7 @@ def figures_section(
                     "grew more slowly in the first few requests after a compaction than in the "
                     "first few requests of other turns."
                 )
-        if shared:
-            notes.append(
-                "The default is sparkjoy's own figure for the context after a compaction."
-            )
-        elif np.isfinite(dp.K):
+        if alone:
             notes.append(
                 f"The dashed line marks {tokens(dp.K)}, sparkjoy's default for the context after "
                 "a compaction."
@@ -3395,44 +3396,42 @@ def beta_chart(streams, h=CLAUDE):
 BOUNDARY = 3
 
 
-def spread(ranked, against):
-    """The first BOUNDARY of `ranked`, in its order, taking each session's first before any
-    session's second, so one long session doesn't fill the table. A verdict that went `against`
-    its threshold counts as a first wherever it comes from, so none gives way to a nearer case."""
-    firsts, rest, seen = [], [], set()
-    for s, v in ranked:
-        (firsts if against(v) or id(s) not in seen else rest).append((s, v))
-        seen.add(id(s))
-    chosen = {id(v) for _, v in (firsts + rest)[:BOUNDARY]}
-    return [(s, v) for s, v in ranked if id(v) in chosen]
-
-
 def turn_ends_to_check(turn_ends, h=CLAUDE):
     """Up to BOUNDARY turn-end compactions and BOUNDARY decisions to keep closest to their β
-    threshold (with any decision that went against its stated threshold listed first), from as
-    many sessions as there are rows (`spread`)."""
+    threshold: every verdict that went against the threshold its check stated first, then each
+    session's nearest before any session's second, so one long session doesn't fill the table."""
     priced = [(s, v) for s, v in turn_ends if v.turn_end]
 
-    def nearest(kinds, gap):
-        """The verdicts of `kinds` by `gap` from their threshold, below 0 where they went
-        against it."""
+    def nearest(kinds, gap, against):
+        """The verdicts of `kinds` by `gap` from their threshold, those `against` it first."""
         ranked = sorted(
             (sv for sv in priced if sv[1].kind in kinds),
-            key=lambda sv: (gap(sv[1]), -sv[1].t),
+            key=lambda sv: (not against(sv[1]), gap(sv[1]), -sv[1].t),
         )
-        return spread(ranked, lambda v: gap(v) < 0)
+        firsts, rest, seen = [], [], set()
+        for i, (s, v) in enumerate(ranked):
+            (firsts if against(v) or id(s) not in seen else rest).append(i)
+            seen.add(id(s))
+        return [ranked[i] for i in sorted((firsts + rest)[:BOUNDARY])]
 
+    # A check says to compact where β is below its threshold, and to keep otherwise.
     compacted = nearest(
-        ("compacted", "would compact"), lambda v: v.turn_end.threshold - v.beta
+        ("compacted", "would compact"),
+        lambda v: v.turn_end.threshold - v.beta,
+        lambda v: v.beta >= v.turn_end.threshold,
     )
-    kept = nearest(("kept",), lambda v: v.beta - v.turn_end.threshold)
+    kept = nearest(
+        ("kept",),
+        lambda v: v.beta - v.turn_end.threshold,
+        lambda v: v.beta < v.turn_end.threshold,
+    )
     if not compacted and not kept:
         return ""
     rows = []
     for title, group in (
         (
-            f"{mark('compacted')}Compacted: any with β above the threshold, then those "
-            "nearest it",
+            f"{mark('compacted')}Compacted: any with β at or above the threshold, then "
+            "those nearest it",
             compacted,
         ),
         (

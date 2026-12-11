@@ -2158,6 +2158,9 @@ def test_mix_of_work_shows_streams_and_turn_ends_to_check(tmp_path):
             turn_verdict(
                 "10:30:59", "Would compact", 0.45, 0.50, "compact gap 0.05", 450_000
             ),
+            turn_verdict(
+                "10:35:59", "Compacting", 0.40, 0.40, "compact at threshold", 400_000
+            ),
             turn_verdict("10:40:59", "Kept", 0.25, 0.05, "keep far above", 270_000),
             turn_verdict("10:50:59", "Kept", 0.70, 0.64, "keep gap 0.06", 510_000),
             turn_verdict("11:00:59", "Kept", 0.45, 0.35, "keep gap 0.10"),
@@ -2218,19 +2221,21 @@ def test_mix_of_work_shows_streams_and_turn_ends_to_check(tmp_path):
     )
     mix = page.split('<section id="mix-of-work">')[1].split("</section>")[0]
     assert "Turn ends" in mix and "Idle" in mix and "Mid-turn" in mix
-    assert "8 verdicts" in mix and "2 verdicts" in mix and "2 samples" in mix
+    assert "9 verdicts" in mix and "2 verdicts" in mix and "2 samples" in mix
     assert (
-        "At 8 turn ends in 1 session, leaving out 1 where the conversation moved on before "
+        "At 9 turn ends in 1 session, leaving out 1 where the conversation moved on before "
         "the verdict came," in mix
     )
     assert ">−0.5<" in mix
     assert "compact, none followed" in mix
-    # Top 3 compactions closest to threshold (gap 0.01, 0.05, 0.15) and top 3 keeps closest (gap 0.02, 0.06, 0.10).
+    # The compaction at its threshold went against the check, which keeps at equality, so it
+    # comes first; then the 2 closest (gap 0.01, 0.05). The 3 keeps closest (gap 0.02, 0.06, 0.10).
     boundary = mix.split("<h3>Turn ends to review</h3>")[1]
+    assert "compact at threshold" in boundary
     assert "compact gap 0.01" in boundary
     assert "compact gap 0.05" in boundary
     assert "classify mode" in boundary
-    assert "compact gap 0.15" in boundary
+    assert "compact gap 0.15" not in boundary
     assert "stale unrelated task" not in boundary
     assert "keep gap 0.02" in boundary
     assert "keep gap 0.06" in boundary
@@ -2239,14 +2244,71 @@ def test_mix_of_work_shows_streams_and_turn_ends_to_check(tmp_path):
     assert "user replied first" not in boundary
     assert 'href="#s-session"' in boundary
     assert (
-        boundary.index("compact gap 0.01")
+        boundary.index("compact at threshold")
+        < boundary.index("compact gap 0.01")
         < boundary.index("compact gap 0.05")
-        < boundary.index("compact gap 0.15")
     )
     assert (
         boundary.index("keep gap 0.02")
         < boundary.index("keep gap 0.06")
         < boundary.index("keep gap 0.10")
+    )
+
+
+def test_turn_ends_to_review_spread_across_sessions(tmp_path):
+    """One session's near cases don't fill Turn ends to review: another session's nearest case
+    comes before the first session's second, and a compaction at its threshold, which went
+    against the check, stays in whichever session it came from."""
+
+    def compacted(time, beta, reason, session):
+        return logged(
+            time,
+            session=session,
+            event="verdict",
+            kind="Compacting",
+            reason=reason,
+            tokens=400_000,
+            figures=AUTHOR,
+            beta_threshold=0.50,
+            window=1_000_000,
+            compact_bias=0,
+            answer={"beta": beta, "compact": True, "reason": reason},
+        )
+
+    log(
+        tmp_path,
+        [
+            compacted("10:00:59", 0.50, "at threshold", "session"),
+            compacted("10:10:59", 0.49, "near one", "session"),
+            compacted("10:20:59", 0.48, "near two", "session"),
+        ],
+    )
+    log(
+        tmp_path,
+        [compacted("10:30:59", 0.40, "other session", "other-0")],
+        session="other-0",
+    )
+    entries = [
+        prompt("10:00:00Z", "fix the parser"),
+        request("10:00:10Z", 30_000, 370_000),
+        prompt("10:10:00Z", "continue"),
+        request("10:10:10Z", 30_000, 370_000),
+        prompt("10:20:00Z", "continue"),
+        request("10:20:10Z", 30_000, 370_000),
+    ]
+    other = [
+        prompt("10:30:00Z", "review"),
+        request("10:30:10Z", 30_000, 370_000),
+        prompt("10:40:00Z", "continue"),
+        request("10:40:10Z", 30_000, 370_000),
+    ]
+    _, page = report(tmp_path, entries, others=[other])
+    boundary = page.split("<h3>Turn ends to review</h3>")[1].split("</table>")[0]
+    assert "near two" not in boundary
+    assert (
+        boundary.index("at threshold")
+        < boundary.index("near one")
+        < boundary.index("other session")
     )
 
 
