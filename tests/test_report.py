@@ -1235,7 +1235,7 @@ def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path
         ],
     )
     assert summary == [
-        "Compacting at every turn end from 752k and in every idle session from 231k would have left "
+        "Compacting at every turn end from 539k and in every idle session from 208k would have left "
         "this session's cost at $7.60, the cost of compacting only at the end of the full window, "
         "replayed at Opus 5.5 list prices.",
     ]
@@ -1311,34 +1311,48 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     # reads on Opus 5.5, where a read costs $0.20 a million. LAPSED is 1 and ENDED 0, since each turn
     # end from K that sat idle long enough for an idle question, at 10:05 and 12:30, was followed by
     # a request two and a half hours later, past the hour the question would have refreshed the cache
-    # for; with them, compacting an idle session can first be worthwhile from 231k.
-    assert json.loads(figures.read_text()) == {
-        "K": 225_002,
-        "P": 30_000,
-        "SUMMARY": 2_160,
-        "G": 150_000,
-        "OUT": 500,
-        "IN": 2,
-        "READ": 1 + 39 / 5,
-        "INPUT": 20,
-        "WRITE": 40,
-        "OUTPUT": 100,
-        "PRICE": 0.2e-6,
-        "LAPSED": 1,
-        "ENDED": 0,
-    }
-    assert summary[-1] == (
-        "Saved figures fitted to these sessions: sparkjoy now checks from 752k at turn ends "
-        "(default 259k) and 231k in idle sessions (default 164k)."
+    # for; before shrinkage, compacting an idle session can first be worthwhile from 231k.
+    # Each measured figure is blended with sparkjoy's default using prior weight 5:
+    # `(n * measured + 5 * default) / (n + 5)` with n = 3 compactions/summaries for K, P and SUMMARY,
+    # n = 1 session for G, OUT, IN and READ, and n = 2 settled idle pauses for LAPSED and ENDED.
+    # List prices stay exact.
+    defaults = json.loads((ROOT / "docs/figures.json").read_text())["fit"]["parameters"]
+    blend = lambda raw, key, n: (n * raw + 5 * defaults[key]["value"]) / (n + 5)
+    assert json.loads(figures.read_text()) == pytest.approx(
+        {
+            "K": blend(225_002, "K", 3),
+            "P": blend(30_000, "P", 3),
+            "SUMMARY": blend(2_160, "N", 3),
+            "G": blend(150_000, "g", 1),
+            "OUT": blend(500, "out", 1),
+            "IN": blend(2, "inp", 1),
+            "READ": blend(1 + 39 / 5, "h", 1),
+            "INPUT": 20,
+            "WRITE": 40,
+            "OUTPUT": 100,
+            "PRICE": 0.2e-6,
+            "LAPSED": blend(1, "idle_lapsed", 2),
+            "ENDED": blend(0, "idle_ended", 2),
+        }
     )
-    # Each figure beside sparkjoy's default.
+    assert summary[-1] == (
+        "Saved figures fitted to these sessions: sparkjoy now checks from 539k at turn ends "
+        "(default 259k) and 208k in idle sessions (default 164k)."
+    )
+    # Thresholds and parameters show sparkjoy's default beside the measured and blended values.
     assert (
-        '<tr><td>At turn ends, from</td><td class="num">259k</td><td class="num">752k</td>'
+        '<tr><td>At turn ends, from</td><td class="num">259k</td><td class="num">539k</td>'
         in page
     )
     assert (
+        "counts as much as 5 of the compactions, summaries, sessions or idle pauses the figure "
+        "was measured from" in page
+    )
+    assert (
         '<tr><td>Context after a compaction <span class="small">(K)</span></td>'
-        '<td class="num">139k</td><td class="num">225k</td>' in page
+        '<td class="num">139k</td>'
+        '<td class="num">225k<span class="hint">3 compactions</span></td>'
+        '<td class="num">171k<span class="hint">38% yours</span></td>' in page
     )
     assert "Saved: from the next turn end, sparkjoy checks from these sizes" in page
 
@@ -1754,8 +1768,8 @@ def test_saves_what_a_window_too_short_to_fit_measured(tmp_path):
     )
     assert "G" not in json.loads(figures.read_text())
     assert summary[-1] == (
-        "Saved the figures these sessions measured. For those they couldn't measure, sparkjoy "
-        "keeps its defaults: tokens a request adds to the context."
+        "Saved the figures fitted to these sessions; sparkjoy keeps its defaults for those they "
+        "couldn't measure: tokens a request adds to the context."
     )
 
 
@@ -2806,7 +2820,11 @@ def test_pi_report_two_arms_misses_bias_and_figures(tmp_path):
     assert "Saved: from the next turn end" in page
 
     saved_figs = json.loads((data / "figures.json").read_text())
-    assert saved_figs["SUMMARY"] == pytest.approx(4200.0)
+    default_n = json.loads((ROOT / "docs/figures.json").read_text())["fit"][
+        "parameters"
+    ]["N"]["value"]
+    assert '4.2k<span class="hint">2 summaries</span>' in page
+    assert saved_figs["SUMMARY"] == pytest.approx((2 * 4200.0 + 5 * default_n) / 7)
     assert saved_figs["K"] > 0 and saved_figs["P"] >= 0
     # Prices are omitted on Pi so each model keeps live per-model and per-tier pricing.
     assert not ({"INPUT", "WRITE", "OUTPUT", "PRICE"} & saved_figs.keys())
@@ -2932,8 +2950,13 @@ def test_pi_report_200k_implicit_cache_and_fork_dedup(tmp_path):
     assert "at 60k" in page and "at 140k" in page  # 200k scaled BETA_AT
     assert "$0.25 a million" in page and "cache write 10" in page
     saved = json.loads((data / "figures.json").read_text())
-    assert saved["IN"] == pytest.approx(0.0)
-    assert saved["SUMMARY"] == pytest.approx(2000.0)
+    defaults = json.loads((ROOT / "docs/figures.json").read_text())["fit"]["parameters"]
+    assert '0.0<span class="hint">1 session</span>' in page
+    assert '2.0k<span class="hint">1 summary</span>' in page
+    assert saved["IN"] == pytest.approx((1 * 0.0 + 5 * defaults["inp"]["value"]) / 6)
+    assert saved["SUMMARY"] == pytest.approx(
+        (1 * 2000.0 + 5 * defaults["N"]["value"]) / 6
+    )
     assert not ({"INPUT", "WRITE", "OUTPUT", "PRICE"} & saved.keys())
 
     # Pi `/fork` copies parent entries with the same entry IDs into a newer session file;
@@ -3160,9 +3183,12 @@ def test_post_compaction_context_distribution_chart(tmp_path):
     assert (
         "Context on the first request after each of the 2 compactions in these sessions: "
         "60k to 120k, with a median of 90k. "
+        "The fitted line marks 125k, the context after a compaction in the table above, "
+        "which averages the 90k median with sparkjoy's 139k default. "
         "The dashed line marks 139k, sparkjoy's default for the context after a compaction."
     ) in page_two
-    assert "median and fitted: 90k" in page_two
+    assert "median: 90k" in page_two
+    assert "fitted: 125k" in page_two
     assert "default: 139k" in page_two
 
     svg = loaded(
@@ -3173,14 +3199,15 @@ def test_post_compaction_context_distribution_chart(tmp_path):
     assert "1 compaction</title>" in svg
 
 
-def _turn(minute, start, step, count=20):
+def _turn(minute, start, step, count=20, *, first_read=None):
     """A `count`-request turn starting at `start` tokens and growing by `step` each request."""
     entries = [prompt(f"10:{minute:02d}:00Z", "work")]
     size = start
     for i in range(count):
         stop = "end_turn" if i == count - 1 else "tool_use"
+        read = first_read if i == 0 and first_read is not None else size - step
         entries.append(
-            request(f"10:{minute:02d}:{i + 1:02d}Z", size - step, step, stop=stop)
+            request(f"10:{minute:02d}:{i + 1:02d}Z", read, size - read, stop=stop)
         )
         size += step
     return entries
@@ -3199,31 +3226,78 @@ def test_post_compaction_histogram_explains_fitted_mark_for_both_signs_of_E(tmp_
             line("10:02:00Z", "sparkjoy: Compacting at 200k tokens: done"),
             boundary("10:02:10Z"),
             compact_summary("10:02:10Z"),
-            *_turn(3, 100_000, after_step),
+            *_turn(3, 100_000, after_step, first_read=30_000),
             line("10:04:00Z", "sparkjoy: Compacting at 200k tokens: done"),
             boundary("10:04:10Z"),
             compact_summary("10:04:10Z"),
-            *_turn(5, 100_000, after_step),
+            *_turn(5, 100_000, after_step, first_read=30_000),
         ]
 
     pos = tmp_path / "pos"
     pos.mkdir()
     _, page_pos = report(pos, session(normal_step=1_000, after_step=3_000))
-    assert "fitted: 138k" in page_pos
+    assert "fitted and default: 139k" in page_pos
     assert (
-        "The fitted line marks 138k, the context after a compaction in the table above. "
-        "It is the median plus about 38k, because the context grew faster in the first few "
-        "requests after a compaction than in the first few requests of other turns. "
-        "The dashed line marks 139k, sparkjoy's default for the context after a compaction."
+        "The fitted line marks 139k, the context after a compaction in the table above, "
+        "which averages the measured 138k with sparkjoy's 139k default. "
+        "The measured 138k is the median plus about 38k, because the context grew faster in the "
+        "first few requests after a compaction than in the first few requests of other turns."
     ) in page_pos
+    assert "The dashed line marks" not in page_pos
 
     neg = tmp_path / "neg"
     neg.mkdir()
     _, page_neg = report(neg, session(normal_step=3_000, after_step=1_000))
-    assert "fitted: 62k" in page_neg
+    assert "fitted: 117k" in page_neg
     assert (
-        "The fitted line marks 62k, the context after a compaction in the table above. "
-        "It is the median less about 38k, because the context grew more slowly in the first few "
-        "requests after a compaction than in the first few requests of other turns. "
+        "The fitted line marks 117k, the context after a compaction in the table above, "
+        "which averages the measured 62k with sparkjoy's 139k default. "
+        "The measured 62k is the median less about 38k, because the context grew more slowly in "
+        "the first few requests after a compaction than in the first few requests of other turns. "
         "The dashed line marks 139k, sparkjoy's default for the context after a compaction."
     ) in page_neg
+
+
+def test_shrinkage_stabilizes_small_samples(tmp_path):
+    """A single session whose idle pauses never lapsed (raw LAPSED = 0) stays near sparkjoy's
+    default idle threshold rather than disabling idle checks, and displays sample size and weight."""
+    summary, page = report(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "work"),
+            request("10:00:10Z", 100_000, 10_000),
+            request("10:00:20Z", 110_000, 1_500),
+            boundary("10:00:59Z", "manual", 300_000),
+            compact_summary("10:00:59Z"),
+            request("10:02:10Z", 30_000, 100_000),
+        ],
+        "--figures",
+    )
+    # 1 settled idle pause (ended, LAPSED = 0) would set idle_start = inf without shrinkage;
+    # blending with prior weight 5 keeps LAPSED near default and idle checks active.
+    saved = json.loads((tmp_path / "plugin-data" / "figures.json").read_text())
+    assert saved["LAPSED"] > 0.4
+    assert "in every idle session from " in summary[0]
+    assert '0%<span class="hint">1 idle pause</span>' in page
+    assert '47%<span class="hint">17% yours</span>' in page
+
+
+def test_invalid_raw_k_falls_back_to_default_without_saving_or_replaying(tmp_path):
+    """Negative raw K from noisy post-compaction excess growth E is neither saved nor replayed."""
+    summary, page = report(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "start"),
+            request("10:00:05Z", 100_000, 10_000),
+            *_turn(1, 120_000, 10_000),
+            line("10:02:00Z", "sparkjoy: Compacting at 320k tokens: done"),
+            boundary("10:02:10Z"),
+            compact_summary("10:02:10Z"),
+            *_turn(3, 80_000, 1_000),
+        ],
+        "--figures",
+    )
+    saved = json.loads((tmp_path / "plugin-data" / "figures.json").read_text())
+    assert "K" not in saved and "P" not in saved
+    assert "too few requests followed to replay" in summary[0]
+    assert "default used" in page

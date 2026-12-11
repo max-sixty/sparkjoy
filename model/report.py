@@ -34,7 +34,7 @@ import tempfile
 import warnings
 import webbrowser
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -472,10 +472,16 @@ def prepare(found, h=CLAUDE):
     return S, p, c, model, ttl
 
 
+def can_replay(p, window):
+    """Whether raw `p` has valid finite K, P and N for `fit.replay` on `window`."""
+    shape = {"K": p.K, "P": p.P, "SUMMARY": p.N} if p is not None else {}
+    return {"K", "SUMMARY"} <= set(fit.resolved(shape, {}, window)[1])
+
+
 def replayed(S, p, *, opened=None, subagents=None, h=CLAUDE):
     """Replay `S` with `fit.as_run` at `p`, returning `(replays, rows)` where `replays` is False
-    when `p` lacks finite K, P and N and each row carries unreplayed runs instead."""
-    replays = p is not None and np.isfinite([p.K, p.P, p.N]).all()
+    when `p` lacks valid finite K, P and N and each row carries unreplayed runs instead."""
+    replays = can_replay(p, usual_window(S))
     unreplayed = lambda s: fit.Run(
         None, s.size, np.zeros(len(s.size)), None, len(s.compactions)
     )
@@ -503,7 +509,7 @@ def thresholds(S, p, model, ttl, c=None, h=CLAUDE, window=fit.WINDOW):
     what the first two save per unit of effectiveness against never compacting, at the base case
     for β."""
     c = fit.prices(model, ttl) if c is None else c
-    used, taken = fit.resolved(figures(p, c), figures(*fit.defaults(h.name, c)), window)
+    used, taken = shrink_figures(p, c, h, window)
     q, cq = fit.priced(used)
     starts = (
         fit.asks_from(q, cq, window=window),
@@ -513,9 +519,14 @@ def thresholds(S, p, model, ttl, c=None, h=CLAUDE, window=fit.WINDOW):
         fit.default_start(h.name, window, c),
         fit.default_idle_start(h.name, window, c),
     )
-    # Cost and effectiveness, summed over the sessions, for each policy.
+    # Replay with raw K, P, E and N when valid so the replay reflects what these sessions did;
+    # fall back to resolved defaults if raw K/P/N failed validation (e.g. negative K).
+    replay_p = p if can_replay(p, window) else replace(p, K=q.K, P=q.P, E=0.0, N=q.N)
     arms = {
-        name: [v.sum() for v in fit.arm(S, p, c, ttl, threshold, idle=idle, asks=asks)]
+        name: [
+            v.sum()
+            for v in fit.arm(S, replay_p, c, ttl, threshold, idle=idle, asks=asks)
+        ]
         for name, (threshold, idle, asks) in (
             ("never", (np.inf, None, None)),
             ("fitted", (*starts, starts)),
@@ -588,35 +599,94 @@ def recount(verdicts):
 
 
 # The figures sparkjoy's question uses, by the names of their constants in hooks/decision.ts, each
-# with the Params field it comes from (None for one the report fits or prices), how the page names
-# it and how it shows it.
+# with the Params field it comes from (None for list prices), how the page names it, how it shows
+# it, and for measured figures `(count_field, singular[, plural])` for shrinkage and display.
 FIGURES = (
-    ("K", "K", "Context after a compaction", "tokens"),
-    ("P", "P", "System prompt and tools within it", "tokens"),
-    ("SUMMARY", "N", "Output of the request that writes the summary", "tokens"),
-    ("G", "g", "Tokens a request adds to the context", "count"),
-    ("OUT", "out", "Output tokens per request", "count"),
-    ("IN", "inp", "Uncached input tokens per request", "decimal"),
-    ("READ", "h", "A context token's cost to a request, in cached reads", "ratio"),
-    ("INPUT", None, "An uncached input token, in cached reads", "price"),
-    ("WRITE", None, "A cache write, in cached reads", "price"),
-    ("OUTPUT", None, "An output token, in cached reads", "price"),
-    ("PRICE", None, "Dollars a million cached reads cost", "price"),
+    ("K", "K", "Context after a compaction", "tokens", ("compactions", "compaction")),
+    (
+        "P",
+        "P",
+        "System prompt and tools within it",
+        "tokens",
+        ("compactions", "compaction"),
+    ),
+    (
+        "SUMMARY",
+        "N",
+        "Output of the request that writes the summary",
+        "tokens",
+        ("summaries", "summary", "summaries"),
+    ),
+    (
+        "G",
+        "g",
+        "Tokens a request adds to the context",
+        "count",
+        ("growth_sessions", "session"),
+    ),
+    ("OUT", "out", "Output tokens per request", "count", ("sessions", "session")),
+    (
+        "IN",
+        "inp",
+        "Uncached input tokens per request",
+        "decimal",
+        ("sessions", "session"),
+    ),
+    (
+        "READ",
+        "h",
+        "A context token's cost to a request, in cached reads",
+        "ratio",
+        ("sessions", "session"),
+    ),
+    ("INPUT", None, "An uncached input token, in cached reads", "price", None),
+    ("WRITE", None, "A cache write, in cached reads", "price", None),
+    ("OUTPUT", None, "An output token, in cached reads", "price", None),
+    ("PRICE", None, "Dollars a million cached reads cost", "price", None),
     (
         "LAPSED",
         "idle_lapsed",
         "Idle checks after which you returned once the cache had lapsed",
         "share",
+        ("idle_samples", "idle pause"),
     ),
-    ("ENDED", "idle_ended", "Idle checks after which you never returned", "share"),
+    (
+        "ENDED",
+        "idle_ended",
+        "Idle checks after which you never returned",
+        "share",
+        ("idle_samples", "idle pause"),
+    ),
 )
+
+# Prior weight for shrinking each measured parameter toward sparkjoy's default:
+# `(n * measured + SHRINK_PRIOR * default) / (n + SHRINK_PRIOR)`.
+SHRINK_PRIOR = 5
+
+
+def shrink_figures(p, c, h=CLAUDE, window=fit.WINDOW):
+    """Resolve and shrink `p`'s valid measured figures toward sparkjoy's defaults at `(h, c)`:
+    each blends as `(n * measured + SHRINK_PRIOR * default) / (n + SHRINK_PRIOR)` where `n` is
+    its sample count on `p`. List prices (`PRICE_KEYS`) stay exact. Returns `(used, taken)`."""
+    defaults = figures(*fit.defaults(h.name, c))
+    raw, raw_taken = fit.resolved(figures(p, c), defaults, window)
+    samples = {name: sample[0] for name, _, _, _, sample in FIGURES if sample}
+    blended = {}
+    for name in raw_taken:
+        if name not in samples:
+            blended[name] = raw[name]
+            continue
+        n = getattr(p, samples[name])
+        blended[name] = (n * raw[name] + SHRINK_PRIOR * defaults[name]) / (
+            n + SHRINK_PRIOR
+        )
+    return fit.resolved(blended, defaults, window)
 
 
 def figures(p, c):
-    """The figures sparkjoy's question uses, fitted to these sessions at the prices `c`, by
-    the names of their constants in hooks/decision.ts. Any the window couldn't measure is left
-    out, and the question uses the one in `AUTHOR` instead. They also decide where sparkjoy starts
-    asking, at a turn end and in an idle session."""
+    """The raw figures measured in these sessions at the prices `c`, by the names of their
+    constants in hooks/decision.ts. Any the window couldn't measure is left out; `shrink_figures`
+    blends the rest toward sparkjoy's defaults before the report saves or uses them."""
     fitted = {
         "K": p.K,
         "P": p.P,
@@ -641,9 +711,10 @@ def figures(p, c):
 def tokens(n):
     if n == np.inf:  # where sparkjoy's question's threshold is 0 at every size
         return "never"
-    if n >= 1_000_000:
-        return f"{n / 1e6:,.1f}M"
-    return f"{n / 1000:,.1f}k" if n < 10_000 else f"{n / 1000:,.0f}k"
+    sign, mag = ("−" if n < 0 else ""), abs(n)
+    if mag >= 1_000_000:
+        return f"{sign}{mag / 1e6:,.1f}M"
+    return f"{sign}{mag / 1000:,.1f}k" if mag < 10_000 else f"{sign}{mag / 1000:,.0f}k"
 
 
 def in_cents(x):
@@ -2927,25 +2998,48 @@ def figures_section(
                 "same" if a == b else f"{'+' if b > a else '−'}{abs(b - a):.2f}",
             ]
         )
-    rows.append("Measured in the sessions")
-    for name, field, label, kind in FIGURES:
-        if field is None:
-            continue
-        a, b = getattr(dp, field), getattr(p, field)
-        rows.append(
-            [
-                f'{label} <span class="small">({SYMBOLS[field]})</span>'
-                if SYMBOLS[field]
-                else label,
-                show(kind, a),
-                show(kind, b) if np.isfinite(b) else "not measured",
-                "default used" if name in unused else change(kind, a, b),
-            ]
-        )
+    taken = set(fitted["taken"])
     body = table(
-        ["", "Default", "Your sessions", "Change"],
+        ["", "Default", "Fitted", "Change"],
         rows,
         numeric=(1, 2, 3),
+        cls="fit",
+    )
+    param_rows = []
+    for name, field, label, kind, sample in FIGURES:
+        if field is None:
+            continue
+        a = default_figures[name]
+        raw = getattr(p, field)
+        used = fitted["figures"][name]
+        n = getattr(p, sample[0])
+        title = (
+            f'{label} <span class="small">({SYMBOLS[field]})</span>'
+            if SYMBOLS[field]
+            else label
+        )
+        if np.isfinite(raw):
+            measured_cell = (
+                f'{show(kind, raw)}<span class="hint">{plural(n, *sample[1:])}</span>'
+            )
+        else:
+            measured_cell = "not measured"
+        if name in taken:
+            weight = n / (n + SHRINK_PRIOR)
+            fitted_cell = (
+                f'{show(kind, used)}<span class="hint">{weight:.0%} yours</span>'
+            )
+            delta_cell = change(kind, a, used)
+        else:
+            fitted_cell = f'{show(kind, a)}<span class="hint">default</span>'
+            delta_cell = "default used" if name in unused else ""
+        param_rows.append(
+            [title, show(kind, a), measured_cell, fitted_cell, delta_cell]
+        )
+    body += "<h3>Measured in the sessions</h3>" + table(
+        ["", "Default", "Measured", "Fitted", "Change"],
+        param_rows,
+        numeric=(1, 2, 3, 4),
         cls="fit",
     )
     prices = (
@@ -3000,8 +3094,14 @@ def figures_section(
         status = f"Saved to {esc(saved_to)}, which sparkjoy doesn't read."
     else:
         status = f"Not saved, so sparkjoy keeps the figures it has: {esc(kept_reason)}."
+    example_n = SHRINK_PRIOR * 10
     note = (
-        f"Fitted to {'this session' if len(S) == 1 else f'these {len(S):,} sessions'}. The "
+        f"Fitted to {'this session' if len(S) == 1 else f'these {len(S):,} sessions'}. "
+        "Each figure averages what your sessions measured with sparkjoy's default, which "
+        f"counts as much as {SHRINK_PRIOR} of the compactions, summaries, sessions or idle "
+        f"pauses the figure was measured from. With {SHRINK_PRIOR} of yours, your measurement "
+        f"and the default count equally; with {example_n}, yours counts for "
+        f"{example_n / (example_n + SHRINK_PRIOR):.0%}. The "
         f'<a href="{DOC}">cost model</a> explains each figure.'
     )
     after_sizes = [int(s.size[j]) for s, j in fit.first_after_compaction(S)]
@@ -3012,14 +3112,18 @@ def figures_section(
         # Figures that round alike share one mark, named for each of them, rather than labels
         # stacked over one line. Only the default alone is dashed.
         named = {}
-        for name, at in (("median", med), ("fitted", p.K), ("default", dp.K)):
+        for name, at in (
+            ("median", med),
+            ("fitted", q.K if "K" in taken else np.nan),
+            ("default", dp.K),
+        ):
             if np.isfinite(at):
                 named.setdefault(tokens(at), (at, []))[1].append(name)
         k_marks = [
             (at, f"{' and '.join(names)}: {key}", names == ["default"])
             for key, (at, names) in named.items()
         ]
-        fitted = np.isfinite(p.K) and tokens(p.K) != tokens(med)
+        show_fitted = "K" in taken and tokens(q.K) != tokens(med)
         alone = np.isfinite(dp.K) and named[tokens(dp.K)][1] == ["default"]
         if len(after_sizes) >= 10:
             spread = (
@@ -3029,20 +3133,38 @@ def figures_section(
         else:
             spread = f"{tokens(arr.min())} to {tokens(arr.max())}, with a median of {tokens(med)}."
         notes = []
-        if fitted:
-            if p.E > 0:
+        if show_fitted:
+            e_clause = ""
+            if tokens(p.K) != tokens(med):
+                if p.E > 0:
+                    e_clause = (
+                        f"the median plus about {tokens(p.E)}, because the context grew faster "
+                        "in the first few requests after a compaction than in the first few "
+                        "requests of other turns"
+                    )
+                elif p.E < 0:
+                    e_clause = (
+                        f"the median less about {tokens(-p.E)}, because the context grew more "
+                        "slowly in the first few requests after a compaction than in the first "
+                        "few requests of other turns"
+                    )
+            shrunk = tokens(q.K) != tokens(p.K)
+            if e_clause and shrunk:
                 notes.append(
-                    f"The fitted line marks {tokens(p.K)}, the context after a compaction in the "
-                    f"table above. It is the median plus about {tokens(p.E)}, because the context "
-                    "grew faster in the first few requests after a compaction than in the first "
-                    "few requests of other turns."
+                    f"The fitted line marks {tokens(q.K)}, the context after a compaction in "
+                    f"the table above, which averages the measured {tokens(p.K)} with sparkjoy's "
+                    f"{tokens(dp.K)} default. The measured {tokens(p.K)} is {e_clause}."
                 )
-            elif p.E < 0:
+            elif e_clause:
                 notes.append(
-                    f"The fitted line marks {tokens(p.K)}, the context after a compaction in the "
-                    f"table above. It is the median less about {tokens(-p.E)}, because the context "
-                    "grew more slowly in the first few requests after a compaction than in the "
-                    "first few requests of other turns."
+                    f"The fitted line marks {tokens(q.K)}, the context after a compaction in the "
+                    f"table above. It is {e_clause}."
+                )
+            elif shrunk:
+                notes.append(
+                    f"The fitted line marks {tokens(q.K)}, the context after a compaction in "
+                    f"the table above, which averages the {tokens(med)} median with sparkjoy's "
+                    f"{tokens(dp.K)} default."
                 )
         if alone:
             notes.append(
@@ -3665,7 +3787,12 @@ def main():
             fitted = thresholds(S, p, model, ttl, c=c, h=h, window=window)
         unfit = "The window holds too few requests to fit the cost model."
         if figures_path:
-            values = figures(p, c)
+            used_fig, taken_fig = (
+                (fitted["figures"], fitted["taken"])
+                if fitted
+                else shrink_figures(p, c, h, window)
+            )
+            values = {k: used_fig[k] for k in taken_fig}
             if h.name != "claude":
                 values = {k: v for k, v in values.items() if k not in PRICE_KEYS}
             try:
@@ -3867,12 +3994,12 @@ def main():
         # Prices aren't saved off Claude Code, so each model keeps its own rather than a default.
         unmeasured = [
             label[0].lower() + label[1:]
-            for name, _, label, _ in FIGURES
+            for name, _, label, _, _ in FIGURES
             if name not in saved and (h.name == "claude" or name not in PRICE_KEYS)
         ]
         print(
-            "Saved the figures these sessions measured. For those they couldn't measure, sparkjoy "
-            "keeps its defaults: " + "; ".join(unmeasured) + "."
+            "Saved the figures fitted to these sessions; sparkjoy keeps its defaults for those "
+            "they couldn't measure: " + "; ".join(unmeasured) + "."
         )
     elif figures_path:
         print(f"sparkjoy keeps the figures it has: {kept}")
