@@ -66,23 +66,12 @@ Or in a terminal:
 claude plugin install sparkjoy --marketplace max-sixty/sparkjoy
 ```
 
-sparkjoy runs in the terminal and the desktop app, on a model with a 1M context
-window (the default, Opus 5.5, has one). `/sparkjoy report` and `/sparkjoy bug` also require
-[uv](https://docs.astral.sh/uv/), and on Windows Git Bash, from Git for Windows.
+`/sparkjoy report` and `/sparkjoy bug` require [uv](https://docs.astral.sh/uv/).
 
-sparkjoy is on once installed, in the session you installed it from; a session
-already open elsewhere picks it up after `/reload-plugins`. Every setting has a
-default, so Claude Code's note that its options aren't set yet needs nothing
-from you. sparkjoy says what it does in your first session, then prints nothing
-until a session's context passes about 260k tokens at a turn end, or 165k in a
-session left idle. `/sparkjoy` shows where the current session stands.
-
-To preview verdicts without compacting, run `/sparkjoy classify`. Turn
+sparkjoy starts active once installed. To preview verdicts without compacting,
+run `/sparkjoy classify`. Turn
 compaction back on with `/sparkjoy on`, or hand compaction back to Claude Code
-with `/sparkjoy off`. To remove sparkjoy, run
-`claude plugin uninstall sparkjoy@sparkjoy`, which deletes its logs and fitted
-figures too unless you add `--keep-data`, then
-`claude plugin marketplace remove sparkjoy`.
+with `/sparkjoy off`.
 
 <details>
 <summary>Pi and Pi Durable</summary>
@@ -136,12 +125,9 @@ await generateReport({
 ## What it does
 
 - **Asks the model [whether to compact](#how-it-decides), and compacts when it
-  decides to.** sparkjoy checks at turn ends, when Claude has finished
-  responding, and when a session sits idle just before its prompt cache
-  expires. The prompt cache holds the conversation so the next request reads it
-  cheaply. It lasts an hour on a Claude subscription, so the idle check comes
-  after 55 minutes, and by default five minutes with an API key, a cloud
-  provider or usage credits, so it comes after 4. It checks only when compacting could cost less
+  decides to.** sparkjoy checks at turn ends and when a session sits idle just
+  before its prompt cache expires (after 55 minutes on the 1-hour cache, or 4
+  minutes on the 5-minute cache). It checks only when compacting could cost less
   than keeping the context (by default from ~260k tokens at a turn end and ~165k
   in an idle session). The check runs after the reply without blocking your next
   prompt; if the model decides to compact, Claude Code marks the session
@@ -153,15 +139,10 @@ await generateReport({
   sparkjoy: Compacting at 404k tokens · Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read · value of context 0.1 < 0.54 threshold
   ```
 
-  Each line ends with the value of context (`β`), the model's estimate of how much
-  extra context helps what comes next, and how it compares with the threshold.
-  The model weighs one against the other and returns a verdict to compact or to
-  keep the context, which sparkjoy acts on.
-
-- **Raises Claude Code's 400k auto-compact window to 1M** while it is on, so
-  its checks rather than a fixed size decide when the main conversation
-  compacts. Subagents, which it can't check, then compact at ~967k, one of
-  its [limits](#limits).
+  Each line ends with the value of context (`β`), the model's estimate of how
+  much extra context helps what comes next, and how it compares with the
+  threshold. The model weighs `β` against that threshold and returns a verdict,
+  compact or keep, which sparkjoy acts on.
 
 - **Fits its parameters to your sessions** and saves them for future checks.
   Running `/sparkjoy report` fits the [cost model](docs/cost-model.md) to your
@@ -192,7 +173,7 @@ await generateReport({
 While building sparkjoy and its [cost model](docs/cost-model.md), I found some
 things about compaction costs[^prices] surprisingly interesting (!):
 
-- **Warm compaction is cheap (\~\$1); cold compaction costs up to \~\$8.**
+- **Warm compaction is cheap (\~\$1); cold compaction is expensive (\~\$8).**
   Even at a full 967k context, compacting while the cache is warm costs \$1.14.
   Once the cache expires, the same compaction jumps to \$8.42.
 - **Most of a compaction's cost is reloading context, not writing the summary.**
@@ -400,14 +381,12 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 
 ## Limits
 
-- **1M windows only.** sparkjoy stays inactive on smaller context windows, and
-  `/sparkjoy` says so there.
+- **1M windows only.** sparkjoy stays inactive on smaller context windows.
 - **Defaults are fitted to my sessions.** My sessions still hold ~140k tokens
   after a compaction (about half of it instructions, skills, and memory), so by default sparkjoy
   starts checking from ~260k tokens at a turn end and ~165k in an idle session. If
-  your sessions hold less after a compaction (`/context` right after one shows
-  yours), run `/sparkjoy report` to fit your own parameters or set a positive
-  `compact_bias` in [Settings](#settings).
+  your sessions hold less after a compaction, run `/sparkjoy report` to fit your
+  own parameters or set a positive `compact_bias` in [Settings](#settings).
 - **Auto-compact window override.** Where Claude Code's 400k auto-compact window
   is active, sparkjoy sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to 1M in Claude
   Code's process environment, without changing any settings file. The main
@@ -420,16 +399,10 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   `/autocompact`, `/config`, a settings file, or the variable itself takes
   precedence; change it between turns, since Claude Code blocks both commands
   mid-turn.
-- **Managed accounts.** On Team/Enterprise accounts and machines with managed
-  settings, Claude Code prevents plugins from suppressing its built-in idle
-  compaction, so it still runs from 200k even when the model decides to keep
-  the context. To let that decision stand, set `"idleCompaction": false` in
-  your `~/.claude/settings.json`; sparkjoy's own idle check still runs. Where an
-  organization sets `allowManagedHooksOnly` or `allowManagedModsOnly`, sparkjoy
-  doesn't load at all, and `/sparkjoy` is missing. Where it sets
-  `allowManagedPermissionRulesOnly`, the organization's rules decide whether
-  `/sparkjoy report` and `/sparkjoy bug` run their scripts, ask you first, or
-  are refused.
+- **Managed accounts.** On Team/Enterprise accounts and some machines with
+  managed settings, Claude Code prevents plugins from suppressing its built-in
+  idle compaction, so Claude Code's idle compaction still runs even when the
+  model decides to keep the context.
 - **Local logs.** sparkjoy writes session logs inside Claude Code's plugin data
   folder (see [Data and network access](#data-and-network-access)) and does not
   prune old files.
@@ -480,8 +453,7 @@ interrupting mid-turn:
 Both plugins base their decision on fewer than 8,000 characters of the
 transcript, and neither tells the model what keeping or compacting costs.
 sparkjoy asks the session's own model over the full cached transcript and gives
-it the threshold from the cost model for the current context size. Run one
-compaction plugin at a time: each compacts by its own rule.
+it the threshold from the cost model for the current context size.
 
 </details>
 
@@ -538,9 +510,8 @@ sessions, all 470 of sparkjoy's compactions were followed by another request,
 Claude's turn ends each time it stops to wait, whether for you or for a
 background command, subagent or monitor it started. When that work finishes,
 Claude Code starts a new turn with its result. A session waiting on long runs
-therefore ends many short turns, and once the context passes ~260k tokens (the
-default) sparkjoy checks at each one, unless the next turn starts within 2
-seconds. The model
+therefore ends many short turns. Once the context passes ~260k tokens (the
+default), sparkjoy checks at each one unless another turn starts within 2 seconds. The model
 usually decides to keep the context while the work is mid-task, and to compact
 once the work is finished, even while CI or another background run continues,
 since no one waits for that compaction.
@@ -603,20 +574,14 @@ when you approve the draft.
   Python and `numpy` on first use) and never upload your transcripts; `/sparkjoy
   bug` files a report only after you approve the draft.
 - **Commands and settings.** `/sparkjoy on`, `classify`, and `off` update
-  sparkjoy's `mode` setting. `/sparkjoy report` and `/sparkjoy bug` run that
-  skill as though you typed `/sparkjoy:report` or `/sparkjoy:bug`, and `bug`
-  adds the current `/sparkjoy` settings. For the rest of that turn, the skill
-  lets Claude run its own script (`uv run --script --locked
-  <plugin>/model/report.py …` or `…/bug.py …`) without asking you, in `dontAsk`
-  mode too; anything else Claude runs, filing the bug report included, asks as
-  usual. Asked in your own words instead, Claude needs permission to start the
-  skill: a `Skill` allow rule gives it, and otherwise Claude asks you, or in
-  `dontAsk` mode can't start it. sparkjoy watches `/compact` so an in-flight
-  check drops its verdict instead of compacting twice. Where it raises Claude
-  Code's 400k auto-compact window (see [Limits](#limits)), it sets
-  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `SPARKJOY_AUTO_COMPACT_WINDOW` in Claude
-  Code's process environment, clearing them while `/autocompact` or `/config` is
-  open so you can still change that setting.
+  sparkjoy's `mode` setting; `/sparkjoy report` and `/sparkjoy bug` ask Claude
+  to run that skill (`bug` includes the session ID and current `/sparkjoy`
+  settings). sparkjoy watches `/compact` so an in-flight check drops its verdict
+  instead of compacting twice. Where it raises Claude Code's 400k auto-compact
+  window (see [Limits](#limits)), it sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and
+  `SPARKJOY_AUTO_COMPACT_WINDOW` in Claude Code's process environment, clearing
+  them while `/autocompact` or `/config` is open so you can still change that
+  setting.
 - **GitHub access.** When installed from this repository's default branch with
   auto-update off, sparkjoy asks `api.github.com` once a day whether a newer
   commit is out
@@ -627,8 +592,8 @@ when you approve the draft.
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is set, when auto-update is on or
   controlled by managed settings or `--settings`, or when installed from a fork,
   mirror, branch, tag, local folder, or versioned package. `/sparkjoy bug`
-  files a public issue on `max-sixty/sparkjoy` only after you review and
-  approve its draft.
+  files a public issue on `max-sixty/sparkjoy` only after you review and approve
+  its draft.
 
 </details>
 
