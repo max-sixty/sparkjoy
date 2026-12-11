@@ -8,8 +8,8 @@ allowed-tools: Bash(uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report
 
 Draft the report from the user's transcripts in `~/.claude/projects` (or
 `$CLAUDE_CONFIG_DIR/projects`). Run it, and the command below that renders the
-page, on its own, with no `cd` or other command joined to it: this skill lets
-only these two run without asking the user's permission.
+page, with the Bash tool, on its own, with no `cd` or other command joined to
+it: this skill lets only these two run without asking the user's permission.
 
 ```
 uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" --data "${CLAUDE_PLUGIN_DATA}" --figures --draft
@@ -69,9 +69,9 @@ the directory the draft printed, passing it on stdin (pass `--no-open` where no
 browser can open it, such as on a remote machine):
 
 ```
-uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" --render <draft-dir> <<'EOF'
+uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" --render "<draft-dir>" <<'SPARKJOY_REPORT_END'
 <the page's Markdown>
-EOF
+SPARKJOY_REPORT_END
 ```
 
 Rendering takes a fraction of a second and prints the HTML file's path. Reply

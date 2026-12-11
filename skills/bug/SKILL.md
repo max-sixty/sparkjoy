@@ -6,16 +6,18 @@ allowed-tools: Bash(uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/bug.py
 
 # sparkjoy bug report
 
-`/sparkjoy bug` runs this skill, and gives you the session's id and sparkjoy's
-settings as `/sparkjoy` states them. If you weren't given both, as when the user
-asked in their own words, ask them to type `/sparkjoy bug`, which gives you both.
+`/sparkjoy bug` and `/sparkjoy:bug` run this skill. Its arguments hold the words
+the user typed after the command, their account of the problem, and then
+sparkjoy's settings as `/sparkjoy` states them. If you weren't given the
+settings, as when the user asked in their own words, ask them to type
+`/sparkjoy bug`, which passes them.
 
-Draft the report with the script, passing the session's id. Run it on its own,
-with no `cd` or other command joined to it: this skill lets only it run without
-asking the user's permission. It prints the draft, and then where to file it:
+Draft the report with the script. Run it with the Bash tool, on its own, with no
+`cd` or other command joined to it: this skill lets only it run without asking
+the user's permission. It prints the draft, and then where to file it:
 
 ```
-uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/bug.py" --data "${CLAUDE_PLUGIN_DATA}" <session id>
+uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/bug.py" --data "${CLAUDE_PLUGIN_DATA}" "${CLAUDE_SESSION_ID}"
 ```
 
 It needs `uv`, which fetches Python and numpy on first use. If `uv` is missing,
@@ -34,11 +36,11 @@ generalize the rest.
 Fill in the two sections in italics:
 
 - **What happened**: what went wrong, what the user expected, and the line in
-  Evidence it concerns. Words the user typed after `/sparkjoy bug` are their
-  account. If they gave none, find the latest of sparkjoy's lines that looks
-  like the problem: a line followed by "That looks like a bug", or a line
-  saying a check missed the prompt cache. Describe it, and ask whether that's
-  the one.
+  Evidence it concerns, if any. If the user gave no account, find the latest of
+  sparkjoy's lines that looks like the problem: a line followed by "That looks
+  like a bug", or a line saying a check missed the prompt cache. Describe it,
+  and ask whether that's the one. Where the draft has no evidence, as in a
+  session's first request, ask the user what went wrong if they haven't said.
 - **Settings**: the settings `/sparkjoy` gave you, with free text redacted as
   above. If custom instructions are set, say so, and state their rule in
   general terms only where it bears on the bug.
@@ -51,11 +53,11 @@ from the transcript themselves. File it there only once they agree, with the
 report as they last saw it:
 
 ```
-gh issue create --repo <owner>/<repository> --title "<title>" --body-file - <<'EOF'
+gh issue create --repo <owner>/<repository> --title "<title>" --body-file - <<'SPARKJOY_REPORT_END'
 <the report>
-EOF
+SPARKJOY_REPORT_END
 ```
 
-Where `gh` is missing or not signed in, give the user the URL the script
-printed, to paste the report there. Reply with the issue's URL once it is
-filed.
+Where `gh` is missing or not signed in, or the command is refused or denied,
+give the user the URL the script printed, to paste the report there. Reply with
+the issue's URL once it is filed.

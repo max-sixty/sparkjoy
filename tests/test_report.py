@@ -183,14 +183,11 @@ def report(tmp_path, entries, *args, others=(), env=None):
 
 
 def draft(tmp_path, entries, *args, others=(), env=None):
-    """Run report.py --draft into `<tmp_path>/draft` and return `(summary_lines, facts, markdown,
-    bundle_json)`."""
-    out_dir = tmp_path / "draft"
+    """Run report.py --draft and return `(summary_lines, facts, markdown, bundle_json)`."""
     printed, written = _run_report(
-        tmp_path, entries, "--draft", out_dir, *args, others=others, env=env
+        tmp_path, entries, "--draft", *args, others=others, env=env
     )
-    assert written == out_dir
-    return (*split_draft(printed), json.loads((out_dir / "bundle.json").read_text()))
+    return (*split_draft(printed), json.loads((written / "bundle.json").read_text()))
 
 
 def split_draft(lines):
@@ -1422,8 +1419,7 @@ def refuse(*args, **kwargs):
     raise PermissionError(1, "Operation not permitted")
 os.nice = concurrent.futures.ProcessPoolExecutor = refuse
 sys.argv = ["report.py", "--projects", {str(projects)!r}, "--data", {str(tmp_path / "plugin-data")!r},
-            "--since", "2026-11-01T00:00Z", "--until", "2026-11-03T00:00Z",
-            "--draft", {str(tmp_path / "draft")!r}]
+            "--since", "2026-11-01T00:00Z", "--until", "2026-11-03T00:00Z", "--draft"]
 sys.path.insert(0, "model")
 runpy.run_path("model/report.py", run_name="__main__")
 """
@@ -1827,12 +1823,11 @@ def test_keeps_to_sparkjoys_data_folder_whatever_plugins_shell_it_runs_in(tmp_pa
 
 
 def test_saves_no_figures_without_compactions(tmp_path):
-    figures = tmp_path / "figures.json"
+    figures = tmp_path / "plugin-data" / "figures.json"
     summary, page = report(
         tmp_path,
         [prompt("10:00:00Z", "hello"), request("10:00:10Z", 0, 20_000)],
         "--figures",
-        figures,
     )
     assert not figures.exists()
     # A session of one request is no session the report reads.
@@ -1848,13 +1843,8 @@ def test_saves_no_figures_without_compactions(tmp_path):
 
 
 def test_a_figures_file_it_cannot_save_leaves_the_page(tmp_path):
-    (tmp_path / "data").write_text("")  # a file where the figures' folder would go
-    summary, page = full(
-        tmp_path,
-        session_with_compactions(),
-        "--figures",
-        tmp_path / "data" / "figures.json",
-    )
+    (tmp_path / "plugin-data").write_text("")  # a file where the data folder would go
+    summary, page = full(tmp_path, session_with_compactions(), "--figures")
     assert summary[-1].startswith(
         "sparkjoy keeps the figures it has: saving them failed: "
     )
@@ -2871,7 +2861,6 @@ def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
             },
             None,
             "the report ran without --figures",
-            None,
         ),
         [
             headline((10.0, 1.0), (10.0, 1.0), (10.0, 1.0)),
@@ -2926,7 +2915,6 @@ def run_harness_report(tmp_path, harness, source_dir, *args, data_dir=None, chec
     """Run model/report.py's draft for `harness` on `source_dir` in the standard test window, and
     return its summary and every section it drafted, with the sessions' chart data, as one page:
     a thin window's default page leaves some sections out."""
-    out = tmp_path / f"draft-{next(ids)}"
     cmd = [
         "uv",
         "run",
@@ -2942,7 +2930,6 @@ def run_harness_report(tmp_path, harness, source_dir, *args, data_dir=None, chec
         "--until",
         "2026-11-03T00:00Z",
         "--draft",
-        out,
         *(["--data", data_dir] if data_dir is not None else []),
         *args,
     ]
@@ -2955,8 +2942,9 @@ def run_harness_report(tmp_path, harness, source_dir, *args, data_dir=None, chec
     if check:
         assert run.returncode == 0, run.stderr
         assert "Warning" not in run.stderr, run.stderr
-        summary, _, _ = split_draft(run.stdout.splitlines()[:-1])
-        bundle = json.loads((out / "bundle.json").read_text())
+        *printed, out = run.stdout.splitlines()
+        summary, _, _ = split_draft(printed)
+        bundle = json.loads((Path(out) / "bundle.json").read_text())
         return summary, "".join(bundle["sections"].values()) + json.dumps(
             bundle["data"], separators=(",", ":")
         )
@@ -3859,7 +3847,8 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
 
     draft_root = tmp_path / "drafted"
     draft_root.mkdir()
-    _, summary_json, md_text, _ = draft(draft_root, s1, others=[s2])
+    printed, draft_dir = _run_report(draft_root, s1, "--draft", others=[s2])
+    _, summary_json, md_text = split_draft(printed)
     assert summary_json["thin_data"] is False
     assert summary_json["coverage"]["sparkjoy_compactions"] == 6
     assert summary_json["coverage"]["compacted_sessions"] == 2
@@ -3867,15 +3856,11 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
     assert "{{glance}}" in md_text and "{{cost}}" in md_text
     assert not md_text.startswith("---") and "<!--" not in md_text
 
-    # --draft without a path creates a private 0o700 temp directory and prints its path.
-    auto_root = tmp_path / "auto-draft"
-    auto_root.mkdir()
-    _, auto_dir = _run_report(auto_root, s1, "--draft", others=[s2])
-    assert auto_dir.is_dir() and (auto_dir / "bundle.json").is_file()
-    assert (auto_dir.stat().st_mode & 0o777) == 0o700
+    # --draft writes to a new private 0o700 temp directory and prints its path.
+    assert (draft_dir.stat().st_mode & 0o777) == 0o700
 
     # Unedited --render matches one-shot HTML verbatim.
-    render_run = render(draft_root / "draft", md_text)
+    render_run = render(draft_dir, md_text)
     assert render_run.returncode == 0, render_run.stderr
     rendered_html = Path(render_run.stdout.strip()).read_text()
     assert rendered_html == one_shot_html
@@ -3895,7 +3880,7 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
         "> Quoted takeaway\n\n"
         "{{compactions}}\n"
     )
-    edited_run = render(draft_root / "draft", edited)
+    edited_run = render(draft_dir, edited)
     assert edited_run.returncode == 0, edited_run.stderr
     edited_html = Path(edited_run.stdout.strip()).read_text()
     assert "comment stripped" not in edited_html
@@ -3925,7 +3910,7 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
         ),
         ("", "--render reads the page's Markdown from stdin, and got none"),
     ):
-        bad = render(draft_root / "draft", bad_md)
+        bad = render(draft_dir, bad_md)
         assert bad.returncode != 0
         assert expected in bad.stderr
 

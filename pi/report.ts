@@ -4,6 +4,7 @@
 
 import { spawn } from 'node:child_process'
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -14,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@earendil-works/chord/context'
 import type { AssistantMessage, Message } from '@earendil-works/pi-ai'
@@ -47,7 +48,10 @@ export interface ReportOptions {
   storage?: Storage
   /** sparkjoy data directory holding logs and `figures.json` (Pi). */
   dataDir?: string
-  /** Save fitted figures (`true` uses Pi's `figures.json`; Pi Durable takes a file path). */
+  /**
+   * Save fitted figures: `true` for Pi, to `figures.json` in its data
+   * directory; for Pi Durable, the file to save them to.
+   */
   figures?: boolean | string
   /** Extra CLI flags forwarded to `model/report.py` (e.g. `--since`, `--until`, `--no-open`). */
   extraArgs?: readonly string[]
@@ -374,6 +378,9 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
   let tmpDir: string | undefined
   let sourceDir = options.sourceDir
   let dataDir = options.dataDir
+  // Where model/report.py saves a Pi Durable report's figures, in the data
+  // directory it exports, and the file the caller named for them.
+  let figuresCopy: [from: string, to: string] | undefined
 
   try {
     if (options.harness === 'durable') {
@@ -416,6 +423,13 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
       }
       sourceDir = sessionsDir
       dataDir = tmpDataDir
+      if (typeof options.figures === 'string') {
+        figuresCopy = [join(tmpDataDir, 'figures.json'), options.figures]
+      }
+    } else if (typeof options.figures === 'string') {
+      throw new Error(
+        'A Pi report saves figures in its data directory: pass `figures: true`.',
+      )
     }
 
     const args = [
@@ -427,14 +441,10 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
       options.harness,
       ...(sourceDir ? ['--projects', sourceDir] : []),
       ...(dataDir ? ['--data', dataDir] : []),
-      ...(options.figures === true
-        ? ['--figures']
-        : typeof options.figures === 'string'
-          ? ['--figures', options.figures]
-          : []),
+      ...(options.figures ? ['--figures'] : []),
       ...(options.extraArgs ?? []),
     ]
-    return await new Promise<ReportResult>((resolve, reject) => {
+    const result = await new Promise<ReportResult>((resolve, reject) => {
       const child = spawn('uv', args, {
         stdio: ['ignore', 'pipe', 'pipe'],
         signal: options.signal,
@@ -473,6 +483,11 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
         })
       })
     })
+    if (figuresCopy && existsSync(figuresCopy[0])) {
+      mkdirSync(dirname(figuresCopy[1]), { recursive: true })
+      copyFileSync(...figuresCopy)
+    }
+    return result
   } finally {
     if (tmpDir) rmSync(tmpDir, { recursive: true, force: true })
   }

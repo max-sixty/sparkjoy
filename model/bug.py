@@ -44,7 +44,31 @@ def request(s, j, t):
 
 
 def draft(s):
-    """The bug report's Markdown, with placeholders for what only the user and the model know."""
+    """The bug report's Markdown, with placeholders for what only the user and the model know,
+    and the evidence from the session `s`, None where it has none, as in its first request."""
+    head = [
+        "## What happened",
+        "",
+        "_What the user saw and expected, and which of the lines below it concerns._",
+        "",
+        "## Settings",
+        "",
+        "_What `/sparkjoy` says._",
+        "",
+        "## Evidence",
+        "",
+    ]
+    if s is None:
+        return "\n".join(
+            [
+                *head,
+                f"sparkjoy {ROOT.name}, {platform.platform(terse=True)}. The session had no "
+                "requests sparkjoy could attach as evidence.",
+                "",
+                "Drafted with `/sparkjoy bug`.",
+                "",
+            ]
+        )
     shown = s.lines[-LINES:]
     zone = datetime.fromtimestamp(shown[0][0] if shown else s.t[-1]).astimezone()
     rows = []
@@ -65,16 +89,7 @@ def draft(s):
     ]
     return "\n".join(
         [
-            "## What happened",
-            "",
-            "_What the user saw and expected, and which of the lines below it concerns._",
-            "",
-            "## Settings",
-            "",
-            "_What `/sparkjoy` says._",
-            "",
-            "## Evidence",
-            "",
+            *head,
             f"sparkjoy {ROOT.name}, Claude Code {s.version}, {platform.platform(terse=True)}. "
             f"The session ran on {s.model}, with a {TTL[s.ttl]} prompt cache.",
             "",
@@ -118,13 +133,8 @@ def main():
     paths = list(a.projects.glob(f"*/{a.session}.jsonl"))
     if not paths:
         raise SystemExit(f"No transcript of session {a.session} in {a.projects}")
-    s = fit.transcript(paths[0], data=a.data)
-    if s is None:
-        raise SystemExit(
-            f"{paths[0]} holds no interactive session of more than one request"
-        )
     manifest = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())
-    print(draft(s))
+    print(draft(fit.transcript(paths[0], data=a.data)))
     print(f"File it at {manifest['repository']}/issues/new")
 
 

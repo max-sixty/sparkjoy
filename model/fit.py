@@ -512,7 +512,7 @@ def load(root, since, until, data=DATA):
     return [s for s in each(present, paths, since, until, data) if s]
 
 
-def present(path, since, until, data=DATA):
+def present(path, since, until, data):
     """`transcript` for a transcript modified since `since`, and None for an older one or one deleted
     between the listing and its reading, as a session in a temporary folder deletes its own when it
     ends."""

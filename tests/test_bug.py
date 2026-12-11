@@ -88,3 +88,36 @@ Compactions since the first of those lines:
 Drafted with `/sparkjoy bug`.
 """
     )
+
+
+def test_drafts_with_no_evidence_in_a_sessions_first_request(tmp_path):
+    projects = transcript(
+        tmp_path,
+        [prompt("10:00:00Z", "/sparkjoy bug"), request("10:00:10Z", 20_000, 5_000)],
+        session="ab12cd34-0001",
+    )
+    run = subprocess.run(
+        [
+            "uv",
+            "run",
+            "--script",
+            "--locked",
+            ROOT / "model/bug.py",
+            "ab12cd34-0001",
+            "--projects",
+            projects,
+            "--data",
+            tmp_path / "plugin-data",
+        ],
+        capture_output=True,
+        text=True,
+        env=isolated(tmp_path, TZ="UTC"),
+        check=True,
+    )
+    draft, where = run.stdout.rstrip("\n").rsplit("\n", 1)
+    assert where == "File it at https://github.com/max-sixty/sparkjoy/issues/new"
+    assert draft.startswith("## What happened\n")
+    assert draft.endswith(
+        ". The session had no requests sparkjoy could attach as evidence.\n\n"
+        "Drafted with `/sparkjoy bug`.\n"
+    )

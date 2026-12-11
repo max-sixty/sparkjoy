@@ -2507,7 +2507,7 @@ test('/sparkjoy report runs the report skill with what the user typed', async ($
 })
 
 test(
-  '/sparkjoy bug runs the bug skill with the session and its settings, instructions whole',
+  '/sparkjoy bug runs the bug skill with what the user typed and the settings, instructions whole',
   { options: { instructions: INSTRUCTIONS } },
   async ($, on) => {
     const { begin, clock, commands, type } = engine(on)
@@ -2518,7 +2518,8 @@ test(
 
     expect(text).toBe('Asking the model to draft a bug report.')
     expect(commands).toEqual([
-      "sparkjoy:bug The user typed /sparkjoy bug it compacted mid-debug. The session's id is s1. /sparkjoy states its settings as:\n" +
+      'sparkjoy:bug it compacted mid-debug\n\n' +
+        "/sparkjoy states sparkjoy's settings as:\n" +
         `> On. It checks whether to compact ${STARTS}.\n` +
         '> This session holds about 500k tokens and compacts at 967k, the end of its context window.\n' +
         '> sparkjoy has run no checks in this session yet.\n' +
@@ -2528,6 +2529,23 @@ test(
     ])
   },
 )
+
+test('/sparkjoy:bug typed with no words gets the settings too', async ($, on) => {
+  const { begin, commands, type } = engine(on)
+  await begin($)
+
+  await type($, 'sparkjoy:bug')
+
+  expect(commands).toEqual([
+    "sparkjoy:bug /sparkjoy states sparkjoy's settings as:\n" +
+      `> On. It checks whether to compact ${STARTS}.\n` +
+      '> This session holds about 500k tokens and compacts at 967k, the end of its context window.\n' +
+      '> sparkjoy has run no checks in this session yet.\n' +
+      '> Next, sparkjoy runs its turn-end check at the next turn end, and its idle check from 164k, once the session sits idle after a turn.\n' +
+      '> Its checks carry no instructions of yours.\n' +
+      `> ${DEFAULT_FIGURES}`,
+  ])
+})
 
 // What /sparkjoy says of the cost model's figures where the report has fitted
 // none.
