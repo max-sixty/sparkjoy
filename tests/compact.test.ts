@@ -156,7 +156,7 @@ function engine(
   // The files the mod wrote, by path.
   const files: Record<string, string> = {}
   // A path as the tests write it: Claude Code on Windows passes `/home/u` as
-  // `D:\\home\\u`.
+  // `D:\home\u`.
   const posix = (path: string) => path.replace(/^[A-Z]:/, '').replaceAll('\\', '/')
 
   mock.store(on, { welcomed: true, ...stored })

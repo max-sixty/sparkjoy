@@ -136,7 +136,9 @@ def main():
     a = ap.parse_args()
     # A transcript can be missing, as where Claude Code keeps none.
     paths = list(a.projects.glob(f"*/{a.session}.jsonl"))
-    manifest = json.loads((ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+    manifest = json.loads(
+        (ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8")
+    )
     print(draft(fit.transcript(paths[0], data=a.data) if paths else None))
     print(f"File it at {manifest['repository']}/issues/new")
 

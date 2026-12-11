@@ -4356,7 +4356,9 @@ def main():
         if not md_text.strip():
             ap.error("--render reads the page's Markdown from stdin, and got none")
         try:
-            html_text = render_markdown(md_text, json.loads(bundle_path.read_text(encoding="utf-8")))
+            html_text = render_markdown(
+                md_text, json.loads(bundle_path.read_text(encoding="utf-8"))
+            )
         except (ValueError, json.JSONDecodeError) as e:
             ap.error(str(e))
         path = write_html(html_text)
