@@ -1292,9 +1292,10 @@ def _bar_chart(edges, series, tips, step, tick_every, marks, aria, axis, overflo
             f'text-anchor="{"end" if flip else "start"}">{esc(text)}</text>'
         )
     return (
-        f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="{aria}">{"".join(parts)}'
+        f'<div class="chart-box"><svg class="chart" viewBox="0 0 {W} {H}" role="img" '
+        f'aria-label="{aria}">{"".join(parts)}'
         f'<text class="axis" x="{(left + W - right) / 2:.0f}" y="{H - 4}" text-anchor="middle">'
-        f"{axis}</text></svg>"
+        f"{axis}</text></svg></div>"
     )
 
 
@@ -1449,7 +1450,10 @@ def lines(days, h=CLAUDE):
         if h.has_default
         else "Cost per day with sparkjoy and without sparkjoy"
     )
-    return f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="{aria}">{"".join(parts)}</svg>'
+    return (
+        f'<div class="chart-box"><svg class="chart" viewBox="0 0 {W} {H}" role="img" '
+        f'aria-label="{aria}">{"".join(parts)}</svg></div>'
+    )
 
 
 def work_against_cost(a, e, h=CLAUDE):
@@ -1551,7 +1555,10 @@ def work_against_cost(a, e, h=CLAUDE):
         if h.has_default
         else "Work done against cost with sparkjoy and without sparkjoy"
     )
-    return f'<svg class="chart square" viewBox="0 0 {W} {H}" role="img" aria-label="{aria}">{"".join(parts)}</svg>'
+    return (
+        f'<div class="chart-box"><svg class="chart square" viewBox="0 0 {W} {H}" role="img" '
+        f'aria-label="{aria}">{"".join(parts)}</svg></div>'
+    )
 
 
 def squeeze(trace, n=180):
@@ -1986,7 +1993,10 @@ td:has(> .split) { width: 170px; }
 .split .other { background: var(--other); } .split .bad { background: var(--bad); }
 .split .warm { background: var(--keep); } .split .lapsed { background: var(--ran); } .split .none { background: var(--other); }
 .legend { display: inline-flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; align-items: center; }
-.chart + .legend { margin: 8px 0 18px; }
+.chart-box + .legend { margin: 8px 0 18px; }
+/* A chart keeps its labels legible on a narrow screen and scrolls sideways within its box. */
+.chart-box, .detail .big { overflow-x: auto; }
+.chart-box > .chart:not(.square), .detail .big svg { min-width: 720px; }
 .legend i.line { display: inline-block; width: 14px; height: 0; border-top: 2px solid; vertical-align: 3px; margin-right: 5px; }
 .key-list { list-style: none; padding: 0; margin: 8px 0; color: var(--muted); font-size: 13px; }
 .key-list li { margin: 3px 0; } .key-list b { color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -2076,6 +2086,15 @@ details.session { border-bottom: 1px solid var(--rule); }
 .events { font-size: 12.5px; }
 .events td:nth-child(-n+4) { white-space: nowrap; }
 :is(.events, .boundary) td:last-child { min-width: 260px; }
+/* On a phone each row's reason takes a line of its own under the row's figures. */
+@media (max-width: 600px) {
+  :is(table.events, table.boundary), :is(table.events, table.boundary) > :is(thead, tbody) { display: block; }
+  :is(table.events, table.boundary) tr { display: grid; gap: 0 10px; }
+  table.boundary tr { grid-template-columns: 3em 4.5em 4em minmax(0, 1fr); }
+  table.events tr { grid-template-columns: 7.5em 4em minmax(0, 1fr) 4.5em; }
+  :is(table.events, table.boundary) tr > :last-child { grid-column: 1 / -1; min-width: 0; }
+  :is(table.events, table.boundary) thead th:last-child { display: none; }
+}
 .chart .iqr { fill: var(--rule); fill-opacity: 0.85; }
 .chart .med { stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
 .chart text.stream { fill: var(--ink); font-weight: 600; font-size: 12px; }
@@ -3505,9 +3524,9 @@ def bias_chart(biases, h=CLAUDE):
             f'r="4"><title>{when(t)} · {tokens(at)} · {ANSWER[kind]} · β {beta_text(b, "g")}</title></circle>'
         )
     return (
-        f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="The β below which '
-        'the model compacts at a turn end, against the context, at each bias toward compacting">'
-        f"{''.join(parts)}</svg>"
+        f'<div class="chart-box"><svg class="chart" viewBox="0 0 {W} {H}" role="img" '
+        'aria-label="The β below which the model compacts at a turn end, against the context, at '
+        f"each bias toward compacting\">{''.join(parts)}</svg></div>"
     )
 
 
@@ -3710,9 +3729,9 @@ def beta_chart(streams):
         )
         y_cursor = y_base + strip_below + row_gap
     chart = (
-        f'<svg class="chart dotplot" viewBox="0 0 {W} {H:.0f}" role="img" aria-label="Distribution '
-        "of the model's β estimates across turn ends, idle sessions and mid-turn samples\">"
-        f"{''.join(parts)}</svg>"
+        f'<div class="chart-box"><svg class="chart dotplot" viewBox="0 0 {W} {H:.0f}" role="img" '
+        "aria-label=\"Distribution of the model's β estimates across turn ends, idle sessions and "
+        f"mid-turn samples\">{''.join(parts)}</svg></div>"
     )
     keys = [
         f"<span>{mark(cls)}{text}</span>"
