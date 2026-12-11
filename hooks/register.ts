@@ -1326,6 +1326,7 @@ async function runCommand(
     return { text }
   }
   if (word === 'on' || word === 'classify' || word === 'off') {
+    if (word === settings.mode) return { text: MODES[word].set }
     // Outside a terminal, Claude Code as of 2.1.345 lists no plugin's settings
     // for `$.config` or /config to set, though it applies a change to the
     // settings file at once.

@@ -495,8 +495,10 @@ test('in the desktop app /sparkjoy off says how to turn sparkjoy off', async ($,
   await begin($, false)
   await attach($)
 
+  const { text: already } = await type($, 'sparkjoy', 'on')
   const { text } = await type($, 'sparkjoy', 'off')
 
+  expect(already).toStartWith('On')
   expect(text).toBe(
     'Still on: Claude Code lets a plugin change its settings only in a terminal. Ask Claude to set mode to "off" under pluginConfigs["sparkjoy@sparkjoy"].options in ~/.claude/settings.json, which applies at once.',
   )
