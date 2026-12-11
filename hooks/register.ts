@@ -1010,19 +1010,16 @@ async function judge(
 
 // Why the fork brought no answer, in words: an API error by its kind and
 // HTTP status, which tells a rate limit or an outage from a fault of the mod's.
+// A reason a later Claude Code adds shows as its own name.
 function unanswered(answer: Extract<ModelForkResult, { isAnswered: false }>) {
-  switch (answer.reason) {
-    case 'api-error':
-      return `API error: ${answer.error.replaceAll('_', ' ')}, ${answer.status === null ? 'no response' : `HTTP ${answer.status}`}`
-    case 'empty-reply':
-      return 'the model replied with no text'
-    case 'aborted':
-      return 'the check was cut off'
-    case 'nothing-to-fork':
-      return 'no conversation to check yet'
-    default:
-      return answer.reason
+  if (answer.reason === 'api-error')
+    return `API error: ${answer.error.replaceAll('_', ' ')}, ${answer.status === null ? 'no response' : `HTTP ${answer.status}`}`
+  const words: Record<string, string> = {
+    'empty-reply': 'the model replied with no text',
+    aborted: 'the check was cut off',
+    'nothing-to-fork': 'no conversation to check yet',
   }
+  return words[answer.reason] ?? answer.reason
 }
 
 function missing(usage: ModelUsage, tokens: number) {
