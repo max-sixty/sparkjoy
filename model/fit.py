@@ -48,12 +48,10 @@ PRICES = {
 CONFIG = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 PROJECTS = CONFIG / "projects"
 # sparkjoy's data folder, where hooks/register.ts keeps its log and /sparkjoy report saves the figures
-# it reads: $SPARKJOY_DATA, which sparkjoy's skills set from the ${CLAUDE_PLUGIN_DATA} Claude Code
-# substitutes in their text, or else the folder Claude Code gives sparkjoy installed from its own
-# marketplace. Not $CLAUDE_PLUGIN_DATA itself: a session's shell can hold another plugin's.
-DATA = Path(
-    os.environ.get("SPARKJOY_DATA") or CONFIG / "plugins" / "data" / "sparkjoy-sparkjoy"
-)
+# it reads, unless --data names another: sparkjoy's skills pass the ${CLAUDE_PLUGIN_DATA} Claude Code
+# substitutes in their text, and this is the folder Claude Code gives sparkjoy installed from its
+# own marketplace. Not $CLAUDE_PLUGIN_DATA itself: a session's shell can hold another plugin's.
+DATA = CONFIG / "plugins" / "data" / "sparkjoy-sparkjoy"
 WINDOW = 1_000_000
 AUTO = 967_000  # the end of a 1M context window (1M minus Claude Code's 33k buffer)
 # Where Claude Code's default compacts a 1M-context model since 2.1.334 (1 December 2026), after any
@@ -130,11 +128,11 @@ KINDS = {
     "Dropped the verdict": "dropped",
     "Failed": "failed",
 }
-# sparkjoy's log in its data folder, whose records LOG in hooks/register.ts describes. Where a
-# session has one, it is what `transcript` reads sparkjoy's verdicts and compactions from; the lines
-# and marks above stand for it in sessions from before it, and a line for a verdict whose record
-# was never written.
-LOG = DATA / "log"
+# The folder in sparkjoy's data folder of its log, whose records LOG in hooks/register.ts describes.
+# Where a session has one, it is what `transcript` reads sparkjoy's verdicts and compactions from;
+# the lines and marks above stand for it in sessions from before it, and a line for a verdict whose
+# record was never written.
+LOG = "log"
 
 # Where a session's name comes from, in order of preference: one the user gave it, then
 # the ones Claude Code generates. Failing all three, its first prompt names it.
@@ -505,20 +503,22 @@ def each(f, items, *args):
         return list(pool.map(f, items, *(repeat(a) for a in args), chunksize=4))
 
 
-def load(root, since, until):
-    """The main thread of each interactive session in [since, until), read in parallel (`present`)."""
+def load(root, since, until, data=DATA):
+    """The main thread of each interactive session in [since, until), read in parallel (`present`),
+    with sparkjoy's log from the data folder `data`."""
     # A subagent's transcript sits a level deeper. Sorted, so the resampling draws the same sessions
     # whatever order the filesystem lists them in.
-    return [s for s in each(present, sorted(root.glob("*/*.jsonl")), since, until) if s]
+    paths = sorted(root.glob("*/*.jsonl"))
+    return [s for s in each(present, paths, since, until, data) if s]
 
 
-def present(path, since, until):
+def present(path, since, until, data):
     """`transcript` for a transcript modified since `since`, and None for an older one or one deleted
     between the listing and its reading, as a session in a temporary folder deletes its own when it
     ends."""
     try:
         return path.stat().st_mtime >= since.timestamp() and transcript(
-            path, since, until
+            path, since, until, data
         )
     except FileNotFoundError:
         return None
@@ -587,9 +587,10 @@ def is_request(e):
     )
 
 
-def transcript(path, since=None, until=None):
+def transcript(path, since=None, until=None, data=DATA):
     """The main thread of the session whose transcript is at `path`, in [since, until) or all of
-    it, or None for a `claude -p` run or a session of one request."""
+    it, or None for a `claude -p` run or a session of one request, with sparkjoy's log from the
+    data folder `data`."""
     # Compared with each entry's ISO timestamp, which lies between "0" and "~" when it has one.
     lo, hi = (
         t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S") if t else default
@@ -761,7 +762,7 @@ def transcript(path, since=None, until=None):
     name = (
         next((titles[k] for k in TITLES if titles.get(k)), None) or first or "untitled"
     )
-    records = logged(path, lo)
+    records = logged(path, lo, log_dir=data / LOG)
     # sparkjoy's idle timer stops where it logs the session's end.
     exits = [epoch(r["t"]) for r in records if r["event"] == "session.end"]
     records = [r for r in records if r["t"] < hi]
@@ -840,13 +841,12 @@ def transcript(path, since=None, until=None):
     )
 
 
-def logged(path, lo="0", hi="~", log_dir=None):
-    """The records sparkjoy logged in [lo, hi), ISO times, for the session whose transcript is at
-    `path` (or whose session id is `path`), oldest first."""
+def logged(path, lo, hi="~", *, log_dir):
+    """The records sparkjoy logged in [lo, hi), ISO times, in the log at `log_dir` for the session
+    whose transcript is at `path` (or whose session id is `path`), oldest first."""
     found = []
     session_id = path.stem if isinstance(path, Path) else str(path)
-    root = LOG if log_dir is None else log_dir
-    for f in (root / session_id).glob("*.jsonl"):
+    for f in (log_dir / session_id).glob("*.jsonl"):
         for raw in f.open(errors="replace"):
             try:
                 r = json.loads(raw)

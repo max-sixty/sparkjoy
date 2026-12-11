@@ -332,6 +332,10 @@ export const register: Register = (on, options) => {
     runCommand($, e.args, settings, watch),
   )
 
+  on('command.run', { command: 'sparkjoy:bug' }, async ($, e, next) =>
+    next({ ...e, args: await bugArgs($, e.args, settings, watch) }),
+  )
+
   on(
     'ui.render',
     { component: 'CommandOutput', props: { command: 'sparkjoy' } },
@@ -1244,15 +1248,15 @@ async function fittedAt($: EngineInterface) {
 // Answers `/sparkjoy`. Bare, it says how the mod stands, in text the model
 // reads, and keeps the status that text reports (STATUSES) for the row the
 // person sees in its place. `on`, `classify` and `off` set the mode, and
-// Claude Code then reloads the mod with it. `report` and `bug` ask the model to
-// run the skill of that name, which its frontmatter keeps out of the slash
-// menu, so this is the skill's one entry there while the model still runs it
-// when the user asks for it in their own words. The bug report's skill is told
-// the session's id, which finds its transcript, and the status as text, whose
-// settings no one file holds. A prompt submitted while the command's hook runs
-// would wait on that hook, so it goes on a timer. Claude Code shows each
-// answer's text after the plugin's name, `sparkjoy:`, so no text names it
-// again.
+// Claude Code then reloads the mod with it. `report` and `bug` run the skill of
+// that name as a command, with the words the user typed after it, as though
+// they typed `/sparkjoy:report`, so the scripts its frontmatter allows run
+// without asking, in dontAsk mode too: the model can call a skill that allows
+// commands only once the person agrees, and in dontAsk mode not at all. The
+// model still runs the skill when the user asks for it in their own words. The
+// skill's command goes on a timer, to start once this hook has returned. Claude
+// Code shows each answer's text after the plugin's name, `sparkjoy:`, so no
+// text names it again.
 async function runCommand(
   $: EngineInterface,
   args: string,
@@ -1274,21 +1278,15 @@ async function runCommand(
     return { text: MODES[word].set }
   }
   if (word === 'report' || word === 'bug') {
-    const context =
-      word === 'bug'
-        ? ` The session's id is ${await $.session.id()}. /sparkjoy states its settings as:\n${statusText(
-            await readStatus($, settings, watch),
-            true,
-          )
-            .map(line => `> ${line}`)
-            .join('\n')}`
-        : ''
-    const text = `The user typed /sparkjoy ${args.trim()}. Run the sparkjoy:${word} skill for them.${context}`
+    const words = args.trim().replace(/^\S+\s*/, '')
+    // The mod's own command run passes none of its hooks, so `/sparkjoy bug`
+    // adds what `/sparkjoy:bug`'s hook would.
+    const passed = word === 'bug' ? await bugArgs($, words, settings, watch) : words
     $.clock.after(
       0,
       () =>
-        void $.prompt
-          .submit({ text })
+        void $.command
+          .run({ command: `sparkjoy:${word}`, args: passed })
           .catch(error => $.ui.log(`Failed: ${said(error)}`)),
     )
     return {
@@ -1301,6 +1299,24 @@ async function runCommand(
   return {
     text: `/sparkjoy takes ${WORDS.slice(0, -1).join(', ')} or ${WORDS.at(-1)}, not "${word}", or nothing to show its settings.`,
   }
+}
+
+// What the bug report's skill is told, whether typed as `/sparkjoy:bug` or run
+// by `/sparkjoy bug`: the words the user typed after it, and then sparkjoy's
+// settings as `/sparkjoy` states them, which no one file holds. The skill finds
+// the session's id itself.
+async function bugArgs(
+  $: EngineInterface,
+  words: string,
+  settings: Settings,
+  watch: Watch,
+) {
+  const stated = statusText(await readStatus($, settings, watch), true)
+    .map(line => `> ${line}`)
+    .join('\n')
+  return [words.trim(), `/sparkjoy states sparkjoy's settings as:\n${stated}`]
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 // How the mod stands for `/sparkjoy` (`Status`): its settings, where it asks

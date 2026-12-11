@@ -71,9 +71,6 @@ class Harness:
     def default_data(self):
         if self.name == "claude":
             return fit.DATA
-        env = os.environ.get("SPARKJOY_DATA")
-        if env:
-            return Path(env)
         if self.name == "pi":
             return _pi_agent_dir() / "sparkjoy"
         return None
@@ -513,7 +510,7 @@ def load_pi(root, data_dir, since, until=None, harness="pi"):
     ]
     if not files:
         return []
-    log_dir = data_dir / "log" if data_dir is not None else None
+    log_dir = data_dir / fit.LOG if data_dir is not None else None
     seen_ids = set()
     found = [
         pi_transcript(p, log_dir, since, until, seen_ids=seen_ids, harness=harness)
@@ -525,5 +522,5 @@ def load_pi(root, data_dir, since, until=None, harness="pi"):
 def load(harness, source_dir, data_dir, since, until=None):
     """Load sessions for `harness` in `[since, until)`."""
     if harness == "claude":
-        return fit.load(source_dir, since, until)
+        return fit.load(source_dir, since, until, data_dir)
     return load_pi(source_dir, data_dir, since, until, harness=harness)

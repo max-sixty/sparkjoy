@@ -127,10 +127,9 @@ function engine(
   const compactions: string[] = []
   // Each of Claude Code's automatic compactions that went ahead, by its trigger.
   const own: string[] = []
-  // Each slash command run, registered, and prompt submitted.
+  // Each slash command run, with its arguments, and registered.
   const commands: string[] = []
   const registered: string[] = []
-  const prompts: string[] = []
   // Each change the mod made to its settings.
   const sets: { key: string; value: unknown }[] = []
   const logs: string[] = []
@@ -265,7 +264,7 @@ function engine(
     return SUMMARY
   })
   on('command.run', (_, e) => {
-    commands.push(e.command)
+    commands.push(e.args ? `${e.command} ${e.args}` : e.command)
     if (e.command === 'autocompact') {
       autocompacts.push(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW)
       if (picks !== undefined) [autoWindow, autoSource] = [picks, 'settings']
@@ -279,10 +278,6 @@ function engine(
   on('config.set', (_, e) => {
     sets.push({ key: e.key, value: e.value })
     return { value: e.value }
-  })
-  on('prompt.submit', (_, e) => {
-    prompts.push(e.text)
-    return { text: e.text }
   })
 
   // Runs one main-loop turn to its answer and lets what it starts settle.
@@ -369,7 +364,6 @@ function engine(
     own,
     commands,
     registered,
-    prompts,
     sets,
     logs,
     windows,
@@ -2501,32 +2495,31 @@ test(
   },
 )
 
-test('/sparkjoy report asks the model to run the report skill with what the user typed', async ($, on) => {
-  const { begin, clock, prompts, type } = engine(on)
+test('/sparkjoy report runs the report skill with what the user typed', async ($, on) => {
+  const { begin, clock, commands, type } = engine(on)
   await begin($)
 
   const { text } = await type($, 'sparkjoy', 'report since Monday')
   await clock.settle()
 
   expect(text).toBe('Asking the model to run the report.')
-  expect(prompts).toEqual([
-    'The user typed /sparkjoy report since Monday. Run the sparkjoy:report skill for them.',
-  ])
+  expect(commands).toEqual(['sparkjoy:report since Monday'])
 })
 
 test(
-  '/sparkjoy bug asks the model to run the bug skill with the session and its settings, instructions whole',
+  '/sparkjoy bug runs the bug skill with what the user typed and the settings, instructions whole',
   { options: { instructions: INSTRUCTIONS } },
   async ($, on) => {
-    const { begin, clock, prompts, type } = engine(on)
+    const { begin, clock, commands, type } = engine(on)
     await begin($)
 
     const { text } = await type($, 'sparkjoy', 'bug it compacted mid-debug')
     await clock.settle()
 
     expect(text).toBe('Asking the model to draft a bug report.')
-    expect(prompts).toEqual([
-      "The user typed /sparkjoy bug it compacted mid-debug. Run the sparkjoy:bug skill for them. The session's id is s1. /sparkjoy states its settings as:\n" +
+    expect(commands).toEqual([
+      'sparkjoy:bug it compacted mid-debug\n\n' +
+        "/sparkjoy states sparkjoy's settings as:\n" +
         `> On. It checks whether to compact ${STARTS}.\n` +
         '> This session holds about 500k tokens and compacts at 967k, the end of its context window.\n' +
         '> sparkjoy has run no checks in this session yet.\n' +
@@ -2536,6 +2529,20 @@ test(
     ])
   },
 )
+
+test('/sparkjoy:bug typed with no words gets the settings and nothing else', async ($, on) => {
+  const { begin, commands, type } = engine(on)
+  await begin($)
+
+  await type($, 'sparkjoy:bug')
+
+  // The settings block alone: one of it, and no words of the user's before it.
+  expect(commands).toHaveLength(1)
+  expect(
+    commands[0]!.startsWith("sparkjoy:bug /sparkjoy states sparkjoy's settings as:\n"),
+  ).toBe(true)
+  expect(commands[0]!.split('/sparkjoy states').length).toBe(2)
+})
 
 // What /sparkjoy says of the cost model's figures where the report has fitted
 // none.

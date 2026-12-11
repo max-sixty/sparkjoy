@@ -6,8 +6,8 @@
 """Writes a page about what sparkjoy did in your sessions (Claude Code, Pi, or Pi Durable), and opens it.
 
     uv run --script model/report.py                                    # Claude Code, last 14 days
-    uv run --script model/report.py --figures --draft [DIR]            # write summary.json, report.md, bundle.json
-    uv run --script model/report.py --render DIR                       # render edited report.md + bundle.json to HTML
+    uv run --script model/report.py --figures --draft                  # print facts and Markdown, write bundle.json
+    uv run --script model/report.py --render DIR < page.md             # render edited Markdown + bundle.json to HTML
     uv run --script model/report.py --harness pi                       # Pi sessions
     uv run --script model/report.py --harness durable --projects DIR   # Pi Durable, as generateReport exports it
     uv run --script model/report.py --since 2026-11-01 --until 2026-11-08
@@ -23,17 +23,18 @@ coverage and activity instead of a savings claim, leaves out the cost tiles and 
 work, the bias and the fitted figures, and lists each session's cost as it ran without comparing
 it, while keeping all sections available in bundle.json.
 
-With --draft [DIR] it writes summary.json (structured facts for an agent), report.md (a short
-editable Markdown template with {{section}} placeholders), and bundle.json (pre-rendered HTML/SVG
-sections and session explorer data) into DIR or a new private temp directory, without writing HTML.
-With --render DIR it renders the edited report.md against bundle.json to a private HTML file and
-opens it. Running without --draft or --render runs the same template and renderer in one shot.
+With --draft it prints structured facts about the window as JSON, for an agent, and the page as a
+short editable Markdown template with {{section}} placeholders, and writes bundle.json
+(pre-rendered HTML/SVG sections and session explorer data) into a new private temp directory,
+without writing HTML. With --render DIR it renders the Markdown it reads from stdin
+against bundle.json to a private HTML file and opens it. Running without --draft or --render runs
+the same template and renderer in one shot.
 
 On Claude Code it leaves out sessions compacted before 200k, as in a 200k context window, where
 sparkjoy doesn't act; on Pi and Pi Durable sparkjoy acts on any context window. With --figures it
 also saves, as JSON, the figures sparkjoy's check uses, fitted to the same sessions, to
-figures.json in the harness's data folder or to the file it names. It prints a short summary and
-the page's (or draft directory's) path.
+figures.json in sparkjoy's data folder (--data, or else the harness's own). It prints a short
+summary and the page's (or draft directory's) path.
 """
 
 import argparse
@@ -41,6 +42,7 @@ import base64
 import html
 import json
 import re
+import sys
 import tempfile
 import warnings
 import webbrowser
@@ -3186,9 +3188,7 @@ def problems_section(S, verdicts, missed, unasked, floor, h=CLAUDE):
     )
 
 
-def figures_section(
-    S, p, c, fitted, saved, kept_reason, saved_to, h=CLAUDE, default_figures_path=None
-):
+def figures_section(S, p, c, fitted, saved, kept_reason, h=CLAUDE):
     """The figures fitted to these sessions beside sparkjoy's defaults, and whether they were
     saved for the question to use."""
     window = fitted.get("window", fit.WINDOW)
@@ -3362,27 +3362,20 @@ def figures_section(
         "of writing the context to the cache again once the cache expires can outweigh what "
         "compacting costs: the compaction itself, and the context the work ahead loses."
     )
-    live_path = (
-        fit.DATA / "figures.json"
-        if default_figures_path is None
-        else default_figures_path
-    )
     unused_clause = (
         ", but for those marked “default used”, which it can't use." if unused else "."
     )
     if saved and h.name == "durable":
         status = (
-            f"Saved to {esc(saved_to)}: pass these figures to "
+            "Saved: pass these figures to "
             "<code>createSparkjoyDurableExtension({ figures })</code> so checks use them in "
             f"place of the defaults{unused_clause}"
         )
-    elif saved and saved_to == live_path:
+    elif saved:
         status = (
             "Saved: from the next turn end, sparkjoy checks from these sizes using these figures "
             f"in place of its defaults{unused_clause}"
         )
-    elif saved:
-        status = f"Saved to {esc(saved_to)}, which sparkjoy doesn't read."
     else:
         status = f"Not saved, so sparkjoy keeps the figures it has: {esc(kept_reason)}."
     example_n = SHRINK_PRIOR * 10
@@ -3996,7 +3989,7 @@ NAV_SECTIONS = (
 
 
 def render_markdown(md_text, bundle):
-    """Render an edited `report.md` template against precomputed HTML components in `bundle`."""
+    """Render an edited Markdown template against precomputed HTML components in `bundle`."""
     # Imported lazily so model/bug.py and model/docs.py can import helpers without markdown-it-py.
     from markdown_it import MarkdownIt
 
@@ -4099,7 +4092,7 @@ def _arm_summary(rows, h=CLAUDE):
 
 
 def draft_markdown(headline, default_order):
-    """Build the editable `report.md` template with the default lead and section placeholders."""
+    """Build the editable Markdown template with the default lead and section placeholders."""
     placeholders = "\n".join(f"{{{{{key}}}}}" for key in default_order)
     return "\n\n".join(p for p in (headline, placeholders) if p) + "\n"
 
@@ -4134,7 +4127,7 @@ def build_summary(
     default_c,
     sections_map,
 ):
-    """Compact JSON facts written to `summary.json` for the agent editing `report.md`."""
+    """Compact JSON facts --draft prints for the agent editing the page's Markdown."""
     counts = Counter(v.kind for _, v in verdicts)
     measured = sum(v.measured for _, v in verdicts)
     turn_betas = [
@@ -4315,47 +4308,51 @@ def main():
         help="where the harness stores sessions (defaults to the harness's own)",
     )
     ap.add_argument(
+        "--data",
+        type=Path,
+        action="append",
+        help="sparkjoy's data folder, which holds its log and figures.json, the figures its checks "
+        "use (defaults to the harness's own)",
+    )
+    ap.add_argument(
         "--no-open", action="store_true", help="write the page without opening it"
     )
     ap.add_argument(
         "--figures",
-        type=Path,
-        nargs="?",
-        const=True,
-        help="also save the figures sparkjoy's checks use, fitted to these sessions, to this "
-        "JSON file; with no file named, to the harness's default figures file",
+        action="store_true",
+        help="also save the figures sparkjoy's checks use, fitted to these sessions, to "
+        "figures.json in sparkjoy's data folder",
     )
     mode_group = ap.add_mutually_exclusive_group()
     mode_group.add_argument(
         "--draft",
-        type=Path,
-        nargs="?",
-        const=True,
-        metavar="DIR",
-        help="write summary.json, report.md, and bundle.json into DIR (or a new private temp "
-        "directory) without rendering HTML",
+        action="store_true",
+        help="print the window's facts as JSON and the page as Markdown, and write the page's "
+        "sections to bundle.json in a new private temp directory, without rendering HTML",
     )
     mode_group.add_argument(
         "--render",
         type=Path,
         metavar="DIR",
-        help="render edited report.md against bundle.json in DIR to a self-contained HTML file",
+        help="render the page's Markdown, read from stdin, against bundle.json in DIR to a "
+        "self-contained HTML file",
     )
     a = ap.parse_args()
 
     if a.render is not None:
-        if a.figures or a.since or a.until or a.projects is not None:
+        if a.figures or a.since or a.until or a.projects is not None or a.data:
             ap.error(
-                "--render cannot be combined with --figures, --since, --until, or --projects"
+                "--render cannot be combined with --figures, --since, --until, --projects, or "
+                "--data"
             )
-        md_path = a.render / "report.md"
         bundle_path = a.render / "bundle.json"
-        if not md_path.is_file() or not bundle_path.is_file():
-            ap.error(f"--render expects report.md and bundle.json in {a.render}")
+        if not bundle_path.is_file():
+            ap.error(f"--render expects bundle.json in {a.render}")
+        md_text = sys.stdin.read()
+        if not md_text.strip():
+            ap.error("--render reads the page's Markdown from stdin, and got none")
         try:
-            html_text = render_markdown(
-                md_path.read_text(), json.loads(bundle_path.read_text())
-            )
+            html_text = render_markdown(md_text, json.loads(bundle_path.read_text()))
         except (ValueError, json.JSONDecodeError) as e:
             ap.error(str(e))
         path = write_html(html_text)
@@ -4370,13 +4367,14 @@ def main():
         ap.error(
             f"--harness {h.name} requires --projects (run through sparkjoy/report generateReport)"
         )
-    data_dir = h.default_data()
-    default_figures_path = (
-        data_dir / "figures.json"
-        if data_dir is not None
-        else source_dir / "sparkjoy-figures.json"
-    )
-    figures_path = default_figures_path if a.figures is True else a.figures
+    # The report's skill pre-approves a command that names sparkjoy's data folder first, so a
+    # second one, which would otherwise take its place, is refused.
+    if a.data and len(a.data) > 1:
+        ap.error("--data names one folder")
+    data_dir = a.data[0] if a.data else h.default_data()
+    if a.figures and data_dir is None:
+        ap.error(f"--harness {h.name} saves figures only to the folder --data names")
+    figures_path = data_dir / "figures.json" if a.figures else None
 
     since, until = fit.parse_window(a)
     found = harnesses.load(h.name, source_dir, data_dir, since, until)
@@ -4552,9 +4550,7 @@ def main():
     # A window with nothing to fit them to has no figures section: what the report kept or saved
     # is in its summary.
     if fitted:
-        sections_map["figures"] = figures_section(
-            S, p, c, fitted, saved, kept, figures_path, h, default_figures_path
-        )
+        sections_map["figures"] = figures_section(S, p, c, fitted, saved, kept, h)
     if rows:
         # The list compares costs only where the page does.
         compare = bool(saving and not thin)
@@ -4660,13 +4656,11 @@ def main():
         def_idle = fit.default_idle_start(h.name, window, default_c)
         if h.name == "durable":
             prefix = (
-                f"Saved figures fitted to these sessions to {figures_path}. "
+                "Saved figures fitted to these sessions. "
                 "Passed to createSparkjoyDurableExtension, they start checks"
             )
-        elif figures_path == default_figures_path:
-            prefix = "Saved figures fitted to these sessions: sparkjoy now checks"
         else:
-            prefix = f"Saved figures fitted to these sessions to {figures_path}, which would check"
+            prefix = "Saved figures fitted to these sessions: sparkjoy now checks"
         summary_lines.append(
             f"{prefix} from {tokens(turn)} at turn ends (default {tokens(def_turn)}) and "
             f"{tokens(idle)} in idle sessions (default {tokens(def_idle)})."
@@ -4688,13 +4682,8 @@ def main():
     for line in summary_lines:
         print(line)
 
-    if a.draft is not None:
-        draft_dir = (
-            Path(tempfile.mkdtemp(prefix="sparkjoy-report-"))
-            if a.draft is True
-            else a.draft
-        )
-        draft_dir.mkdir(parents=True, exist_ok=True)
+    if a.draft:
+        draft_dir = Path(tempfile.mkdtemp(prefix="sparkjoy-report-"))
         summary_data = build_summary(
             S,
             rows,
@@ -4719,13 +4708,14 @@ def main():
             default_c,
             sections_map,
         )
-        (draft_dir / "summary.json").write_text(
-            json.dumps(summary_data, indent=2, ensure_ascii=False) + "\n"
-        )
-        (draft_dir / "report.md").write_text(md_text)
         (draft_dir / "bundle.json").write_text(
             json.dumps(bundle, separators=(",", ":"), ensure_ascii=False)
         )
+        print("\nFacts about this window, as JSON:")
+        print(json.dumps(summary_data, indent=2, ensure_ascii=False))
+        print("\nThe page as Markdown, which --render reads from stdin:")
+        print(md_text.rstrip("\n"))
+        print()
         print(draft_dir)
         return
 

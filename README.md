@@ -74,7 +74,7 @@ sparkjoy requires Claude Code 2.1.321 or later, run in a terminal, on a model
 with a 1M context window (the default, Opus 5.5, has one). It stays inactive in
 the VS Code extension's chat panel, the desktop app, `claude -p` runs, and the
 Agent SDK. `/sparkjoy report` and `/sparkjoy bug` also require
-[uv](https://docs.astral.sh/uv/).
+[uv](https://docs.astral.sh/uv/), and on Windows Git Bash, from Git for Windows.
 
 sparkjoy is on once installed, in the session you installed it from; a session
 already open elsewhere picks it up after `/reload-plugins`. Every setting has a
@@ -433,7 +433,10 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   the context. To let that decision stand, set `"idleCompaction": false` in
   your `~/.claude/settings.json`; sparkjoy's own idle check still runs. Where an
   organization sets `allowManagedHooksOnly` or `allowManagedModsOnly`, sparkjoy
-  doesn't load at all, and `/sparkjoy` is missing.
+  doesn't load at all, and `/sparkjoy` is missing. Where it sets
+  `allowManagedPermissionRulesOnly`, the organization's rules decide whether
+  `/sparkjoy report` and `/sparkjoy bug` run their scripts, ask you first, or
+  are refused.
 - **Local logs.** sparkjoy writes session logs inside Claude Code's plugin data
   folder (see [Data and network access](#data-and-network-access)) and does not
   prune old files.
@@ -593,14 +596,20 @@ when you approve the draft.
   Python and `numpy` on first use) and never upload your transcripts; `/sparkjoy
   bug` files a report only after you approve the draft.
 - **Commands and settings.** `/sparkjoy on`, `classify`, and `off` update
-  sparkjoy's `mode` setting; `/sparkjoy report` and `/sparkjoy bug` ask Claude
-  to run that skill (`bug` includes the session ID and current `/sparkjoy`
-  settings). sparkjoy watches `/compact` so an in-flight check drops its verdict
-  instead of compacting twice. Where it raises Claude Code's 400k auto-compact
-  window (see [Limits](#limits)), it sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and
-  `SPARKJOY_AUTO_COMPACT_WINDOW` in Claude Code's process environment, clearing
-  them while `/autocompact` or `/config` is open so you can still change that
-  setting.
+  sparkjoy's `mode` setting. `/sparkjoy report` and `/sparkjoy bug` run that
+  skill as though you typed `/sparkjoy:report` or `/sparkjoy:bug`, and `bug`
+  adds the current `/sparkjoy` settings. For the rest of that turn, the skill
+  lets Claude run its own script (`uv run --script --locked
+  <plugin>/model/report.py …` or `…/bug.py …`) without asking you, in `dontAsk`
+  mode too; anything else Claude runs, filing the bug report included, asks as
+  usual. Asked in your own words instead, Claude needs permission to start the
+  skill: a `Skill` allow rule gives it, and otherwise Claude asks you, or in
+  `dontAsk` mode can't start it. sparkjoy watches `/compact` so an in-flight
+  check drops its verdict instead of compacting twice. Where it raises Claude
+  Code's 400k auto-compact window (see [Limits](#limits)), it sets
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `SPARKJOY_AUTO_COMPACT_WINDOW` in Claude
+  Code's process environment, clearing them while `/autocompact` or `/config` is
+  open so you can still change that setting.
 - **GitHub access.** When installed from this repository's default branch with
   auto-update off, sparkjoy asks `api.github.com` once a day whether a newer
   commit is out
@@ -611,8 +620,8 @@ when you approve the draft.
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is set, when auto-update is on or
   controlled by managed settings or `--settings`, or when installed from a fork,
   mirror, branch, tag, local folder, or versioned package. `/sparkjoy bug`
-  writes a local draft and files a public issue on `max-sixty/sparkjoy` only
-  after you review and approve it.
+  files a public issue on `max-sixty/sparkjoy` only after you review and
+  approve its draft.
 
 </details>
 

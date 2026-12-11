@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
@@ -1333,6 +1341,30 @@ describe('pi/durable', () => {
       } finally {
         await ro.close(BACKGROUND_CONTEXT)
       }
+      // Saving over an existing file keeps its mode, and a file that can't be
+      // written leaves the report, whose summary says the figures weren't saved.
+      chmodSync(figuresPath, 0o600)
+      const again = await generateReport({
+        harness: 'durable',
+        sourceDir: storeDir,
+        figures: figuresPath,
+        extraArgs: reportArgs,
+      })
+      rmSync(again.htmlPath, { force: true })
+      expect(statSync(figuresPath).mode & 0o777).toBe(0o600)
+      const blocker = join(dir, 'a-file')
+      writeFileSync(blocker, '')
+      const unsaved = await generateReport({
+        harness: 'durable',
+        sourceDir: storeDir,
+        figures: join(blocker, 'figures.json'),
+        extraArgs: reportArgs,
+      })
+      expect(existsSync(unsaved.htmlPath)).toBe(true)
+      rmSync(unsaved.htmlPath, { force: true })
+      expect(unsaved.summary).toContain(
+        `The figures weren't saved to ${join(blocker, 'figures.json')}: `,
+      )
       const multi = await generateReport({
         harness: 'durable',
         sourceDir: dir,

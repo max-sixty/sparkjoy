@@ -140,8 +140,9 @@ def logged(time, **facts):
     return {"t": f"{DAY}{time}.000Z", "session": "session", **facts}
 
 
-def _run_report(tmp_path, entries, *args, others=(), data=None):
-    """Run model/report.py on `entries` and `others` and return `(summary_lines, final_path)`."""
+def _run_report(tmp_path, entries, *args, others=(), env=None):
+    """Run model/report.py on `entries` and `others` and return `(summary_lines, final_path)`, with
+    sparkjoy's data folder in `tmp_path`, or, given `env`, with none named and `env` set."""
     projects = transcript(tmp_path, entries)
     for n, other in enumerate(others):
         transcript(tmp_path, other, f"other-{n}")
@@ -158,18 +159,12 @@ def _run_report(tmp_path, entries, *args, others=(), data=None):
             "2026-11-01T00:00Z",
             "--until",
             "2026-11-03T00:00Z",
+            *(["--data", tmp_path / "plugin-data"] if env is None else []),
             *args,
         ],
         capture_output=True,
         text=True,
-        env=isolated(
-            tmp_path,
-            **(
-                {"SPARKJOY_DATA": str(tmp_path / "plugin-data")}
-                if data is None
-                else data
-            ),
-        ),
+        env=isolated(tmp_path, **(env or {})),
         check=True,
     )
     # numpy warns rather than raises on a division by zero, so a page can look right over one.
@@ -178,35 +173,55 @@ def _run_report(tmp_path, entries, *args, others=(), data=None):
     return summary, Path(written)
 
 
-def report(tmp_path, entries, *args, others=(), data=None):
+def report(tmp_path, entries, *args, others=(), env=None):
     """The report's summary and page on the session of `entries` and the sessions of `others`,
-    with sparkjoy's data folder in `tmp_path` unless `data` gives the environment naming it."""
+    with sparkjoy's data folder in `tmp_path`, or, given `env`, with none named and `env` set."""
     summary, page = _run_report(
-        tmp_path, entries, "--no-open", *args, others=others, data=data
+        tmp_path, entries, "--no-open", *args, others=others, env=env
     )
     return summary, page.read_text()
 
 
-def draft(tmp_path, entries, *args, others=(), data=None):
-    """Run report.py --draft into `<tmp_path>/draft` and return `(summary_lines, summary_json,
-    report_md, bundle_json)`."""
-    out_dir = tmp_path / "draft"
-    summary, written = _run_report(
-        tmp_path, entries, "--draft", out_dir, *args, others=others, data=data
+def draft(tmp_path, entries, *args, others=(), env=None):
+    """Run report.py --draft and return `(summary_lines, facts, markdown, bundle_json)`."""
+    printed, written = _run_report(
+        tmp_path, entries, "--draft", *args, others=others, env=env
     )
-    assert written == out_dir
-    return (
-        summary,
-        json.loads((out_dir / "summary.json").read_text()),
-        (out_dir / "report.md").read_text(),
-        json.loads((out_dir / "bundle.json").read_text()),
+    return (*split_draft(printed), json.loads((written / "bundle.json").read_text()))
+
+
+def split_draft(lines):
+    """The lines --draft prints above its folder, as `(summary_lines, facts, markdown)`."""
+    summary, rest = "\n".join(lines).split("\n\nFacts about this window, as JSON:\n", 1)
+    facts, markdown = rest.split(
+        "\n\nThe page as Markdown, which --render reads from stdin:\n", 1
+    )
+    return summary.split("\n"), json.loads(facts), markdown
+
+
+def render(draft_dir, markdown):
+    """Run report.py --render on `draft_dir` with `markdown` on stdin."""
+    return subprocess.run(
+        [
+            "uv",
+            "run",
+            "--script",
+            "--locked",
+            ROOT / "model/report.py",
+            "--render",
+            draft_dir,
+            "--no-open",
+        ],
+        input=markdown,
+        capture_output=True,
+        text=True,
     )
 
 
-def full(tmp_path, entries, *args, others=(), data=None):
+def full(tmp_path, entries, *args, others=(), env=None):
     """The report's summary and every section it drafted, as one page's HTML, whether or not the
     default page shows it: a thin window's page leaves some out."""
-    summary, _, _, bundle = draft(tmp_path, entries, *args, others=others, data=data)
+    summary, _, _, bundle = draft(tmp_path, entries, *args, others=others, env=env)
     return summary, "".join(bundle["sections"].values())
 
 
@@ -1403,8 +1418,8 @@ import concurrent.futures, os, runpy, sys
 def refuse(*args, **kwargs):
     raise PermissionError(1, "Operation not permitted")
 os.nice = concurrent.futures.ProcessPoolExecutor = refuse
-sys.argv = ["report.py", "--projects", {str(projects)!r}, "--since", "2026-11-01T00:00Z",
-            "--until", "2026-11-03T00:00Z", "--draft", {str(tmp_path / "draft")!r}]
+sys.argv = ["report.py", "--projects", {str(projects)!r}, "--data", {str(tmp_path / "plugin-data")!r},
+            "--since", "2026-11-01T00:00Z", "--until", "2026-11-03T00:00Z", "--draft"]
 sys.path.insert(0, "model")
 runpy.run_path("model/report.py", run_name="__main__")
 """
@@ -1424,15 +1439,11 @@ runpy.run_path("model/report.py", run_name="__main__")
         cwd=ROOT,
         capture_output=True,
         text=True,
-        env=isolated(tmp_path, SPARKJOY_DATA=str(tmp_path / "plugin-data")),
+        env=isolated(tmp_path),
     )
     assert run.returncode == 0, run.stderr
-    assert (
-        json.loads((tmp_path / "draft" / "summary.json").read_text())["coverage"][
-            "total"
-        ]
-        == 1
-    )
+    _, facts, _ = split_draft(run.stdout.splitlines()[:-1])
+    assert facts["coverage"]["total"] == 1
 
 
 def test_a_session_below_where_sparkjoy_asks_had_nothing_to_ask(tmp_path):
@@ -1674,7 +1685,7 @@ def test_a_context_smaller_than_the_shared_prefix_costs_nothing_negative(tmp_pat
         ],
     )
     assert '<span class="num strong">$3</span>' in bundle["sections"]["sessions"]
-    # summary.json, which the skill's agent answers from, gives the same figure.
+    # The facts the draft prints, which the skill's agent answers from, give the same figure.
     top = summary_json["top_sessions"][0]
     assert top["ran_usd"] == 3.2 and top["default_usd"] is None
     paid = loaded(
@@ -1798,26 +1809,47 @@ def test_saves_the_figures_the_question_uses(tmp_path):
 
 
 def test_keeps_to_sparkjoys_data_folder_whatever_plugins_shell_it_runs_in(tmp_path):
-    # A session's shell can hold another plugin's $CLAUDE_PLUGIN_DATA; without $SPARKJOY_DATA, the
-    # figures go to the folder Claude Code gives sparkjoy.
+    # A session's shell can hold another plugin's $CLAUDE_PLUGIN_DATA; without --data, the figures go
+    # to the folder Claude Code gives sparkjoy.
     config, other = tmp_path / "config", tmp_path / "other-plugin"
     report(
         tmp_path,
         session_with_compactions(),
         "--figures",
-        data={"CLAUDE_CONFIG_DIR": str(config), "CLAUDE_PLUGIN_DATA": str(other)},
+        env={"CLAUDE_CONFIG_DIR": str(config), "CLAUDE_PLUGIN_DATA": str(other)},
     )
     assert (config / "plugins/data/sparkjoy-sparkjoy/figures.json").exists()
     assert not other.exists()
 
 
+def test_refuses_a_second_data_folder(tmp_path):
+    # The report's skill pre-approves a command that names sparkjoy's data folder first.
+    run = subprocess.run(
+        [
+            "uv",
+            "run",
+            "--script",
+            "--locked",
+            ROOT / "model/report.py",
+            "--data",
+            tmp_path / "plugin-data",
+            "--figures",
+            "--data",
+            tmp_path / "elsewhere",
+        ],
+        capture_output=True,
+        text=True,
+        env=isolated(tmp_path),
+    )
+    assert run.returncode != 0 and "--data names one folder" in run.stderr
+
+
 def test_saves_no_figures_without_compactions(tmp_path):
-    figures = tmp_path / "figures.json"
+    figures = tmp_path / "plugin-data" / "figures.json"
     summary, page = report(
         tmp_path,
         [prompt("10:00:00Z", "hello"), request("10:00:10Z", 0, 20_000)],
         "--figures",
-        figures,
     )
     assert not figures.exists()
     # A session of one request is no session the report reads.
@@ -1833,13 +1865,8 @@ def test_saves_no_figures_without_compactions(tmp_path):
 
 
 def test_a_figures_file_it_cannot_save_leaves_the_page(tmp_path):
-    (tmp_path / "data").write_text("")  # a file where the figures' folder would go
-    summary, page = full(
-        tmp_path,
-        session_with_compactions(),
-        "--figures",
-        tmp_path / "data" / "figures.json",
-    )
+    (tmp_path / "plugin-data").write_text("")  # a file where the data folder would go
+    summary, page = full(tmp_path, session_with_compactions(), "--figures")
     assert summary[-1].startswith(
         "sparkjoy keeps the figures it has: saving them failed: "
     )
@@ -2226,6 +2253,7 @@ S = fit.load(
     fit.Path({str(tmp_path / "projects")!r}),
     datetime.fromisoformat("2026-11-01T00:00+00:00"),
     datetime.fromisoformat("2026-11-03T00:00+00:00"),
+    fit.Path({str(tmp_path / "plugin-data")!r}),
 )
 S = sorted(S, key=lambda s: s.path.stem)
 print(json.dumps(fit.jsonable({expr})))
@@ -2235,7 +2263,7 @@ print(json.dumps(fit.jsonable({expr})))
         cwd=ROOT,
         capture_output=True,
         text=True,
-        env=isolated(tmp_path, SPARKJOY_DATA=str(tmp_path / "plugin-data")),
+        env=isolated(tmp_path),
         check=True,
     )
     return json.loads(run.stdout)
@@ -2855,7 +2883,6 @@ def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
             },
             None,
             "the report ran without --figures",
-            None,
         ),
         [
             headline((10.0, 1.0), (10.0, 1.0), (10.0, 1.0)),
@@ -2910,7 +2937,6 @@ def run_harness_report(tmp_path, harness, source_dir, *args, data_dir=None, chec
     """Run model/report.py's draft for `harness` on `source_dir` in the standard test window, and
     return its summary and every section it drafted, with the sessions' chart data, as one page:
     a thin window's default page leaves some sections out."""
-    out = tmp_path / f"draft-{next(ids)}"
     cmd = [
         "uv",
         "run",
@@ -2926,21 +2952,21 @@ def run_harness_report(tmp_path, harness, source_dir, *args, data_dir=None, chec
         "--until",
         "2026-11-03T00:00Z",
         "--draft",
-        out,
+        *(["--data", data_dir] if data_dir is not None else []),
         *args,
     ]
-    extra_env = {"SPARKJOY_DATA": str(data_dir)} if data_dir is not None else {}
     run = subprocess.run(
         cmd,
         capture_output=True,
         text=True,
-        env=isolated(tmp_path, **extra_env),
+        env=isolated(tmp_path),
     )
     if check:
         assert run.returncode == 0, run.stderr
         assert "Warning" not in run.stderr, run.stderr
-        *summary, _ = run.stdout.splitlines()
-        bundle = json.loads((out / "bundle.json").read_text())
+        *printed, out = run.stdout.splitlines()
+        summary, _, _ = split_draft(printed)
+        bundle = json.loads((Path(out) / "bundle.json").read_text())
         return summary, "".join(bundle["sections"].values()) + json.dumps(
             bundle["data"], separators=(",", ":")
         )
@@ -3834,7 +3860,7 @@ def test_prefers_the_prices_its_harness_recorded_for_the_logged_cost(tmp_path):
 
 def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
     """Unedited `--draft` + `--render` reproduces the one-shot HTML identically on a rich window;
-    editing `report.md` renders custom Markdown, escapes raw HTML, updates nav/notes/data for
+    editing the Markdown renders custom Markdown, escapes raw HTML, updates nav/notes/data for
     dropped sections, and rejects unknown placeholders."""
     s1, s2 = _rich_session(10), _rich_session(14)
     one_shot_dir = tmp_path / "oneshot"
@@ -3843,7 +3869,8 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
 
     draft_root = tmp_path / "drafted"
     draft_root.mkdir()
-    _, summary_json, md_text, _ = draft(draft_root, s1, others=[s2])
+    printed, draft_dir = _run_report(draft_root, s1, "--draft", others=[s2])
+    _, summary_json, md_text = split_draft(printed)
     assert summary_json["thin_data"] is False
     assert summary_json["coverage"]["sparkjoy_compactions"] == 6
     assert summary_json["coverage"]["compacted_sessions"] == 2
@@ -3851,29 +3878,12 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
     assert "{{glance}}" in md_text and "{{cost}}" in md_text
     assert not md_text.startswith("---") and "<!--" not in md_text
 
-    # --draft without a path creates a private 0o700 temp directory and prints its path.
-    auto_root = tmp_path / "auto-draft"
-    auto_root.mkdir()
-    _, auto_dir = _run_report(auto_root, s1, "--draft", others=[s2])
-    assert auto_dir.is_dir() and (auto_dir / "report.md").is_file()
-    assert (auto_dir.stat().st_mode & 0o777) == 0o700
+    # --draft writes to a new private 0o700 temp directory and prints its path.
+    assert (draft_dir.stat().st_mode & 0o777) == 0o700
 
     # Unedited --render matches one-shot HTML verbatim.
-    render_run = subprocess.run(
-        [
-            "uv",
-            "run",
-            "--script",
-            "--locked",
-            ROOT / "model/report.py",
-            "--render",
-            draft_root / "draft",
-            "--no-open",
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+    render_run = render(draft_dir, md_text)
+    assert render_run.returncode == 0, render_run.stderr
     rendered_html = Path(render_run.stdout.strip()).read_text()
     assert rendered_html == one_shot_html
     assert 'id="cost"' in rendered_html and 'class="tiles"' in rendered_html
@@ -3892,22 +3902,8 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
         "> Quoted takeaway\n\n"
         "{{compactions}}\n"
     )
-    (draft_root / "draft" / "report.md").write_text(edited)
-    edited_run = subprocess.run(
-        [
-            "uv",
-            "run",
-            "--script",
-            "--locked",
-            ROOT / "model/report.py",
-            "--render",
-            draft_root / "draft",
-            "--no-open",
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+    edited_run = render(draft_dir, edited)
+    assert edited_run.returncode == 0, edited_run.stderr
     edited_html = Path(edited_run.stdout.strip()).read_text()
     assert "comment stripped" not in edited_html
     assert (
@@ -3927,29 +3923,16 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
     assert "Costs replay each session's logged requests" not in edited_html
     assert '<script type="application/json" id="data">' not in edited_html
 
-    # Unknown and duplicate placeholders both fail clearly.
+    # Unknown and duplicate placeholders, and no Markdown at all, fail clearly.
     for bad_md, expected in (
         ("Lead.\n\n{{bogus}}\n", "Unknown section placeholder '{{bogus}}'"),
         (
             "Lead.\n\n{{compactions}}\n\n{{compactions}}\n",
             "Duplicate section placeholder '{{compactions}}'",
         ),
+        ("", "--render reads the page's Markdown from stdin, and got none"),
     ):
-        (draft_root / "draft" / "report.md").write_text(bad_md)
-        bad = subprocess.run(
-            [
-                "uv",
-                "run",
-                "--script",
-                "--locked",
-                ROOT / "model/report.py",
-                "--render",
-                draft_root / "draft",
-                "--no-open",
-            ],
-            capture_output=True,
-            text=True,
-        )
+        bad = render(draft_dir, bad_md)
         assert bad.returncode != 0
         assert expected in bad.stderr
 

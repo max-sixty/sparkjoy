@@ -5,12 +5,13 @@
 # ///
 """Drafts a bug report on sparkjoy from one session's transcript.
 
-    uv run --script --locked model/bug.py <session id>
+    uv run --script --locked model/bug.py --data <sparkjoy's data folder> <session id>
 
 Its dependencies are locked in bug.py.lock, which `uv lock --script model/bug.py` updates.
 
-It writes the draft, in Markdown, to the temp directory and prints its path and the
-repository to file it in. The draft has a section for the user's account of what went
+It prints the draft, in Markdown, and then where to file it: the model that edits the
+draft reads it there, since the skill that runs it can't read files outside the user's
+project without asking. The draft has a section for the user's account of what went
 wrong and one for sparkjoy's settings, which the model fills in, and then the evidence:
 the releases of sparkjoy and Claude Code, the last lines sparkjoy wrote in the session,
 each beside the session's requests before and after it, and the session's compactions.
@@ -22,7 +23,6 @@ import argparse
 import html
 import json
 import platform
-import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -44,7 +44,32 @@ def request(s, j, t):
 
 
 def draft(s):
-    """The bug report's Markdown, with placeholders for what only the user and the model know."""
+    """The bug report's Markdown, with placeholders for what only the user and the model know,
+    and the evidence from the session `s`, None where its transcript is missing or holds no more
+    than one request."""
+    head = [
+        "## What happened",
+        "",
+        "_What the user saw and expected, and which of the lines below it concerns._",
+        "",
+        "## Settings",
+        "",
+        "_What `/sparkjoy` says._",
+        "",
+        "## Evidence",
+        "",
+    ]
+    if s is None:
+        return "\n".join(
+            [
+                *head,
+                f"sparkjoy {ROOT.name}, {platform.platform(terse=True)}. No transcript evidence "
+                "was available.",
+                "",
+                "Drafted with `/sparkjoy bug`.",
+                "",
+            ]
+        )
     shown = s.lines[-LINES:]
     zone = datetime.fromtimestamp(shown[0][0] if shown else s.t[-1]).astimezone()
     rows = []
@@ -65,16 +90,7 @@ def draft(s):
     ]
     return "\n".join(
         [
-            "## What happened",
-            "",
-            "_What the user saw and expected, and which of the lines below it concerns._",
-            "",
-            "## Settings",
-            "",
-            "_What `/sparkjoy` says._",
-            "",
-            "## Evidence",
-            "",
+            *head,
             f"sparkjoy {ROOT.name}, Claude Code {s.version}, {platform.platform(terse=True)}. "
             f"The session ran on {s.model}, with a {TTL[s.ttl]} prompt cache.",
             "",
@@ -108,20 +124,17 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("session", help="the session's id")
     fit.projects_arg(ap)
+    ap.add_argument(
+        "--data",
+        type=Path,
+        default=fit.DATA,
+        help="sparkjoy's data folder, which holds its log (default: %(default)s)",
+    )
     a = ap.parse_args()
+    # A transcript can be missing, as where Claude Code keeps none.
     paths = list(a.projects.glob(f"*/{a.session}.jsonl"))
-    if not paths:
-        raise SystemExit(f"No transcript of session {a.session} in {a.projects}")
-    s = fit.transcript(paths[0])
-    if s is None:
-        raise SystemExit(
-            f"{paths[0]} holds no interactive session of more than one request"
-        )
-    fd, path = tempfile.mkstemp(prefix=f"sparkjoy-bug-{a.session[:8]}-", suffix=".md")
-    with open(fd, "w") as f:
-        f.write(draft(s))
     manifest = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())
-    print(path)
+    print(draft(fit.transcript(paths[0], data=a.data) if paths else None))
     print(f"File it at {manifest['repository']}/issues/new")
 
 
