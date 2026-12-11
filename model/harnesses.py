@@ -480,6 +480,7 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, harness="pi")
     default_title = (
         f"conversation {session_id[:8]}" if harness == "durable" else "untitled"
     )
+    mode, lifecycle_logged = fit.session_mode(records, verdicts, comps)
     return fit.session(
         reqs,
         comps,
@@ -507,6 +508,8 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, harness="pi")
         summaries=summaries,
         resumed=resumed,
         until=until.timestamp() if until else float("inf"),
+        mode=mode,
+        lifecycle_logged=lifecycle_logged,
     )
 
 

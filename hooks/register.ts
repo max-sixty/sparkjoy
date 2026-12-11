@@ -676,6 +676,7 @@ async function afterTurn(
     )
     const facts = {
       event: 'turn.complete',
+      mode: settings.mode,
       turn_id: turn.turnId,
       reason: turn.reason,
       duration_ms: turn.durationMs,

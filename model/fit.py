@@ -251,6 +251,11 @@ class Session:
     # Precomputed subagent cost in dollars for harnesses storing subagent usage inline (Pi, Pi Durable);
     # None on Claude Code, where `subagents()` reads separate files, or when an unpriced subagent ran.
     subagent_usd: float | None = None
+    # Per-session sparkjoy mode observed in this window ("on", "classify", "off", or "" when no
+    # sparkjoy log or verdict was observed), and whether lifecycle logs (session.start /
+    # turn.complete) were written for this session.
+    mode: str = ""
+    lifecycle_logged: bool = False
 
 
 @dataclass(frozen=True)
@@ -299,7 +304,7 @@ def jsonable(v):
     if isinstance(v, (int, np.integer)):
         return int(v)
     v = float(v)
-    return None if np.isinf(v) else v
+    return None if not np.isfinite(v) else v
 
 
 def save_figures(sections):
@@ -747,6 +752,7 @@ def transcript(path, since=None, until=None):
         (t, took, origin(t - took, t, trigger, marks, spans(records)), before)
         for t, took, trigger, before in bounds
     ]
+    mode, lifecycle_logged = session_mode(records, verdicts, comps)
     return session(
         sorted(reqs.values(), key=lambda q: q[0]),
         comps,
@@ -766,6 +772,8 @@ def transcript(path, since=None, until=None):
         prompted=prompted,
         exits=exits,
         until=until.timestamp() if until else np.inf,
+        mode=mode,
+        lifecycle_logged=lifecycle_logged,
     )
 
 
@@ -867,6 +875,46 @@ def spans(records):
                 made.append((start, epoch(r["t"])))
             start = None
     return made
+
+
+def session_mode(records, verdicts, compactions):
+    """Per-session sparkjoy mode observed in this window and whether lifecycle records
+    (`session.start` or `turn.complete`) were logged. Returns `(mode, lifecycle_logged)` where
+    `mode` is `"on"`, `"classify"`, `"off"`, or `""` (no sparkjoy log or verdict observed)."""
+    lifecycle_logged = any(
+        r.get("event") in ("session.start", "turn.complete") for r in records
+    )
+    logged_modes = set()
+    for r in records:
+        ev = r.get("event")
+        if ev == "session.start":
+            m = (r.get("settings") or {}).get("mode")
+        elif ev == "turn.complete":
+            m = r.get("mode")
+        else:
+            continue
+        if m in ("on", "classify", "off"):
+            logged_modes.add(m)
+    has_sj_comp = any(by == "sparkjoy" for _, _, by, _ in compactions)
+    has_compacted = any(v.kind == "compacted" for v in verdicts)
+    has_would_compact = any(v.kind == "would compact" for v in verdicts)
+    has_active_record = any(
+        (r.get("event") == "turn.complete" and r.get("skipped") != "off")
+        or r.get("event") in ("verdict", "idle", "compaction", "sample")
+        for r in records
+    )
+    has_off_record = "off" in logged_modes or any(
+        r.get("event") == "turn.complete" and r.get("skipped") == "off" for r in records
+    )
+    if "on" in logged_modes or has_sj_comp or has_compacted:
+        return "on", lifecycle_logged
+    if "classify" in logged_modes or has_would_compact:
+        return "classify", lifecycle_logged
+    if verdicts or has_active_record:
+        return "on", lifecycle_logged
+    if has_off_record:
+        return "off", lifecycle_logged
+    return "", lifecycle_logged
 
 
 # The origins of the compactions each replayed arm decides for itself (POLICY); the rest, "user"
