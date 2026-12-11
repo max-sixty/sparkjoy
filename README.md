@@ -70,8 +70,8 @@ Or in a terminal:
 claude plugin install sparkjoy --marketplace max-sixty/sparkjoy
 ```
 
-sparkjoy runs in terminal sessions on a model with a 1M context window (the
-default, Opus 5.5, has one). `/sparkjoy report` and `/sparkjoy bug` also require
+sparkjoy runs in the terminal and the desktop app, on a model with a 1M context
+window (the default, Opus 5.5, has one). `/sparkjoy report` and `/sparkjoy bug` also require
 [uv](https://docs.astral.sh/uv/), and on Windows Git Bash, from Git for Windows.
 
 sparkjoy is on once installed, in the session you installed it from; a session
@@ -496,8 +496,10 @@ sparkjoy requires Claude Code 2.1.321 or later (November 9, 2026). The check in
 an idle session needs 2.1.326, the first release that reports how long the prompt
 cache lasts.
 
-It runs in terminal sessions, and stays inactive in the desktop app, the VS Code
-extension's chat panel, `claude -p` runs, and the Agent SDK.
+It runs in the terminal and in the desktop app's Code tab, where each compaction
+shows as a `/compact` you didn't type: Claude Code offers plugins no other way to
+compact there yet. It stays inactive in the VS Code extension's chat panel,
+`claude -p` runs, and the Agent SDK.
 
 </details>
 
