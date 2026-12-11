@@ -1,12 +1,12 @@
 {
   "name": "sparkjoy",
-  "description": "Lets Claude decide when to compact.",
+  "description": "Lets the model decide when to compact.",
   "owner": { "name": "Maximilian Roos" },
   "plugins": [
     {
       "name": "sparkjoy",
       "source": "./",
-      "description": "Lets Claude decide when to compact."
+      "description": "Lets the model decide when to compact."
     }
   ]
 }

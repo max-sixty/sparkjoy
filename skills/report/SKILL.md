@@ -52,7 +52,7 @@ shows, each section only where it has something to show:
   side by side, each row saying which way is better: cost, cost with the
   subagents (the same in every column, since sparkjoy leaves subagents to
   Claude Code), work done as the cost model estimates it from the context each
-  request kept, counting each turn after a verdict at the β Claude gave for the
+  request kept, counting each turn after a verdict at the β the model gave for the
   work ahead (and 0.5 for other turns), and adding requests up by what an
   ordinary request at their context costs, efficiency (work done per dollar), compactions in
   the middle of a turn, and all compactions with how many requests each came
@@ -74,21 +74,21 @@ shows, each section only where it has something to show:
   idle sessions from, with no idle check between; and sessions sparkjoy checked
   in that cost more with it than at the full window. Misses that keep coming
   with no other session losing its cache are worth `/sparkjoy bug`.
-- **Mix of work**: a dotplot of Claude's β estimates (how much more a request gets
+- **Mix of work**: a dotplot of the model's β estimates (how much more a request gets
   done with more context) at turn ends and in idle sessions, from the verdicts the
   conversation waited for, and in mid-turn samples,
   showing each stream's stacked estimates, middle 50% (IQR) and median; the turn-end
   mean β, median β, and share of turns above β = 1; and the turn ends to
   check — the decisions to compact above or nearest to their β threshold and to keep
   below or nearest to it, each session's nearest first, with links to their sessions
-  and Claude's reasons — so you
+  and the model's reasons — so you
   can judge whether to adjust the bias toward compacting or your custom instructions. Turn-end estimates come only where
-  compacting can be worthwhile, and each β is Claude's estimate.
-- **Bias toward compacting**: a chart of the β below which Claude compacts at a turn end
+  compacting can be worthwhile, and each β is the model's estimate.
+- **Bias toward compacting**: a chart of the β below which the model compacts at a turn end
   against the context, a line for biases -2, 0 and 2 and the one last used,
   with a dot for each turn-end verdict; then, at each bias from -2
   to 2 and the one last used, where sparkjoy starts checking at a turn end and
-  how many of the turn-end verdicts that recorded Claude's β would have
+  how many of the turn-end verdicts that recorded the model's β would have
   compacted, recounted by the rule each check states.
 - **Fitted figures**: each figure fitted to these sessions beside sparkjoy's
   default: where it checks at turn ends and in idle sessions, the β thresholds

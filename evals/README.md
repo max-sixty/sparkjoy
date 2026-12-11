@@ -79,7 +79,7 @@ slices it to the case's `uuid`, rebuilds the fork request via
 `build.fork_request` (or reads `requests.json` for the two frozen made-up
 fixtures), adds the question, and sends the whole straight to the API.
 `question.ts` renders the question by calling `question()` from the chosen checkout's
-`hooks/register.ts`, for the case's `tokens`: what the reply's request held, not
+`hooks/decision.ts`, for the case's `tokens`: what the reply's request held, not
 counting the reply, which is the size the plugin states (`build.py` checks it
 against the transcript). It states the figures the plugin ships (`AUTHOR`), so
 the evals ask what the plugin asks a user whose own report hasn't saved
@@ -176,8 +176,8 @@ They keep leaf-data-attrs-merged's system prompt, tools and settings.
 | _each other case labelled keep_`-idle`         | idle | as that case's | compact  | that case, idle 55 minutes                                                             |
 
 worktrunk-repairs-merged, a natural break, is labelled keep because the context
-after a compaction is about 142k, so at 210k it saves each later request about
-68k while making a cache write of about 110k and losing detail. The idle
+after a compaction is about 139k, so at 210k it saves each later request about
+71k while making a cache write of about 105k and losing detail. The idle
 question reads the context, which refreshes the prompt cache, so keeping costs a
 cache write only if I come back after that lapses too. An idle case keeps where
 the next turns need detail a summary drops, as the [cost
@@ -514,10 +514,10 @@ kept at leaf-save-icon-merge-ask. The first batch and the earlier wording's
 runs told another size ran from the prototype of `run.py`, whose requests read the same cache entries
 `run.py`'s did, so they sent the same bytes through the turn's reply.
 
-### Fields the hook doesn't read
+### Fields the hook doesn't act on
 
-The hook reads only `compact` and `reason`, yet each question asks for `next`
-and `beta` first. Earlier questions asked for `next` and `needs_detail` first.
+The hook acts only on `compact` (displaying `reason` and `beta`, and logging `next`),
+yet each question asks for `next` and `beta` first. Earlier questions asked for `next` and `needs_detail` first.
 Without them, an earlier wording kept at the mid-task cases in 3 of 16 runs
 against 13 of 16 with them in the same batch (Fisher's exact test, p = 0.001),
 and thought before answering in 13 of those 16, where the version with the
@@ -539,7 +539,7 @@ until the session compacts at the end of the context window, in the middle of a
 turn. Whether the size should outweigh the detail is the gap between the labels
 and the [cost model](../docs/cost-model.md): the cases labelled keep in the
 middle of a task encode a rule, that work in progress keeps its context, while
-the cost model finds compacting at any turn end from about 250k cheapest when a
+the cost model finds compacting at any turn end from about 260k cheapest when a
 compaction loses nothing. What a compaction loses is very noisy and hard to
 judge, but as some indication, my sessions had about 6 more wasted requests than
 usual after one. So those cases' labels rest on that loss outweighing the cost of

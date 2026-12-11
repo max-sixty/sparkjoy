@@ -1127,9 +1127,12 @@ def effectiveness_curve(out):
             color = shade(t, b)
             base = b == fit.BASE
             # Unclipped: each curve starts on the plot's left edge, where clipping would halve its line.
+            # Draw β = 0 rising from (0, 0) to (0, 1) so all four curves fan out from the origin as β → 0⁺.
+            xs = np.concatenate(([0.0], x)) if b == 0 else x
+            ys = np.concatenate(([0.0], fit.eta(x, b))) if b == 0 else fit.eta(x, b)
             ax.plot(
-                x,
-                fit.eta(x, b),
+                xs,
+                ys,
                 color=color,
                 lw=2.6 if base else 1.6,
                 clip_on=False,
