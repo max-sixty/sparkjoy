@@ -90,11 +90,13 @@ import {
   LATE_MS,
   missing as missingCache,
   MODES,
+  QUIET_MS,
   question,
   resolveFigures,
   sampleChance,
   type Settings,
   settingsOf,
+  startsClause,
   thousands,
   turnEnd,
   verdictLine,
@@ -131,7 +133,7 @@ const FIGURES = 'figures.json'
 
 // sparkjoy's log, beside FIGURES: a JSON line for each event the mod sees and
 // each decision it makes in a session a person is at, whether or not it acts,
-// in a file a session and a day, `<LOG>/<session>/<day>.jsonl`, the day in
+// in a file a session and an hour, `<LOG>/<session>/<YYYY-MM-DDTHH>.jsonl`, in
 // UTC. A record's `event` says what it reports:
 //
 // - `session.start`: the settings the mod runs with, at each start or reload.
@@ -166,8 +168,9 @@ const FIGURES = 'figures.json'
 // - `session.end`: each end, with its reason.
 //
 // `$.fs` writes only whole files, so each record reads its file and writes it
-// back a line longer, one record at a time; a day's records stay under the 4
-// MiB `$.fs` returns from one file.
+// back a line longer, one record at a time. An hour's records stay far under
+// the 4 MiB `$.fs` returns from one file, which a day's of a session whose
+// turns end every few seconds, as one waiting on background work, can pass.
 const LOG = 'log'
 
 const trimSlash = (path: string | undefined) =>
@@ -320,6 +323,7 @@ export const register: Register = (on, options) => {
     }
     if (watch.isActive && settings.mode === 'on') $.clock.after(0, () => void resume($))
     if (e.isInteractive) $.clock.after(0, () => void checkForUpdate($))
+    if (e.isInteractive) $.clock.after(0, () => void welcome($, settings, watch))
     await $.command.register(COMMAND)
     return result
   })
@@ -457,9 +461,10 @@ export const register: Register = (on, options) => {
     if (e.agentId === undefined && watch.turn === e.turnId) watch.turn = undefined
     const result = await next(e)
     // The judge runs outside the turn, on a timer of its own, so the turn
-    // ends without waiting for it.
+    // ends without waiting for it, and only once the turn end has stayed
+    // quiet (QUIET_MS), so a turn that starts at once costs no check.
     if (watch.isInteractive && e.agentId === undefined) {
-      $.clock.after(0, () => void afterTurn($, settings, watch, changes, e))
+      $.clock.after(QUIET_MS, () => void afterTurn($, settings, watch, changes, e))
     }
     return result
   })
@@ -518,7 +523,7 @@ async function writeLog($: EngineInterface, facts: Facts, asked?: Stamp) {
     const [now, session, version, auto] = await stamped
     const data = await dataDir($)
     const t = new Date(now).toISOString()
-    const path = `${data}/${LOG}/${session}/${t.slice(0, 10)}.jsonl`
+    const path = `${data}/${LOG}/${session}/${t.slice(0, 13)}.jsonl`
     const line = JSON.stringify({
       t,
       session,
@@ -713,11 +718,12 @@ async function afterTurn(
           : undefined
     if (idleFrom !== undefined && tokens >= idleFrom && wait !== undefined) {
       facts.idle_wait_minutes = wait / 60_000
-      const due = (await $.clock.now()) + wait
+      // The wait counts from the turn's end, QUIET_MS before now.
+      const due = (await $.clock.now()) + wait - QUIET_MS
       const pending = { changes, due, tokens }
       watch.idle = pending
       $.clock.after(
-        wait,
+        wait - QUIET_MS,
         () => void checkIdle($, settings, watch, pending, say, wait / 60_000),
       )
     }
@@ -730,7 +736,10 @@ async function afterTurn(
     )
     if (skipped !== undefined) return skip(skipped)
     void writeLog($, { ...facts, skipped: null })
-    await judge($, settings, say, async () => isCurrent(), ask, prompt)
+    // The verdict stands while nothing has touched the conversation, which a
+    // compaction by another plugin does without a turn start.
+    const stands = () => isUntouched($, watch, { changes, tokens })
+    await judge($, settings, say, stands, ask, prompt)
   } catch (error) {
     // At a turn end the mod asks nothing about, it only logs, so a failure
     // there is the log's (`writeLog`).
@@ -743,7 +752,11 @@ async function afterTurn(
 // question `pending`: no turn has begun since, and the context is the size it
 // was then. After any compaction, the judge's or Claude Code's own idle one,
 // the context has no size until the next request.
-async function isUntouched($: EngineInterface, watch: Watch, pending: Idle) {
+async function isUntouched(
+  $: EngineInterface,
+  watch: Watch,
+  pending: { changes: number; tokens: number },
+) {
   return (
     watch.changes === pending.changes &&
     (await $.session.usage()).context.tokens === pending.tokens
@@ -940,9 +953,14 @@ function reading(
     mode,
     answer.isAnswered,
     answer.isAnswered ? answer.text : '',
-    answer.isAnswered ? '' : answer.reason,
+    answer.isAnswered ? '' : unanswered(answer),
   )
   const facts = {
+    ...(!answer.isAnswered &&
+      answer.reason === 'api-error' && {
+        api_status: answer.status,
+        api_error: answer.error,
+      }),
     tokens: ask.tokens,
     compacts_at: ask.compactsAt,
     idle_minutes: ask.idleMinutes,
@@ -990,6 +1008,23 @@ async function judge(
   }
 }
 
+// Why the fork brought no answer, in words: an API error by its kind and
+// HTTP status, which tells a rate limit or an outage from a fault of the mod's.
+function unanswered(answer: Extract<ModelForkResult, { isAnswered: false }>) {
+  switch (answer.reason) {
+    case 'api-error':
+      return `API error: ${answer.error.replaceAll('_', ' ')}, ${answer.status === null ? 'no response' : `HTTP ${answer.status}`}`
+    case 'empty-reply':
+      return 'the model replied with no text'
+    case 'aborted':
+      return 'the check was cut off'
+    case 'nothing-to-fork':
+      return 'no conversation to check yet'
+    default:
+      return answer.reason
+  }
+}
+
 function missing(usage: ModelUsage, tokens: number) {
   return missingCache(
     {
@@ -1002,9 +1037,16 @@ function missing(usage: ModelUsage, tokens: number) {
 }
 
 // A compaction under way, as `$.store` keeps it for the next process: `at`
-// names the moment, `tokens` the context then, and `messages` the keys of the
-// conversation's messages then (`messageKey`).
-type Announcement = { at: string; tokens: number; messages: string[] }
+// names the moment, `tokens` the context then, `messages` the keys of the
+// conversation's messages then (`messageKey`), and `t` when it began.
+type Announcement = { at: string; tokens: number; messages: string[]; t: number }
+
+// How long an announcement waits for a process to finish its compaction. Claude
+// Code's daemon restarts a session within seconds (14 to 29 in my sessions), so
+// one older than this was left by a person who closed the session while it
+// compacted, and finishing it later would compact a cold cache on a verdict
+// priced on a warm one.
+const STALE_MS = 10 * 60_000
 
 // Compacts, keeping the announcement in `$.store` under the session's id until
 // the compaction settles, for `resume` to finish if the process ends first.
@@ -1037,14 +1079,29 @@ async function runCompact(
   const key = `compacting:${await $.session.id()}`
   await $.state.set(COMPACTING, true)
   try {
-    const announcement: Announcement = { at, tokens, messages: await messageKeys($) }
+    const announcement: Announcement = {
+      at,
+      tokens,
+      messages: await messageKeys($),
+      t: await $.clock.now(),
+    }
     await $.store.set(key, announcement)
     void writeLog($, { event: 'compaction', phase: 'start', tokens, resumed })
     const end = await $.session.compact().then(
       result => ({ skip: result.skip }),
-      error => {
-        say(`Didn't compact at ${at} · ${error}`)
-        return { error: `${error}` }
+      async error => {
+        // A turn that began after the verdict stood, as a queued notification's
+        // does, is why the engine refuses most compactions it refuses. Claude
+        // Code 2.1.321 has no `$.session.info`.
+        const isBusy = await Promise.resolve()
+          .then(() => $.session.info())
+          .then(
+            info => info.state?.status === 'busy',
+            () => false,
+          )
+        const reason = isBusy ? 'a new turn started first' : said(error)
+        say(`Didn't compact at ${at} · ${reason}`)
+        return { error: `${error}`, reason }
       },
     )
     void writeLog($, { event: 'compaction', phase: 'end', ...end })
@@ -1058,10 +1115,17 @@ async function runCompact(
 // while every message of the conversation is one it held then. A turn adds
 // messages, and so does a compaction, whose summary is a message even where it
 // keeps the newest ones. An announcement the conversation has moved past, such
-// as one a reload left, is only cleared.
+// as one a reload left, is only cleared, and so is every stale one (STALE_MS),
+// this session's or another's, which `$.store` would otherwise keep for good.
 async function resume($: EngineInterface) {
   try {
     const key = `compacting:${await $.session.id()}`
+    const at = await $.clock.now()
+    for (const other of await $.store.keys()) {
+      if (!other.startsWith('compacting:')) continue
+      const { t } = ((await $.store.get(other)) ?? {}) as Partial<Announcement>
+      if (t === undefined || at - t > STALE_MS) await $.store.delete(other)
+    }
     const announced = (await $.store.get(key)) as Announcement | undefined
     if (announced === undefined || (await $.state.get(COMPACTING)).value) return
     const held = new Set(announced.messages)
@@ -1085,8 +1149,13 @@ function sayBug(say: (text: string) => void, text: string) {
 
 // Says that the mod failed with `error`, as a bug, and records it.
 function fail($: EngineInterface, say: (text: string) => void, error: unknown) {
-  sayBug(say, `Failed: ${error}`)
+  sayBug(say, `Failed: ${said(error)}`)
   void writeLog($, { event: 'verdict', kind: 'Failed', reason: `${error}` })
+}
+
+// An error's message, without the "Error: " its string form starts with.
+function said(error: unknown) {
+  return error instanceof Error ? error.message : `${error}`
 }
 
 // The keys of the conversation's messages, of the newest 4096, the most
@@ -1193,7 +1262,7 @@ async function runCommand(
   settings: Settings,
   watch: Watch,
 ): Promise<CommandRunResult> {
-  const word = args.trim().split(/\s+/)[0]
+  const word = args.trim().split(/\s+/)[0]!.toLowerCase()
   if (word === '') {
     const shown = await readStatus($, settings, watch)
     const text = [...statusText(shown), HOW].join('\n')
@@ -1220,7 +1289,10 @@ async function runCommand(
     const text = `The user typed /sparkjoy ${args.trim()}. Run the sparkjoy:${word} skill for them.${context}`
     $.clock.after(
       0,
-      () => void $.prompt.submit({ text }).catch(error => $.ui.log(`Failed: ${error}`)),
+      () =>
+        void $.prompt
+          .submit({ text })
+          .catch(error => $.ui.log(`Failed: ${said(error)}`)),
     )
     return {
       text:
@@ -1249,15 +1321,17 @@ async function readStatus($: EngineInterface, settings: Settings, watch: Watch) 
     pending !== undefined && pending.due > now && (await isUntouched($, watch, pending))
   return {
     settings,
+    isInteractive: watch.isInteractive,
     asksFrom: firstAsked(
       () => figures,
       settings.compact_bias,
       Math.max(window, WINDOW),
     ),
+    // Where the session's window is under 1M, where it would ask in one.
     idleFrom: idleStart(
       figures,
       settings.compact_bias,
-      threshold ?? Math.max(window, WINDOW),
+      window < WINDOW ? WINDOW : (threshold ?? window),
     ),
     figures,
     fitted: fit,
@@ -1276,18 +1350,18 @@ async function readStatus($: EngineInterface, settings: Settings, watch: Watch) 
 // The latest verdict in the session's log (LOG), named for what came of it:
 // `Compacting` becomes `Compacted`, or `Didn't compact` with the engine's or a
 // hook's reason, once its compaction has ended. A compaction is priced with the
-// figures its question took, which its record keeps. The session's days are read
-// from the latest back until one holds a verdict, so a compaction that ended
-// the day after its verdict counts. The records written so far are waited for
+// figures its question took, which its record keeps. The session's files are
+// read from the latest back until one holds a verdict, so a compaction that
+// ended in the hour after its verdict counts. The records written so far are waited for
 // first, so a verdict just given counts.
 async function lastVerdict($: EngineInterface, now: number): Promise<Last | undefined> {
   await logging
   const folder = `${await dataDir($)}/${LOG}/${await $.session.id()}`
   if (!(await $.fs.exists(folder))) return
-  const days = (await $.fs.list(folder)).map(entry => entry.name).sort()
+  const hours = (await $.fs.list(folder)).map(entry => entry.name).sort()
   let records: Record<string, any>[] = []
-  for (const day of days.reverse()) {
-    const lines = (await $.fs.read(`${folder}/${day}`)).split('\n')
+  for (const hour of hours.reverse()) {
+    const lines = (await $.fs.read(`${folder}/${hour}`)).split('\n')
     records = [
       ...lines.filter(line => line !== '').map(line => JSON.parse(line)),
       ...records,
@@ -1301,7 +1375,7 @@ async function lastVerdict($: EngineInterface, now: number): Promise<Last | unde
             .slice(i + 1)
             .find(entry => entry.event === 'compaction' && entry.phase === 'end')
         : undefined
-    const failure = end?.error ?? end?.skip
+    const failure = end?.reason ?? end?.error ?? end?.skip
     const isCompacted = end !== undefined && !failure
     const cost = isCompacted ? compactionCost(verdict.tokens, verdict.figures) : NaN
     return {
@@ -1315,6 +1389,33 @@ async function lastVerdict($: EngineInterface, now: number): Promise<Last | unde
       // A record without a price leaves the cost out.
       cost: Number.isFinite(cost) ? cost : undefined,
     }
+  }
+}
+
+// Whether sparkjoy has said what it does, in `$.store`: once on a machine, at
+// the first session a person starts after installing it.
+const WELCOMED = 'welcomed'
+
+// Says once what sparkjoy does and when it first acts, since its first verdict
+// can be hours of work away, or never come where the session's window is under
+// 1M, and a user who sees nothing happen takes it for broken.
+async function welcome($: EngineInterface, settings: Settings, watch: Watch) {
+  try {
+    if (settings.mode === 'off' || (await $.store.get(WELCOMED)) !== undefined) return
+    const status = await readStatus($, settings, watch)
+    const how = '/sparkjoy shows where a session stands.'
+    const does =
+      settings.mode === 'on'
+        ? 'and compacts when the model says to'
+        : 'and shows each verdict without compacting'
+    $.ui.log(
+      status.window < WINDOW
+        ? `sparkjoy is installed, but inactive here: this session's context window is ${thousands(status.window)}, and sparkjoy acts only in sessions with a 1M window. ${how}`
+        : `sparkjoy is ${MODES[settings.mode].state}. It asks the model whether to compact ${startsClause(status)}, ${does}. ${how}`,
+    )
+    await $.store.set(WELCOMED, true)
+  } catch (error) {
+    $.ui.log(`Welcoming failed: ${error}`, { to: 'debug' })
   }
 }
 

@@ -44,8 +44,10 @@ serves the user:
 - **Answer in chat alone** when `sections_available` is empty or the window has
   no checks and no compactions worth opening a page for.
 - **When `thin_data` is true**, the default `report.md` already withholds
-  savings claims and drops `{{glance}}` and `{{cost}}`; keep it that way unless
-  the user specifically asks for the replay breakdown, and note any shortfalls
+  savings claims and drops `{{glance}}`, `{{cost}}`, `{{mix_of_work}}`,
+  `{{bias}}` and `{{figures}}`, and its session list gives each session's cost
+  as it ran without comparing it; keep it that way unless the user
+  specifically asks for the replay breakdown, and note any shortfalls
   (such as cache misses, failed checks, or an unusual cost-more session) from
   `summary.json` if relevant.
 - **Shape the page when data is rich**: tighten the opening takeaway if anything
@@ -79,7 +81,8 @@ Available placeholders (included when the window has data for them):
 - `{{cost}}`: cost, work done, efficiency, mid-turn compactions, cost per day, and sessions that cost more with sparkjoy.
 - `{{compactions}}`: compactions by origin, checks by trigger and verdict, checks by context size, and post-compaction cache survival.
 - `{{problems}}`: cache misses (misses with no other session losing its cache are worth `/sparkjoy bug`), failed checks, late verdicts, and unasked idle returns.
-- `{{mix_of_work}}`: the model's β estimates at turn ends, in idle sessions, and in mid-turn samples, plus boundary turn ends.
+- `{{mix_of_work}}`: the model's β estimates at turn ends, in idle sessions, and in mid-turn samples.
+- `{{review}}`: the turn-end verdicts nearest to going the other way, with the model's reasons.
 - `{{bias}}`: β-threshold curves across biases with turn-end verdicts plotted and recounted.
 - `{{figures}}`: fitted thresholds and each measured figure beside its sample count, default, and blended value.
 - `{{sessions}}`: sortable, searchable session list with context traces, checks, and compactions.
@@ -92,9 +95,9 @@ the replay compacts each session two ways: at about 967k, the end of the full 1M
 window, and after any request from about 367k, Claude Code's 400k default. Work
 done is the cost model's estimate of what the requests got done at each turn's β
 (0.5 where no verdict gave one), which depends only on how much context each
-request kept; compactions in the middle of a turn are the measured difference
-between the columns.
+request kept; the counts of mid-turn compactions in each column come from the
+replay itself, not from the cost model.
 On a subscription the same tokens count against usage limits rather than a bill.
-The page leaves out sessions that compacted before 200k, as a session with a 200k
-context window does, and says so, since sparkjoy acts only in sessions with a 1M
-window.
+The page leaves out sessions that compacted before reaching 200k tokens, as a
+session with a 200k context window does, and says so, since sparkjoy acts only
+in sessions with a 1M window.

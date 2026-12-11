@@ -84,7 +84,7 @@ HARNESSES = {
         name="claude",
         label="Claude Code",
         arms={
-            "ran": "With sparkjoy",
+            "ran": "As run",
             "default": "400k default",
             "full": "Full 1M window",
         },
@@ -113,7 +113,7 @@ HARNESSES = {
     "pi": Harness(
         name="pi",
         label="Pi",
-        arms={"ran": "With sparkjoy", "full": "Without sparkjoy"},
+        arms={"ran": "As run", "full": "Without sparkjoy"},
         user_compact="/compact",
         config_bias_hint="Set it with <code>/sparkjoy compact_bias &lt;number&gt;</code>.",
         boundary_hint=(
@@ -139,7 +139,7 @@ HARNESSES = {
     "durable": Harness(
         name="durable",
         label="Pi Durable",
-        arms={"ran": "With sparkjoy", "full": "Without sparkjoy"},
+        arms={"ran": "As run", "full": "Without sparkjoy"},
         user_compact="manual compaction",
         config_bias_hint=(
             "Set <code>compact_bias</code> on <code>createSparkjoyDurableExtension</code> "
@@ -165,13 +165,6 @@ HARNESSES = {
         ),
     ),
 }
-
-
-def _model_key(model):
-    """Strip an optional provider prefix (`anthropic/claude-opus-4-6`) when matching `fit.PRICES`."""
-    if not model:
-        return ""
-    return model if model in fit.PRICES else model.rsplit("/", 1)[-1]
 
 
 def _subagent_cost(usage):
@@ -210,7 +203,7 @@ def derive_prices(usages, model, ttl):
                 tot[k] += t_k
                 cost[k] += c_k
 
-    key = _model_key(model)
+    key = fit.model_key(model)
     known = fit.prices(key, ttl) if key in fit.PRICES else None
     if total_usd <= 0:
         return known

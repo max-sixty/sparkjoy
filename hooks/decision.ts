@@ -152,6 +152,17 @@ export const WINDOW = 1_000_000
 // so 5 to 6 minutes after the question.
 export const IDLE_MS = { '1h': 55 * 60_000, '5m': 4 * 60_000 } as const
 
+// How long a turn end stays quiet before the Claude Code mod checks it. A
+// turn often ends only to start again within a second or two, as a background
+// task's notification, a monitor's event or another session's message arrives,
+// and a check started at once reads the whole context for a verdict the new
+// turn then drops. In my sessions of 28 Nov to 10 Dec 2026, 885 of the 911
+// dropped turn-end verdicts had the next turn start within 2 seconds of the
+// turn end (447M of the 877M tokens checks read), against 3 of 705 verdicts
+// that stood. Claude Code reports no structured sign of such a turn coming:
+// a Stop hook's background tasks say the session may be woken, not when.
+export const QUIET_MS = 2_000
+
 // Inside a turn, where the Claude Code mod can't compact, it samples instead:
 // it asks the turn-end question about a request the turn goes on from, with a
 // chance of `perMillion` in 1M for each token the context gained since the
@@ -858,24 +869,35 @@ export type Starts = {
   idleFrom?: number
 }
 
+// Where each question starts and why, as the status says it: "at turn ends
+// from 259k and in idle sessions from 164k, the sizes where compacting can
+// first be worthwhile".
+export function startsClause({ asksFrom, idleFrom }: Starts) {
+  const where = 'where compacting can first be worthwhile'
+  if (asksFrom !== undefined && idleFrom !== undefined)
+    return `at turn ends from ${thousands(asksFrom)} and in idle sessions from ${thousands(idleFrom)}, the sizes ${where}`
+  const turnClause =
+    asksFrom === undefined
+      ? 'at no turn end, as its cost model finds compacting at one never worthwhile'
+      : `at turn ends from ${thousands(asksFrom)}, ${where}`
+  const idleClause =
+    idleFrom === undefined
+      ? 'in no idle session, as its cost model finds compacting one never worthwhile'
+      : `in idle sessions from ${thousands(idleFrom)}, ${where}`
+  return `${turnClause}, and ${idleClause}`
+}
+
 // Formats `/sparkjoy` status lines shared by Claude Code and Pi: where each
 // question starts and why, then the bias, `sessionLines`, and the user's
-// instructions, whole where `isWhole`.
+// instructions, whole where `isWhole`. `inactive` says why the session runs
+// no checks where it runs none though on or classifying.
 export function formatStatusLines(
   settings: Settings,
   { asksFrom, idleFrom }: Starts,
   sessionLines: string[] = [],
   isWhole = false,
+  inactive?: string,
 ): string[] {
-  const turnClause =
-    asksFrom === undefined
-      ? 'at no turn end, as its cost model finds compacting at one never worthwhile'
-      : `at a turn end from ${thousands(asksFrom)}, where compacting can first be worthwhile`
-  const idleClause =
-    idleFrom === undefined
-      ? 'in no idle session, as its cost model finds compacting one never worthwhile'
-      : `in an idle session from ${thousands(idleFrom)}, where compacting can first be worthwhile`
-  const asks = `${turnClause}, and ${idleClause}`
   const { mode, compact_bias: bias, instructions } = settings
   const biasLine =
     bias === 0
@@ -883,8 +905,13 @@ export function formatStatusLines(
       : [
           `With your bias toward compacting at ${bias}, its checks count a compaction at ${biasShare(bias)} of its cost.`,
         ]
+  const asks = startsClause({ asksFrom, idleFrom })
+  const modeLine =
+    inactive === undefined || mode === 'off'
+      ? MODES[mode].status(asks)
+      : `${mode === 'on' ? 'On' : 'Classifying'}, but inactive here: ${inactive}. Where active, it checks whether to compact ${asks}.`
   return [
-    MODES[mode].status(asks),
+    modeLine,
     ...biasLine,
     ...sessionLines,
     instructions
