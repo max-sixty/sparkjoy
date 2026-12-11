@@ -267,7 +267,7 @@ def test_counts_questions_compactions_and_misses(tmp_path):
     assert summary == [
         "sparkjoy checked 7 times and compacted 2 times across this session. "
         "The report compares costs once sparkjoy has compacted at least 5 times across 2 or more sessions.",
-        "7 checks: 4 compact, 1 keep, 2 failed or no verdict; 2 compactions by sparkjoy.",
+        "7 checks: 4 to compact, 1 to keep, 2 failed or no verdict; 2 compactions by sparkjoy.",
     ]
     # Thin 1-session window omits Cost and At a glance from the default page, while --draft still
     # keeps the precomputed Cost component and exact replay arm totals available to the agent.
@@ -368,7 +368,7 @@ def test_a_miss_at_a_turn_end_counts_its_own_session_losing_its_cache(tmp_path):
         ],
     )
     assert summary[-1] == (
-        "1 check: 1 keep; 0 compactions by sparkjoy; 1 of 1 missed the "
+        "1 check: 1 to keep; 0 compactions by sparkjoy; 1 of 1 missed the "
         "prompt cache, 0 while other sessions lost their cache too."
     )
     assert (
@@ -818,10 +818,10 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     d_default.mkdir()
     _, _, _, b_default = draft(d_default, entries)
     page_default = b_default["sections"]["cost"]
-    assert "where b is the larger of 1.50 and the turn's own β." in page_default
     assert (
-        "Here 1.50 is sparkjoy's default until at least 5 mid-turn samples are logged."
-        in page_default
+        "the rest of that turn counts at β 1.50, or the turn's own β where that is larger, so it "
+        "does less than it would have at the size before the compaction. 1.50 is sparkjoy's "
+        "default until at least 5 mid-turn samples are logged." in page_default
     )
 
     usage = {
@@ -849,7 +849,7 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     _, _, _, b_few = draft(d_few, entries)
     page_few = b_few["sections"]["cost"]
     assert (
-        "Here 1.50 is sparkjoy's default until at least 5 mid-turn samples are logged "
+        "1.50 is sparkjoy's default until at least 5 mid-turn samples are logged "
         "(these sessions have 3)." in page_few
     )
 
@@ -860,10 +860,8 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     _, _, _, b_sampled = draft(d_sampled, entries)
     page_sampled = b_sampled["sections"]["cost"]
     assert (
-        "does (x&nbsp;/&nbsp;x<sub>before</sub>)<sup>b</sup> of what a request at "
-        "x<sub>before</sub> would have done, averaged over the β recorded in each of your "
-        "5 mid-turn samples (median 2.20, mean 2.20) as b, and never more than it would do "
-        "at the turn's own β." in page_sampled
+        "the rest of that turn counts at the β of your 5 mid-turn samples (median 2.20)"
+        in page_sampled
     )
 
     d_uniform = tmp_path / "uniform"
@@ -1305,9 +1303,11 @@ def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
     assert summary == [
         "sparkjoy can't act in these 2 sessions. 1 of them compacted before 200k, at the end of a "
         "200k context window or of a smaller auto-compact window, and none of them passed 200k. "
-        "sparkjoy acts only in sessions with a 1M window, from 164k."
+        "sparkjoy acts only in sessions with a 1M window, and checks from 164k tokens."
     ]
     assert 'id="figures"' not in page
+    # The header counts no sessions beside the opening's two.
+    assert "0 sessions" not in page
 
 
 def test_prices_a_model_by_the_name_bedrock_vertex_or_a_gateway_gives_it(tmp_path):
@@ -1351,9 +1351,65 @@ def test_a_session_below_where_sparkjoy_asks_had_nothing_to_ask(tmp_path):
         ],
     )
     assert summary == [
-        "No session reached where sparkjoy checks by default: 259k at a turn end, or 164k before the "
-        "session sat idle."
+        "No session reached where sparkjoy checks by default: 259k at a turn end, or 164k in a session "
+        "that sits idle."
     ]
+
+
+def test_prices_each_session_of_a_window_with_no_compaction(tmp_path):
+    """A window with no compaction measures none of the figures a replay takes, so its sessions
+    replay at sparkjoy's defaults: each shows what it cost, at $8 a million for its one-hour cache
+    writes, rather than a dash and a footer counting it among sessions with no price."""
+    _, _, _, bundle = draft(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "start"),
+            request("10:00:10Z", 0, 200_000),
+            prompt("10:01:00Z", "go on"),
+            request("10:01:10Z", 200_000, 1_000),
+        ],
+    )
+    sessions = bundle["sections"]["sessions"]
+    assert '<span class="num strong">$2</span>' in sessions
+    assert "with a price" not in sessions
+    assert "cost" not in bundle["sections"]
+
+
+def test_says_why_sparkjoy_on_in_a_session_logged_no_checks(tmp_path):
+    """sparkjoy on, with no check logged: the opening says whether the session reached where
+    sparkjoy checks by default, since one that did and logged nothing points to a fault."""
+    start = [logged("10:00:00", event="session.start", settings={"mode": "on"})]
+    below = tmp_path / "below"
+    log(below, start)
+    summary, _ = report(
+        below,
+        [
+            prompt("10:00:00Z", "hello"),
+            request("10:00:10Z", 0, 20_000),
+            prompt("10:01:00Z", "and again"),
+            request("10:01:10Z", 20_000, 1_000),
+        ],
+    )
+    assert summary[0] == (
+        "sparkjoy was on in this session, where it logged no checks yet, as it didn't reach where "
+        "it checks by default: 259k at a turn end, or 164k in a session that sits idle. The report "
+        "compares costs once sparkjoy has compacted at least 5 times across 2 or more sessions."
+    )
+    above = tmp_path / "above"
+    log(above, start)
+    summary, _ = report(
+        above,
+        [
+            prompt("10:00:00Z", "hello"),
+            request("10:00:10Z", 0, 290_000),
+            prompt("10:01:00Z", "and again"),
+            request("10:01:10Z", 290_000, 10_000),
+        ],
+    )
+    assert summary[0].startswith(
+        "sparkjoy was on in this session, where it logged no checks yet, though it reached where "
+        "it checks by default: 259k at a turn end"
+    )
 
 
 def test_saves_the_figures_the_question_uses(tmp_path):
@@ -1529,7 +1585,7 @@ def test_reads_verdicts_and_compactions_from_sparkjoys_log_where_a_session_has_o
         ],
     )
     assert summary[-1] == (
-        "2 checks: 2 compact; 2 compactions by sparkjoy; 1 of 2 missed the "
+        "2 checks: 2 to compact; 2 compactions by sparkjoy; 1 of 2 missed the "
         "prompt cache, 0 while other sessions lost their cache too."
     )
     assert '<td class="num">30k of 230k</td>' in page
@@ -1750,7 +1806,7 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
             line("12:00:59Z", "sparkjoy: Kept at 300k tokens · as the line said last"),
         ],
     )
-    assert summary[-1] == "4 checks: 4 keep; 0 compactions by sparkjoy."
+    assert summary[-1] == "4 checks: 4 to keep; 0 compactions by sparkjoy."
     assert 'the fix is half done <span class="small">· β 0.4 &gt; 0.17</span>' in page
     assert 'as recorded idle <span class="small">· β 3 &gt; 0.77</span>' in page
     assert "as recorded first" in page and "as recorded last" in page
@@ -2302,7 +2358,7 @@ def test_mix_of_work_shows_streams_and_turn_ends_to_check(tmp_path):
         "the verdict came," in mix
     )
     assert ">−0.5<" in mix
-    assert "compact, none followed" in mix
+    assert "to compact, none followed" in mix
     # The compaction at its threshold went against the check, which keeps at equality, so it
     # comes first; then the 2 closest (gap 0.01, 0.05). The 3 keeps closest (gap 0.02, 0.06, 0.10).
     boundary = mix.split("<h3>Turn ends to review</h3>")[1]
@@ -3116,7 +3172,7 @@ def test_pi_report_200k_implicit_cache_and_fork_dedup(tmp_path):
     )
     # 3 parent requests + 2 child requests = 5 total (NOT 8!), and 1 compaction (NOT 2!).
     assert "5 requests" in fork_page
-    assert "1 check: 1 compact; 1 compaction by sparkjoy" in "\n".join(fork_summary)
+    assert "1 check: 1 to compact; 1 compaction by sparkjoy" in "\n".join(fork_summary)
 
     # Unpriced local model (all usage costs 0, not in PRICES) stays unpriced rather than
     # falling back to Claude list prices.
@@ -3712,6 +3768,8 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
     ]
     sm_summary, _, sm_md, _ = draft(single_many, six_comp, others=[classify_s])
     assert "where it checked **6 times** and compacted **6 times**" in sm_md
+    # The page's tables count the classify session's checks too, so the opening accounts for them.
+    assert "In classify mode, in 1 session, it checked **2 times** without compacting." in sm_md
     assert (
         "The report compares costs once sparkjoy has compacted in at least 2 sessions."
         in sm_summary[0]

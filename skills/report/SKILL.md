@@ -92,9 +92,9 @@ the replay compacts each session two ways: at about 967k, the end of the full 1M
 window, and after any request from about 367k, Claude Code's 400k default. Work
 done is the cost model's estimate of what the requests got done at each turn's β
 (0.5 where no verdict gave one), which depends only on how much context each
-request kept; compactions in the middle of a turn are the measured difference
-between the columns.
+request kept; the counts of mid-turn compactions in each column come from the
+replay itself, not from the cost model.
 On a subscription the same tokens count against usage limits rather than a bill.
-The page leaves out sessions that compacted before 200k, as a session with a 200k
-context window does, and says so, since sparkjoy acts only in sessions with a 1M
-window.
+The page leaves out sessions that compacted before reaching 200k tokens, as a
+session with a 200k context window does, and says so, since sparkjoy acts only
+in sessions with a 1M window.
