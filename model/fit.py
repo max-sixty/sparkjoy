@@ -104,8 +104,12 @@ COMPACTING = re.compile(
     r"(?:sparkjoy|compact-when-done): (?:Compacting|Finishing the compaction) at "
 )
 # The row a typed `/compact` draws. Until 8 November 2026 sparkjoy compacted by running `/compact`,
-# which drew one too, beside its line.
+# which drew one too, beside its line. It does so again in the desktop app, where the row names it
+# as its origin.
 TYPED = "<command-name>/compact</command-name>"
+# How Claude Code was started, as its transcripts name it, for the sessions a person is at: in a
+# terminal, and in the desktop app. A `claude -p` run or an SDK host has another name.
+ATTENDED = ("cli", "claude-desktop")
 # The note Claude Code appends to a compaction's summary, on where the transcript is and what to do
 # next.
 SUMMARY_END = "\nIf you need specific details from before compaction"
@@ -628,6 +632,8 @@ def transcript(path, since=None, until=None, data=DATA):
             continue
         # A skill's body is a user line Claude Code logs within the turn that loaded it.
         prompt = prompt and not e.get("turnCompanion")
+        # The rows of a command sparkjoy ran are no message of the user's.
+        prompt = prompt and (e.get("origin") or {}).get("name") != "sparkjoy"
         # A session's name and first prompt carry no time, or come before the window.
         if title:
             titles[e["type"]] = e.get(TITLES[e["type"]])
@@ -757,7 +763,7 @@ def transcript(path, since=None, until=None, data=DATA):
                     md.get("preTokens"),
                 )
             )
-    if entry != "cli" or len(reqs) < 2:
+    if entry not in ATTENDED or len(reqs) < 2:
         return None
     name = (
         next((titles[k] for k in TITLES if titles.get(k)), None) or first or "untitled"

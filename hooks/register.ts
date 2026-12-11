@@ -44,9 +44,9 @@
 // judge for β, how much the work ahead gains from a larger context, and states
 // the β below which the cost model compacts at the context it holds. Its figures
 // are the user's own once `/sparkjoy report` has fitted them. The mod runs
-// only where a person is at the prompt: a `-p` run or an SDK host keeps the
-// engine's own compaction, so sparkjoy never adds a judge's request to a
-// script's cost or changes its conversation.
+// only where a person is at the prompt, in a terminal or the desktop app: a
+// `-p` run or another SDK host keeps the engine's own compaction, so sparkjoy
+// never adds a judge's request to a script's cost or changes its conversation.
 //
 // The user's settings (`userConfig` in the plugin manifest) set the
 // mod's mode, its bias toward compacting, and instructions of their own
@@ -102,7 +102,7 @@ import {
   verdictLine,
   WINDOW,
 } from './decision'
-import { drawStatus, HOW, statusText, WORDS } from './status'
+import { drawStatus, how, OPTIONS, statusText, WORDS } from './status'
 import {
   cachedPluginOf,
   type Installation,
@@ -272,8 +272,12 @@ const COMMAND = {
 const BUG = 'That looks like a bug: /sparkjoy bug drafts a report of it.'
 
 type Watch = {
-  // Whether a person is at the prompt, which the log (LOG) needs.
+  // Whether a person is at the prompt, in a terminal or the desktop app, which
+  // the log (LOG) needs.
   isInteractive: boolean
+  // Whether that prompt is a terminal's, where `$.session.compact` works
+  // (`compact`).
+  isTerminal: boolean
   // Whether the mod asks in this session: it is on or classifying, and a
   // person is at the prompt.
   isActive: boolean
@@ -287,6 +291,9 @@ type Watch = {
   // The idle question the mod set last: while its count of changes stands,
   // the idle session is the mod's to compact.
   idle?: Idle
+  // Whether the verdict behind a `/compact` the mod has run still stands, set
+  // until that command settles (`compact`).
+  stands?: () => Promise<boolean>
   // The context the main loop's latest request read, as Claude Code measures
   // it, which the next one's growth counts from (`sample`); undefined where
   // it had no measure, as after a compaction or a /clear.
@@ -301,6 +308,7 @@ export const register: Register = (on, options) => {
   const settings = settingsOf(options)
   const watch: Watch = {
     isInteractive: false,
+    isTerminal: false,
     isActive: false,
     changes: 0,
   }
@@ -309,23 +317,26 @@ export const register: Register = (on, options) => {
   const isSetting = () => watch.isActive && settings.mode === 'on'
 
   on('session.start', async ($, e, next) => {
-    watch.isInteractive = e.isInteractive
-    watch.isActive = settings.mode !== 'off' && e.isInteractive
+    watch.isTerminal = e.isInteractive
     const result = await next(e)
     // A window a sparkjoy set, this one before a reload or one in the process
     // that started this one, is decided anew (`setWindow`). Taking it away is
     // awaited, so a `claude -p` run started from a session where sparkjoy is on
     // sends its first request on its own window.
     await setWindow($, false)
-    if (e.isInteractive) {
-      void writeLog($, { event: 'session.start', settings })
-      $.clock.after(0, () => void setWindow($, isSetting()))
-    }
-    if (watch.isActive && settings.mode === 'on') $.clock.after(0, () => void resume($))
-    if (e.isInteractive) $.clock.after(0, () => void checkForUpdate($))
-    if (e.isInteractive) $.clock.after(0, () => void welcome($, settings, watch))
+    // A reload of the mod starts it again in a session the desktop app attached
+    // to before.
+    if (e.isInteractive || (await $.session.surfaces()).includes('desktop'))
+      attend($, settings, watch)
     await $.command.register(COMMAND)
     return result
+  })
+
+  // The desktop app runs Claude Code as an SDK host does, with no terminal
+  // prompt, and attaches once it shows the session to a person.
+  on('session.attach', { surface: 'desktop' }, ($, e, next) => {
+    if (!watch.isInteractive) attend($, settings, watch)
+    return next(e)
   })
 
   on('command.run', { command: 'sparkjoy' }, ($, e) =>
@@ -410,15 +421,19 @@ export const register: Register = (on, options) => {
   // compacts on its own only when the session sits idle, and while on and
   // asking in a 1M session, the mod holds that compaction off below Claude
   // Code's threshold while its own idle question covers the session
-  // (`watch.idle`). Each compaction that reaches this hook is logged (LOG),
-  // with its outcome. None reaches it where cc-plugin-sec-default@builtin is
-  // seated, so there Claude Code's idle compaction goes ahead.
+  // (`watch.idle`). It also holds off its own `/compact` where the conversation
+  // moved on while the command waited (`watch.stands`). Each compaction that
+  // reaches this hook is logged (LOG), with its outcome. None reaches it where
+  // cc-plugin-sec-default@builtin is seated, so there both go ahead.
   on('session.compact', async ($, e, next) => {
     if (!watch.isInteractive) return next(e)
     // Where reading the context's usage fails, nothing holds the compaction off,
     // and the record's sizes are null.
     const auto = await autoCompaction($).catch(() => undefined)
-    const held = auto && holds(e, watch, settings, auto)
+    const hasMovedOn = e.trigger === 'manual' && (await watch.stands?.()) === false
+    const held = hasMovedOn
+      ? 'the conversation moved on'
+      : auto && holds(e, watch, settings, auto)
     const isMain = e.agentId === undefined
     const log = (outcome: Facts) =>
       void writeLog($, {
@@ -472,6 +487,17 @@ export const register: Register = (on, options) => {
     }
     return result
   })
+}
+
+// Starts what the mod does only in a session with a person at the prompt.
+function attend($: EngineInterface, settings: Settings, watch: Watch) {
+  watch.isInteractive = true
+  watch.isActive = settings.mode !== 'off'
+  void writeLog($, { event: 'session.start', settings })
+  $.clock.after(0, () => void setWindow($, settings.mode === 'on'))
+  if (settings.mode === 'on') $.clock.after(0, () => void resume($, watch))
+  $.clock.after(0, () => void checkForUpdate($))
+  $.clock.after(0, () => void welcome($, settings, watch))
 }
 
 // Rejects for a plugin loaded from a folder where no home, configuration or
@@ -743,7 +769,7 @@ async function afterTurn(
     // The verdict stands while nothing has touched the conversation, which a
     // compaction by another plugin does without a turn start.
     const stands = () => isUntouched($, watch, { changes, tokens })
-    await judge($, settings, say, stands, ask, prompt)
+    await judge($, settings, watch, say, stands, ask, prompt)
   } catch (error) {
     // At a turn end the mod asks nothing about, it only logs, so a failure
     // there is the log's (`writeLog`).
@@ -822,7 +848,7 @@ async function checkIdle(
       until,
       ask.betaThreshold,
     )
-    await judge($, settings, say, stands, ask, prompt)
+    await judge($, settings, watch, say, stands, ask, prompt)
   } catch (error) {
     fail($, say, error)
   }
@@ -986,6 +1012,7 @@ function reading(
 async function judge(
   $: EngineInterface,
   settings: Settings,
+  watch: Watch,
   say: (text: string) => void,
   stands: () => Promise<boolean>,
   ask: Ask,
@@ -1005,10 +1032,7 @@ async function judge(
   if (!(await stands())) return line('Dropped the verdict', 'the conversation moved on')
   line(outcome.kind, outcome.reason, outcome.isBug)
   if (outcome.shouldCompact) {
-    // `$.session.compact` draws no `/compact` row, so neither the user nor
-    // the model reads the compaction as one the user typed. A hook's veto
-    // draws its own line.
-    await runCompact($, say, ask)
+    await runCompact($, watch, say, stands, ask)
   }
 }
 
@@ -1057,15 +1081,10 @@ const STALE_MS = 10 * 60_000
 // until the process ends, and the announcement until `resume` clears it.
 //
 // The engine rejects a compaction while a turn runs, and a turn can begin
-// after the caller checked that none had: a queued notification starts one
-// some tenths of a second before its `turn.start` reaches this mod. That is no
-// bug, since the next turn end asks again, so `say` gives the engine's reason
-// without calling it one.
-//
-// `$.session.compact` takes instructions for the summary, and this passes
-// none. The summary is written from the same transcript the judge read, so
-// anything the mod could tell it, such as the verdict's `next` or `reason`, is
-// the judge's reading of what the summarizer already sees.
+// after the caller checked that none had (`stands`): a queued notification
+// starts one some tenths of a second before its `turn.start` reaches this mod.
+// That is no bug, since the next turn end asks again, so `say` gives the
+// engine's reason without calling it one.
 //
 // The log (LOG) records the compaction's start and end, so model/fit.py tells
 // it from another by the time between them; `resumed` marks one a new process
@@ -1073,7 +1092,9 @@ const STALE_MS = 10 * 60_000
 // which draws its own line.
 async function runCompact(
   $: EngineInterface,
+  watch: Watch,
   say: (text: string) => void,
+  stands: () => Promise<boolean>,
   { at, tokens }: { at: string; tokens: number },
   resumed = false,
 ) {
@@ -1088,8 +1109,8 @@ async function runCompact(
     }
     await $.store.set(key, announcement)
     void writeLog($, { event: 'compaction', phase: 'start', tokens, resumed })
-    const end = await $.session.compact().then(
-      result => ({ skip: result.skip }),
+    const end = await compact($, watch, stands).then(
+      skip => ({ skip }),
       async error => {
         // A turn that began after the verdict stood, as a queued notification's
         // does, is why the engine refuses most compactions it refuses. Claude
@@ -1112,13 +1133,44 @@ async function runCompact(
   }
 }
 
+// Compacts the conversation, and resolves to the reason it didn't where a hook
+// held it off, which draws a line of its own.
+//
+// `$.session.compact` draws no `/compact` row, so neither the user nor the
+// model reads the compaction as one the user typed. Claude Code refuses it
+// outside a terminal as of 2.1.345 ("not available in a headless (-p / SDK)
+// session yet"), so in the desktop app the mod runs the `/compact` command,
+// which shows as one the user typed. The command waits for a running turn
+// rather than being refused, and then finds a conversation the verdict wasn't
+// about, so the `session.compact` hook holds it off unless the verdict still
+// `stands`.
+//
+// Both take instructions for the summary, and this passes none. The summary is
+// written from the same transcript the judge read, so anything the mod could
+// tell it, such as the verdict's `next` or `reason`, is the judge's reading of
+// what the summarizer already sees.
+async function compact(
+  $: EngineInterface,
+  watch: Watch,
+  stands: () => Promise<boolean>,
+) {
+  if (watch.isTerminal) return (await $.session.compact()).skip
+  watch.stands = stands
+  try {
+    // It answers with text only where it compacted nothing.
+    return (await $.command.run({ command: 'compact' })).text
+  } finally {
+    watch.stands = undefined
+  }
+}
+
 // Finishes a compaction announced in a process that ended before it settled,
 // while every message of the conversation is one it held then. A turn adds
 // messages, and so does a compaction, whose summary is a message even where it
 // keeps the newest ones. An announcement the conversation has moved past, such
 // as one a reload left, is only cleared, and so is every stale one (STALE_MS),
 // this session's or another's, which `$.store` would otherwise keep for good.
-async function resume($: EngineInterface) {
+async function resume($: EngineInterface, watch: Watch) {
   try {
     const key = `compacting:${await $.session.id()}`
     const at = await $.clock.now()
@@ -1130,13 +1182,15 @@ async function resume($: EngineInterface) {
     const announced = (await $.store.get(key)) as Announcement | undefined
     if (announced === undefined || (await $.state.get(COMPACTING)).value) return
     const held = new Set(announced.messages)
-    const now = await messageKeys($)
-    if (now.length === 0 || !now.every(message => held.has(message)))
-      return await $.store.delete(key)
+    const stands = async () => {
+      const now = await messageKeys($)
+      return now.length > 0 && now.every(message => held.has(message))
+    }
+    if (!(await stands())) return await $.store.delete(key)
     $.ui.log(
       `Finishing the compaction at ${announced.at} · Claude Code restarted before it landed`,
     )
-    await runCompact($, text => $.ui.log(text), announced, true)
+    await runCompact($, watch, text => $.ui.log(text), stands, announced, true)
   } catch (error) {
     fail($, text => $.ui.log(text), error)
   }
@@ -1266,12 +1320,20 @@ async function runCommand(
   const word = args.trim().split(/\s+/)[0]!.toLowerCase()
   if (word === '') {
     const shown = await readStatus($, settings, watch)
-    const text = [...statusText(shown), HOW].join('\n')
+    const text = [...statusText(shown), how(shown)].join('\n')
     const { value = [] } = await $.state.get(STATUSES)
     await $.state.set(STATUSES, [...value, { text, status: shown }].slice(-20))
     return { text }
   }
   if (word === 'on' || word === 'classify' || word === 'off') {
+    if (word === settings.mode) return { text: MODES[word].set }
+    // Outside a terminal, Claude Code as of 2.1.345 lists no plugin's settings
+    // for `$.config` or /config to set, though it applies a change to the
+    // settings file at once.
+    if (!watch.isTerminal)
+      return {
+        text: `Still ${MODES[settings.mode].state}: Claude Code lets a plugin change its settings only in a terminal. Ask Claude to set mode to "${word}" ${OPTIONS}, which applies at once.`,
+      }
     // `$.config` names a plugin's field `<plugin>.<field>`.
     const { deny } = await $.config.set({ key: 'sparkjoy.mode', value: word })
     if (deny) return { text: `Still ${MODES[settings.mode].state}: ${deny}` }
@@ -1329,23 +1391,30 @@ async function readStatus($: EngineInterface, settings: Settings, watch: Watch) 
   const savedAt = await fittedAt($)
   const { tokens, window, autoWindow, threshold } = await autoCompaction($)
   const now = await $.clock.now()
+  // The first Claude Code release whose turns say how long their cache lasts,
+  // which sets the idle question's wait (`afterTurn`).
+  const { version } = await $.session.version()
+  const hasIdle = version.localeCompare('2.1.326', 'en', { numeric: true }) >= 0
   const pending = watch.idle
   const isDue =
     pending !== undefined && pending.due > now && (await isUntouched($, watch, pending))
   return {
     settings,
     isInteractive: watch.isInteractive,
+    isTerminal: watch.isTerminal,
     asksFrom: firstAsked(
       () => figures,
       settings.compact_bias,
       Math.max(window, WINDOW),
     ),
     // Where the session's window is under 1M, where it would ask in one.
-    idleFrom: idleStart(
-      figures,
-      settings.compact_bias,
-      window < WINDOW ? WINDOW : (threshold ?? window),
-    ),
+    idleFrom: hasIdle
+      ? idleStart(
+          figures,
+          settings.compact_bias,
+          window < WINDOW ? WINDOW : (threshold ?? window),
+        )
+      : undefined,
     figures,
     fitted: fit,
     fitAgoMs: savedAt === undefined ? undefined : now - savedAt,

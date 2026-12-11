@@ -9,13 +9,14 @@ model's vocabulary, and avoid sentences a user has to puzzle over. Matching the
 code is not enough: when reviewing a change to such text, judge whether it reads
 plainly, and raise wording that doesn't.
 
-`README.md` and the documents in `docs/` are the maintainer's own writing. Edit
-one only where the maintainer has asked for that specific edit or approved its
-wording as a diff. A request for other work, however broad, isn't that approval,
-and neither is a passing review. When other work leaves a sentence in them wrong
-or missing, keep the edit out of that pull request and propose its wording to the
-maintainer. What the repository's scripts write into them, such as generated
-copies and chart links, needs no approval of its own.
+`README.md` and the documents in `docs/` are the maintainer's own writing, and
+they should be right and stay short. Correct a mistake in them, such as a sample
+of output your change altered, in the same pull request, replacing the wrong words
+without adding to them. Propose anything that adds to them, or rewords a passage
+that is still right, to the maintainer as a diff, and include it once they
+approve. A request for other work, however broad, isn't that approval, and neither
+is a passing review. What the repository's scripts write into them, such as
+generated copies and chart links, needs no approval of its own.
 
 The top of each of these documents matters most, since many readers decide there
 whether to install sparkjoy or keep reading. Draft an edit there with particular

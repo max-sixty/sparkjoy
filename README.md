@@ -70,8 +70,7 @@ Or in a terminal:
 claude plugin install sparkjoy --marketplace max-sixty/sparkjoy
 ```
 
-sparkjoy requires Claude Code 2.1.321 or later. `/sparkjoy report` and
-`/sparkjoy bug` also require [uv](https://docs.astral.sh/uv/).
+`/sparkjoy report` and `/sparkjoy bug` require [uv](https://docs.astral.sh/uv/).
 
 sparkjoy starts active once installed. To preview verdicts without compacting,
 run `/sparkjoy classify`. Turn
@@ -207,7 +206,8 @@ things about compaction costs[^prices] surprisingly interesting (!):
 
 Replaying my 234 sessions from November 22 to December 6, 2026 (125,891
 requests) as they ran with sparkjoy's verdicts, measuring efficiency as work done
-per dollar under the [cost model](docs/cost-model.md#my-sessions):
+per dollar under the [cost model](docs/cost-model.md#my-sessions), based on the
+model's `β` estimate at each check:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/4e0b1f72f196.svg">
@@ -385,8 +385,7 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 
 ## Limits
 
-- **Interactive 1M sessions only.** sparkjoy stays inactive on smaller context
-  windows, in `-p` runs, and in SDK hosts.
+- **1M windows only.** sparkjoy stays inactive on smaller context windows.
 - **Defaults are fitted to my sessions.** My sessions still hold ~140k tokens
   after a compaction (about half of it instructions, skills, and memory), so by default sparkjoy
   starts checking from ~260k tokens at a turn end and ~165k in an idle session. If
@@ -463,6 +462,20 @@ it the threshold from the cost model for the current context size.
 </details>
 
 <details>
+<summary>What versions of Claude Code are supported?</summary>
+
+sparkjoy requires Claude Code 2.1.321 or later (November 9, 2026). The check in
+an idle session needs 2.1.326, the first release that reports how long the prompt
+cache lasts.
+
+It runs in the terminal and in the desktop app's Code tab, where each compaction
+shows as a `/compact` you didn't type: Claude Code offers plugins no other way to
+compact there yet. It stays inactive in the VS Code extension's chat panel,
+`claude -p` runs, and the Agent SDK.
+
+</details>
+
+<details>
 <summary>Does sparkjoy work in subagents?</summary>
 
 No. sparkjoy only manages compaction in the main conversation; subagents keep
@@ -501,8 +514,8 @@ sessions, all 470 of sparkjoy's compactions were followed by another request,
 Claude's turn ends each time it stops to wait, whether for you or for a
 background command, subagent or monitor it started. When that work finishes,
 Claude Code starts a new turn with its result. A session waiting on long runs
-therefore ends many short turns, and sparkjoy checks at each one after the
-context passes ~260k tokens (the default). The model
+therefore ends many short turns. Once the context passes ~260k tokens (the
+default), sparkjoy checks at each one unless another turn starts within 2 seconds. The model
 usually decides to keep the context while the work is mid-task, and to compact
 once the work is finished, even while CI or another background run continues,
 since no one waits for that compaction.
@@ -583,8 +596,8 @@ when you approve the draft.
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is set, when auto-update is on or
   controlled by managed settings or `--settings`, or when installed from a fork,
   mirror, branch, tag, local folder, or versioned package. `/sparkjoy bug`
-  writes a local draft and files a public issue on `max-sixty/sparkjoy` only
-  after you review and approve it.
+  files a public issue on `max-sixty/sparkjoy` only after you review and approve
+  its draft.
 
 </details>
 
