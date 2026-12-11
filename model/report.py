@@ -684,10 +684,9 @@ def shrink_figures(p, c, h=CLAUDE, window=fit.WINDOW):
 
 
 def figures(p, c):
-    """The figures sparkjoy's question uses, fitted to these sessions at the prices `c`, by
-    the names of their constants in hooks/decision.ts. Any the window couldn't measure is left
-    out, and the question uses the one in `AUTHOR` instead. They also decide where sparkjoy starts
-    asking, at a turn end and in an idle session."""
+    """The raw figures measured in these sessions at the prices `c`, by the names of their
+    constants in hooks/decision.ts. Any the window couldn't measure is left out; `shrink_figures`
+    blends the rest toward sparkjoy's defaults before the report saves or uses them."""
     fitted = {
         "K": p.K,
         "P": p.P,
