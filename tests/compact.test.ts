@@ -2622,8 +2622,8 @@ test('/sparkjoy says when the session’s window leaves it nothing to ask', asyn
   )
   expect(text?.split('\n')[1]).toBe('Its checks carry no instructions of yours.')
   const ui = await row($, 'terminal', text!)
-  expect((await ui.findAll({ type: 'Text' }))[0]?.text).toBe(
-    "○ sparkjoy inactive · needs a 1M context window, and this session's is 200k",
+  expect((await ui.findAll({ type: 'Text' })).map(found => found.text)).toContain(
+    "sparkjoy inactive · needs a 1M context window, and this session's is 200k",
   )
   await ui.unmount()
 })
@@ -2639,7 +2639,7 @@ test('/sparkjoy says when the session compacts below every size sparkjoy checks 
   const { text } = await type($, 'sparkjoy')
 
   expect(text).toStartWith(
-    'On, but inactive here: sparkjoy checks only past 117k, where this session compacts. Where active,',
+    "On, but inactive here: sparkjoy has no check due before this session's window ends. Where active,",
   )
 })
 
@@ -2765,10 +2765,13 @@ const row = ($: Engine, surface: 'terminal' | 'desktop', text: string) =>
     },
   })
 
-// The sizes a row lists, each with its mark and what comes at it.
+// The sizes a row lists, each with what comes at it, the session's after its
+// arrow.
 const sizesOf = (drawn: string[]) =>
   drawn.flatMap((text, i) =>
-    /^\d+k$/.test(text) ? [[drawn[i - 1], text, drawn[i + 1]]] : [],
+    /^(from )?\d+k$/.test(text)
+      ? [`${drawn[i - 1] === '→' ? '→ ' : ''}${text}: ${drawn[i + 1]}`]
+      : [],
   )
 
 test('/sparkjoy says what sparkjoy last decided and when it asks the idle session, and draws it', async ($, on) => {
@@ -2787,22 +2790,18 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await row($, surface, text!)
     const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)
-    expect(drawn).toContain('● sparkjoy on · lets the model decide when to compact')
+    expect(drawn).toContain('sparkjoy on · checks whether to compact')
     // The session stands among the sizes sparkjoy does more from.
     expect(sizesOf(drawn)).toEqual([
-      [
-        '●',
-        '164k',
-        'checks whether to compact when the session sits idle, next in 50 min',
-      ],
-      ['●', '259k', 'checks whether to compact when a turn ends'],
-      ['→', '500k', 'this session now'],
-      ['○', '967k', 'the end of the context window, where the session compacts'],
+      'from 164k: if the session stays idle another 50 min',
+      'from 259k: whenever a turn ends',
+      '→ 500k: this session now',
+      '967k: compacts anyway, at the end of its 1M context window',
     ])
     expect(drawn).toContain('Latest check · Kept at 500k tokens · 5 min ago')
     expect(drawn).toContain('mid-debug')
     expect(drawn).toContain(
-      'These sizes are defaults. /sparkjoy report fits them to your sessions.',
+      'Run /sparkjoy report to fit these sizes to your own sessions.',
     )
     await ui.unmount()
   }
@@ -2864,7 +2863,7 @@ test('/sparkjoy states what the report measured and when, leaving out what it co
   )
   // The row leaves them to the text, and no longer calls its sizes defaults.
   const ui = await row($, 'terminal', text!)
-  expect(await ui.find({ type: 'Text', text: /compactions|defaults/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /compactions|report/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -2886,13 +2885,9 @@ test('/sparkjoy promises no question that comes only past where the session comp
   const ui = await row($, 'terminal', text!)
   const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)
   expect(sizesOf(drawn)).toEqual([
-    ['●', '164k', 'checks whether to compact when the session sits idle'],
-    ['→', '200k', 'this session now'],
-    [
-      '○',
-      '247k',
-      "the end of Claude Code's 280k auto-compact window, where the session compacts",
-    ],
+    'from 164k: if the session sits idle',
+    '→ 200k: this session now',
+    "247k: compacts anyway, at the end of Claude Code's 280k auto-compact window",
   ])
   await ui.unmount()
 })

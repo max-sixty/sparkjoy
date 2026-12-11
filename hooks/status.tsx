@@ -9,7 +9,7 @@
 // where the model can answer from it: the figures the report fitted, the
 // settings at their defaults and how to change them.
 
-import type { Color, EngineInterface } from 'claude-code'
+import type { Color, EngineInterface, RenderChildren } from 'claude-code'
 import type { Figure, Last, Status } from '../types'
 import {
   askedAt,
@@ -66,18 +66,18 @@ function samplesLines({ mode, samples_per_million: n }: Status['settings']) {
 
 // Why sparkjoy runs no checks in the session, where it runs none though on or
 // classifying, as what follows its name: a host with no person at a prompt
-// sparkjoy knows of, a window under 1M, or a session that compacts below every
-// size sparkjoy checks from. A user there would otherwise see the mod on and
-// never see it act.
+// sparkjoy knows of, a window under 1M, or a session that reaches no size
+// sparkjoy checks from. A user there would otherwise see the mod on and never
+// see it act.
 function inactive(status: Status) {
-  const { settings, isInteractive, window, compactsAt } = status
+  const { settings, isInteractive, window } = status
   if (settings.mode === 'off') return
   if (!isInteractive) return 'runs only in a terminal or the desktop app'
   if (window < WINDOW)
     return `needs a 1M context window, and this session's is ${size(window)}`
   const { idleFrom, asksFrom } = starts(status)
-  if (compactsAt !== undefined && idleFrom === undefined && asksFrom === undefined)
-    return `checks only past ${thousands(compactsAt)}, where this session compacts`
+  if (idleFrom === undefined && asksFrom === undefined)
+    return "has no check due before this session's window ends"
 }
 
 // Where sparkjoy starts each check, undefined for one that never comes: the
@@ -94,25 +94,18 @@ function starts({ idleFrom, asksFrom, compactsAt }: Status) {
 // nothing where it runs no checks for a reason the first line gives
 // (`inactive`).
 function sessionLines(status: Status) {
-  const { tokens, compactsAt, last } = status
+  const { settings, tokens, compactsAt, last } = status
   if (inactive(status) !== undefined) return []
   const end =
     compactsAt === undefined
       ? ", and Claude Code's automatic compaction is off for it."
       : ` and compacts at ${thousands(compactsAt)}, the end of ${autoCompactWindow(status) ?? 'its context window'}.`
-  const { idle, turn, isLive, isTurnFirst } = when(status)
-  const next = [
-    ...(idle === undefined ? [] : [`its idle check ${idle}`]),
-    ...(turn === undefined ? [] : [`its turn-end check ${turn}`]),
-  ]
   return [
     `This session holds about ${thousands(tokens)} tokens${end}`,
     last === undefined
       ? 'sparkjoy has run no checks in this session yet.'
       : `sparkjoy's latest verdict, ${ago(last.agoMs)}: "${lastLine(last)}"${last.cost === undefined ? '' : `. The cost model puts that compaction at ${dollars(last.cost)}, counting the cache write of the context after it.`}`,
-    ...(isLive && next.length > 0
-      ? [`Next, sparkjoy runs ${(isTurnFirst ? next.reverse() : next).join(', and ')}.`]
-      : []),
+    ...(settings.mode === 'off' ? [] : [`Next, sparkjoy runs ${nextChecks(status)}.`]),
   ]
 }
 
@@ -155,46 +148,42 @@ function fittedLine({ figures: f, fitted, fitAgoMs }: Status) {
   return `Its cost model takes figures /sparkjoy report fitted to your sessions${when}: ${said.join('; ')}.`
 }
 
-// When sparkjoy runs each of its checks, as the text says it: the idle check in
-// the minutes left before it is due, or from where it starts checking idle
-// sessions and how far off that is; the turn-end check at the next turn end, or
-// from where it first runs and how far off that is. Where it runs none (`isLive`
-// false), as while off, only where each starts. `isTurnFirst` where the turn-end
-// check comes first.
-function when(status: Status) {
-  const { settings, tokens, idleInMs } = status
+// When sparkjoy runs each of its checks, the one that comes first first, as the
+// text says it where sparkjoy is active: the idle check in the minutes left
+// before it is due, or from where it starts checking idle sessions and how far
+// off that is; the turn-end check at the next turn end, or from where it first
+// runs and how far off that is.
+function nextChecks(status: Status) {
+  const { tokens, idleInMs } = status
   const { idleFrom, asksFrom } = starts(status)
-  const isLive = settings.mode !== 'off' && inactive(status) === undefined
   const from = (x: number) =>
-    `from ${thousands(x)}${isLive && tokens < x ? ` (${thousands(x - tokens)} away)` : ''}`
-  const idle =
-    idleFrom === undefined
-      ? undefined
-      : isLive && idleInMs !== undefined
+    `from ${thousands(x)}${tokens < x ? ` (${thousands(x - tokens)} away)` : ''}`
+  const checks: string[] = []
+  if (idleFrom !== undefined) {
+    const when =
+      idleInMs !== undefined
         ? `in ${minutes(idleInMs)} if the session stays idle`
-        : isLive && tokens >= idleFrom
-          ? `${from(idleFrom)}, once the session sits idle after a turn`
-          : from(idleFrom)
-  const isTurnFirst = isLive && asksFrom !== undefined && tokens >= asksFrom
-  const turn =
-    asksFrom === undefined
-      ? undefined
-      : isTurnFirst
-        ? 'at the next turn end'
-        : from(asksFrom)
-  return { idle, turn, isLive, isTurnFirst }
+        : `${from(idleFrom)}${tokens >= idleFrom ? ', once the session sits idle after a turn' : ''}`
+    checks.push(`its idle check ${when}`)
+  }
+  if (asksFrom !== undefined) {
+    if (tokens >= asksFrom) checks.unshift('its turn-end check at the next turn end')
+    else checks.push(`its turn-end check ${from(asksFrom)}`)
+  }
+  return checks.join(', and ')
 }
 
 // The row's first line: a mark, the mode, and what sparkjoy does in it, in theme
-// keys' colors, so they follow the person's theme.
+// keys' colors, so they follow the person's theme. While sparkjoy runs checks,
+// the lines of the list under it say when.
 const LOOKS = {
-  on: { mark: '●', color: 'success', does: 'lets the model decide when to compact' },
+  on: { mark: '●', color: 'success', does: 'checks whether to compact' },
   classify: {
     mark: '◐',
     color: 'suggestion',
-    does: 'shows verdicts and compacts nothing',
+    does: 'checks whether to compact, and only shows the verdict',
   },
-  off: { mark: '○', color: 'inactive', does: 'runs no checks until /sparkjoy on' },
+  off: { mark: '○', color: 'inactive', does: 'runs no checks' },
 } as const
 
 // The kinds of verdict drawn in a color; any other is drawn plain.
@@ -209,83 +198,101 @@ const KINDS: Record<string, Color> = {
 
 // The row `/sparkjoy` draws in place of its text, `ui` the resolved elements of
 // the surface drawing it (`$.ui.resolve(e)`). Boxes of a set width align its
-// columns, since the desktop app's text isn't monospaced.
+// columns, since the desktop app's text isn't monospaced: a mark, then the text,
+// whose list starts with a column of sizes.
 export function drawStatus(
   ui: ReturnType<EngineInterface['ui']['resolve']>,
   status: Status,
 ) {
   const { Box, Text } = ui
-  const { settings, tokens, compactsAt, last, idleInMs } = status
-  const why = inactive(status)
-  const look = LOOKS[settings.mode]
-  const heading = (mark: string, color: Color, state: string, does: string) => (
-    <Text>
-      <Text color={color} bold>
-        {mark} sparkjoy {state}
-      </Text>
-      <Text dimColor> · {does}</Text>
-    </Text>
+  const { settings, tokens, window, compactsAt, last, idleInMs } = status
+  const line = (mark: RenderChildren, body: RenderChildren) => (
+    <Box flexDirection="row" alignItems="flex-start">
+      <Box width={2} flexShrink={0}>
+        {mark}
+      </Box>
+      <Box flexDirection="column" flexShrink={1}>
+        {body}
+      </Box>
+    </Box>
   )
+  const heading = (mark: string, color: Color, state: string, does: string) =>
+    line(
+      <Text color={color} bold>
+        {mark}
+      </Text>,
+      <Text>
+        <Text color={color} bold>
+          sparkjoy {state}
+        </Text>
+        <Text dimColor> · {does}</Text>
+      </Text>,
+    )
+  const why = inactive(status)
   if (why !== undefined)
     return <Box paddingLeft={2}>{heading('○', 'inactive', 'inactive', why)}</Box>
 
-  // The sizes from which sparkjoy does more, smallest first, with the session
-  // where it stands among them. While off, only where the session compacts.
+  // The sizes of context from which sparkjoy does more, smallest first, with the
+  // session where it stands among them, and dimmed where it hasn't reached them.
+  // While off, only where the session compacts.
   const { idleFrom, asksFrom } =
     settings.mode === 'off' ? ({} as Partial<Status>) : starts(status)
   const sizes = [
     {
       at: idleFrom,
-      what: 'checks whether to compact when the session sits idle',
-      next: idleInMs === undefined ? '' : `, next in ${minutes(idleInMs)}`,
+      from: 'from ',
+      what:
+        idleInMs === undefined
+          ? 'if the session sits idle'
+          : `if the session stays idle another ${minutes(idleInMs)}`,
     },
-    { at: asksFrom, what: 'checks whether to compact when a turn ends' },
+    { at: asksFrom, from: 'from ', what: 'whenever a turn ends' },
     { at: tokens, what: 'this session now', isNow: true },
     {
-      at: compactsAt,
-      what: `the end of ${autoCompactWindow(status) ?? 'the context window'}, where the session compacts`,
+      at: compactsAt ?? window,
+      what:
+        compactsAt === undefined
+          ? 'the end of its context window, with automatic compaction off'
+          : `compacts anyway, at the end of ${autoCompactWindow(status) ?? `its ${size(window)} context window`}`,
     },
   ]
-    .filter((size): size is typeof size & { at: number } => size.at !== undefined)
+    .filter((row): row is typeof row & { at: number } => row.at !== undefined)
     .sort((a, b) => a.at - b.at)
 
-  const isDefault = status.fitted.length === 0 && settings.mode !== 'off'
+  const isUnfitted = status.fitted.length === 0 && settings.mode !== 'off'
   const { compact_bias: bias, samples_per_million: samples, instructions } = settings
   const changed = [
     ...(bias === 0 ? [] : [`bias toward compacting ${bias}`]),
     ...(samples === 1 ? [] : [`mid-turn samples ${samples}`]),
     ...(instructions ? [`instructions “${excerpt(instructions)}”`] : []),
   ].join(' · ')
+  const look = LOOKS[settings.mode]
 
   return (
     <Box flexDirection="column" paddingLeft={2} rowGap={1}>
       {heading(look.mark, look.color, MODES[settings.mode].state, look.does)}
       <Box flexDirection="column">
-        {sizes.map(({ at, what, next, isNow }) => (
-          <Box flexDirection="row" alignItems="flex-start">
-            <Box width={2} flexShrink={0}>
-              {isNow ? (
-                <Text bold>→</Text>
-              ) : at <= tokens ? (
-                <Text color={look.color}>●</Text>
-              ) : (
-                <Text color="inactive">○</Text>
-              )}
-            </Box>
-            <Box width={5} flexShrink={0} justifyContent="flex-end">
-              <Text bold={isNow}>{thousands(at)}</Text>
-            </Box>
-            <Box paddingLeft={2} flexShrink={1}>
-              <Text bold={isNow}>
-                {what}
-                {next && <Text dimColor>{next}</Text>}
-              </Text>
-            </Box>
-          </Box>
-        ))}
+        {sizes.map(({ at, from = '', what, isNow = false }) =>
+          line(
+            isNow && <Text bold>→</Text>,
+            <Box flexDirection="row" alignItems="flex-start">
+              <Box width={9} flexShrink={0} justifyContent="flex-end">
+                <Text bold={isNow} dimColor={at > tokens}>
+                  {from}
+                  {size(at)}
+                </Text>
+              </Box>
+              <Box paddingLeft={2} flexShrink={1}>
+                <Text bold={isNow} dimColor={at > tokens}>
+                  {what}
+                </Text>
+              </Box>
+            </Box>,
+          ),
+        )}
       </Box>
-      {last && (
-        <Box flexDirection="column">
+      {last &&
+        line(undefined, [
           <Text>
             <Text dimColor>Latest check · </Text>
             <Text color={KINDS[last.kind] ?? 'text'} bold>
@@ -298,20 +305,18 @@ export function drawStatus(
               · {ago(last.agoMs)}
               {last.cost !== undefined && ` · cost about ${dollars(last.cost)}`}
             </Text>
-          </Text>
-          <Text>{last.reason}</Text>
-        </Box>
-      )}
-      {(isDefault || changed !== '') && (
-        <Box flexDirection="column">
-          {changed !== '' && <Text dimColor>Your settings: {changed}</Text>}
-          {isDefault && (
+          </Text>,
+          <Text dimColor>{last.reason}</Text>,
+        ])}
+      {(isUnfitted || changed !== '') &&
+        line(undefined, [
+          changed !== '' && <Text dimColor>Your settings: {changed}</Text>,
+          isUnfitted && (
             <Text dimColor>
-              These sizes are defaults. /sparkjoy report fits them to your sessions.
+              Run /sparkjoy report to fit these sizes to your own sessions.
             </Text>
-          )}
-        </Box>
-      )}
+          ),
+        ])}
     </Box>
   )
 }
