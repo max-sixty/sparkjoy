@@ -2807,7 +2807,7 @@ def compactions_section(
         "the model's reply was missing or not in the form the check asks for."
         if any(given[kind] for kind in ANSWERS[-1][1])
         else "",
-        f"{said:,} verdicts said compact and {ran:,} compactions followed: {h.refusal_hint}"
+        f"{said:,} verdicts said to compact and {ran:,} compactions followed: {h.refusal_hint}"
         if said > ran
         else "",
     ]
