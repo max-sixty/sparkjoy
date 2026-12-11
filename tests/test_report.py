@@ -3415,7 +3415,7 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
     edited = (
         "<!-- comment stripped -->\n"
         "Custom **lead** with ***both***, `inline`, [wiki](https://en.wikipedia.org/wiki/Foo_(bar)), "
-        "[bad](javascript:alert(1)), and <script>x</script>.\n\n"
+        "[bad](javascript:alert(1)), ![img](https://example.com/x.png), and <script>x</script>.\n\n"
         "## Agent note\n\n"
         "- First bullet\n"
         "  continued\n"
@@ -3446,9 +3446,10 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
     assert (
         '<p class="lead">Custom <strong>lead</strong> with <em><strong>both</strong></em>, '
         '<code>inline</code>, <a href="https://en.wikipedia.org/wiki/Foo_(bar)">wiki</a>, '
-        "[bad](javascript:alert(1)), and &lt;script&gt;x&lt;/script&gt;.</p>"
-        in edited_html
+        '[bad](javascript:alert(1)), !<a href="https://example.com/x.png">img</a>, and '
+        "&lt;script&gt;x&lt;/script&gt;.</p>" in edited_html
     )
+    assert "<img " not in edited_html
     assert "<h2>Agent note</h2>" in edited_html
     assert "<li>First bullet\ncontinued</li>\n<li>Second bullet</li>" in edited_html
     assert "<pre><code>{{cost}}\n</code></pre>" in edited_html
@@ -3514,7 +3515,6 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
     )
     assert fresh_json["coverage"]["on"] == 1
     assert fresh_json["coverage"]["unlogged"] == 2
-    assert fresh_json["coverage"]["active_share"] == pytest.approx(1 / 3)
     assert fresh_json["thin_data"] is True
     assert "**1 of these 3 sessions**" in fresh_md
     assert "compacted 5 times across 2 sessions" in fresh_md
@@ -3581,12 +3581,17 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
     assert tog_json["coverage"]["off"] == 3
     assert tog_json["thin_data"] is False
     assert tog_json["arms"]["priced_sessions"] == 2
-    assert "2 of these 5 sessions where sparkjoy was on" in tog_md
+    assert (
+        "sparkjoy was on in 2 of these 5 sessions. With it, their main conversations cost"
+        in tog_md
+    )
     assert tog_json["shortfalls"]["unasked_idle_returns"]["count"] == 0
     assert (
         "3 sessions where sparkjoy was not on are left out of the cost comparison."
         in tog_bundle["sections"]["cost"]
     )
+    assert "All 2 sessions with sparkjoy on" in tog_bundle["sections"]["sessions"]
+    assert "· sparkjoy off" in tog_bundle["sections"]["sessions"]
 
     # 4. Classify mode: plural phrasing ("2 of those checks"), turn.complete mode="classify"
     #    without session.start still classifies as classify, and no cost-more shortfall.

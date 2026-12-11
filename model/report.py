@@ -419,7 +419,11 @@ def reached(s, h=CLAUDE):
     return bool(turn_end.any() or idle)
 
 
-def coverage(S, found, h=CLAUDE):
+MIN_COMPACTIONS = 5
+MIN_COMPACTED_SESSIONS = 2
+
+
+def coverage(S, found):
     """Per-session sparkjoy coverage over `S` (1M sessions on Claude Code, all on Pi/Durable)."""
     on = sum(s.mode == "on" for s in S)
     classify = sum(s.mode == "classify" for s in S)
@@ -432,14 +436,12 @@ def coverage(S, found, h=CLAUDE):
         "classify": classify,
         "off": off,
         "unlogged": unlogged,
-        "active_share": on / len(S) if S else 0.0,
         "compacted_sessions": sum(
             any(by == "sparkjoy" for _, by, _ in s.compactions) for s in S
         ),
         "sparkjoy_compactions": sum(
             by == "sparkjoy" for s in S for _, by, _ in s.compactions
         ),
-        "reached_threshold": sum(reached(s, h) for s in S),
         "lifecycle_logged": any(s.lifecycle_logged for s in S),
     }
 
@@ -448,12 +450,12 @@ def thin_reasons(cov):
     """Why a window has too few sparkjoy compactions for a default savings claim; empty when the
     window has enough data."""
     reasons = []
-    if cov["sparkjoy_compactions"] < SHRINK_PRIOR:
+    if cov["sparkjoy_compactions"] < MIN_COMPACTIONS:
         reasons.append(
             f"only {plural(cov['sparkjoy_compactions'], 'compaction')} by sparkjoy "
-            f"(fewer than {SHRINK_PRIOR})"
+            f"(fewer than {MIN_COMPACTIONS})"
         )
-    if cov["compacted_sessions"] < 2:
+    if cov["compacted_sessions"] < MIN_COMPACTED_SESSIONS:
         reasons.append(
             f"sparkjoy compacted in only {plural(cov['compacted_sessions'], 'session')}"
         )
@@ -961,16 +963,23 @@ def lead(
                 bold=True,
             )
 
-        scope = (
-            f"the {n:,} of these {cov['total']:,} sessions where sparkjoy was on"
-            if cov["lifecycle_logged"] and n < cov["total"]
-            else these
-        )
-        these_priced = (
-            scope
-            if priced == n
-            else f"the {priced:,} of {scope} on a model this report has a price for"
-        )
+        partial = cov["lifecycle_logged"] and n < cov["total"]
+        if partial:
+            prefix = f"sparkjoy was on in {n:,} of these {cov['total']:,} sessions. With it, "
+            if priced == n:
+                opening = f"{prefix}{'its main conversation' if n == 1 else 'their main conversations'}"
+            else:
+                opening = (
+                    f"{prefix}the main {'conversation' if priced == 1 else 'conversations'} of "
+                    f"the {priced:,} of them on a model this report has a price for"
+                )
+        else:
+            these_priced = (
+                these
+                if priced == n
+                else f"the {priced:,} of these {n:,} sessions on a model this report has a price for"
+            )
+            opening = f"With sparkjoy, the main {'conversation' if n == 1 else 'conversations'} of {these_priced}"
         e = efficiency(a)
         per = lambda name: compare(
             e["ran"][1] / e[name][1], "efficient", equal="just as", bold=True
@@ -981,8 +990,7 @@ def lead(
         if h.has_default:
             mid = (a["ran"].mid_turn, a["default"].mid_turn)
             return (
-                f"With sparkjoy, the main {'conversation' if n == 1 else 'conversations'} of {these_priced} "
-                f"cost **{usd(ran)}**: "
+                f"{opening} cost **{usd(ran)}**: "
                 f"{than(full)} keeping the full 1M window and {than(default)} "
                 f"Claude Code's 400k default. By the cost model's estimate of work done per dollar, {subj} {verb} "
                 f"{per('full')} at the full window and {per('default')} at the 400k default."
@@ -995,8 +1003,7 @@ def lead(
             )
         mid = (a["ran"].mid_turn, a["full"].mid_turn)
         return (
-            f"With sparkjoy, the main {'conversation' if n == 1 else 'conversations'} of {these_priced} "
-            f"cost **{usd(ran)}**: "
+            f"{opening} cost **{usd(ran)}**: "
             f"{than(full)} running without sparkjoy. By the cost model's estimate of work done per dollar, {subj} {verb} "
             f"{per('full')} running without sparkjoy."
             + (
@@ -1055,7 +1062,7 @@ def lead(
             subject = f"sparkjoy {activity} across {these}."
         return (
             f"{subject} The report compares costs once sparkjoy has compacted "
-            f"{SHRINK_PRIOR} times across 2 sessions."
+            f"{MIN_COMPACTIONS} times across {MIN_COMPACTED_SESSIONS} sessions."
         )
     if cov["off"] > 0 and cov["on"] == 0 and cov["classify"] == 0:
         off_scope = (
@@ -1694,7 +1701,14 @@ MARKS = (
 )
 
 
-def sessions_list(rows, replayed, h=CLAUDE):
+MODE_LABELS = {
+    "off": " · sparkjoy off",
+    "classify": " · classify mode",
+    "": " · sparkjoy not logged",
+}
+
+
+def sessions_list(rows, replayed, h=CLAUDE, *, show_mode=False, foot_rows=None):
     """Every session, each a row that opens into its chart and its questions, sortable and
     searchable by the page's script."""
     data = {}
@@ -1707,13 +1721,14 @@ def sessions_list(rows, replayed, h=CLAUDE):
             if h.name == "claude" and s.model == "claude-opus-5-5"
             else f" · {model_name(s.model)}"
         )
+        mode_tag = MODE_LABELS.get(s.mode, "") if show_mode else ""
         span = (
             day(s.t[0])
             if day(s.t[0]) == day(s.t[-1])
             else f"{day(s.t[0])}–{day(s.t[-1])}"
         )
         keys = {
-            "search": f"{s.title} {span}{model}".lower(),
+            "search": f"{s.title} {span}{model}{mode_tag}".lower(),
             "name": s.title.lower(),
             "last": f"{s.t[-1]:.0f}",
             "requests": len(s.size),
@@ -1754,7 +1769,7 @@ def sessions_list(rows, replayed, h=CLAUDE):
             f'<details class="session" id="s-{esc(s.session_id)}" {attrs}'
             f"{' hidden="until-found"' if i >= ROWS else ''}>"
             f'<summary><span class="name"><span class="title">{esc(s.title)}</span>'
-            f'<span class="meta">{span} · {len(s.size):,} requests{esc(model)}</span></span>'
+            f'<span class="meta">{span} · {len(s.size):,} requests{esc(model)}{esc(mode_tag)}</span></span>'
             f'<span class="spark" data-i="{i}"></span>'
             f'<span class="num">{len(s.compactions) or ""}</span>'
             f'<span class="num">{len(s.verdicts) or ""}</span>'
@@ -1783,19 +1798,25 @@ def sessions_list(rows, replayed, h=CLAUDE):
         )
         + "</div>"
     )
-    priced = [r for r in rows if r.ran.usd is not None]
+    totals = rows if foot_rows is None else foot_rows
+    priced = [r for r in totals if r.ran.usd is not None]
     total = lambda f: sum(getattr(r, f).usd for r in priced)
-    unpriced = len(rows) - len(priced)
-    subs = [r.subagents for r in rows if r.subagents is not None]
+    unpriced = len(totals) - len(priced)
+    subs = [r.subagents for r in totals if r.subagents is not None]
     default_foot = (
         f'<span class="num">{dollars(total("default"))}</span>' if h.has_default else ""
     )
+    foot_label = (
+        f"All {plural(len(totals), 'session')} with sparkjoy on"
+        if len(totals) < len(rows)
+        else f"All {plural(len(totals), 'session')}"
+    )
     foot = (
-        f'<div class="list-foot"><span class="name">All {plural(len(rows), "session")}'
+        f'<div class="list-foot"><span class="name">{foot_label}'
         + (f", costs of the {len(priced):,} with a price" if unpriced else "")
         + "</span>"
-        f'<span></span><span class="num">{sum(len(r.s.compactions) for r in rows):,}</span>'
-        f'<span class="num">{sum(len(r.s.verdicts) for r in rows):,}</span>'
+        f'<span></span><span class="num">{sum(len(r.s.compactions) for r in totals):,}</span>'
+        f'<span class="num">{sum(len(r.s.verdicts) for r in totals):,}</span>'
         f'<span class="num strong">{dollars(total("ran"))}</span>'
         f"{default_foot}"
         f'<span class="num">{dollars(total("full"))}</span>'
@@ -2315,17 +2336,23 @@ def cost_section(
     head = [""] + [
         f'<span class="key {name}"></span>{label}' for name, label in h.arms.items()
     ]
+    scope_phrase = (
+        f" across the {plural(len(rows), 'session')} where sparkjoy was on"
+        if excluded_sessions
+        else ""
+    )
     if h.has_default:
         note = (
-            f"The same {a['ran'].requests:,} requests as they ran with sparkjoy, and replayed without "
-            "its compactions: at Claude Code's 400k default, which compacts after any request from "
-            f"{tokens(fit.DEFAULT)}, and at the full 1M window, which compacts at about "
-            f"{tokens(fit.AUTO)}."
+            f"The same {a['ran'].requests:,} requests{scope_phrase} as they ran with sparkjoy, "
+            "and replayed without its compactions: at Claude Code's 400k default, which compacts "
+            f"after any request from {tokens(fit.DEFAULT)}, and at the full 1M window, which "
+            f"compacts at about {tokens(fit.AUTO)}."
         )
     else:
         note = (
-            f"The same {a['ran'].requests:,} requests as they ran with sparkjoy, and replayed without "
-            f"sparkjoy's compactions, letting {h.label} compact on its own as the context nears its limit."
+            f"The same {a['ran'].requests:,} requests{scope_phrase} as they ran with sparkjoy, "
+            f"and replayed without sparkjoy's compactions, letting {h.label} compact on its own "
+            "as the context nears its limit."
         )
     cols_note = (
         "Each pair of columns compares request by request using those costs as weights, adjusted "
@@ -2407,6 +2434,7 @@ def cost_section(
     if worse:
         shown = sorted(worse, key=lambda r: r.full.usd - r.ran.usd)[:12]
         out += (
+            "<h3>Where sparkjoy cost more</h3>"
             '<div class="problem-head"><span></span><span></span><span class="count">How many</span>'
             '<span class="cost">Cost</span></div>'
             + problem(
@@ -3826,6 +3854,7 @@ def render_markdown(md_text, bundle):
     from markdown_it import MarkdownIt
 
     md = MarkdownIt("js-default")
+    md.disable("image")
     md.validateLink = lambda url: url.startswith(("https://", "http://", "#"))
     body = re.sub(r"<!--.*?-->", "", md_text, flags=re.DOTALL)
     sections = bundle.get("sections") or {}
@@ -3924,11 +3953,8 @@ def _arm_summary(rows, h=CLAUDE):
 
 def draft_markdown(headline, default_order):
     """Build the editable `report.md` template with the default lead and section placeholders."""
-    if not default_order:
-        return f"{headline}\n"
-    return (
-        headline + "\n\n" + "\n".join(f"{{{{{key}}}}}" for key in default_order) + "\n"
-    )
+    placeholders = "\n".join(f"{{{{{key}}}}}" for key in default_order)
+    return "\n\n".join(p for p in (headline, placeholders) if p) + "\n"
 
 
 def _round_param(v):
@@ -4204,7 +4230,7 @@ def main():
     found = harnesses.load(h.name, source_dir, data_dir, since, until)
     S, p, c, model, ttl = prepare(found, h)
     window = usual_window(S)
-    cov = coverage(S, found, h)
+    cov = coverage(S, found)
     verdicts = sorted(((s, v) for s in S for v in s.verdicts), key=lambda sv: -sv[1].t)
     fitted = saved = None
     unfit = (
@@ -4343,8 +4369,16 @@ def main():
             excluded_sessions=len(rows) - len(cost_rows),
         )
     if verdicts or any(s.compactions for s in S):
+        comp_sessions, comp_verdicts = (
+            ([r.s for r in cost_rows], cost_verdicts)
+            if saving
+            and not thin
+            and len(cost_rows) < len(rows)
+            and cov["classify"] == 0
+            else (S, verdicts)
+        )
         sections_map["compactions"] = compactions_section(
-            S, verdicts, fitted, h, window, default_c
+            comp_sessions, comp_verdicts, fitted, h, window, default_c
         )
     if probs := problems_section(S, verdicts, missed, unasked, floor, h):
         sections_map["problems"] = probs
@@ -4363,7 +4397,15 @@ def main():
             "figures", "Fitted figures", "", f"<p>{unfit}</p>"
         )
     if rows:
-        listing, data = sessions_list(rows, replays, h)
+        listing, data = sessions_list(
+            rows,
+            replays,
+            h,
+            show_mode=cov["lifecycle_logged"] and cov["on"] < cov["total"],
+            foot_rows=cost_rows
+            if saving and not thin and len(cost_rows) < len(rows)
+            else None,
+        )
         sections_map["sessions"] = section(
             "sessions",
             "Sessions",
