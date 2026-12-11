@@ -31,7 +31,7 @@ Let's start with a really simple model: suppose extra context doesn't make reque
 
 About 140k tokens remain after a compaction (~35k of static system and tool definitions stay cached across sessions), and most of the cost is the post-compaction cache write for the remaining 105k tokens of skills, instructions, memory, files, and summary that the first few requests reload at 40× the read price. The pre-compaction cache read is the only part that grows with context, reaching \$0.19 at 967k, where a full 1M window compacts, and compaction output adds only \$0.13.
 
-Compacting at 175k frees only ~35k tokens, so the \$1 compaction happens often; waiting for the full window means re-reading a huge context on every request, one per batch of tool calls. Like Goldilocks, here are three thresholds: too low, just right, and too high:
+Compacting at 175k frees only ~35k tokens, so the \$1 compaction happens often; waiting for the full window means re-reading a huge context on every request, and a turn makes one request per batch of tool calls. Like Goldilocks, here are three thresholds: too low, just right, and too high:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cycles-dark/54264e7d73c8.svg">
@@ -77,7 +77,7 @@ So far we've assumed context matters equally throughout a session, giving one fi
 
 An alternative to a fixed threshold is asking the session's own model whether it still needs the context. That is what sparkjoy does! Because the conversation is already cached at each turn end, forking it for a short check costs about \$0.07. The check runs after the reply without blocking the next prompt unless the model decides to compact.
 
-Inverting the minima from the previous chart gives a threshold curve for how much the work needs to rely on context: compacting now is more efficient whenever $`\beta`$ is below the curve (assuming that need held from here on).
+Reading the previous chart's minima the other way gives, for each context size, the $`\beta`$ below which compacting now is more efficient, assuming the work's $`\beta`$ stays the same from here on.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-dark/f6e0e65983c0.svg">
@@ -118,7 +118,7 @@ The top panel below compares keeping against compacting. The green line is the e
   <img alt="Two stacked panels against context size when a session goes idle from 0 to 967k (1-hour cache). Top, what compacting gives up for β of 0, 0.25, 0.5 (base case) and 1 on one blue ramp against the green expected cold-write cost line ($0.46 at 139k to $4.12 at 967k); β = 1 peaks at $3.03 near 515k and crosses green at 655k, while β = 0, 0.25 and 0.5 cross at 164k, 171k and 185k, each dropping a dotted line into the panel below. Bottom, the idle β threshold shaded pink for COMPACT below the curve and labeled KEEP CONTEXT above, alongside the dashed active turn-end threshold: from 164k the threshold passes through those crossings (0 at 164k, 0.25 at 171k, 0.5 at 185k, 1 at 655k) before climbing past 1.5 as auto-compact nears." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-idle-light/1aa0263a1839.svg">
 </picture>
 
-Because of that cold-write risk, the threshold is much lower for an idle session than for an active one. At the base case, an idle session compacts from 185k tokens instead of 380k, and context-heavy work where effectiveness scales linearly, which an active session keeps to 1M, compacts from 655k. Claude Code's built-in [`idleCompaction`](https://code.claude.com/docs/en/settings-reference#idlecompaction) already uses a fixed 200k cutoff, close to that 185k base case, while sparkjoy checks at 55 minutes against this curve so active work can keep its context.
+Because of that cold-write risk, an idle session is worth compacting at a much smaller context than an active one. At the base case, an idle session compacts from 185k tokens instead of 380k, and context-heavy work where effectiveness scales linearly, which an active session keeps to 1M, compacts from 655k. Claude Code's built-in [`idleCompaction`](https://code.claude.com/docs/en/settings-reference#idlecompaction) already uses a fixed 200k cutoff, close to that 185k base case, while sparkjoy checks at 55 minutes against this curve so active work can keep its context.
 
 ## Replaying two weeks of sessions
 
@@ -158,7 +158,7 @@ To test verdicts directly, I built an [eval suite](../evals/README.md#cases) of 
 <summary>A couple of things I learned from the evals</summary>
 
 - **We can give it sovereignty over the decision, while nudging it with a threshold.** Telling the model the context size (300–900k) barely shifted verdicts ([details](../evals/README.md#size)), so sparkjoy computes the threshold in code. Asking it to estimate $`\beta`$ alongside that threshold gives it a number to compare against, while leaving it the final call for factors the number might not consider.
-- **Asking it what comes next helps the model attend to that.** The hook acts only on the final verdict, but the prompt asks the model for a few words on what likely comes next before deciding, so it looks ahead instead of only reacting to the turn that just ended. On four mid-task cases with an earlier prompt, asking for two such fields before the verdict raised accuracy from 19% (3/16) to 81% (13/16) ([details](../evals/README.md#fields-the-hook-doesnt-act-on)).
+- **Asking it what comes next helps the model attend to that.** sparkjoy acts only on the final verdict, but the prompt asks the model for a few words on what likely comes next before deciding, so it looks ahead instead of only reacting to the turn that just ended. On four mid-task cases with an earlier prompt, asking for two such look-ahead answers before the verdict raised accuracy from 19% (3/16) to 81% (13/16) ([details](../evals/README.md#fields-the-hook-doesnt-act-on)).
 
 These results are from tuning on this suite rather than a held-out benchmark; the [eval write-up](../evals/README.md#results) has the full results, size sweeps, and prompt findings.
 
@@ -170,7 +170,7 @@ If you manage compaction yourself with `/compact` or `/clear`, three rules cover
 
 - **While you're working, skip `/compact` below ~150–260k.** Below that threshold, closer to 150k with few instructions and skills or 260k with many, compacting costs more than keeping the context. If stale history is getting in the way, use `/clear`.
 - **Compact between tasks, not mid-task.** Raise Claude Code's auto-compact window with `/autocompact` so the 400k default does not interrupt an active problem, then run `/compact` (or `/clear` on a new topic) once the task finishes.
-- **Compact before a break that will outlast the cache.** Claude Code handles this by default past 200k, except in [`claude agents` sessions](https://github.com/anthropics/claude-code/issues/103866). Otherwise, when stepping away for over an hour to resume later, compact above ~150k for average work and ~430k for context-heavy work, unless a summary would drop exact details or constraints you still need. The 185k and 655k thresholds above are for uncertain pauses.
+- **Compact before a break that will outlast the cache.** The cache lasts an hour on a Claude subscription and five minutes with an API key or a cloud provider. Before stepping away for longer than that, compact above ~150k for average work and ~430k for context-heavy work, unless a summary would drop exact details or constraints you still need. On the hour-long cache Claude Code already does this past 200k, except in [`claude agents` sessions](https://github.com/anthropics/claude-code/issues/103866). The 185k and 655k thresholds above are for pauses you can't predict.
 
 ## Install sparkjoy
 
