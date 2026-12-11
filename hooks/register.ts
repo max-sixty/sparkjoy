@@ -1409,6 +1409,9 @@ async function readStatus($: EngineInterface, settings: Settings, watch: Watch) 
   const pending = watch.idle
   const isDue =
     pending !== undefined && pending.due > now && (await isUntouched($, watch, pending))
+  // Where the session compacts, short of which each question starts if it comes
+  // at all; where the session's window is under 1M, the end of a 1M one.
+  const end = window < WINDOW ? WINDOW : (threshold ?? window)
   return {
     settings,
     isInteractive: watch.isInteractive,
@@ -1417,15 +1420,9 @@ async function readStatus($: EngineInterface, settings: Settings, watch: Watch) 
       () => figures,
       settings.compact_bias,
       Math.max(window, WINDOW),
+      end,
     ),
-    // Where the session's window is under 1M, where it would ask in one.
-    idleFrom: hasIdle
-      ? idleStart(
-          figures,
-          settings.compact_bias,
-          window < WINDOW ? WINDOW : (threshold ?? window),
-        )
-      : undefined,
+    idleFrom: hasIdle ? idleStart(figures, settings.compact_bias, end) : undefined,
     figures,
     fitted: fit,
     fitAgoMs: savedAt === undefined ? undefined : now - savedAt,

@@ -794,7 +794,8 @@ export function createSparkjoyExtension(
           model,
           tokens === undefined ? undefined : { tokens, usage: last?.usage },
         ).figures
-      const asksFrom = firstAsked(priced, settings.compact_bias, window)
+      const end = compactsAt ?? window
+      const asksFrom = firstAsked(priced, settings.compact_bias, window, end)
       const tokens = ctx.getContextUsage()?.tokens ?? contextTokensOf(last?.usage)
       return [
         ...formatStatusLines(
@@ -804,7 +805,7 @@ export function createSparkjoyExtension(
             idleFrom: idleStart(
               priced(tokens ?? undefined),
               settings.compact_bias,
-              compactsAt ?? window,
+              end,
             ),
           },
           [],

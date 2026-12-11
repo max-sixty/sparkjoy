@@ -397,19 +397,20 @@ export function turnEnd(tokens: number, figures: Figures, bias = 0, window = WIN
 
 // The least context at which sparkjoy asks at a turn end (`turnEnd`) under
 // `bias`, with the figures `figuresAt` gives at each context, or undefined
-// where it asks at none short of `window` (`least`). That assumes sparkjoy
-// asks at every context past the first it asks at, which holds with the
-// figures in `AUTHOR` at every bias from -2 to 4, where the threshold never
-// falls back to 0.
+// where it asks at none short of `end` (`least`), where the session compacts.
+// That assumes sparkjoy asks at every context past the first it asks at, which
+// holds with the figures in `AUTHOR` at every bias from -2 to 4, where the
+// threshold never falls back to 0.
 export function firstAsked(
   figuresAt: (tokens: number) => Figures,
   bias = 0,
   window = WINDOW,
+  end = window,
 ) {
   return least(
     x => turnEnd(x, figuresAt(x), bias, window).skipped === undefined,
     STEP,
-    window,
+    end,
   )
 }
 
@@ -866,7 +867,7 @@ export function classifyVerdict(
 // Where sparkjoy asks from, as `/sparkjoy` reports it (`Status`): at a turn
 // end from `asksFrom` (`firstAsked`) and in an idle session from `idleFrom`
 // (`idleStart`), where compacting at each can first be worthwhile, each
-// undefined where it never can short of the window, and `idleFrom` also where
+// undefined where it never can before the session compacts, and `idleFrom` also where
 // the harness can't tell sparkjoy how long a cache lasts, so it asks no idle
 // session.
 export type Starts = {
@@ -883,7 +884,7 @@ export function startsClause({ asksFrom, idleFrom }: Starts) {
     return `at turn ends from ${thousands(asksFrom)} and in idle sessions from ${thousands(idleFrom)}, the sizes ${where}`
   const turnClause =
     asksFrom === undefined
-      ? 'at no turn end, as its cost model finds compacting at one never worthwhile'
+      ? 'at no turn end, as the session compacts anyway before that is worthwhile'
       : `at turn ends from ${thousands(asksFrom)}, ${where}`
   return idleFrom === undefined
     ? turnClause
@@ -912,7 +913,7 @@ export function formatStatusLines(
   const modeLine =
     inactive === undefined
       ? MODES[mode].status(asks)
-      : `${mode === 'on' ? 'On' : 'Classifying'}, but inactive here: sparkjoy ${inactive}. Where active, it checks whether to compact ${asks}.`
+      : `${mode === 'on' ? 'On' : 'Classifying'}, but inactive here: sparkjoy ${inactive}.${asksFrom === undefined && idleFrom === undefined ? '' : ` Where active, it checks whether to compact ${asks}.`}`
   return [
     modeLine,
     ...biasLine,

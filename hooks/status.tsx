@@ -70,23 +70,13 @@ function samplesLines({ mode, samples_per_million: n }: Status['settings']) {
 // sparkjoy checks from. A user there would otherwise see the mod on and never
 // see it act.
 function inactive(status: Status) {
-  const { settings, isInteractive, window } = status
+  const { settings, isInteractive, window, idleFrom, asksFrom } = status
   if (settings.mode === 'off') return
   if (!isInteractive) return 'runs only in a terminal or the desktop app'
   if (window < WINDOW)
     return `needs a 1M context window, and this session's is ${size(window)}`
-  const { idleFrom, asksFrom } = starts(status)
   if (idleFrom === undefined && asksFrom === undefined)
-    return "has no check due before this session's window ends"
-}
-
-// Where sparkjoy starts each check, undefined for one that never comes: the
-// turn-end check where it runs at no turn end short of the window, and either
-// where the session compacts first.
-function starts({ idleFrom, asksFrom, compactsAt }: Status) {
-  const comes = (x: number | undefined) =>
-    x !== undefined && (compactsAt === undefined || x < compactsAt) ? x : undefined
-  return { idleFrom: comes(idleFrom), asksFrom: comes(asksFrom) }
+    return `has no check due before this session ${ends(status)}`
 }
 
 // What the text says of the session: its context and where it compacts, at the
@@ -96,12 +86,8 @@ function starts({ idleFrom, asksFrom, compactsAt }: Status) {
 function sessionLines(status: Status) {
   const { settings, tokens, compactsAt, last } = status
   if (inactive(status) !== undefined) return []
-  const end =
-    compactsAt === undefined
-      ? ", and Claude Code's automatic compaction is off for it."
-      : ` and compacts at ${thousands(compactsAt)}, the end of ${autoCompactWindow(status) ?? 'its context window'}.`
   return [
-    `This session holds about ${thousands(tokens)} tokens${end}`,
+    `This session holds about ${thousands(tokens)} tokens${compactsAt === undefined ? ", and Claude Code's automatic compaction is off for it" : ` and ${ends(status)}`}.`,
     last === undefined
       ? 'sparkjoy has run no checks in this session yet.'
       : `sparkjoy's latest verdict, ${ago(last.agoMs)}: "${lastLine(last)}"${last.cost === undefined ? '' : `. The cost model puts that compaction at ${dollars(last.cost)}, counting the cache write of the context after it.`}`,
@@ -109,12 +95,20 @@ function sessionLines(status: Status) {
   ]
 }
 
-// Claude Code's auto-compact window, where the session compacts at its end and
-// it is smaller than the model's window, as where the user set a smaller one,
-// or sparkjoy, off or classifying, leaves the one an account or experiment
-// set. Otherwise the session compacts at the end of its context window.
-function autoCompactWindow({ window, compactsAt, autoWindow }: Status) {
-  if (compactsAt !== undefined && autoWindow < window)
+// Where the session ends its context, as what follows "this session".
+function ends(status: Status) {
+  const { compactsAt } = status
+  return compactsAt === undefined
+    ? 'reaches the end of its context window'
+    : `compacts at ${thousands(compactsAt)}, the end of ${autoCompactWindow(status) ?? 'its context window'}`
+}
+
+// Claude Code's auto-compact window, where it is smaller than the model's
+// window, as where the user set a smaller one, or sparkjoy, off or classifying,
+// leaves the one an account or experiment set. The session then compacts at its
+// end rather than at the end of its context window.
+function autoCompactWindow({ window, autoWindow }: Status) {
+  if (autoWindow < window)
     return `Claude Code's ${thousands(autoWindow)} auto-compact window`
 }
 
@@ -154,8 +148,7 @@ function fittedLine({ figures: f, fitted, fitAgoMs }: Status) {
 // off that is; the turn-end check at the next turn end, or from where it first
 // runs and how far off that is.
 function nextChecks(status: Status) {
-  const { tokens, idleInMs } = status
-  const { idleFrom, asksFrom } = starts(status)
+  const { tokens, idleInMs, idleFrom, asksFrom } = status
   const from = (x: number) =>
     `from ${thousands(x)}${tokens < x ? ` (${thousands(x - tokens)} away)` : ''}`
   const checks: string[] = []
@@ -236,7 +229,7 @@ export function drawStatus(
   // session where it stands among them, and dimmed where it hasn't reached them.
   // While off, only where the session compacts.
   const { idleFrom, asksFrom } =
-    settings.mode === 'off' ? ({} as Partial<Status>) : starts(status)
+    settings.mode === 'off' ? ({} as Partial<Status>) : status
   const sizes = [
     {
       at: idleFrom,
@@ -253,7 +246,7 @@ export function drawStatus(
       what:
         compactsAt === undefined
           ? 'the end of its context window, with automatic compaction off'
-          : `compacts anyway, at the end of ${autoCompactWindow(status) ?? `its ${size(window)} context window`}`,
+          : `compacts${settings.mode === 'off' ? '' : ' anyway,'} at the end of ${autoCompactWindow(status) ?? `its ${size(window)} context window`}`,
     },
   ]
     .filter((row): row is typeof row & { at: number } => row.at !== undefined)
@@ -313,7 +306,7 @@ export function drawStatus(
           changed !== '' && <Text dimColor>Your settings: {changed}</Text>,
           isUnfitted && (
             <Text dimColor>
-              Run /sparkjoy report to fit these sizes to your own sessions.
+              Run /sparkjoy report to fit these checks to your own sessions.
             </Text>
           ),
         ])}

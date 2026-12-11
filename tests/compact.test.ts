@@ -2645,7 +2645,7 @@ test('/sparkjoy says when the session compacts below every size sparkjoy checks 
   const { text } = await type($, 'sparkjoy')
 
   expect(text).toStartWith(
-    "On, but inactive here: sparkjoy has no check due before this session's window ends. Where active,",
+    "On, but inactive here: sparkjoy has no check due before this session compacts at 117k, the end of Claude Code's 150k auto-compact window.\n",
   )
 })
 
@@ -2807,7 +2807,7 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
     expect(drawn).toContain('Latest check · Kept at 500k tokens · 5 min ago')
     expect(drawn).toContain('mid-debug')
     expect(drawn).toContain(
-      'Run /sparkjoy report to fit these sizes to your own sessions.',
+      'Run /sparkjoy report to fit these checks to your own sessions.',
     )
     await ui.unmount()
   }
@@ -2883,7 +2883,8 @@ test('/sparkjoy promises no question that comes only past where the session comp
 
   const { text } = await type($, 'sparkjoy')
 
-  expect(text?.split('\n').slice(1, 4)).toEqual([
+  expect(text?.split('\n').slice(0, 4)).toEqual([
+    'On. It checks whether to compact at no turn end, as the session compacts anyway before that is worthwhile, and in idle sessions from 164k, where compacting can first be worthwhile.',
     "This session holds about 200k tokens and compacts at 247k, the end of Claude Code's 280k auto-compact window.",
     'sparkjoy has run no checks in this session yet.',
     'Next, sparkjoy runs its idle check from 164k, once the session sits idle after a turn.',
