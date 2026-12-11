@@ -513,9 +513,11 @@ def test_a_desktop_session_reads_as_the_same_session_in_a_terminal_would(tmp_pat
     before = [prompt("10:00:00Z", "fix it"), request("10:00:10Z", 290_000, 10_000)]
     compacted = [boundary("10:56:10Z"), compact_summary("10:56:10Z")]
     after = [prompt("12:30:00Z", "back again"), request("12:30:10Z", 30_000, 110_000)]
+    by_sparkjoy = {"origin": {"kind": "plugin", "name": "sparkjoy"}}
     rows = [
-        prompt("10:55:10Z", "<command-name>/compact</command-name>"),
-        prompt("10:56:10Z", "<local-command-stdout>Compacted </local-command-stdout>"),
+        prompt("10:55:10Z", "<command-name>/compact</command-name>") | by_sparkjoy,
+        prompt("10:56:10Z", "<local-command-stdout>Compacted </local-command-stdout>")
+        | by_sparkjoy,
     ]
     terminal = report(tmp_path, [*before, *compacted, *after])
     desktop = report(

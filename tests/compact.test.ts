@@ -84,8 +84,8 @@ const DATA = `${HOME}/.claude/plugins/data/sparkjoy-inline`
 // `refusesAbove`, by a hook's rejection where `rejects`, an `/autocompact` whose picker saves the window `picks` to the
 // settings (none when undefined), estimating that the next request adds
 // `pending` to the context, on Claude Code `version`, in the desktop app where
-// `isDesktop`, where a `/compact` the mod runs waits `queueMs` for its turn, and
-// a record of what it was asked.
+// `isDesktop`, attached to `surfaces`, where a `/compact` the mod runs waits
+// `queueMs` for its turn, and a record of what it was asked.
 function engine(
   on: On,
   {
@@ -119,6 +119,7 @@ function engine(
     isUsageBroken = false,
     version = '2.1.332',
     isDesktop = false,
+    surfaces = [] as ('terminal' | 'desktop')[],
     queueMs = 0,
   } = {},
 ) {
@@ -200,7 +201,6 @@ function engine(
     return { value: undefined }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  const surfaces: ('terminal' | 'desktop')[] = isDesktop ? [] : ['terminal']
   on('session.surfaces', () => ({ value: surfaces }))
   on('session.attach', (_, e) => {
     surfaces.push(e.surface as 'desktop')
@@ -299,7 +299,6 @@ function engine(
     return { value: { command: e.name } }
   })
   on('config.set', (_, e) => {
-    if (isDesktop) throw new Error(`no /config row with key ${e.key}`)
     sets.push({ key: e.key, value: e.value })
     return { value: e.value }
   })
@@ -502,23 +501,21 @@ test('in the desktop app /sparkjoy off says how to turn sparkjoy off', async ($,
   const { text } = await type($, 'sparkjoy', 'off')
 
   expect(text).toBe(
-    'Still on: Claude Code doesn\'t let a plugin change its settings here. Ask Claude to set pluginConfigs["sparkjoy@sparkjoy"].options.mode to "off" in ~/.claude/settings.json, which applies at once.',
+    'Still on: Claude Code lets a plugin change its settings only in a terminal. Ask Claude to set mode to "off" under pluginConfigs["sparkjoy@sparkjoy"].options in ~/.claude/settings.json, which applies at once.',
   )
 })
 
 test('sparkjoy stays on as it reloads in a session the desktop app shows', async ($, on) => {
-  const { begin, attach, type, clock } = engine(on, { isDesktop: true })
-  await begin($, false)
-  const before = await type($, 'sparkjoy')
-  await attach($)
   // As a change of its settings reloads it, with no new attach.
+  const { begin, type } = engine(on, { isDesktop: true, surfaces: ['desktop'] })
   await begin($, false)
-  await clock.settle()
 
-  const after = await type($, 'sparkjoy')
+  const { text } = await type($, 'sparkjoy')
 
-  expect(before.text).toStartWith('On, but inactive here')
-  expect(after.text).toStartWith('On. It checks')
+  expect(text).toStartWith('On. It checks')
+  expect(text).toEndWith(
+    'ask Claude to set mode (on, classify or off), compact_bias, samples_per_million or instructions under pluginConfigs["sparkjoy@sparkjoy"].options in ~/.claude/settings.json.',
+  )
 })
 
 test('each verdict and compaction is logged outside the transcript, with what its line drops', async ($, on) => {

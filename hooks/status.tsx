@@ -28,9 +28,17 @@ import {
 // What `/sparkjoy` takes after its name, in the order its hint lists them.
 export const WORDS = ['on', 'classify', 'off', 'report', 'bug'] as const
 
-// How to change the settings, the last line of the text.
-export const HOW =
-  '/sparkjoy on lets the model decide when to compact, /sparkjoy classify only shows verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the mid-turn samples and the instructions.'
+// Where the settings file holds sparkjoy's settings.
+export const OPTIONS =
+  'under pluginConfigs["sparkjoy@sparkjoy"].options in ~/.claude/settings.json'
+
+// How to change the settings, the last line of the text. Outside a terminal,
+// neither `/sparkjoy` nor /config can.
+export function how({ isTerminal }: Status) {
+  return isTerminal
+    ? '/sparkjoy on lets the model decide when to compact, /sparkjoy classify only shows verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the mid-turn samples and the instructions.'
+    : `To change its settings here, ask Claude to set mode (on, classify or off), compact_bias, samples_per_million or instructions ${OPTIONS}.`
+}
 
 // The status's lines of text, quoting the user's instructions whole where
 // `isWhole`, as formatStatusLines says, then the mid-turn samples where they
@@ -473,7 +481,7 @@ export function drawStatus(
           items(
             <Text dimColor>
               /sparkjoy{' '}
-              {WORDS.map((word, i) => (
+              {(status.isTerminal ? WORDS : WORDS.slice(-2)).map((word, i) => (
                 <Text>
                   {i > 0 && ' · '}
                   <Text bold={word === settings.mode}>{word}</Text>
@@ -481,8 +489,9 @@ export function drawStatus(
               ))}
             </Text>,
             <Text dimColor>
-              /config sets the bias toward compacting, the mid-turn samples and the
-              instructions
+              {status.isTerminal
+                ? '/config sets the bias toward compacting, the mid-turn samples and the instructions'
+                : how(status)}
             </Text>,
           ),
         )}

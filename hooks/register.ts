@@ -102,7 +102,7 @@ import {
   verdictLine,
   WINDOW,
 } from './decision'
-import { drawStatus, HOW, statusText, WORDS } from './status'
+import { drawStatus, how, OPTIONS, statusText, WORDS } from './status'
 import {
   cachedPluginOf,
   type Installation,
@@ -1184,14 +1184,14 @@ async function resume($: EngineInterface, watch: Watch) {
     const announced = (await $.store.get(key)) as Announcement | undefined
     if (announced === undefined || (await $.state.get(COMPACTING)).value) return
     const held = new Set(announced.messages)
-    const now = await messageKeys($)
-    if (now.length === 0 || !now.every(message => held.has(message)))
-      return await $.store.delete(key)
+    const stands = async () => {
+      const now = await messageKeys($)
+      return now.length > 0 && now.every(message => held.has(message))
+    }
+    if (!(await stands())) return await $.store.delete(key)
     $.ui.log(
       `Finishing the compaction at ${announced.at} · Claude Code restarted before it landed`,
     )
-    const { changes } = watch
-    const stands = async () => watch.changes === changes
     await runCompact($, watch, text => $.ui.log(text), stands, announced, true)
   } catch (error) {
     fail($, text => $.ui.log(text), error)
@@ -1322,20 +1322,21 @@ async function runCommand(
   const word = args.trim().split(/\s+/)[0]!.toLowerCase()
   if (word === '') {
     const shown = await readStatus($, settings, watch)
-    const text = [...statusText(shown), HOW].join('\n')
+    const text = [...statusText(shown), how(shown)].join('\n')
     const { value = [] } = await $.state.get(STATUSES)
     await $.state.set(STATUSES, [...value, { text, status: shown }].slice(-20))
     return { text }
   }
   if (word === 'on' || word === 'classify' || word === 'off') {
-    // `$.config` names a plugin's field `<plugin>.<field>`. It rejects where
-    // Claude Code lists no plugin's settings, as in the desktop app as of
-    // 2.1.345, though it applies a change to the settings file there at once.
-    const { deny } = await $.config
-      .set({ key: 'sparkjoy.mode', value: word })
-      .catch(() => ({
-        deny: `Claude Code doesn't let a plugin change its settings here. Ask Claude to set pluginConfigs["sparkjoy@sparkjoy"].options.mode to "${word}" in ~/.claude/settings.json, which applies at once.`,
-      }))
+    // Outside a terminal, Claude Code as of 2.1.345 lists no plugin's settings
+    // for `$.config` or /config to set, though it applies a change to the
+    // settings file at once.
+    if (!watch.isTerminal)
+      return {
+        text: `Still ${MODES[settings.mode].state}: Claude Code lets a plugin change its settings only in a terminal. Ask Claude to set mode to "${word}" ${OPTIONS}, which applies at once.`,
+      }
+    // `$.config` names a plugin's field `<plugin>.<field>`.
+    const { deny } = await $.config.set({ key: 'sparkjoy.mode', value: word })
     if (deny) return { text: `Still ${MODES[settings.mode].state}: ${deny}` }
     return { text: MODES[word].set }
   }
@@ -1401,6 +1402,7 @@ async function readStatus($: EngineInterface, settings: Settings, watch: Watch) 
   return {
     settings,
     isInteractive: watch.isInteractive,
+    isTerminal: watch.isTerminal,
     asksFrom: firstAsked(
       () => figures,
       settings.compact_bias,
