@@ -83,7 +83,8 @@ const DATA = `${HOME}/.claude/plugins/data/sparkjoy-inline`
 // as a parent Claude Code's sparkjoy would, which it refuses to set above
 // `refusesAbove`, by a hook's rejection where `rejects`, an `/autocompact` whose picker saves the window `picks` to the
 // settings (none when undefined), estimating that the next request adds
-// `pending` to the context, and a record of what it was asked.
+// `pending` to the context, on Claude Code `version`, and a record of what it
+// was asked.
 function engine(
   on: On,
   {
@@ -115,6 +116,7 @@ function engine(
     picks = undefined as number | undefined,
     pending = 0,
     isUsageBroken = false,
+    version = '2.1.332',
   } = {},
 ) {
   const clock = mock.clock(on)
@@ -160,7 +162,7 @@ function engine(
     return { value: {} }
   })
   on('session.id', () => ({ value: 's1' }))
-  on('session.version', () => ({ value: { version: '2.1.332', base: '2.1.332' } }))
+  on('session.version', () => ({ value: { version, base: version } }))
   on('fs.read', (_, e) => {
     const written = files[e.path]
     if (written !== undefined) return { value: written }
@@ -1848,6 +1850,33 @@ test('the first session on a machine says what sparkjoy does, once', async ($, o
     'sparkjoy is on. It asks the model whether to compact at turn ends from 259k and in idle sessions from 164k, the sizes where compacting can first be worthwhile, and compacts when the model says to. /sparkjoy shows where a session stands.',
   ])
 })
+
+// Claude Code before 2.1.326 doesn't say how long a turn's cache lasts, so
+// sparkjoy can't time an idle check there.
+for (const [version, where] of [
+  [
+    '2.1.326',
+    'at turn ends from 259k and in idle sessions from 164k, the sizes where compacting can first be worthwhile',
+  ],
+  ['2.1.325', 'at turn ends from 259k, where compacting can first be worthwhile'],
+] as const) {
+  test(`on Claude Code ${version} the first session and /sparkjoy say where sparkjoy checks`, async ($, on) => {
+    const { begin, clock, logs, type } = engine(on, {
+      stored: { welcomed: undefined },
+      version,
+    })
+
+    await begin($)
+    await clock.settle()
+    const { text } = await type($, 'sparkjoy')
+
+    expect(logs).toEqual([
+      `sparkjoy is on. It asks the model whether to compact ${where}, and compacts when the model says to. /sparkjoy shows where a session stands.`,
+    ])
+    expect(text).toContain(where)
+    expect(text!.includes('idle')).toBe(version === '2.1.326')
+  })
+}
 
 test('the first session on a machine, on a 200k window, says sparkjoy is inactive there', async ($, on) => {
   const { begin, clock, logs } = engine(on, {

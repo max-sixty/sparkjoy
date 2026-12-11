@@ -866,7 +866,9 @@ export function classifyVerdict(
 // Where sparkjoy asks from, as `/sparkjoy` reports it (`Status`): at a turn
 // end from `asksFrom` (`firstAsked`) and in an idle session from `idleFrom`
 // (`idleStart`), where compacting at each can first be worthwhile, each
-// undefined where it never can short of the window.
+// undefined where it never can short of the window, and `idleFrom` also where
+// the harness can't tell sparkjoy how long a cache lasts, so it asks no idle
+// session.
 export type Starts = {
   asksFrom?: number
   idleFrom?: number
@@ -874,7 +876,7 @@ export type Starts = {
 
 // Where each question starts and why, as the status says it: "at turn ends
 // from 259k and in idle sessions from 164k, the sizes where compacting can
-// first be worthwhile".
+// first be worthwhile". Where it asks no idle session, it says nothing of them.
 export function startsClause({ asksFrom, idleFrom }: Starts) {
   const where = 'where compacting can first be worthwhile'
   if (asksFrom !== undefined && idleFrom !== undefined)
@@ -883,11 +885,9 @@ export function startsClause({ asksFrom, idleFrom }: Starts) {
     asksFrom === undefined
       ? 'at no turn end, as its cost model finds compacting at one never worthwhile'
       : `at turn ends from ${thousands(asksFrom)}, ${where}`
-  const idleClause =
-    idleFrom === undefined
-      ? 'in no idle session, as its cost model finds compacting one never worthwhile'
-      : `in idle sessions from ${thousands(idleFrom)}, ${where}`
-  return `${turnClause}, and ${idleClause}`
+  return idleFrom === undefined
+    ? turnClause
+    : `${turnClause}, and in idle sessions from ${thousands(idleFrom)}, ${where}`
 }
 
 // Formats `/sparkjoy` status lines shared by Claude Code and Pi: where each
