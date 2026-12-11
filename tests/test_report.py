@@ -499,6 +499,36 @@ def test_names_who_made_each_compaction_by_its_mark_wherever_the_log_puts_it(tmp
     assert "never asked about" not in page
 
 
+def test_a_desktop_session_reads_as_the_same_session_in_a_terminal_would(tmp_path):
+    """A turn end at 300k that sparkjoy compacted once the session had sat idle for 55 minutes, an
+    hour and a half before the user came back. In the desktop app sparkjoy compacts by running
+    `/compact`, whose rows are neither the user's compaction nor the user coming back."""
+    log(
+        tmp_path,
+        [
+            logged("10:55:10", event="compaction", phase="start", tokens=300_000),
+            logged("10:56:10", event="compaction", phase="end"),
+        ],
+    )
+    before = [prompt("10:00:00Z", "fix it"), request("10:00:10Z", 290_000, 10_000)]
+    compacted = [boundary("10:56:10Z"), compact_summary("10:56:10Z")]
+    after = [prompt("12:30:00Z", "back again"), request("12:30:10Z", 30_000, 110_000)]
+    rows = [
+        prompt("10:55:10Z", "<command-name>/compact</command-name>"),
+        prompt("10:56:10Z", "<local-command-stdout>Compacted </local-command-stdout>"),
+    ]
+    terminal = report(tmp_path, [*before, *compacted, *after])
+    desktop = report(
+        tmp_path,
+        [
+            {**e, "entrypoint": "claude-desktop"}
+            for e in (*before, *compacted, *rows, *after)
+        ],
+    )
+
+    assert desktop == terminal
+
+
 def test_lists_the_returns_to_a_large_context_sparkjoy_never_asked_about(tmp_path):
     """A turn end at 300k that sparkjoy kept, and the user back two and a half hours later with no
     idle question between, as when the machine slept: the return wrote the whole context to the

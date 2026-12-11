@@ -11,8 +11,8 @@
 // `idleFrom` where it first asks in an idle session (`idleStart`): where
 // compacting at each can first be worthwhile, absent where it never can, and
 // `idleFrom` also on a Claude Code release that can't run the idle check.
-// `isInteractive` is whether a person is at Claude Code's terminal prompt,
-// where alone the mod runs checks.
+// `isInteractive` is whether a person is at Claude Code's prompt, in a terminal
+// or the desktop app, where alone the mod runs checks.
 // `tokens` is the session's context as Claude Code estimates it, as /context
 // does, in a model window of `window`. `compactsAt` is where the session
 // compacts, absent where Claude Code's automatic compaction is off: at the end

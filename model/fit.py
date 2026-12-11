@@ -103,9 +103,12 @@ LINE = ("sparkjoy: ", "compact-when-done: ")
 COMPACTING = re.compile(
     r"(?:sparkjoy|compact-when-done): (?:Compacting|Finishing the compaction) at "
 )
-# The row a typed `/compact` draws. Until 8 November 2026 sparkjoy compacted by running `/compact`,
-# which drew one too, beside its line.
+# The row a typed `/compact` draws. In the desktop app, and everywhere until 8 November 2026,
+# sparkjoy compacts by running `/compact`, which draws one too, beside its line.
 TYPED = "<command-name>/compact</command-name>"
+# How Claude Code was started, as its transcripts name it, for the sessions a person is at: in a
+# terminal, and in the desktop app. A `claude -p` run or an SDK host has another name.
+ATTENDED = ("cli", "claude-desktop")
 # The note Claude Code appends to a compaction's summary, on where the transcript is and what to do
 # next.
 SUMMARY_END = "\nIf you need specific details from before compaction"
@@ -601,6 +604,9 @@ def transcript(path, since=None, until=None, data=DATA):
     entry, version, background = None, None, False
     # When each mark of a compaction's origin was logged, and each compaction's boundary.
     marks, bounds = {"sparkjoy": [], "typed": [], "idle": []}, []
+    commands = (
+        set()
+    )  # when each row of a `/compact`, and of a command's output, was logged
     titles, first, models, said, failed, summaries = {}, None, Counter(), [], {}, []
     resumed = prompted = None
     for raw in path.open(errors="replace"):
@@ -662,6 +668,9 @@ def transcript(path, since=None, until=None, data=DATA):
             content = (e.get("message") or {}).get("content")
             if isinstance(content, str) and content.lstrip().startswith(TYPED):
                 marks["typed"].append(t)
+                commands.add(t)
+            elif isinstance(content, str) and content.startswith("<local-command"):
+                commands.add(t)
         elif e.get("type") == "attachment":
             # Plain text typed mid-turn is folded into the turn at its next tool result. Its
             # timestamp is when it was typed; another agent's message carries isMeta.
@@ -757,7 +766,7 @@ def transcript(path, since=None, until=None, data=DATA):
                     md.get("preTokens"),
                 )
             )
-    if entry != "cli" or len(reqs) < 2:
+    if entry not in ATTENDED or len(reqs) < 2:
         return None
     name = (
         next((titles[k] for k in TITLES if titles.get(k)), None) or first or "untitled"
@@ -793,6 +802,12 @@ def transcript(path, since=None, until=None, data=DATA):
     # within BEFORE too. A line with no record after it, as before the log, still marks one.
     tried = attempts(records)
     made = [(a, b) for a, b, ran in tried if ran]
+    # The rows of a `/compact` sparkjoy ran are no message of the user's.
+    prompts = [
+        t
+        for t in prompts
+        if t not in commands or not any(a - 1 <= t <= b + 1 for a, b in made)
+    ]
     marks["sparkjoy"] = [
         m
         for m in marks["sparkjoy"]
