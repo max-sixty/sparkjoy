@@ -114,7 +114,7 @@ export const MODES: Record<
       `Classifying. It checks whether to compact ${starts}, and shows each verdict without compacting.`,
   },
   off: {
-    set: 'Off. It runs no checks, and Claude Code compacts on its own again, until /sparkjoy on.',
+    set: 'Off. It runs no checks and compacts nothing until /sparkjoy on.',
     state: 'off',
     status: starts =>
       `Off, so it runs no checks and compacts nothing. When on, it checks ${starts}.`,

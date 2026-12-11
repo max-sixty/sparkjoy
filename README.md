@@ -146,8 +146,8 @@ await generateReport({
   responding, and when a session sits idle just before its prompt cache
   expires. The prompt cache holds the conversation so the next request reads it
   cheaply. It lasts an hour on a Claude subscription, so the idle check comes
-  after 55 minutes, and five minutes with an API key, a cloud provider or usage
-  credits, so it comes after 4. It checks only when compacting could cost less
+  after 55 minutes, and by default five minutes with an API key, a cloud
+  provider or usage credits, so it comes after 4. It checks only when compacting could cost less
   than keeping the context (by default from ~260k tokens at a turn end and ~165k
   in an idle session). The check runs after the reply without blocking your next
   prompt; if the model decides to compact, Claude Code marks the session

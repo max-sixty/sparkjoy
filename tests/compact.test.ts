@@ -377,6 +377,7 @@ function engine(
     breakUsage,
     switchModel,
     records,
+    files,
     begin,
     turn,
     step,
@@ -2348,9 +2349,7 @@ test('/sparkjoy off sets the mode off', async ($, on) => {
   const { text } = await type($, 'sparkjoy', 'off')
 
   expect(sets).toEqual([{ key: 'sparkjoy.mode', value: 'off' }])
-  expect(text).toBe(
-    'Off. It runs no checks, and Claude Code compacts on its own again, until /sparkjoy on.',
-  )
+  expect(text).toBe('Off. It runs no checks and compacts nothing until /sparkjoy on.')
 })
 
 test('/sparkjoy classify sets the mode to classify', async ($, on) => {
@@ -2687,15 +2686,18 @@ test('/sparkjoy promises no question that comes only past where the session comp
   await ui.unmount()
 })
 
-test('/sparkjoy says a compaction the engine refused', async ($, on) => {
-  const { begin, turn, type } = engine(on, { compactFailures: 1 })
+test('/sparkjoy says a compaction the engine refused, as its line did', async ($, on) => {
+  const { begin, logs, turn, type } = engine(on, { compactFailures: 1 })
   await begin($)
   await turn($, 't1')
 
   const { text } = await type($, 'sparkjoy')
 
-  expect(text?.split('\n')[2]).toMatch(
-    /^sparkjoy's latest verdict, just now: "Didn't compact at 500k tokens · \w*Error: .* · β 0\.1 < 0\.64"$/,
+  // The reason its line in the transcript gave, without the error's class.
+  const reason = logs[1]!.slice(logs[1]!.indexOf(' · ') + 3)
+  expect(reason).not.toMatch(/^\w*Error: /)
+  expect(text?.split('\n')[2]).toBe(
+    `sparkjoy's latest verdict, just now: "Didn't compact at 500k tokens · ${reason} · β 0.1 < 0.64"`,
   )
 })
 
@@ -2786,5 +2788,26 @@ test('/sparkjoy with another word says what it takes', async ($, on) => {
   expect(sets).toEqual([])
   expect(text).toBe(
     '/sparkjoy takes on, classify, off, report or bug, not "disable", or nothing to show its settings.',
+  )
+})
+
+test('each record goes to the file for its session and hour, in UTC', async ($, on) => {
+  const { begin, clock, files } = engine(on)
+  await begin($)
+  await clock.settle()
+
+  expect(Object.keys(files).filter(path => path.includes('/log/'))).toEqual([
+    `${DATA}/log/s1/1970-01-01T00.jsonl`,
+  ])
+})
+
+test('/sparkjoy says sparkjoy is inactive where nobody is at a terminal prompt', async ($, on) => {
+  const { begin, type } = engine(on)
+  await begin($, false)
+
+  const { text } = await type($, 'sparkjoy')
+
+  expect(text?.split('\n')[0]).toStartWith(
+    "On, but inactive here: sparkjoy acts only where Claude Code runs in a terminal, not in the VS Code extension's panel, the desktop app, claude -p or the Agent SDK. Where active,",
   )
 })

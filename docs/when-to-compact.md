@@ -170,7 +170,7 @@ If you manage compaction yourself with `/compact` or `/clear`, three rules cover
 
 - **While you're working, skip `/compact` below ~150–260k.** Below that threshold, closer to 150k with few instructions and skills or 260k with many, compacting costs more than keeping the context. If stale history is getting in the way, use `/clear`.
 - **Compact between tasks, not mid-task.** Raise Claude Code's auto-compact window with `/autocompact` so the 400k default does not interrupt an active problem, then run `/compact` (or `/clear` on a new topic) once the task finishes.
-- **Compact before a break that will outlast the cache.** The cache lasts an hour on a Claude subscription and five minutes with an API key or a cloud provider. Before stepping away for longer than that, compact above ~150k for average work and ~430k for context-heavy work, unless a summary would drop exact details or constraints you still need. On the hour-long cache Claude Code already does this past 200k, except in [`claude agents` sessions](https://github.com/anthropics/claude-code/issues/103866). The 185k and 655k thresholds above are for pauses you can't predict.
+- **Compact before a break that will outlast the cache.** The cache lasts an hour on a Claude subscription and, by default, five minutes with an API key or a cloud provider. Before stepping away for longer than that, compact above ~150k for average work and ~430k for context-heavy work, unless a summary would drop exact details or constraints you still need. On the hour-long cache Claude Code already does this past 200k, except in [`claude agents` sessions](https://github.com/anthropics/claude-code/issues/103866). The 185k and 655k thresholds above are for pauses you can't predict.
 
 ## Install sparkjoy
 

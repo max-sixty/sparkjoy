@@ -178,16 +178,9 @@ function fittedLine(status: Status) {
 // comes: the turn-end question where it asks at no turn end short of the
 // window, and either where the session compacts first. `isTurnFirst` where the
 // turn-end question comes first.
-function when({
-  settings,
-  idleFrom,
-  asksFrom,
-  tokens,
-  window,
-  compactsAt,
-  idleInMs,
-}: Status) {
-  const isLive = settings.mode !== 'off' && window >= WINDOW
+function when(status: Status) {
+  const { settings, idleFrom, asksFrom, tokens, compactsAt, idleInMs } = status
+  const isLive = settings.mode !== 'off' && inactive(status) === undefined
   const comes = (x: number | undefined): x is number =>
     x !== undefined && (compactsAt === undefined || x < compactsAt)
   const from = (x: number) =>
@@ -263,11 +256,14 @@ export function drawStatus(
   const { idle, turn } = when(status)
   const fits = fittedItems(status)
   const look = LOOKS[settings.mode]
-  const isActing = window >= WINDOW
+  const why = inactive(status)
+  const isActing = why === undefined
   const does =
-    !isActing && settings.mode !== 'off'
-      ? `inactive in this ${size(window)} session`
-      : look.does
+    isActing || settings.mode === 'off'
+      ? look.does
+      : status.isInteractive
+        ? `inactive in this ${size(window)} session`
+        : 'inactive outside a terminal'
   // What sparkjoy does from a context of `x`, and its color: none where it
   // does nothing there, as while off, but for the compaction at the end of
   // the context window.
@@ -364,9 +360,7 @@ export function drawStatus(
       items(...checks, compaction)
     )
   ) : (
-    <Text dimColor>
-      sparkjoy acts only in sessions with a 1M window, so it runs no checks here
-    </Text>
+    <Text dimColor>{why}, so it runs no checks here</Text>
   )
 
   const comparison = last ? betaComparison(last.beta, last.betaThreshold) : ''

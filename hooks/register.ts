@@ -735,7 +735,7 @@ async function afterTurn(
     void writeLog($, { ...facts, skipped: null })
     // The verdict stands while nothing has touched the conversation, which a
     // compaction by another plugin does without a turn start.
-    const stands = () => isUntouched($, watch, { changes, tokens, due: 0 })
+    const stands = () => isUntouched($, watch, { changes, tokens })
     await judge($, settings, say, stands, ask, prompt)
   } catch (error) {
     // At a turn end the mod asks nothing about, it only logs, so a failure
@@ -749,7 +749,11 @@ async function afterTurn(
 // question `pending`: no turn has begun since, and the context is the size it
 // was then. After any compaction, the judge's or Claude Code's own idle one,
 // the context has no size until the next request.
-async function isUntouched($: EngineInterface, watch: Watch, pending: Idle) {
+async function isUntouched(
+  $: EngineInterface,
+  watch: Watch,
+  pending: { changes: number; tokens: number },
+) {
   return (
     watch.changes === pending.changes &&
     (await $.session.usage()).context.tokens === pending.tokens
@@ -1092,10 +1096,9 @@ async function runCompact(
             info => info.state?.status === 'busy',
             () => false,
           )
-        say(
-          `Didn't compact at ${at} · ${isBusy ? 'a new turn started first' : said(error)}`,
-        )
-        return { error: `${error}` }
+        const reason = isBusy ? 'a new turn started first' : said(error)
+        say(`Didn't compact at ${at} · ${reason}`)
+        return { error: `${error}`, reason }
       },
     )
     void writeLog($, { event: 'compaction', phase: 'end', ...end })
@@ -1366,7 +1369,7 @@ async function lastVerdict($: EngineInterface, now: number): Promise<Last | unde
             .slice(i + 1)
             .find(entry => entry.event === 'compaction' && entry.phase === 'end')
         : undefined
-    const failure = end?.error ?? end?.skip
+    const failure = end?.reason ?? end?.error ?? end?.skip
     const isCompacted = end !== undefined && !failure
     const cost = isCompacted ? compactionCost(verdict.tokens, verdict.figures) : NaN
     return {
@@ -1393,20 +1396,18 @@ const WELCOMED = 'welcomed'
 async function welcome($: EngineInterface, settings: Settings, watch: Watch) {
   try {
     if (settings.mode === 'off' || (await $.store.get(WELCOMED)) !== undefined) return
-    await $.store.set(WELCOMED, true)
     const status = await readStatus($, settings, watch)
     const how = '/sparkjoy shows where a session stands.'
-    if (status.window < WINDOW)
-      return $.ui.log(
-        `sparkjoy is installed, but inactive here: this session's context window is ${thousands(status.window)}, and sparkjoy acts only in sessions with a 1M window. ${how}`,
-      )
     const does =
       settings.mode === 'on'
         ? 'and compacts when the model says to'
         : 'and shows each verdict without compacting'
     $.ui.log(
-      `sparkjoy is ${MODES[settings.mode].state}. It asks the model whether to compact ${startsClause(status)}, ${does}. ${how}`,
+      status.window < WINDOW
+        ? `sparkjoy is installed, but inactive here: this session's context window is ${thousands(status.window)}, and sparkjoy acts only in sessions with a 1M window. ${how}`
+        : `sparkjoy is ${MODES[settings.mode].state}. It asks the model whether to compact ${startsClause(status)}, ${does}. ${how}`,
     )
+    await $.store.set(WELCOMED, true)
   } catch (error) {
     $.ui.log(`Welcoming failed: ${error}`, { to: 'debug' })
   }
