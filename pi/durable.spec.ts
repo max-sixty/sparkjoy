@@ -1300,8 +1300,10 @@ describe('pi/durable', () => {
       const saved = readFiguresFile(figuresPath)
       expect(saved).toBeDefined()
       expect(typeof saved?.K).toBe('number')
-      // Real measured summary output tokens from UsageDoc delta (median of 1200 and 1100).
-      expect(saved?.SUMMARY).toBeCloseTo(1_150, 4)
+      // Real measured summary output tokens from UsageDoc delta (median of 1200 and 1100),
+      // blended with sparkjoy's default (prior weight 5 across 2 summaries).
+      expect(html).toContain('1.1k<span class="hint">2 summaries</span>')
+      expect(saved?.SUMMARY).toBeCloseTo((2 * 1_150 + 5 * 6_428.16) / 7, 1)
       // Price keys are omitted so another model keeps its own live pricing on reopen.
       expect(saved?.INPUT).toBeUndefined()
       expect(saved?.WRITE).toBeUndefined()

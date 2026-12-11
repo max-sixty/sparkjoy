@@ -1106,8 +1106,12 @@ than a 10k-token span:
 `/sparkjoy report` fits this model to your last 14 days of transcripts and saves
 your parameters so sparkjoy uses them instead of mine. Turn-end checks then
 start at your $`X^*(0)`$ and idle checks start where your $`\ell`$ and $`e`$
-first make compacting cheaper than keeping. Fitting needs at least a few compactions in the 14-day window to estimate $`K`$
-and $`N`$, and some idle sessions above $`K`$ to estimate $`\ell`$ and $`e`$.
+first make compacting cheaper than keeping. Fitting needs at least one
+compaction in the window, which measures $`K`$. Each measured figure is blended
+toward sparkjoy's default with a prior weight of 5
+($`(n \cdot \text{measured} + 5 \cdot \text{default}) / (n + 5)`$, counting
+compactions, summaries, sessions, or idle pauses), so small samples stay near
+the defaults and larger windows converge to your own sessions.
 
 ### Prices by model
 

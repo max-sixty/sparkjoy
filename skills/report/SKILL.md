@@ -39,10 +39,15 @@ Reply with the summary it printed and the page's path. The summary opens on the
 result: what the sessions cost with sparkjoy against Claude Code's 400k default
 and against keeping the full window, their efficiency (work done per dollar)
 against both, and how many of their compactions came in the middle of a turn
-against the default; or, where sparkjoy made no compaction, such
-as on a first run, what compacting where it would check with figures fitted to
-the same sessions would have saved; or why it had nothing to do. The page then
-shows, each section only where it has something to show:
+against the default; or, where sparkjoy gave verdicts without compacting (such
+as in classify mode), those verdicts and what their checks cost (plus, in
+classify mode, what compacting from the fitted starts would have saved); or, on
+a first run before sparkjoy has acted, what compacting where it would check with
+figures fitted to the same sessions would have saved; or why it had nothing to
+do. If sparkjoy started partway through the window and has since checked or
+compacted, the report covers only the sessions since it started, while fitting
+the cost model to the whole window. The page then shows, each section only where
+it has something to show:
 
 - **At a glance**: tiles for how often the sessions compacted in the middle of
   a turn and at all, against the 400k default, what sparkjoy's checks cost,
@@ -71,12 +76,14 @@ shows, each section only where it has something to show:
   same time, as signing in to another account makes every session do; checks
   that failed or got no verdict; verdicts that came after the conversation moved
   on; returns after an hour or more idle to a context past where sparkjoy checks
-  idle sessions from, with no idle check between; and sessions sparkjoy checked
-  in that cost more with it than at the full window. Misses that keep coming
-  with no other session losing its cache are worth `/sparkjoy bug`.
+  idle sessions from, with no idle check between; and, once sparkjoy has
+  compacted, sessions it checked in that cost more with it than at the full
+  window. Misses that keep coming with no other session losing its cache are
+  worth `/sparkjoy bug`.
 - **Fitted figures**: each figure fitted to these sessions beside sparkjoy's
   default: where it checks at turn ends and in idle sessions, the β thresholds
-  its checks state at a few sizes, and the measured figures, and whether they
+  its checks state at a few sizes, and each measured figure beside its sample
+  size and the figure sparkjoy uses, blended with its default, and whether they
   were saved. When at least two compactions exist, it also shows a histogram of
   the context on the first request after each compaction, with its median and
   the fitted and default figures. A window without compactions has nothing to

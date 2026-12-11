@@ -1014,6 +1014,12 @@ class Params:
     idle_ended: float
     compactions: int
     duration: float  # median seconds a compaction took
+    summaries: int = 0  # summaries `N` was measured from
+    sessions: int = 0  # sessions `out`, `inp` and `h` were measured from
+    growth_sessions: int = 0  # sessions with requests `g` was measured from
+    idle_samples: int = (
+        0  # settled idle turn ends `idle_lapsed` and `idle_ended` were measured from
+    )
 
     @property
     def first_request(self):
@@ -1110,11 +1116,12 @@ def measure(S, ttl, c):
     requests = cat(lambda s: s.kind != FIRST)
     K = float(np.median([s.size[j] for s, j in first])) + E
     returns = idle_returns(S, ttl, K)
+    N, _, n_summaries = summary_output(S)
     return Params(
         K=K,
         E=E,
         P=float(np.median([s.read[j] for s, j in first])),
-        N=summary_output(S)[0],
+        N=N,
         # g leaves out the requests just after a compaction, whose extra reading E counts.
         rereads=rereads(S),
         g=float(cat(lambda s: s.grew)[normal & ~cat(lambda s: s.recent)].mean()),
@@ -1129,6 +1136,10 @@ def measure(S, ttl, c):
         idle_ended=returns["never"],
         compactions=len(first),
         duration=float(np.median([d for s in S for d in s.durations])),
+        summaries=n_summaries,
+        sessions=len(S),
+        growth_sessions=sum(1 for s in S if ((s.kind == NORMAL) & ~s.recent).any()),
+        idle_samples=int(returns["turn_ends"]),
     )
 
 
