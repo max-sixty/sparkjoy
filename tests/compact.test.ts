@@ -155,6 +155,9 @@ function engine(
 
   // The files the mod wrote, by path.
   const files: Record<string, string> = {}
+  // A path as the tests write it: Claude Code on Windows passes `/home/u` as
+  // `D:\\home\\u`.
+  const posix = (path: string) => path.replace(/^[A-Z]:/, '').replaceAll('\\', '/')
 
   mock.store(on, { welcomed: true, ...stored })
   on('env.get', (_, e) => ({ value: env[e.name] }))
@@ -171,14 +174,14 @@ function engine(
   on('session.id', () => ({ value: 's1' }))
   on('session.version', () => ({ value: { version, base: version } }))
   on('fs.read', (_, e) => {
-    const written = files[e.path]
+    const written = files[posix(e.path)]
     if (written !== undefined) return { value: written }
-    if (e.path !== `${DATA}/figures.json` || saved === undefined)
+    if (posix(e.path) !== `${DATA}/figures.json` || saved === undefined)
       throw new Error(`ENOENT: no such file or directory, open '${e.path}'`)
     return { value: saved }
   })
   on('fs.stat', (_, e) => {
-    if (e.path !== `${DATA}/figures.json` || saved === undefined)
+    if (posix(e.path) !== `${DATA}/figures.json` || saved === undefined)
       throw new Error(`ENOENT: no such file or directory, stat '${e.path}'`)
     return {
       value: { kind: 'file', size: saved.length, mtimeMs: savedAt, isLink: false },
@@ -187,10 +190,13 @@ function engine(
   // A folder exists once a file is written in it.
   const within = (folder: string) =>
     Object.keys(files).filter(path => path.startsWith(`${folder}/`))
-  on('fs.exists', (_, e) => ({ value: e.path in files || within(e.path).length > 0 }))
+  on('fs.exists', (_, e) => {
+    const path = posix(e.path)
+    return { value: path in files || within(path).length > 0 }
+  })
   on('fs.list', (_, e) => ({
-    value: within(e.path).map(path => ({
-      name: path.slice(e.path.length + 1),
+    value: within(posix(e.path)).map(path => ({
+      name: path.slice(posix(e.path).length + 1),
       kind: 'file' as const,
       size: files[path]!.length,
       mtimeMs: 0,
@@ -198,7 +204,7 @@ function engine(
     })),
   }))
   on('fs.write', (_, e) => {
-    files[e.path] = e.text
+    files[posix(e.path)] = e.text
     return { value: undefined }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))

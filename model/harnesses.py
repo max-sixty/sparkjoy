@@ -293,7 +293,7 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, harness="pi")
     subagent_usd, subagent_unpriced = 0.0, False
     resumed = prompted = None
 
-    for raw in path.open(errors="replace"):
+    for raw in path.open(encoding="utf-8", errors="replace"):
         raw = raw.strip()
         if not raw:
             continue

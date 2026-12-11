@@ -23,6 +23,7 @@ import argparse
 import html
 import json
 import platform
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -121,6 +122,8 @@ def draft(s):
 
 
 def main():
+    # Before Python 3.15, a pipe on Windows takes the system's code page, which has no β.
+    sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("session", help="the session's id")
     fit.projects_arg(ap)
@@ -133,7 +136,7 @@ def main():
     a = ap.parse_args()
     # A transcript can be missing, as where Claude Code keeps none.
     paths = list(a.projects.glob(f"*/{a.session}.jsonl"))
-    manifest = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())
+    manifest = json.loads((ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
     print(draft(fit.transcript(paths[0], data=a.data) if paths else None))
     print(f"File it at {manifest['repository']}/issues/new")
 

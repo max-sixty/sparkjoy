@@ -53,11 +53,11 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: uvx pytest tests
 
+  # What a user runs on Windows: the mod, and the scripts behind
+  # `/sparkjoy report` and `/sparkjoy bug`.
   windows:
     runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
+    # The tests read and write UTF-8; the scripts they run don't get this.
     env:
       PYTHONUTF8: 1
     steps:
@@ -65,21 +65,45 @@ jobs:
       - uses: astral-sh/setup-uv@v10.3.3
       - run: npm install --global @anthropic-ai/claude-code@latest
       - run: claude --version && claude plugin validate . && claude plugin test
-        if: always()
-      - name: install
-        if: always()
+      - run: uvx pytest tests/test_report.py tests/test_bug.py
+
+  trial:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: npm install --global @anthropic-ai/claude-code@latest
+      - run: |
+          claude plugin marketplace add "https://github.com/max-sixty/sparkjoy.git#release-checks"
+          claude plugin install sparkjoy@sparkjoy
+          mkdir -p /d/work
+          ls "$(cygpath -u "$(npm prefix -g)")"
+          which claude
+      - run: PYTHONUTF8=1 uv run --with pyte --with pywinpty python trial/live.py "C:\\Users\\runneradmin\\.claude" "$(cygpath -w "$(which claude)").cmd" 'D:\work'
+      - if: always()
         run: |
-          claude plugin install sparkjoy --marketplace max-sixty/sparkjoy || true
-          claude plugin list || true
-          env -u PYTHONUTF8 claude -p /sparkjoy || true
-          find ~/.claude/plugins -maxdepth 5 | head -50
-      - name: plain run
-        if: always()
+          find ~/.claude/plugins/data ~/.claude/projects -type f
+          cat ~/.claude/plugins/data/*/log/*/*.jsonl | cut -c1-600
+      - if: always()
         run: |
-          mkdir -p ~/.claude/projects/x
-          printf '%s\n' '{"type":"user","timestamp":"2026-12-10T10:00:00.000Z","sessionId":"s","message":{"content":"hi β"}}' '{"type":"assistant","timestamp":"2026-12-10T10:00:01.000Z","sessionId":"s","requestId":"r","message":{"id":"m","model":"claude-opus-5-5","stop_reason":"end_turn","content":[{"type":"text","text":"β ok"}],"usage":{"input_tokens":1,"output_tokens":50,"cache_read_input_tokens":30000,"cache_creation_input_tokens":2000}}}' > ~/.claude/projects/x/s.jsonl
-          env -u PYTHONUTF8 uv run --script --locked "$(cygpath -w "$PWD")/model/report.py" --data "$HOME/.claude/plugins/data/sparkjoy-sparkjoy" --figures --draft || true
-          env -u PYTHONUTF8 uv run --script --locked model/report.py --no-open || true
-          env -u PYTHONUTF8 uv run --script --locked model/bug.py s || true
-      - run: uvx pytest tests/test_report.py tests/test_bug.py -q
-        if: always()
+          R="$(cygpath -w "$(ls -d ~/.claude/plugins/cache/sparkjoy/sparkjoy/*/ | head -1)")"; R="${R%\\}"
+          D="$(cygpath -w ~/.claude/plugins/data/sparkjoy-sparkjoy)"
+          S="$(ls ~/.claude/plugins/data/sparkjoy-sparkjoy/log | head -1)"
+          uv run --script --locked "$R/model/report.py" --data "$D" --figures --draft | tee draft.txt
+          dir="$(tail -1 draft.txt | tr -d '\r')"
+          uv run --script --locked "$R/model/report.py" --render "$dir" <<'SPARKJOY_REPORT_END'
+          **sparkjoy kept β low — naïve.**
+
+          {{sessions}}
+          SPARKJOY_REPORT_END
+          uv run --script --locked "$R/model/bug.py" --data "$D" "$S"
+      - if: always()
+        run: cp "$TEMP"/sparkjoy-report-*.html . && ls *.html
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: page
+          path: '*.html'

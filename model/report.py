@@ -1206,7 +1206,7 @@ def lead(
 def logo():
     """sparkjoy's lockup from assets/, its brackets and name in the page's ink and its dots in the
     accent, so it follows the page's colour scheme as the README's pair of lockups does."""
-    svg = (ASSETS / "logo-light.svg").read_text()
+    svg = (ASSETS / "logo-light.svg").read_text(encoding="utf-8")
     return (
         svg.replace('fill="#1f2328"', 'fill="currentColor"')
         .replace('fill="#bf397a"', 'class="accent"')
@@ -4284,12 +4284,15 @@ def build_summary(
 def write_html(html_text):
     """Write a private HTML report file (`0600`) in the temp directory and return its path."""
     fd, path = tempfile.mkstemp(prefix="sparkjoy-report-", suffix=".html")
-    with open(fd, "w") as out:
+    with open(fd, "w", encoding="utf-8") as out:
         out.write(html_text)
     return path
 
 
 def main():
+    # Before Python 3.15, a pipe on Windows takes the system's code page, which has no β.
+    for stream in (sys.stdin, sys.stdout):
+        stream.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument(
         "--harness",
@@ -4353,7 +4356,7 @@ def main():
         if not md_text.strip():
             ap.error("--render reads the page's Markdown from stdin, and got none")
         try:
-            html_text = render_markdown(md_text, json.loads(bundle_path.read_text()))
+            html_text = render_markdown(md_text, json.loads(bundle_path.read_text(encoding="utf-8")))
         except (ValueError, json.JSONDecodeError) as e:
             ap.error(str(e))
         path = write_html(html_text)
@@ -4406,7 +4409,7 @@ def main():
                 values = {k: v for k, v in values.items() if k not in PRICE_KEYS}
             try:
                 figures_path.parent.mkdir(parents=True, exist_ok=True)
-                figures_path.write_text(json.dumps(values))
+                figures_path.write_text(json.dumps(values), encoding="utf-8")
                 saved = values
             except (
                 OSError
@@ -4710,7 +4713,8 @@ def main():
             sections_map,
         )
         (draft_dir / "bundle.json").write_text(
-            json.dumps(bundle, separators=(",", ":"), ensure_ascii=False)
+            json.dumps(bundle, separators=(",", ":"), ensure_ascii=False),
+            encoding="utf-8",
         )
         print("\nFacts about this window, as JSON:")
         print(json.dumps(summary_data, indent=2, ensure_ascii=False))
