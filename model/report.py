@@ -2014,7 +2014,7 @@ def glance(S, rows, misses_, verdicts, saving, h=CLAUDE):
             "Cost of checks",
             f"{plural(len(verdicts), 'check')}"
             + (
-                f", plus {samples:,} inside turns that only record {h.possessive} answer;"
+                f", plus {plural(samples, 'mid-turn sample')} logged but never acted on;"
                 if (samples := sum(len(s.samples) for s in S))
                 else ","
             )
