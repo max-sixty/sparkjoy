@@ -1004,6 +1004,8 @@ class Params:
     lapse_turn_end: float  # share of the cache's lapses that come at a turn end
     turn: float  # requests per turn, mean
     turn_median: float
+    turn_cv: float  # standard deviation over mean of requests per turn
+    session_requests: float  # mean requests per session
     idle_turns: (
         float  # share of turn ends followed by a gap longer than the cache lives
     )
@@ -1048,6 +1050,8 @@ def priced(figures):
         lapse_turn_end=0,
         turn=1,
         turn_median=1,
+        turn_cv=0,
+        session_requests=0,
         idle_turns=0,
         idle_lapsed=f.get("LAPSED", np.nan),
         idle_ended=f.get("ENDED", np.nan),
@@ -1131,6 +1135,8 @@ def measure(S, ttl, c):
         lapse_turn_end=float(cat(lambda s: np.roll(s.end, 1))[outlived].mean()),
         turn=float(m.mean()),
         turn_median=float(np.median(m)),
+        turn_cv=float(m.std() / m.mean()),
+        session_requests=float(np.mean([len(s.size) for s in S])),
         idle_turns=float((gaps > ttl).mean()),
         idle_lapsed=returns["after"],
         idle_ended=returns["never"],
@@ -1681,7 +1687,7 @@ def replay(s, p, c, threshold, ttl, anywhere=np.inf, idle=None, asks=None, auto=
     is warm), before sending the next request after any request whose input plus output reaches
     `anywhere` (paying a cold cache write if the cache lapsed), and with `idle`, at any turn end
     from that size after which the session sits idle for IDLE[ttl] seconds, as sparkjoy's timer
-    does. `threshold` and `anywhere` can instead hold one value per request. With `asks`, where
+    does. `threshold`, `anywhere` and `idle` can instead hold one value per request. With `asks`, where
     sparkjoy starts asking at a turn end and in an idle session (None for no idle question), each
     request's cost also counts the `question` sparkjoy asks after it: at a turn end from the first,
     and once the session has sat idle, from the second, unless the turn end compacted. An idle
@@ -1690,6 +1696,7 @@ def replay(s, p, c, threshold, ttl, anywhere=np.inf, idle=None, asks=None, auto=
     K, P = p.K, p.P
     threshold = np.broadcast_to(threshold, len(s.size))
     anywhere = np.broadcast_to(anywhere, len(s.size))
+    idle_at = None if idle is None else np.broadcast_to(idle, len(s.size))
     lapse = lapsed(s, ttl)
     # A logged USER compaction is cold when it began more than `ttl` after the last cache read
     # (`t - gap` already reflects an idle check that `as_logged` placed between requests).
@@ -1735,7 +1742,7 @@ def replay(s, p, c, threshold, ttl, anywhere=np.inf, idle=None, asks=None, auto=
             cold = lapse[j] and not (
                 asked and ttl < s.gap[j] and s.t[j] - s.done[j - 1] <= IDLE[ttl] + ttl
             )
-            idle_hit = idle is not None and ctx >= idle and idled
+            idle_hit = idle_at is not None and ctx >= idle_at[j - 1] and idled
             if pending_turn or idle_hit or pending_any:
                 # Turn-end and idle compactions run while the cache is warm; any-request
                 # compactions (such as Claude Code's 400k default) run before the next request, so
@@ -1790,7 +1797,7 @@ def replay(s, p, c, threshold, ttl, anywhere=np.inf, idle=None, asks=None, auto=
     if (
         pending_turn
         or pending_any
-        or (idle is not None and ended and idled and ctx >= idle)
+        or (idle_at is not None and ended and idled and ctx >= idle_at[-1])
     ):
         after += compaction_cost(ctx, False, p, c)
         closing = ctx
@@ -2090,3 +2097,172 @@ def geks(work, price):
             F[a, b] = fisher(work, price, a, b)
             F[b, a] = 1.0 / F[a, b]
     return {a: float(np.prod([F[a, b] for b in arms]) ** (1 / len(arms))) for a in arms}
+
+
+def estimate(
+    p,
+    c,
+    betas,
+    *,
+    mid_beta=MID_BETA,
+    stretch=3.3,
+    opened=False,
+    requests=500_000,
+    seed=0,
+):
+    """Estimate relative cost, work done, and efficiency across `full`, `default`, `fixed_turn_end`,
+    and `sparkjoy` from `Params`, prices, and one β per request in turns a verdict judged
+    (`judged_betas(s)[[v is not None for v in judged(s)]]`; `judged_betas` fills unjudged turns
+    with `0.5`, and raw verdicts overcount kept stretches) without transcripts.
+
+    Generates synthetic sessions from `p.turn`, `p.turn_cv`, `p.session_requests`, `p.idle_turns`,
+    `p.idle_lapsed`, `p.idle_ended`, and `stretch` (mean turns in a row sharing a β; 3.3 is the
+    mean run in the author's Dec 4–10 verdicts), then runs them through `replay`, `request_work`,
+    `work_price`, and `geks`. Pass `mid_beta=()` to omit the mid-turn penalty, and `opened=True`
+    to enable Claude Code's idle compaction at `CC_IDLE` on `full` and `default`."""
+    pool = np.round(np.asarray(betas, float), 2)
+    # `replay` checks only `gap > ttl` and `gap <= IDLE[ttl] + ttl`, so any ttl reproduces the
+    # same lapse outcomes from `p.idle_turns`, `p.idle_lapsed`, and `p.idle_ended`.
+    ttl = 3600
+    p_end_turn = min(p.turn / p.session_requests, 1.0)
+    p_after = p.idle_lapsed / (1.0 - p.idle_ended)
+    m_nb = p.turn - 1.0
+    v_nb = (p.turn_cv * p.turn) ** 2
+    r_nb = m_nb * m_nb / (v_nb - m_nb)
+    q_nb = m_nb / v_nb
+
+    uniq = np.unique(pool)
+    turn_start = asks_from(p, c)
+    idle_s = idle_start(p, c)
+    t_map = {
+        b: least(
+            lambda x, bb=b: beta_is_cheapest(p, c, x, stated_above(bb)), 1_000, WINDOW
+        )
+        for b in uniq
+    }
+    i_map = {b: idle_compacts_from(p, c, float(b)) for b in uniq}
+    cc_idle = CC_IDLE if opened else None
+
+    rng = np.random.default_rng(seed)
+    arms = ("full", "default", "fixed_turn_end", "sparkjoy")
+    costs = dict.fromkeys(arms, 0.0)
+    work = {a: [] for a in arms}
+    price = {a: [] for a in arms}
+    req_tot = 0
+
+    while req_tot < requests:
+        n_turns = int(rng.geometric(p_end_turn))
+        t_lens = 1 + rng.negative_binomial(r_nb, q_nb, size=n_turns)
+        n = int(t_lens.sum())
+        starts = rng.random(n_turns + 1) < (1.0 / stretch)
+        starts[0] = True
+        t_betas = rng.choice(pool, n_turns + 1)[np.cumsum(starts) - 1]
+        rb = np.repeat(t_betas[:-1], t_lens)
+        nb = np.repeat(t_betas[1:], t_lens)
+
+        ends_idx = np.cumsum(t_lens) - 1
+        end = np.zeros(n, bool)
+        end[ends_idx] = True
+
+        gap = np.full(n, 10.0)
+        gap[0] = 0.0
+        idle_arr = np.zeros(n)
+        idled = rng.random(n_turns - 1) < p.idle_turns
+        after = rng.random(n_turns - 1) < p_after
+        nxt = ends_idx[:-1] + 1
+        g_sec = np.where(after[idled], float(IDLE[ttl] + ttl + 60), float(ttl + 60))
+        gap[nxt[idled]] = g_sec
+        idle_arr[nxt[idled]] = g_sec
+        t = np.cumsum(gap)
+
+        size = np.full(n, p.P + p.g)
+        read = np.zeros(n)
+        read[0] = p.P
+        write = np.zeros(n)
+        write[0] = p.g
+        kind = np.full(n, NORMAL)
+        kind[0] = FIRST
+        grew = np.full(n, p.g)
+        grew[0] = 0.0
+        zeros = np.zeros(n)
+        falses = np.zeros(n, bool)
+        s = Session(
+            path=Path("synthetic"),
+            title="",
+            model="",
+            version="",
+            background=False,
+            verdicts=[],
+            samples=[],
+            lines=[],
+            t=t,
+            done=t,
+            made=np.full(n, "", dtype=object),
+            began=np.full(n, np.nan),
+            kind=kind,
+            size=size,
+            read=read,
+            write=write,
+            write5=zeros,
+            write1h=zeros,
+            inp=np.full(n, p.inp),
+            out=np.full(n, p.out),
+            grew=grew,
+            recent=falses,
+            gap=gap,
+            idle=idle_arr,
+            rewrote=falses,
+            end=end,
+            begins=falses,
+            ttl=ttl,
+            durations=[],
+            reads=[],
+            calls=[],
+            failed=[],
+            said=[],
+            compactions=[],
+            summaries=[],
+            resumed=None,
+            returned=None,
+            exited=None,
+            until=np.inf,
+        )
+        sj_t = np.array([t_map[b] for b in nb])
+        sj_i = np.array([i_map[b] for b in nb])
+        for a, kw in (
+            ("full", {"threshold": np.inf, "anywhere": np.inf, "idle": cc_idle}),
+            ("default", {"threshold": np.inf, "anywhere": DEFAULT, "idle": cc_idle}),
+            (
+                "fixed_turn_end",
+                {"threshold": DEFAULT, "anywhere": np.inf, "idle": idle_s},
+            ),
+            (
+                "sparkjoy",
+                {
+                    "threshold": sj_t,
+                    "anywhere": np.inf,
+                    "idle": sj_i,
+                    "asks": (turn_start, idle_s),
+                },
+            ),
+        ):
+            cost, trace, _, compacted, _ = replay(s, p, c, ttl=ttl, **kw)
+            costs[a] += cost
+            work[a].append(request_work(s, trace, compacted, rb, mid_beta))
+            price[a].append(work_price(s, trace, c))
+        req_tot += n
+
+    levels = geks(
+        {a: np.concatenate(work[a]) for a in arms},
+        {a: np.concatenate(price[a]) for a in arms},
+    )
+    return {
+        a: {
+            "cost": float(costs[a] / costs["full"]),
+            "work": float(levels[a] / levels["full"]),
+            "efficiency": float(
+                (levels[a] / levels["full"]) / (costs[a] / costs["full"])
+            ),
+        }
+        for a in arms
+    }
