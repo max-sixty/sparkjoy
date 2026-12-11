@@ -9,6 +9,23 @@ model's vocabulary, and avoid sentences a user has to puzzle over. Matching the
 code is not enough: when reviewing a change to such text, judge whether it reads
 plainly, and raise wording that doesn't.
 
+`README.md` and the documents in `docs/` are the maintainer's own writing. Edit
+one only where the maintainer has asked for that specific edit or approved its
+wording as a diff. A request for other work, however broad, isn't that approval,
+and neither is a passing review. When other work leaves a sentence in them wrong
+or missing, keep the edit out of that pull request and propose its wording to the
+maintainer. What the repository's scripts write into them, such as generated
+copies and chart links, needs no approval of its own.
+
+The top of each of these documents matters most, since many readers decide there
+whether to install sparkjoy or keep reading. Draft an edit there with particular
+care, and propose an addition only if nearly every reader needs it. Throughout the
+main text, leave out details few readers need, such as a compatibility case or how
+a rare setting behaves. They belong in a collapsed section, or not in the document
+at all. Avoid the habits that mark prose as AI-written, such as answering a
+question no reader has asked, piling qualifications into a sentence, "not X but Y"
+contrasts, groups of three, and a punchy closing line.
+
 Write the project name in all lowercase (`sparkjoy`), including at the start of
 a sentence. Call the judge behind sparkjoy checks "the model" rather than bare
 "Claude", which readers can mistake for Claude Code's own assistant. In
