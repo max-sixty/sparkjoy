@@ -335,17 +335,19 @@ export const register: Register = (on, options) => {
   // The desktop app runs Claude Code as an SDK host does, with no terminal
   // prompt, and attaches once it shows the session to a person.
   on('session.attach', { surface: 'desktop' }, ($, e, next) => {
-    if (!watch.isInteractive) attend($, settings, watch)
+    attend($, settings, watch)
     return next(e)
   })
 
-  on('command.run', { command: 'sparkjoy' }, ($, e) =>
-    runCommand($, e.args, settings, watch),
-  )
+  on('command.run', { command: 'sparkjoy' }, async ($, e) => {
+    await attendCommand($, settings, watch)
+    return runCommand($, e.args, settings, watch)
+  })
 
-  on('command.run', { command: 'sparkjoy:bug' }, async ($, e, next) =>
-    next({ ...e, args: await bugArgs($, e.args, settings, watch) }),
-  )
+  on('command.run', { command: 'sparkjoy:bug' }, async ($, e, next) => {
+    await attendCommand($, settings, watch)
+    return next({ ...e, args: await bugArgs($, e.args, settings, watch) })
+  })
 
   on(
     'ui.render',
@@ -489,8 +491,9 @@ export const register: Register = (on, options) => {
   })
 }
 
-// Starts what the mod does only in a session with a person at the prompt.
+// Starts what the mod does only in a session with a person at the prompt, once.
 function attend($: EngineInterface, settings: Settings, watch: Watch) {
+  if (watch.isInteractive) return
   watch.isInteractive = true
   watch.isActive = settings.mode !== 'off'
   void writeLog($, { event: 'session.start', settings })
@@ -498,6 +501,14 @@ function attend($: EngineInterface, settings: Settings, watch: Watch) {
   if (settings.mode === 'on') $.clock.after(0, () => void resume($, watch))
   $.clock.after(0, () => void checkForUpdate($))
   $.clock.after(0, () => void welcome($, settings, watch))
+}
+
+// Attends a session of the desktop app as the person runs a sparkjoy command in
+// it. Where that is the session's first message, the app attaches only after
+// the command has answered.
+async function attendCommand($: EngineInterface, settings: Settings, watch: Watch) {
+  if ((await $.env.get('CLAUDE_CODE_ENTRYPOINT')) === 'claude-desktop')
+    attend($, settings, watch)
 }
 
 // Rejects for a plugin loaded from a folder where no home, configuration or

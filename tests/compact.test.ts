@@ -146,6 +146,7 @@ function engine(
   // away, and the value each `/autocompact` found.
   const env: Record<string, string | undefined> = {
     HOME: hasData ? HOME : undefined,
+    CLAUDE_CODE_ENTRYPOINT: isDesktop ? 'claude-desktop' : undefined,
     CLAUDE_CODE_AUTO_COMPACT_WINDOW: variable ?? inherited,
     SPARKJOY_AUTO_COMPACT_WINDOW: inherited,
   }
@@ -506,6 +507,22 @@ test('in the desktop app /sparkjoy off says how to turn sparkjoy off', async ($,
   expect(text).toBe(
     'Still on: Claude Code lets a plugin change its settings only in a terminal. Ask Claude to set mode to "off" under pluginConfigs["sparkjoy@sparkjoy"].options in ~/.claude/settings.json, which applies at once.',
   )
+})
+
+test('/sparkjoy as the first message in the desktop app finds sparkjoy on', async ($, on) => {
+  // The app attaches only after the command has answered.
+  const { begin, attach, type, turn, commands, records } = engine(on, {
+    isDesktop: true,
+  })
+  await begin($, false)
+
+  const { text } = await type($, 'sparkjoy')
+  await attach($)
+  await turn($, 't1')
+
+  expect(text).toStartWith('On. It checks')
+  expect(records('1970-01-01').filter(r => r.event === 'session.start').length).toBe(1)
+  expect(commands).toContain('compact')
 })
 
 test('sparkjoy stays on as it reloads in a session the desktop app shows', async ($, on) => {
