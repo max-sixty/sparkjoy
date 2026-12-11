@@ -1312,12 +1312,14 @@ def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
 
 def test_prices_a_model_by_the_name_bedrock_vertex_or_a_gateway_gives_it(tmp_path):
     """Amazon Bedrock, Google Vertex AI and gateways each name a model their own way. The report
-    prices a session by the model its id names, and leaves an alias it can't read unpriced."""
+    prices a session by the model its id holds, the longest where several do (Sonnet 5.5, not
+    Sonnet 5), and leaves an alias it can't read unpriced."""
     ids = [
         "us.anthropic.claude-opus-5-5-v1:0",
         "claude-sonnet-5-5@20261101",
         "anthropic/claude-haiku-5-5",
         "arn:aws:bedrock:us-east-1:123456789012:inference-profile/global.anthropic.claude-opus-5-5-v1:0",
+        "eu.anthropic.claude-opus-4-8-v1:0",
         "team-opus",
     ]
     for n, model in enumerate(ids):
@@ -1336,8 +1338,71 @@ def test_prices_a_model_by_the_name_bedrock_vertex_or_a_gateway_gives_it(tmp_pat
         ["claude-sonnet-5-5", True],
         ["claude-haiku-5-5", True],
         ["claude-opus-5-5", True],
+        ["claude-opus-4-8", True],
         ["team-opus", False],
     ]
+
+
+def test_a_compaction_the_log_says_sparkjoy_never_made_is_claude_codes(tmp_path):
+    """sparkjoy's verdict to compact at 961k, which Claude Code refused as a turn had started, then
+    Claude Code's own compaction at the end of the window a few seconds later: the log says
+    sparkjoy's attempt failed, so its line marks no compaction, and the compaction is Claude
+    Code's."""
+    log(
+        tmp_path,
+        [
+            logged("10:00:20", event="compaction", phase="start", tokens=961_000),
+            logged(
+                "10:00:20",
+                event="compaction",
+                phase="end",
+                error="HooksError: a turn is in flight",
+            ),
+        ],
+    )
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "go"),
+            request("10:00:10Z", 900_000, 61_000),
+            line("10:00:20Z", "sparkjoy: Compacting at 961k tokens · all done"),
+            prompt("10:00:30Z", "one more"),
+            request("10:00:40Z", 961_000, 6_000, stop="tool_use"),
+            boundary("10:01:00Z", trigger="auto", before=967_000),
+            compact_summary("10:01:00Z"),
+            request("10:01:10Z", 30_000, 40_000),
+        ],
+    )
+    assert loaded(tmp_path, "[by for _, by, _ in S[0].compactions]") == ["auto"]
+
+
+def test_drafts_where_a_sandbox_refuses_a_lower_priority_and_a_process_pool(tmp_path):
+    """Claude Code's sandbox on macOS refuses `os.nice` and the semaphores a process pool needs,
+    so the report reads the transcripts one after another and still drafts."""
+    projects = transcript(tmp_path, session_with_compactions())
+    code = f"""
+import concurrent.futures, os, runpy, sys
+def refuse(*args, **kwargs):
+    raise PermissionError(1, "Operation not permitted")
+class Pool:
+    def __init__(self, *args, **kwargs):
+        refuse()
+os.nice = refuse
+concurrent.futures.ProcessPoolExecutor = Pool
+sys.argv = ["report.py", "--projects", {str(projects)!r}, "--since", "2026-11-01T00:00Z",
+            "--until", "2026-11-03T00:00Z", "--draft", {str(tmp_path / "draft")!r}]
+sys.path.insert(0, "model")
+runpy.run_path("model/report.py", run_name="__main__")
+"""
+    run = subprocess.run(
+        ["uv", "run", "-q", "--with", "numpy", "--with", "markdown-it-py", "python", "-c", code],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env=isolated(tmp_path, SPARKJOY_DATA=str(tmp_path / "plugin-data")),
+    )
+    assert run.returncode == 0, run.stderr
+    assert json.loads((tmp_path / "draft" / "summary.json").read_text())["coverage"]["total"] == 1
 
 
 def test_a_session_below_where_sparkjoy_asks_had_nothing_to_ask(tmp_path):
