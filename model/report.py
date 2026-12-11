@@ -981,17 +981,16 @@ def lead(
             f"before {tokens(SMALL)}, at the end of a 200k context window or of a smaller "
             "auto-compact window"
         )
+        which = "this session" if small == 1 else f"these {small:,} sessions"
         return (
-            f"**This page leaves out {'this session' if small == 1 else f'these {small:,} sessions'}.** "
+            f"**sparkjoy checked nothing in {which}, so it cost nothing there.** "
             + (
                 f"{'It' if small == 1 else 'They'} compacted {cause}."
                 if k == small
                 else f"{k:,} of them compacted {cause}, and none of them passed {tokens(SMALL)}."
             )
-            + " sparkjoy checked nothing in "
-            + ("it" if small == 1 else "them")
-            + f", so it cost nothing there. It checks from {starts}, on a model with a 1M context "
-            "window."
+            + f" sparkjoy checks from {starts}. To have it act, use a model with a 1M context "
+            "window, and set no auto-compact window below where it checks."
         )
     if saving and not thin:
         ran, full, default, _ = saving

@@ -1308,10 +1308,11 @@ def test_sessions_on_a_200k_window_say_what_happened(tmp_path):
         ],
     )
     assert summary == [
-        "This page leaves out these 2 sessions. 1 of them compacted before 200k, at the end of a "
-        "200k context window or of a smaller auto-compact window, and none of them passed 200k. "
-        "sparkjoy checked nothing in them, so it cost nothing there. It checks from 259k at a turn "
-        "end, or 164k in a session that sits idle, on a model with a 1M context window."
+        "sparkjoy checked nothing in these 2 sessions, so it cost nothing there. 1 of them "
+        "compacted before 200k, at the end of a 200k context window or of a smaller auto-compact "
+        "window, and none of them passed 200k. sparkjoy checks from 259k at a turn end, or 164k in "
+        "a session that sits idle. To have it act, use a model with a 1M context window, and set "
+        "no auto-compact window below where it checks."
     ]
     assert 'id="figures"' not in page
     # The header counts no sessions beside the opening's two.
