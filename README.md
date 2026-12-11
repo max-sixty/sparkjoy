@@ -528,8 +528,9 @@ sessions, all 470 of sparkjoy's compactions were followed by another request,
 Claude's turn ends each time it stops to wait, whether for you or for a
 background command, subagent or monitor it started. When that work finishes,
 Claude Code starts a new turn with its result. A session waiting on long runs
-therefore ends many short turns, and sparkjoy checks at each one after the
-context passes ~260k tokens (the default). The model
+therefore ends many short turns, and once the context passes ~260k tokens (the
+default) sparkjoy checks at each one, unless the next turn starts within 2
+seconds. The model
 usually decides to keep the context while the work is mid-task, and to compact
 once the work is finished, even while CI or another background run continues,
 since no one waits for that compaction.
