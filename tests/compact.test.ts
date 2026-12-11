@@ -2299,7 +2299,7 @@ test('/sparkjoy says where each question starts and why', async ($, on) => {
       'Next, sparkjoy runs its turn-end check at the next turn end and its idle check from 145k, once the session sits idle after a turn.\n' +
       'Its checks carry no instructions of yours.\n' +
       'Its cost model takes figures /sparkjoy report fitted to your sessions just now: you return to 100% of idle sessions after their cache lapses, and never to 0%.\n' +
-      '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the mid-turn samples and the instructions.',
+      '/sparkjoy on lets the model decide when to compact, /sparkjoy classify only shows verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the mid-turn samples and the instructions.',
   )
   expect(authors.text).toContain(`${STARTS}.`)
 })
@@ -2395,7 +2395,7 @@ test(
         'sparkjoy has run no checks in this session yet.\n' +
         'Its checks carry your instructions: "Keep the context while a pull request awaits review, and…"\n' +
         `${DEFAULT_FIGURES}\n` +
-        '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the mid-turn samples and the instructions.',
+        '/sparkjoy on lets the model decide when to compact, /sparkjoy classify only shows verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the mid-turn samples and the instructions.',
     )
   },
 )

@@ -40,14 +40,6 @@ class Harness:
     def has_default(self):
         return "default" in self.arms
 
-    @property
-    def subject(self):
-        return "Claude" if self.has_default else "the model"
-
-    @property
-    def possessive(self):
-        return f"{self.subject}'s"
-
     def made_by(self, origin):
         if origin == "sparkjoy":
             return "sparkjoy"
@@ -99,9 +91,9 @@ HARNESSES = {
         user_compact="/compact",
         config_bias_hint="Set it under sparkjoy in <code>/config</code>.",
         boundary_hint=(
-            "If Claude compacted context you still needed at these turn ends, "
+            "If the model compacted context you still needed at these turn ends, "
             "lower the bias toward compacting or add a rule under Instructions in "
-            "<code>/config</code>. If Claude kept finished work, raise the bias or add a rule for "
+            "<code>/config</code>. If it kept finished work, raise the bias or add a rule for "
             "when to compact."
         ),
         miss_hint=(

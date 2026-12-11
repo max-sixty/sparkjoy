@@ -564,7 +564,7 @@ def test_compares_with_claude_codes_400k_default_beside_the_full_window(tmp_path
 
 
 def test_breaks_the_difference_from_the_400k_default_down_by_turn(tmp_path):
-    """The same session: the turn after sparkjoy's compaction is one Claude said compact before,
+    """The same session: the turn after sparkjoy's compaction is one the model chose to compact before,
     and the default compacts in the middle of it. The breakdown's All row is the difference between
     the costs the table shows, each rounded as the table shows it: to the cent below $100 and to the
     dollar from there. Each row above it is rounded on its own, to the cent when the table shows
@@ -590,7 +590,7 @@ def test_breaks_the_difference_from_the_400k_default_down_by_turn(tmp_path):
     ran, default, _ = (float(c.strip("$").replace(",", "")) for c in costs(page))
     table = page[page.index("<h3>Against the 400k default</h3>") :]
     table = table[: table.index("</table>")]
-    assert "<td>Turns after Claude said compact</td>" in table
+    assert "<td>Turns after the model chose to compact</td>" in table
     signed = lambda c: (
         (-1 if c[0] == "−" else 1) * float(c.lstrip("+−$").replace(",", ""))
     )
@@ -1526,7 +1526,7 @@ AUTHOR = {
 
 def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
     """Three turn-end questions at 400k under a bias of 1, which stated a β threshold of 0.58:
-    Claude compacted at β of 0.48 and 0.55 and kept at 1.2. Below a bias of 0 the threshold falls
+    the model compacted at β of 0.48 and 0.55 and kept at 1.2. Below a bias of 0 the threshold falls
     under 0.48, so neither compacts; at 0 (0.53) it falls between them; from 1 both do, while 1.2
     stays kept at every bias. The recount leaves out a verdict the conversation moved on from, an
     idle verdict (which carries idle_minutes), an answer with no β, and a verdict whose record
@@ -1595,10 +1595,10 @@ def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
         ("2", "224k", "2"),
     ]
     assert "<td><b>1 (last used)</b></td>" in section
-    assert "this rule matches what Claude decided at 3 of the 3 turn ends" in section
+    assert "this rule matches what the model decided at 3 of the 3 turn ends" in section
     # The chart draws the β threshold from where the table says each bias starts asking, at -2, 0
     # and 2, and at the bias last used, which it draws heavier, and a dot for each answer, filled
-    # where Claude compacted.
+    # where the model compacted.
     assert sorted(re.findall(r'<circle class="d (\w)"', section)) == ["c", "c", "k"]
     assert re.findall(
         r'<polyline class="iso( mine)?" points="[^"]*"><title>([^<]*)</title>', section

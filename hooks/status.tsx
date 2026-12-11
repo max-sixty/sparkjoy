@@ -30,7 +30,7 @@ export const WORDS = ['on', 'classify', 'off', 'report', 'bug'] as const
 
 // How to change the settings, the last line of the text.
 export const HOW =
-  '/sparkjoy on lets Claude decide when to compact, /sparkjoy classify only shows Claude’s verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the mid-turn samples and the instructions.'
+  '/sparkjoy on lets the model decide when to compact, /sparkjoy classify only shows verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the mid-turn samples and the instructions.'
 
 // The status's lines of text, quoting the user's instructions whole where
 // `isWhole`, as formatStatusLines says, then the mid-turn samples where they
@@ -210,11 +210,11 @@ type Zone = keyof typeof ZONES
 const MUTED = 'inactive'
 
 const LOOKS = {
-  on: { mark: '●', color: 'success', does: 'lets Claude decide when to compact' },
+  on: { mark: '●', color: 'success', does: 'lets the model decide when to compact' },
   classify: {
     mark: '◐',
     color: 'suggestion',
-    does: 'shows Claude’s verdicts and compacts nothing',
+    does: 'shows verdicts and compacts nothing',
   },
   off: { mark: '○', color: MUTED, does: 'runs no checks and compacts nothing' },
 } as const

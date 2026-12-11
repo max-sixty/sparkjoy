@@ -162,8 +162,8 @@ base case of $`\beta = 0.5`$, where a request at 250k is half as effective as
 one at 1M:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-effectiveness-dark/68052c326244.svg">
-  <img alt="Request effectiveness relative to 1M context against context size, for β of 0 (extra context adds nothing), 0.25, 0.5 (base case, drawn thicker), and 1 (scales linearly) on one blue ramp. β = 0 is flat at 100%; the others rise from 0 to 100% at 1M, β = 1 in a straight line. Doubling context multiplies effectiveness by 2^β." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-effectiveness-light/aab1465d7403.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-effectiveness-dark/efd5e0b70db1.svg">
+  <img alt="Request effectiveness relative to 1M context against context size, for β of 0 (extra context adds nothing), 0.25, 0.5 (base case, drawn thicker), and 1 (scales linearly) on one blue ramp. β = 0 jumps to 100% at the left edge and stays flat; the others rise from 0 to 100% at 1M, β = 1 in a straight line. Doubling context multiplies effectiveness by 2^β." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-effectiveness-light/51c6162f5f7a.svg">
 </picture>
 
 Over a cycle from $`K`$ to $`X`$ at $`1/g`$ requests per token, the most
@@ -258,8 +258,8 @@ $`\beta`$ (3.1 by default, from the lag-1 correlation of 0.68 measured across 34
 consecutive turn-end verdicts the conversation waited for in December 4 to 10; independent
 redraws keep the marginal $`\beta`$ distribution exact and give correlation
 $`1 - 1 / \text{stretch}`$ regardless of repeated draws). Pass one $`\beta`$ per request rather than one per verdict:
-while Claude keeps the context, sparkjoy checks again at every turn end, and those turns are short, so a list of verdicts overcounts the work
-Claude chose to keep. Use `fit.judged_betas` for the requests in turns a verdict judged
+while the model keeps the context, sparkjoy checks again at every turn end, and those turns are short, so a list of verdicts overcounts the work
+the model chose to keep. Use `fit.judged_betas` for the requests in turns a verdict judged
 (`[v is not None for v in fit.judged(s)]`); it gives the rest 0.5, which no verdict
 measured.
 
@@ -300,8 +300,9 @@ cycle if the session resumes, plus the wasted summary if it ends.
 
 Because the expected cost of a cold write rises with context size, idle sessions
 compact earlier than active turn ends: even at $`\beta = 0`$, compacting costs
-less than keeping from 164k tokens on the 1-hour cache and 155k on the 5-minute
-cache, where sparkjoy starts [checking idle sessions](../README.md#the-prompt).
+less than keeping from 164k tokens on the 1-hour cache (where sparkjoy's default
+[idle check](../README.md#the-prompt) starts) and 155k on the 5-minute cache
+(applied once `/sparkjoy report` fits 5-minute sessions).
 In the top panel below, the green line is the expected cold-write cost of
 keeping, and each blue curve is what compacting gives up at a given $`\beta`$.
 An idle session compacts once its curve drops below the green line: from 164k at
@@ -328,7 +329,7 @@ $`V(x)`$ is 0 from $`X^*(\beta)`$ onward; at $`\beta = 0`$ below $`X^*(0)`$,
 $`V(x) = h\,(X^*(0) - x)^2 / 2g`$. At $`\ell = e = 0`$, the idle inequality
 reduces to compacting from $`X^*(\beta)`$ as at a turn end. At
 $`\ell = 1, e = 0`$ (a planned break that will outlast the cache before
-resuming), those thresholds drop to 151k at $`\beta = 0.5`$ and 433k at
+resuming), those thresholds drop to 150k at $`\beta = 0.5`$ and 433k at
 $`\beta = 1`$. At $`x = K`$,
 compacting gives up about \$0.92, roughly the compaction's own cost, for any
 $`\beta`$; at 164k, the expected cost of a cold write and what compacting gives
@@ -351,13 +352,13 @@ output and cache writes (\$0.026) on top of reading the context, bringing a
 request at 139k to \$0.057 against \$0.038 of value priced at the full-cycle
 average.
 
-Every request from 139k to 508k therefore costs more than its value at the cycle
-average. Above 508k, requests produce more value than they cost (rising to
-\$0.263 of value against \$0.240 of cost at 967k), offsetting those earlier
+Every request from 139k to 509k therefore costs more than its value at the cycle
+average. Above 509k, requests produce more value than they cost (rising to
+\$0.264 of value against \$0.240 of cost at 967k), offsetting those earlier
 low-efficiency requests. Adding the $`g`$ tokens each request adds to the
 compaction read and the small wasted-summary term for sessions that never return
 shifts the peak to 515k, where the high-efficiency stretch up to 967k still lies
-ahead and compacting gives up \$3.02. Past 515k, fewer high-efficiency requests
+ahead and compacting gives up \$3.03. Past 515k, fewer high-efficiency requests
 remain before the session compacts anyway at 967k (where the remaining \$0.02 is
 the wasted summary if the session never resumes).
 
@@ -393,8 +394,9 @@ default, and full 1M window). After a mid-turn compaction from context
 $`x_{\text{pre}}`$, each remaining request in that turn at context
 $`x < x_{\text{pre}}`$ does $`(x / x_{\text{pre}})^{b}`$ of what a request at
 $`x_{\text{pre}}`$ would have done, averaged over the $`\beta`$ recorded in
-each of the 11 mid-turn samples logged in this window (median `1.50`, mean
-`1.43`) as $`b`$, and never more than it would do at the turn's own $`\beta`$;
+each of the 11 mid-turn checks logged without acting in this window (median
+`1.50`, mean `1.43`) as $`b`$, and never more than it would do at the turn's own
+$`\beta`$;
 once context grows past $`x_{\text{pre}}`$, requests return to $`\eta(x)`$.
 `/sparkjoy report` averages over your own logged mid-turn samples once at least
 5 are logged, falling back to `1.5`.
@@ -404,16 +406,16 @@ the policies request by request, weighting each request by its ordinary cost
 (cached read, input, and output, without compaction summaries or cache writes).
 Cost and work below are relative to the full 1M window:
 
-| Metric                                            | With sparkjoy  | 400k default   | Full 1M window  |
-| ------------------------------------------------- | -------------- | -------------- | --------------- |
-| Requests per compaction                           | 122            | 157            | 732             |
-| Mid-turn compactions                              | 18             | 750            | 143             |
-| Mean context, turns after Claude chose to keep it | 363k           | 259k           | 525k            |
-| Mean context, turns after Claude chose to compact | 224k           | 254k           | 560k            |
-| Cost                                              | \$12,534 (67%) | \$12,077 (64%) | \$18,775 (100%) |
-| Cost of checks (included)                         | \$132          | —              | —               |
-| Work done                                         | 79%            | 66%            | 100%            |
-| Efficiency                                        | 118%           | 102%           | 100%            |
+| Metric                                               | With sparkjoy  | 400k default   | Full 1M window  |
+| ---------------------------------------------------- | -------------- | -------------- | --------------- |
+| Requests per compaction                              | 122            | 157            | 732             |
+| Mid-turn compactions                                 | 18             | 750            | 143             |
+| Mean context, turns after the model chose to keep it | 363k           | 259k           | 525k            |
+| Mean context, turns after the model chose to compact | 224k           | 254k           | 560k            |
+| Cost                                                 | \$12,534 (67%) | \$12,077 (64%) | \$18,775 (100%) |
+| Cost of checks (included)                            | \$132          | —              | —               |
+| Work done                                            | 79%            | 66%            | 100%            |
+| Efficiency                                           | 118%           | 102%           | 100%            |
 
 As the sessions ran, sparkjoy was 15% more efficient than the 400k default and
 18% more efficient than the full 1M window, with 13% of requests above 400k
@@ -500,7 +502,7 @@ $`b = 1.5`$ (sparkjoy's default before 5 samples are logged):
 Across parameters, $`\beta`$ moves $`X^*`$ most, from 295k at $`\beta = 0.25`$
 to the full window at $`\beta = 1`$, followed by $`K`$ and $`g`$: a [setup with
 few instructions or skills](https://github.com/anthropics/claude-code/issues/87602)
-has $`K`$ ≈ 60k–70k, putting $`X^*(0)`$ around 140k and $`X^*(0.5)`$ at 260k–275k. Across their 90%
+has $`K`$ ≈ 60k–70k, putting $`X^*(0)`$ at 130k–150k and $`X^*(0.5)`$ at 260k–275k. Across their 90%
 intervals in my sessions, no measured parameter shifts $`X^*(0.5)`$ across more
 than a 10k-token span:
 

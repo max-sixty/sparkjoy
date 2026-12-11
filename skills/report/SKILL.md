@@ -54,12 +54,12 @@ serves the user:
   noise. Edit `report.md` directly.
 
 In everything the user sees — both the rendered page and your chat reply — write
-`sparkjoy` in lowercase, call each judge request a "check" and its answer a
-"verdict", call work done per dollar "efficiency", call the numerator "work
-done", and reserve "savings" for dollar cost. The reader sees only the rendered
-page and your reply, never `summary.json`, `report.md`, `bundle.json`, or
-placeholder names, so never mention those files or internals in the page or your
-reply.
+`sparkjoy` in lowercase, call each judge request a "check", its answer a
+"verdict", and the judge behind checks "the model" rather than bare "Claude",
+call work done per dollar "efficiency", call the numerator "work done", and
+reserve "savings" for dollar cost. The reader sees only the rendered page and
+your reply, never `summary.json`, `report.md`, `bundle.json`, or placeholder
+names, so never mention those files or internals in the page or your reply.
 
 When opening a page is worthwhile, render `report.md` against `bundle.json` in
 the directory the draft printed (pass `--no-open` where no browser can open it,
@@ -78,7 +78,7 @@ Available placeholders (included when the window has data for them):
 - `{{cost}}`: cost, work done, efficiency, mid-turn compactions, cost per day, and sessions that cost more with sparkjoy.
 - `{{compactions}}`: compactions by origin, checks by trigger and verdict, checks by context size, and post-compaction cache survival.
 - `{{problems}}`: cache misses (misses with no other session losing its cache are worth `/sparkjoy bug`), failed checks, late verdicts, and unasked idle returns.
-- `{{mix_of_work}}`: Claude's β estimates at turn ends, in idle sessions, and in mid-turn samples, plus boundary turn ends.
+- `{{mix_of_work}}`: the model's β estimates at turn ends, in idle sessions, and in mid-turn samples, plus boundary turn ends.
 - `{{bias}}`: β-threshold curves across biases with turn-end verdicts plotted and recounted.
 - `{{figures}}`: fitted thresholds and each measured figure beside its sample count, default, and blended value.
 - `{{sessions}}`: sortable, searchable session list with context traces, checks, and compactions.

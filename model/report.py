@@ -610,12 +610,12 @@ BIASES = (-2, -1, 0, 1, 2)
 
 
 def recount(verdicts):
-    """How the turn-end verdicts that recorded Claude's β, and that the conversation didn't move on
+    """How the turn-end verdicts that recorded the model's β, and that the conversation didn't move on
     from, would have gone at each bias in BIASES and at the latest question's own, by the rule each
     question states: compact where β is below the threshold. For each bias, where sparkjoy starts
     asking at a turn end with the latest question's figures, and how many of the verdicts would have
     compacted, with each question's figures and window. Also how many verdicts the rule gives as
-    Claude gave them, at the thresholds their questions stated; the latest question's figures and
+    the model gave them, at the thresholds their questions stated; the latest question's figures and
     window, which the chart draws its lines with; and each verdict's time, context, β and kind,
     which it draws as dots. None where no verdict recorded β.
 
@@ -2284,7 +2284,7 @@ def cost_section(
     body += [
         row(
             "Work done",
-            f"higher is better; more where {h.subject} said the work needed the context",
+            "higher is better; more where the model said the work needed the context",
             [f"{work:.1f}%" for work, _ in e.values()],
         ),
         row(
@@ -2377,7 +2377,7 @@ def cost_section(
         + ": "
         "a request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what it would with 1M, "
         "where β says how much the work gains from context. A turn after a verdict that gave β "
-        f"counts at that β, as if {h.possessive} estimates were always right; every other turn counts at "
+        "counts at that β, as if the model's estimates were always right; every other turn counts at "
         f"{fit.BASE:g}. After a compaction in the middle of a turn, while the context stays "
         f"below its size before the compaction (x<sub>before</sub>), {mid_desc} "
         "Requests add up by what an ordinary request at their "
@@ -2486,8 +2486,8 @@ def against_default(rows, a, e, mid_beta):
     sparkjoy's questions. Each column's All row is the difference the cost table shows, and "" where
     the sessions have no price."""
     labels = {
-        "keep": "Turns after Claude said keep",
-        "compact": "Turns after Claude said compact",
+        "keep": "Turns after the model chose to keep the context",
+        "compact": "Turns after the model chose to compact",
         "cut": "Turns with no check before them, which the 400k default cuts in the middle",
         "other": "Other turns with no check before them",
         "compaction": "The request after each compaction",
@@ -2597,7 +2597,7 @@ def against_default(rows, a, e, mid_beta):
         "group's share of the difference between sparkjoy and the 400k default. With sparkjoy the "
         f"requests carry {tokens(total[1] / total[0])} on average, against "
         f"{tokens(total[2] / total[0])} at the default, which is why they cost more. sparkjoy "
-        "keeps more context than the default in the turns after Claude said keep, and in long turns that "
+        "keeps more context than the default in the turns after the model chose to keep the context, and in long turns that "
         "start below where it checks, which the default cuts in the middle and sparkjoy leaves to "
         "end.</p>"
     )
@@ -2708,7 +2708,7 @@ def compactions_section(
         if given["dropped"]
         else "",
         "A check failed or got no verdict when an error stopped it, or when "
-        f"{h.possessive} reply was missing or not in the form the check asks for."
+        "the model's reply was missing or not in the form the check asks for."
         if any(given[kind] for kind in ANSWERS[-1][1])
         else "",
         f"{said:,} verdicts said compact and {ran:,} compactions followed: {h.refusal_hint}"
@@ -3104,7 +3104,7 @@ def figures_section(
     rows.insert(0, "Where sparkjoy checks")
     points = beta_points(window)
     rows.append(
-        f"At a turn end, compact when {h.subject} puts the work ahead's β below this"
+        "At a turn end, compact when the model puts the work ahead's β below this"
     )
     for x in points:
         a = fit.beta_threshold(dp, dc, x, window=window)
@@ -3118,7 +3118,7 @@ def figures_section(
             ]
         )
     rows.append(
-        f"In an idle session, compact when {h.subject} puts the work ahead's β below this"
+        "In an idle session, compact when the model puts the work ahead's β below this"
     )
     for x in points:
         # As the idle question states it, to two decimals.
@@ -3383,16 +3383,15 @@ def bias_chart(biases, h=CLAUDE):
             f'<text class="tick" x="{x(v):.1f}" y="{H - bottom + 16}" text-anchor="middle">'
             f"{tokens(v) if v < 1_000_000 else '1M'}</text>"
         )
-    subj = h.subject
     parts.append(
         f'<text class="axis" x="{(left + W - right) / 2:.0f}" y="{H - 4}" text-anchor="middle">'
         "context at a turn end</text>"
         f'<text class="axis" x="8" y="{top - 12}">β</text>'
         # Which side of a line is which: work whose β lies below it compacts.
         f'<text class="axis" x="{x(x0 + 0.8 * (x1 - x0)):.0f}" y="{y(0.1):.0f}" text-anchor="middle">'
-        f"β below the line: {subj} compacts</text>"
+        "β below the line: the model compacts</text>"
         f'<text class="axis" x="{x(x0 + 0.6 * (x1 - x0)):.0f}" y="{y(0.92 * top_beta):.0f}" '
-        f'text-anchor="middle">β above the line: {subj} keeps the context</text>'
+        'text-anchor="middle">β above the line: the model keeps the context</text>'
     )
     ends = []
     # Each line from where sparkjoy starts asking at that bias, where its β threshold leaves 0, to
@@ -3429,7 +3428,7 @@ def bias_chart(biases, h=CLAUDE):
         )
     return (
         f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="The β below which '
-        f'{subj} compacts at a turn end, against the context, at each bias toward compacting">'
+        'the model compacts at a turn end, against the context, at each bias toward compacting">'
         f"{''.join(parts)}</svg>"
     )
 
@@ -3452,17 +3451,16 @@ def bias_section(biases, h=CLAUDE):
         for bias, start, compacted in biases["rows"]
     ]
     answers = biases["answers"]
-    subj = h.subject
     note = (
-        f"The bias toward compacting sets how readily {subj} compacts at a turn end. Each check asks "
-        f"{subj} for β, how much the work ahead gains from context, and tells it to compact where "
-        f"β is below the line for the context the session holds. A higher bias raises the line, so "
-        f"{subj} compacts at more turn ends and sparkjoy starts checking at a smaller context; a "
+        "The bias toward compacting sets how readily the model compacts at a turn end. Each check asks "
+        "the model for β, how much the work ahead gains from context, and tells it to compact where "
+        "β is below the line for the context the session holds. A higher bias raises the line, so "
+        "the model compacts at more turn ends and sparkjoy starts checking at a smaller context; a "
         f"lower one does the opposite, and 0 is the default. {h.config_bias_hint}"
     )
     dots = (
         f'<p class="small">Each dot is one of the {plural(len(answers), "turn-end verdict")} in '
-        f"this window, filled where {subj} compacted. The lines take the figures of the latest "
+        "this window, filled where the model compacted. The lines take the figures of the latest "
         "check.</p>"
         if answers
         else ""
@@ -3479,13 +3477,13 @@ def bias_section(biases, h=CLAUDE):
             numeric=(1, 2),
         ),
         f'<p class="small">The table replays at each bias the {plural(n, "turn end")} in this '
-        f"window where {subj} estimated β for the work ahead, and the conversation waited for its "
+        "window where the model estimated β for the work ahead, and the conversation waited for its "
         "verdict. A bias of 2 counts each compaction at half its cost, 4 at a quarter and −2 at "
         "twice, so every two steps halve or double it, which moves the line. The replay compacts "
-        f"where {h.possessive} β is below the line at that bias, as the check tells it to; at the "
-        f"thresholds those checks stated, this rule matches what {subj} decided at "
-        f"{biases['matched']:,} of the {n:,} turn ends. It holds each β as {subj} gave it, at any "
-        f"bias, and a bias that starts checking earlier would also check at turn ends where {subj} gave "
+        "where the model's β is below the line at that bias, as the check tells it to; at the "
+        "thresholds those checks stated, this rule matches what the model decided at "
+        f"{biases['matched']:,} of the {n:,} turn ends. It holds each β as the model gave it, at any "
+        "bias, and a bias that starts checking earlier would also check at turn ends where the model gave "
         "no β to replay. Where sparkjoy starts checking takes the figures of the latest check.</p>",
     )
 
@@ -3509,7 +3507,7 @@ def beta_comparison(beta, threshold):
 STACK_ORDER = {"c": 0, "w": 1, "k": 2, "f": 3}
 
 
-def beta_chart(streams, h=CLAUDE):
+def beta_chart(streams):
     """Horizontal dotplot of the model's β estimates across non-empty `streams`, each
     `(label, noun, [(s, v)])`. Equal β values stack upward from each stream's baseline
     in non-overlapping columns, with the middle 50% (IQR) band and median tick in a separate strip
@@ -3566,7 +3564,7 @@ def beta_chart(streams, h=CLAUDE):
         )
     parts.append(
         f'<text class="axis" x="{(left + W - right) / 2:.0f}" y="{H - 4}" text-anchor="middle">'
-        f"{h.possessive[0].upper() + h.possessive[1:]} β estimate</text>"
+        "The model's β estimate</text>"
     )
     codes_seen = set()
     has_iqr = False
@@ -3635,7 +3633,7 @@ def beta_chart(streams, h=CLAUDE):
         y_cursor = y_base + strip_below + row_gap
     chart = (
         f'<svg class="chart dotplot" viewBox="0 0 {W} {H:.0f}" role="img" aria-label="Distribution '
-        f'of {h.possessive} β estimates across turn ends, idle sessions and mid-turn samples">'
+        "of the model's β estimates across turn ends, idle sessions and mid-turn samples\">"
         f"{''.join(parts)}</svg>"
     )
     keys = [
@@ -3768,7 +3766,7 @@ def work_mix(S, verdicts, h=CLAUDE):
             if items
         ]
         also = (
-            f" The chart also shows {h.possessive} β in {' and '.join(extra)}, which the averages below "
+            f" The chart also shows the model's β in {' and '.join(extra)}, which the averages below "
             "leave out so that no turn end counts twice."
             if extra
             else ""
@@ -3782,11 +3780,11 @@ def work_mix(S, verdicts, h=CLAUDE):
         )
         also = ""
     note = (
-        f"{lead_text}, {h.subject} estimated β for the work ahead: how much more a request gets done "
-        f"with more context, where doubling the context makes a request 2<sup>β</sup> times as "
+        f"{lead_text}, the model estimated β for the work ahead: how much more a request gets done "
+        "with more context, where doubling the context makes a request 2<sup>β</sup> times as "
         f"effective.{also}"
     )
-    body = [beta_chart(streams, h)]
+    body = [beta_chart(streams)]
     if turn_ends:
         betas = np.array([v.beta for _, v in turn_ends])
         sized = [v.tokens for _, v in turn_ends if v.tokens is not None]
@@ -3803,7 +3801,7 @@ def work_mix(S, verdicts, h=CLAUDE):
             f"{beta_text(float(np.median(betas)))}, and {(betas > 1).mean():.0%} were above 1. "
         )
         body.append(
-            f'<p class="small">{summary}{range_note}Each β is {h.possessive} estimate rather '
+            f'<p class="small">{summary}{range_note}Each β is the model\'s estimate rather '
             "than a measurement.</p>"
         )
         if edges := turn_ends_to_check(turn_ends, h):
