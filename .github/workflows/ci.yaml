@@ -52,3 +52,17 @@ jobs:
       # docs/embed.py renders the README's copies of the question with bun.
       - uses: oven-sh/setup-bun@v2
       - run: uvx pytest tests
+
+  # What a user runs on Windows: the mod, and the scripts behind
+  # `/sparkjoy report` and `/sparkjoy bug`.
+  windows:
+    runs-on: windows-latest
+    # The tests read and write UTF-8; the scripts they run don't get this.
+    env:
+      PYTHONUTF8: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: npm install --global @anthropic-ai/claude-code@latest
+      - run: claude --version && claude plugin validate . && claude plugin test
+      - run: uvx pytest tests/test_report.py tests/test_bug.py
