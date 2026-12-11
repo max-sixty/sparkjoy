@@ -1157,10 +1157,8 @@ async function compact(
   if (watch.isTerminal) return (await $.session.compact()).skip
   watch.stands = stands
   try {
-    const { text } = await $.command.run({ command: 'compact' })
-    // A compaction leaves the context with no size until the next request.
-    const { context } = await $.session.usage()
-    return context.tokens === undefined ? undefined : text
+    // It answers with text only where it compacted nothing.
+    return (await $.command.run({ command: 'compact' })).text
   } finally {
     watch.stands = undefined
   }

@@ -202,10 +202,7 @@ function engine(
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.surfaces', () => ({ value: surfaces }))
-  on('session.attach', (_, e) => {
-    surfaces.push(e.surface as 'desktop')
-    return { clientId: e.clientId }
-  })
+  on('session.attach', (_, e) => ({ clientId: e.clientId }))
   on('turn.start', (_, e) => {
     messages.push(e.turnId)
     return { turnId: e.turnId }
