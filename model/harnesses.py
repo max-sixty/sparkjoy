@@ -167,13 +167,6 @@ HARNESSES = {
 }
 
 
-def _model_key(model):
-    """Strip an optional provider prefix (`anthropic/claude-opus-4-6`) when matching `fit.PRICES`."""
-    if not model:
-        return ""
-    return model if model in fit.PRICES else model.rsplit("/", 1)[-1]
-
-
 def _subagent_cost(usage):
     """Dollar total from a pi-ai Usage dict, or None when tokens were used with no cost."""
     total = (usage.get("cost") or {}).get("total")
@@ -210,7 +203,7 @@ def derive_prices(usages, model, ttl):
                 tot[k] += t_k
                 cost[k] += c_k
 
-    key = _model_key(model)
+    key = fit.model_key(model)
     known = fit.prices(key, ttl) if key in fit.PRICES else None
     if total_usd <= 0:
         return known

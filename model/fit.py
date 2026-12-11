@@ -14,6 +14,7 @@ import re
 import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import suppress
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime, timedelta
 from functools import cache
@@ -23,15 +24,25 @@ from pathlib import Path
 import numpy as np
 
 # $/MTok: input, output, 5-minute cache write, 1-hour cache write, cache read.
-# https://platform.claude.com/docs/en/about-claude/pricing (November 2026). Of
-# these only Claude Haiku 5.5 has a long-context tier, from 100k, and its row is
-# that tier's: the context after a compaction is above 100k, so nearly every request is.
+# https://platform.claude.com/docs/en/about-claude/pricing (December 2026), for the models with a
+# 1M context window, where sparkjoy acts. Of these only Claude Haiku 5.5 has a long-context tier,
+# from 100k, and its row is that tier's: the context after a compaction is above 100k, so nearly
+# every request is.
 PRICES = {
     "claude-opus-5-5": (4, 20, 5, 8, 0.20),
     "claude-sonnet-5-5": (2, 10, 2.5, 4, 0.10),
     "claude-fable-5-2": (8, 40, 10, 16, 0.20),
     "claude-fable-5-1": (10, 50, 12.5, 20, 0.25),
+    "claude-fable-5": (10, 50, 12.5, 20, 1),
+    "claude-mythos-5-2": (8, 40, 10, 16, 0.20),
+    "claude-mythos-5-1": (10, 50, 12.5, 20, 0.25),
+    "claude-mythos-5": (10, 50, 12.5, 20, 1),
     "claude-opus-5": (5, 25, 6.25, 10, 0.50),
+    "claude-opus-4-8": (5, 25, 6.25, 10, 0.50),
+    "claude-opus-4-7": (5, 25, 6.25, 10, 0.50),
+    "claude-opus-4-6": (5, 25, 6.25, 10, 0.50),
+    "claude-sonnet-5": (2, 10, 2.5, 4, 0.20),
+    "claude-sonnet-4-6": (3, 15, 3.75, 6, 0.30),
     "claude-haiku-5-5": (0.5, 2.5, 0.625, 1, 0.05),  # its long-context tier, above 100k
 }
 CONFIG = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
@@ -271,6 +282,17 @@ class Prices:
 MODEL = "claude-opus-5-5"  # whose list prices the docs' figures are at
 
 
+def model_key(model):
+    """The model of PRICES whose id `model` holds, the longest where several do, as the ids
+    providers give hold it: Amazon Bedrock's (`us.anthropic.claude-opus-5-5-v1:0`, or an
+    inference profile's ARN), Google Vertex AI's (`claude-opus-5-5@20261101`) and a gateway's
+    prefixed one (`anthropic/claude-opus-5-5`). Any other id, such as a gateway's alias, stays as
+    it is, with no price here."""
+    if not model:
+        return model
+    return max((k for k in PRICES if k in model), key=len, default=model)
+
+
 def prices(model, ttl):
     i, o, w5, w1, r = PRICES[model]
     return Prices(i / r, o / r, (w5 if ttl == 300 else w1) / r, r * 1e-6)
@@ -331,7 +353,8 @@ def projects_arg(ap):
 
 def parse_window(a):
     """Lower process priority where supported and resolve `[since, until)` from parsed CLI args."""
-    if hasattr(os, "nice"):
+    # Windows has no `os.nice`, and a sandbox, such as Claude Code's on macOS, can refuse it.
+    with suppress(AttributeError, OSError):
         os.nice(10)
     since = (
         datetime.fromisoformat(a.since).astimezone(UTC)
@@ -347,8 +370,8 @@ def parse_window(a):
 
 
 def read(a):
-    """The sessions `a` chose, and the window, read at low priority where the system has
-    one: Windows has no `os.nice`."""
+    """The sessions `a` chose, and the window, read at low priority where the system allows it
+    (`parse_window`)."""
     since, until = parse_window(a)
     return load(a.projects, since, until), since, until
 
@@ -462,7 +485,13 @@ def each(f, items, *args):
     """f(item, *args) for each of `items`, in order, spread over the machine's cores: reading a
     transcript is most of a report's time, and each is read on its own."""
     items = list(items)
-    with ProcessPoolExecutor() as pool:
+    try:
+        pool = ProcessPoolExecutor()
+    except OSError:
+        # A sandbox, such as Claude Code's on macOS, can deny the semaphores a pool needs, so
+        # the transcripts are read one after another.
+        return [f(item, *args) for item in items]
+    with pool:
         return list(pool.map(f, items, *(repeat(a) for a in args), chunksize=4))
 
 
@@ -521,7 +550,7 @@ def subagents(path, since, until):
                 (u.get("cache_creation_input_tokens") or 0) - short,
                 u.get("output_tokens") or 0,
             )
-            model, old = last.get(m["id"], (m.get("model"), v))
+            model, old = last.get(m["id"], (model_key(m.get("model")), v))
             last[m["id"]] = model, tuple(map(max, old, v))
         for model, v in last.values():
             used[model] = used.get(model, np.zeros(len(USAGE))) + v
@@ -663,7 +692,7 @@ def transcript(path, since=None, until=None):
             # Claude Code logs each content block as an entry of its own,
             # each repeating the usage, which streaming grows.
             if m["id"] not in reqs:
-                models[m.get("model")] += 1
+                models[model_key(m.get("model"))] += 1
             q = reqs.setdefault(m["id"], [t, (0,) * 6, False, set(), t, {}])
             q[4] = t  # when its last block was logged
             q[1] = tuple(map(max, q[1], v))
@@ -747,6 +776,12 @@ def transcript(path, since=None, until=None):
         and u["input_tokens"]
         + u["cache_read_input_tokens"]
         + u["cache_creation_input_tokens"]
+    ]
+    # A line for a compaction the log says never ran, as when a turn had started, marks none:
+    # Claude Code's own compaction can follow it within BEFORE.
+    refused = [a for a, _, ran in attempts(records) if not ran]
+    marks["sparkjoy"] = [
+        m for m in marks["sparkjoy"] if not any(abs(m - a) <= 1 for a in refused)
     ]
     comps = [
         (t, took, origin(t - took, t, trigger, marks, spans(records)), before)
@@ -860,21 +895,25 @@ def logged_verdict(r):
     )
 
 
-def spans(records):
-    """Each compaction sparkjoy logged, from its start to its end, in seconds since the epoch. A
-    start whose process ended before its end, or whose end reported an error or skip, leaves none;
-    the next process logs its own."""
-    made, start = [], None
+def attempts(records):
+    """Each compaction sparkjoy logged starting, as its start and end in seconds since the epoch
+    and whether it ran: its end reported no error or skip. A start whose process ended before its
+    end leaves none; the next process logs its own."""
+    out, start = [], None
     for r in records:
         if r["event"] != "compaction":
             continue
         if r["phase"] == "start":
             start = epoch(r["t"])
         elif start is not None:
-            if not r.get("error") and not r.get("skip"):
-                made.append((start, epoch(r["t"])))
+            out.append((start, epoch(r["t"]), not r.get("error") and not r.get("skip")))
             start = None
-    return made
+    return out
+
+
+def spans(records):
+    """Each compaction sparkjoy logged making, from its start to its end (`attempts`)."""
+    return [(a, b) for a, b, ran in attempts(records) if ran]
 
 
 def session_mode(records, verdicts, compactions):

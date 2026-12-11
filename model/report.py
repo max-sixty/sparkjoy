@@ -70,9 +70,9 @@ SMALL = 200_000
 KINDS = list(dict.fromkeys(fit.KINDS.values()))
 # How the page names each verdict, from `judge` in hooks/register.ts: what the model answered.
 ANSWER = {
-    "compacted": "compact",
-    "would compact": "compact (classify mode)",
-    "kept": "keep",
+    "compacted": "to compact",
+    "would compact": "to compact (classify mode)",
+    "kept": "to keep",
     "unreadable": "unreadable",
     "no verdict": "no verdict",
     "dropped": "dropped",
@@ -81,8 +81,8 @@ ANSWER = {
 # How the page groups the verdicts wherever it counts them (the checks table, the histogram and
 # the printed summary): each group's swatch class, the verdicts in it, and its name.
 ANSWERS = (
-    ("compact", ("compacted", "would compact"), "compact"),
-    ("keep", ("kept",), "keep"),
+    ("compact", ("compacted", "would compact"), "to compact"),
+    ("keep", ("kept",), "to keep"),
     ("other", ("dropped",), "dropped"),
     ("bad", ("failed", "unreadable", "no verdict"), "failed or no verdict"),
 )
@@ -488,7 +488,7 @@ def usual_prices(S, model, ttl):
     for s in S:
         if s.model == model and s.prices is not None:
             return s.prices
-    key = harnesses._model_key(model)
+    key = fit.model_key(model)
     if key in fit.PRICES:
         return fit.prices(key, ttl)
     return fit.prices("claude-opus-5-5", ttl)
@@ -703,7 +703,7 @@ FIGURES = (
     (
         "LAPSED",
         "idle_lapsed",
-        "Idle checks after which you returned once the cache had lapsed",
+        "Idle checks after which you returned once the cache had expired",
         "share",
         ("idle_samples", "idle pause"),
     ),
@@ -935,6 +935,10 @@ def lead(
         )
     n, small = len(S), len(found) - len(S)
     these = "this session" if n == 1 else f"these {n:,} sessions"
+    starts = (
+        f"{tokens(fit.default_start(h.name, window, default_c))} at a turn end, or "
+        f"{tokens(fit.default_idle_start(h.name, window, default_c))} in a session that sits idle"
+    )
     whose = "this session's" if n == 1 else f"these {n:,} sessions'"
     compacted = cov["sparkjoy_compactions"]
     if not S:
@@ -950,7 +954,8 @@ def lead(
                 if k == small
                 else f"{k:,} of them compacted {cause}, and none of them passed {tokens(SMALL)}."
             )
-            + f" sparkjoy acts only in sessions with a 1M window, from {tokens(fit.default_idle_start())}."
+            + " sparkjoy acts only in sessions with a 1M window, and checks from "
+            + f"{tokens(fit.default_idle_start())} tokens."
         )
     if saving and not thin:
         ran, full, default, _ = saving
@@ -1057,7 +1062,18 @@ def lead(
         elif n_checks:
             activity = f"checked **{times(n_checks)}** and compacted nothing"
         else:
-            activity = "logged no checks yet"
+            # Why it had nothing to check, or, where a session reached where it checks, that it
+            # should have checked there.
+            on = [s for s in S if s.mode == "on"] if cov["lifecycle_logged"] else S
+            k = sum(reached(s, h) for s in on)
+            reach = (
+                f"though {'it' if len(on) == 1 else f'{k:,} of them'} reached"
+                if k
+                else "as it didn't reach"
+                if len(on) == 1
+                else "as none of them reached"
+            )
+            activity = f"logged no checks yet, {reach} where it checks by default: {starts}"
         if cov["lifecycle_logged"] and cov["on"] < cov["total"]:
             subject = (
                 f"sparkjoy was on in **{cov['on']:,} of these {cov['total']:,} sessions**, "
@@ -1067,6 +1083,14 @@ def lead(
             subject = f"sparkjoy was on in {these}, where it {activity}."
         else:
             subject = f"sparkjoy {activity} across {these}."
+        # The page's tables count the checks of sessions in classify mode too.
+        if cov["lifecycle_logged"] and (
+            classified := sum(len(s.verdicts) for s in S if s.mode == "classify")
+        ):
+            subject += (
+                f" In classify mode, in {plural(cov['classify'], 'session')}, it checked "
+                f"**{times(classified)}** without compacting."
+            )
         if compacted >= MIN_COMPACTIONS:
             need = f"compacted in at least {MIN_COMPACTED_SESSIONS} sessions"
         elif cov["compacted_sessions"] >= MIN_COMPACTED_SESSIONS:
@@ -1101,10 +1125,6 @@ def lead(
             + f", replayed at {model_name(fitted['model'])} list prices."
         )
     k = sum(reached(s, h) for s in S)
-    starts = (
-        f"{tokens(fit.default_start(h.name, window, default_c))} at a turn end, or "
-        f"{tokens(fit.default_idle_start(h.name, window, default_c))} before the session sat idle"
-    )
     other = "the other" if small else "these"
     if not k:
         return f"No {'other ' if small else ''}session reached where sparkjoy checks by default: {starts}."
@@ -1697,9 +1717,9 @@ def legend(replayed, h=CLAUDE):
 
 # How the charts' legends name each mark, by its dot's code (CODES): the mark's class and words.
 MARK_KEYS = (
-    ("c", "compacted", "compact"),
-    ("w", "would compact", "compact, none followed"),
-    ("k", "kept", "keep"),
+    ("c", "compacted", "to compact"),
+    ("w", "would compact", "to compact, none followed"),
+    ("k", "kept", "to keep"),
     ("o", "other", "dropped"),
     ("x", "square", "another's compaction"),
     ("f", "failed", "failed or no verdict"),
@@ -1869,6 +1889,8 @@ CSS = """
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+/* A long word in prose, such as a folder's path, wraps on a narrow screen. */
+p { overflow-wrap: break-word; }
 main { max-width: 960px; margin: 0 auto; padding: 28px 20px 80px; }
 header { display: flex; align-items: center; justify-content: space-between; gap: 8px 20px;
   flex-wrap: wrap; padding-bottom: 14px;
@@ -2367,41 +2389,25 @@ def cost_section(
             f"and replayed without sparkjoy's compactions, letting {h.label} compact on its own "
             "as the context nears its limit."
         )
-    cols_note = (
-        "Each pair of columns compares request by request using those costs as weights, adjusted "
-        "so all three columns agree."
-        if h.has_default
-        else "The two columns compare request by request using those costs as weights."
-    )
     mid_betas, mid_samples = mid_turn_betas(rows)
     if mid_samples >= MIN_MID_SAMPLES:
-        mid_desc = (
-            "each later request in that turn does (x&nbsp;/&nbsp;x<sub>before</sub>)<sup>b</sup> "
-            "of what a request at x<sub>before</sub> would have done, averaged over the β "
-            f"recorded in each of your {plural(mid_samples, 'mid-turn sample')} "
-            f"(median {beta_text(float(np.median(mid_betas)))}, "
-            f"mean {beta_text(float(np.mean(mid_betas)))}) as b, "
-            "and never more than it would do at the turn's own β."
+        mid_beta = (
+            f"the β of your {plural(mid_samples, 'mid-turn sample')} "
+            f"(median {beta_text(float(np.median(mid_betas)))})"
         )
+        mid_note = ""
     else:
         default_b = beta_text(fit.MID_BETA)
-        if mid_samples:
-            mid_note = (
-                f"Here {default_b} is sparkjoy's default until at least "
-                f"{MIN_MID_SAMPLES} mid-turn samples are logged "
-                f"(these sessions have {mid_samples})."
+        mid_beta = f"β {default_b}, or the turn's own β where that is larger"
+        mid_note = (
+            f" {default_b} is sparkjoy's default"
+            + (
+                ""
+                if h.name != "claude"
+                else f" until at least {MIN_MID_SAMPLES} mid-turn samples are logged"
+                + (f" (these sessions have {mid_samples})" if mid_samples else "")
             )
-        elif h.name != "claude":
-            mid_note = f"Here {default_b} is sparkjoy's default."
-        else:
-            mid_note = (
-                f"Here {default_b} is sparkjoy's default until at least "
-                f"{MIN_MID_SAMPLES} mid-turn samples are logged."
-            )
-        mid_desc = (
-            "each later request in that turn does (x&nbsp;/&nbsp;x<sub>before</sub>)<sup>b</sup> "
-            f"of what a request at x<sub>before</sub> would have done, where b is the larger of "
-            f"{default_b} and the turn's own β. {mid_note}"
+            + "."
         )
     out = (
         table(
@@ -2410,19 +2416,16 @@ def cost_section(
             numeric=tuple(range(1, 1 + len(h.arms))),
             cls="arms" if h.has_default else "arms two-arms",
         )
-        + '<p class="small">Work done is what the <a href="'
+        + '<p class="small">Work done is the <a href="'
         + DOC
-        + '">cost model</a> estimates the requests got done, as a share of '
+        + '">cost model</a>\'s estimate of what the requests got done, as a share of '
         + ("the full window's" if h.has_default else "running without sparkjoy")
-        + ": "
-        "a request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what it would with 1M, "
-        "where β says how much the work gains from context. A turn after a verdict that gave β "
-        "counts at that β, as if the model's estimates were always right; every other turn counts at "
-        f"{fit.BASE:g}. After a compaction in the middle of a turn, while the context stays "
-        f"below its size before the compaction (x<sub>before</sub>), {mid_desc} "
-        "Requests add up by what an ordinary request at their "
-        "context costs, the context read from the cache plus input and output, so a compaction's "
-        f"summary and the cache write after it count as cost but not as work. {cols_note}</p>"
+        + ". A request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what it would with "
+        "1M. A turn after a check that gave β counts at that β, as if the model's estimates were "
+        f"right; every other turn counts at {fit.BASE:g}. After a compaction in the middle of a "
+        f"turn, the rest of that turn counts at {mid_beta}, so it does less than it would have at "
+        f"the size before the compaction.{mid_note} A compaction's summary and the cache write "
+        "after it count as cost but not as work.</p>"
         + "<h3>Work done against cost</h3>"
         + work_against_cost(a, e, h)
         + (against_default(rows, a, e, mid_betas) if h.has_default else "")
@@ -2816,15 +2819,15 @@ def compactions_section(
             [
                 "Compacted",
                 "Compactions",
-                "After the cache lapsed",
-                "Before it lapsed",
+                "After the cache expired",
+                "Before it expired",
                 "No request since",
             ],
             after_rows[:2] if len(after_rows) == 3 else after_rows,
             numeric=(1, 2, 3, 4),
             foot=after_rows[2] if len(after_rows) == 3 else None,
         )
-        + '<p class="small">Where the next request came after the cache lapsed, the '
+        + '<p class="small">Where the next request came after the cache expired, the '
         "compaction saved writing the whole context to the cache again. Where it came before, the "
         "compaction cost its summary and the cache write of the smaller context, and each request "
         "after it read less.</p>"
@@ -2905,10 +2908,10 @@ def problems_section(S, verdicts, missed, unasked, floor, h=CLAUDE):
         shared = [m for m in missed if m.others]
         lost, due = cache_lost(S)
         body = (
-            "<p>A check reads the context from the prompt cache that its turn, or the session "
-            "before it sat idle, left behind. Beside each miss are the sessions that sent a request "
-            "between that turn's end and the check, this one too if it sent any, and how many of them "
-            f"wrote their whole context to the cache again within its lifetime. {h.miss_hint} "
+            "<p>A check reads the context from the prompt cache that the session's last turn "
+            "wrote. Beside each miss are the sessions that sent a request between that turn's end "
+            "and the check (this one included, if it sent any), and how many of them had to write "
+            f"their whole context to the cache again. {h.miss_hint} "
             "The cost is what reading the "
             "rest of the context from a cache write cost over reading it from the cache.</p>"
             + (
@@ -3237,7 +3240,7 @@ def figures_section(
     )
     replay = (
         "A replay of these sessions at those prices compacts wherever sparkjoy checks, as if every "
-        "verdict were compact. Checking from the sizes your figures set, it is "
+        "verdict said to compact. Checking from the sizes your figures set, it is "
         f"{more(fitted['saved'], ' (work done per dollar)')} compacting only at the end of the full "
         f"window; checking from the default sizes, it is {more(fitted['saved_author'])} at the full "
         "window. Idle sessions are checked from the smallest size at which compacting one costs "
@@ -4246,10 +4249,6 @@ def main():
     cov = coverage(S, found)
     verdicts = sorted(((s, v) for s in S for v in s.verdicts), key=lambda sv: -sv[1].t)
     fitted = saved = None
-    unfit = (
-        "Where to check idle sessions from can be fitted once these sessions include a compaction, "
-        "which shows how large the context is after one."
-    )
     # Why the question keeps the figures it has.
     kept = (
         "the window holds no compactions to fit them to"
@@ -4259,7 +4258,6 @@ def main():
     if p is not None:
         if np.isfinite([p.K, p.P, p.N, p.g, p.out, p.h]).all():
             fitted = thresholds(S, p, model, ttl, c=c, h=h, window=window)
-        unfit = "The window holds too few requests to fit the cost model."
         if figures_path:
             used_fig, taken_fig = (
                 (fitted["figures"], fitted["taken"])
@@ -4287,7 +4285,23 @@ def main():
         ]
     else:
         sub_usd = [s.subagent_usd for s in S]
-    replays, rows = replayed(S, p, subagents=sub_usd, h=h)
+    # Where sparkjoy asks idle sessions from by default: where it asked during the window is
+    # unknown where it asked nothing.
+    default_c = (
+        None
+        if h.name == "claude"
+        else c
+        if c is not None
+        else usual_prices(S, usual_model(S), fit.usual(s.ttl for s in S))
+        if S
+        else None
+    )
+    default_p = fit.defaults(h.name, default_c)[0]
+    # A window with no compaction measures none of the figures a replay of one takes, so its
+    # sessions replay at sparkjoy's defaults; with no compaction of sparkjoy's to compare, that
+    # prices each session and the context it would have kept without sparkjoy, and claims nothing.
+    replay_p = default_p if p is None else p
+    replays, rows = replayed(S, replay_p, subagents=sub_usd, h=h)
     # On harnesses that log session lifecycle (Claude Code), compare costs only over sessions
     # where sparkjoy was on so off, classify, and pre-install sessions never dilute the arms.
     cost_rows = (
@@ -4310,21 +4324,8 @@ def main():
     unpriced = Counter(
         model_name(s.model) for s in compacted if fit.session_prices(s) is None
     )
-    # Where sparkjoy asks idle sessions from by default: where it asked during the window is
-    # unknown where it asked nothing.
-    default_c = (
-        None
-        if h.name == "claude"
-        else c
-        if c is not None
-        else usual_prices(S, usual_model(S), fit.usual(s.ttl for s in S))
-        if S
-        else None
-    )
     floor = fit.default_idle_start(h.name, window, default_c)
-    returned = returns(
-        S, floor, p if replays else fit.defaults(h.name, default_c)[0], h
-    )
+    returned = returns(S, floor, replay_p if replays else default_p, h)
     missed = misses(found, verdicts)
     unasked = [
         r
@@ -4401,13 +4402,11 @@ def main():
         sections_map["mix_of_work"] = mix
     if biases := recount(verdicts):
         sections_map["bias"] = bias_section(biases, h)
+    # A window with nothing to fit them to has no figures section: what the report kept or saved
+    # is in its summary.
     if fitted:
         sections_map["figures"] = figures_section(
             S, p, c, fitted, saved, kept, figures_path, h, default_figures_path
-        )
-    elif S:
-        sections_map["figures"] = section(
-            "figures", "Fitted figures", "", f"<p>{unfit}</p>"
         )
     if rows:
         listing, data = sessions_list(
@@ -4422,9 +4421,8 @@ def main():
         sections_map["sessions"] = section(
             "sessions",
             "Sessions",
-            f"Open a session for its context at each request and each of sparkjoy's checks "
-            f"and {h.label}'s compactions in it. Costs replay its requests at its model's "
-            "list prices.",
+            "Open a session to see its context at each request, with each of sparkjoy's checks "
+            f"and {h.label}'s compactions. Costs replay its requests at its model's list prices.",
             listing,
         )
 
@@ -4450,9 +4448,13 @@ def main():
 
     default_order = [k for k in sections_map if not (thin and k in ("glance", "cost"))]
     zone = datetime.now().astimezone().strftime("%Z")
+    # With no session on the page, as where the opening counts sessions it leaves out, the header
+    # gives only the window.
     win_text = (
         f"{days(since, until)} · {plural(len(S), 'session')} · "
         f"{sum(len(s.size) for s in S):,} requests · times in {zone}"
+        if S
+        else days(since, until)
     )
     md_text = draft_markdown(headline, default_order)
     bundle = {
