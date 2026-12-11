@@ -45,7 +45,7 @@ Plotting average cost across every threshold:
   <img alt="Cost per request in dollars against the compaction threshold in tokens, counting cost per request only (Opus 5.5, 1-hour cache). A vertical line marks 139k, the context after a compaction. The average cost, a request's cost with its share of the compaction included, falls steeply from just above 139k to its minimum at 259k ($0.084 per request), then rises slowly to the full window at 967k ($0.151 per request), where a hollow dot marks it. The marginal cost, a straight grey line from 139k, rises through the minimum, where a filled dot marks the crossing." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-average-light/145b0f6a06f2.svg">
 </picture>
 
-Average cost reaches its minimum of \$0.084 per request at 259k tokens, a floor: valuing what extra context gets done (next section) only raises the threshold. With fewer instructions and skills, leaving 70k tokens after compaction instead of 140k, the floor drops to 150k.
+Average cost reaches its minimum of \$0.084 per request at 259k tokens, the cost floor. With fewer instructions and skills, leaving 70k tokens after compaction instead of 140k, the floor drops to 150k.
 
 The same 40× cache write-to-read ratio makes other ways of reducing context expensive, such as pruning old tool outputs. Prompt caching reuses only the prefix before an edit, so removing an earlier tool result or message forces the next request to rewrite everything after it. Once more than ~130k tokens follow the edit, rewriting them costs about \$1, as much as a warm compaction while freeing far less context for a small deletion.
 
