@@ -1543,8 +1543,8 @@ def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
         section,
     )
     assert rows == [
-        ("-2", "309k", "0"),
-        ("-1", "282k", "0"),
+        ("−2", "309k", "0"),
+        ("−1", "282k", "0"),
         ("0", "259k", "1"),
         ("1 (last used)", "240k", "2"),
         ("2", "224k", "2"),
@@ -1682,14 +1682,10 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
     assert "as the line said" not in page
     mix = page.split('<section id="mix-of-work">')[1].split("</section>")[0]
     assert "At 3 turn ends in 1 session," in mix
-    assert re.findall(
-        r'<tr><td>(.*?)</td><td class="num">(.*?)</td></tr>',
-        mix,
-    ) == [
-        ("Mean β", "0.70"),
-        ("Median β", "0.40"),
-        ("Turns above β = 1", "33%"),
-    ]
+    assert (
+        "At these turn ends, β averaged 0.70, with a median of 0.40, and 33% were above 1."
+        in mix
+    )
     assert "from contexts of 300k to 301k" in mix
 
 
@@ -1759,7 +1755,7 @@ def test_saves_what_a_window_too_short_to_fit_measured(tmp_path):
     assert "G" not in json.loads(figures.read_text())
     assert summary[-1] == (
         "Saved the figures these sessions measured. For those they couldn't measure, sparkjoy "
-        "keeps its defaults: context a request adds."
+        "keeps its defaults: tokens a request adds to the context."
     )
 
 
@@ -2123,8 +2119,8 @@ def test_the_replay_writes_the_context_again_for_a_compaction_after_a_lapse(tmp_
 
 def test_mix_of_work_shows_streams_and_turn_ends_to_check(tmp_path):
     """Mix of work plots turn-end, idle and mid-turn β streams separately, handles negative β,
-    notes dropped turn-end verdicts, and ranks up to three turn-end compactions and three
-    decisions to keep by distance to their β threshold (excluding dropped verdicts)."""
+    leaves dropped turn-end verdicts out and says how many, and ranks up to three turn-end
+    compactions and three decisions to keep by distance to their β threshold."""
 
     def turn_verdict(time, kind, beta, threshold, reason, tokens=400_000):
         return logged(
@@ -2222,9 +2218,10 @@ def test_mix_of_work_shows_streams_and_turn_ends_to_check(tmp_path):
     )
     mix = page.split('<section id="mix-of-work">')[1].split("</section>")[0]
     assert "Turn ends" in mix and "Idle" in mix and "Mid-turn" in mix
-    assert "9 verdicts" in mix and "2 verdicts" in mix and "2 samples" in mix
+    assert "8 verdicts" in mix and "2 verdicts" in mix and "2 samples" in mix
     assert (
-        ", including 1 where the conversation moved on before the verdict came," in mix
+        "At 8 turn ends in 1 session, leaving out 1 where the conversation moved on before "
+        "the verdict came," in mix
     )
     assert ">−0.5<" in mix
     assert "compact, none followed" in mix
@@ -2288,7 +2285,7 @@ def test_mix_of_work_renders_with_mid_turn_samples_only(tmp_path):
     assert "Mid-turn" in mix
     assert "Turn ends" not in mix
     assert "Idle" not in mix
-    assert "Mean β" not in mix
+    assert "β averaged" not in mix
     assert "Turn ends to review" not in mix
 
 
