@@ -1043,12 +1043,19 @@ def lead(
             "to replay what that saved."
         )
     if (saving and thin) or compacted or verdicts or (cov["on"] > 0 and not fitted):
-        if compacted and verdicts:
-            activity = f"checked **{times(len(verdicts))}** and compacted **{times(compacted)}**"
+        n_checks = (
+            sum(len(s.verdicts) for s in S if s.mode == "on")
+            if cov["lifecycle_logged"]
+            else len(verdicts)
+        )
+        if compacted and n_checks:
+            activity = (
+                f"checked **{times(n_checks)}** and compacted **{times(compacted)}**"
+            )
         elif compacted:
             activity = f"compacted **{times(compacted)}**"
-        elif verdicts:
-            activity = f"checked **{times(len(verdicts))}** and compacted nothing"
+        elif n_checks:
+            activity = f"checked **{times(n_checks)}** and compacted nothing"
         else:
             activity = "logged no checks yet"
         if cov["lifecycle_logged"] and cov["on"] < cov["total"]:
@@ -1060,10 +1067,16 @@ def lead(
             subject = f"sparkjoy was on in {these}, where it {activity}."
         else:
             subject = f"sparkjoy {activity} across {these}."
-        return (
-            f"{subject} The report compares costs once sparkjoy has compacted "
-            f"{MIN_COMPACTIONS} times across {MIN_COMPACTED_SESSIONS} sessions."
-        )
+        if compacted >= MIN_COMPACTIONS:
+            need = f"compacted in at least {MIN_COMPACTED_SESSIONS} sessions"
+        elif cov["compacted_sessions"] >= MIN_COMPACTED_SESSIONS:
+            need = f"compacted at least {MIN_COMPACTIONS} times"
+        else:
+            need = (
+                f"compacted at least {MIN_COMPACTIONS} times across "
+                f"{MIN_COMPACTED_SESSIONS} or more sessions"
+            )
+        return f"{subject} The report compares costs once sparkjoy has {need}."
     if cov["off"] > 0 and cov["on"] == 0 and cov["classify"] == 0:
         off_scope = (
             these
@@ -1704,7 +1717,7 @@ MARKS = (
 MODE_LABELS = {
     "off": " · sparkjoy off",
     "classify": " · classify mode",
-    "": " · sparkjoy not logged",
+    "": " · sparkjoy not running",
 }
 
 

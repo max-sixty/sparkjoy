@@ -266,7 +266,7 @@ def test_counts_questions_compactions_and_misses(tmp_path):
     summary, page = report(tmp_path, session_with_compactions())
     assert summary == [
         "sparkjoy checked 7 times and compacted 2 times across this session. "
-        "The report compares costs once sparkjoy has compacted 5 times across 2 sessions.",
+        "The report compares costs once sparkjoy has compacted at least 5 times across 2 or more sessions.",
         "7 checks: 4 compact, 1 keep, 2 failed or no verdict; 2 compactions by sparkjoy.",
     ]
     # Thin 1-session window omits Cost and At a glance from the default page, while --draft still
@@ -2978,7 +2978,7 @@ def test_pi_report_200k_implicit_cache_and_fork_dedup(tmp_path):
     assert "GPT 200k session" in page
     assert "gpt-5.4" in page
     assert (
-        "The report compares costs once sparkjoy has compacted 5 times across 2 sessions."
+        "The report compares costs once sparkjoy has compacted at least 5 times across 2 or more sessions."
         in summary[0]
     )
     assert '"ymax":200' in page
@@ -3517,7 +3517,8 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
     assert fresh_json["coverage"]["unlogged"] == 2
     assert fresh_json["thin_data"] is True
     assert "**1 of these 3 sessions**" in fresh_md
-    assert "compacted 5 times across 2 sessions" in fresh_md
+    assert "compacted at least 5 times across 2 or more sessions" in fresh_md
+    assert "· sparkjoy not running" in fresh_bundle["sections"]["sessions"]
     assert "{{cost}}" not in fresh_md and "cost" in fresh_bundle["sections"]
     assert "Sessions that cost more with sparkjoy" not in fresh_bundle["sections"].get(
         "problems", ""
@@ -3655,6 +3656,36 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
     assert ck_json["coverage"]["on"] == 0
     assert ck_json["thin_data"] is True
     assert ck_json["thin_reasons"]
+
+    # 6. Thin-lead edge cases: 1 session with 6 compactions asks only for >=2 sessions, and
+    #    checks from a classify session are not counted toward `on` sessions' check count.
+    single_many = tmp_path / "single-many"
+    single_many.mkdir()
+    log(
+        single_many,
+        [logged("10:00:00", event="session.start", settings={"mode": "on"})],
+        session="session",
+    )
+    log(
+        single_many,
+        [logged("10:00:00", event="session.start", settings={"mode": "classify"})],
+        session="other-0",
+    )
+    six_comp = _rich_session(10) + _rich_session(14)[1:]
+    classify_s = [
+        prompt("10:00:00Z", "work"),
+        request("10:00:10Z", 290_000, 10_000),
+        line("10:00:20Z", "sparkjoy: Would compact at 300k tokens · done"),
+        line("10:00:30Z", "sparkjoy: Kept at 300k tokens · continuing"),
+        prompt("10:01:00Z", "next"),
+        request("10:01:10Z", 300_000, 10_000),
+    ]
+    sm_summary, _, sm_md, _ = draft(single_many, six_comp, others=[classify_s])
+    assert "where it checked **6 times** and compacted **6 times**" in sm_md
+    assert (
+        "The report compares costs once sparkjoy has compacted in at least 2 sessions."
+        in sm_summary[0]
+    )
 
 
 def test_measure_and_estimate_from_beta_distribution(tmp_path):

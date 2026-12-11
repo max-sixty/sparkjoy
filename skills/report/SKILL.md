@@ -46,7 +46,8 @@ serves the user:
 - **When `thin_data` is true**, the default `report.md` already withholds
   savings claims and drops `{{glance}}` and `{{cost}}`; keep it that way unless
   the user specifically asks for the replay breakdown, and note any shortfalls
-  (such as cache misses or failed checks) from `summary.json` if relevant.
+  (such as cache misses, failed checks, or an unusual cost-more session) from
+  `summary.json` if relevant.
 - **Shape the page when data is rich**: tighten the opening takeaway if anything
   in `summary.json` stands out (partial coverage, a cache-miss cluster, an
   outlier session, or a shifted threshold), insert short Markdown notes above or
