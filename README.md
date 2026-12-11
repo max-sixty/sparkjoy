@@ -16,18 +16,20 @@
 > — Marie Kondo, _The Life-Changing Magic of Tidying Up_
 
 sparkjoy is a Claude Code plugin that lets the model decide when to compact. By
-default, Claude Code compacts once context passes ~367k tokens[^window], almost
-always mid-turn. sparkjoy lets sessions run longer when they need the context
-and compacts them early when they don't. You get close to full-window
-performance at roughly the cost of the default window. sparkjoy is 15% more
-efficient than the 400k default and 18% more efficient than the full 1M window
-([methodology](#efficiency)). Read [When should Claude Code compact?](docs/when-to-compact.md)
-for the write-up and rules of thumb for compacting by hand.
+default, Claude Code compacts at a fixed context size, almost always mid-turn.
+With sparkjoy, sessions keep context longer when they need it and compact
+between turns once they don't. That makes sparkjoy
+[~15% more efficient](#efficiency) than both the
+[400k default](https://x.com/lydiahallie/status/2127937350835806672) and the
+full 1M window.
+
+[When should Claude Code compact?](docs/when-to-compact.md) explains the
+findings behind sparkjoy and gives rules of thumb for compacting by hand.
 
 |                    | When it compacts                                                                       |
 | ------------------ | -------------------------------------------------------------------------------------- |
 | `/compact`         | when you run it                                                                        |
-| Claude Code        | at ~367k tokens, almost always mid-turn                                                |
+| Claude Code        | when its 400k window fills, almost always mid-turn                                     |
 | Claude Code (idle) | from 200k, just before the 1-hour cache expires[^idle]                                 |
 | **sparkjoy**       | when the model decides to, at turn ends or just before an idle session's cache expires |
 
@@ -41,14 +43,8 @@ requests under Claude Code's 400k default and its full 1M window:
 
 Every request reads the full context, so the area under each line is total
 tokens read. Over the whole session, the 400k default would have compacted mid-turn 24
-times, while sparkjoy never did and kept context past 367k while the work still
+times, while sparkjoy never did and kept context past 400k while the work still
 needed it.
-
-[^window]:
-    [Claude Code 2.1.334](https://github.com/anthropics/claude-code/releases/tag/v2.1.334)
-    (December 1, 2026) set the default auto-compact window
-    to about 400k tokens, compacting at ~367k. `/config` shows it as
-    Auto-compact window.
 
 [^idle]:
     Claude Code's built-in [`idleCompaction`](https://code.claude.com/docs/en/settings-reference#idlecompaction)
