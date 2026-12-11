@@ -1556,8 +1556,10 @@ def test_sparkjoy_off_says_how_to_turn_it_on(tmp_path):
 def test_a_context_smaller_than_the_shared_prefix_costs_nothing_negative(tmp_path):
     """Sixteen short turns an hour and five minutes apart, each finding the cache expired, on a
     context of 20k, smaller than the 33k of system prompt and tools the replay takes to stay cached
-    across sessions: no request is written back at less than nothing."""
-    transcript(
+    across sessions: no request is written back at less than nothing. The page compares no costs
+    here, so the session's cost is what its log records: each request writing 20k to 27.5k at $8
+    a million, with 500 tokens of output at $20, about $3.20."""
+    _, _, _, bundle = draft(
         tmp_path,
         [
             e
@@ -1568,6 +1570,7 @@ def test_a_context_smaller_than_the_shared_prefix_costs_nothing_negative(tmp_pat
             )
         ],
     )
+    assert '<span class="num strong">$3</span>' in bundle["sections"]["sessions"]
     paid = loaded(
         tmp_path,
         "[float(x) for r in report.replayed(S, fit.defaults()[0])[1] "

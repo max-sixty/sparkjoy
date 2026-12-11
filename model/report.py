@@ -1744,23 +1744,36 @@ MODE_LABELS = {
 }
 
 
+def logged_usd(s):
+    """What session `s`'s requests and sparkjoy's checks in it cost as its log records them, at its
+    prices, or None for a model with no price here."""
+    c = fit.session_prices(s)
+    if c is None:
+        return None
+    paid = s.read + c.write * s.write + c.input * s.inp + c.output * s.out
+    return float(paid.sum() + fit.asked(s, c).sum()) * c.read
+
+
 def sessions_list(
     rows, replayed, h=CLAUDE, *, show_mode=False, foot_rows=None, compare=True
 ):
     """Every session, each a row that opens into its chart and its questions, sortable and
     searchable by the page's script. Its costs compare the arms where `compare`, as where the page
-    compares costs, and otherwise give only what each session cost as it ran. The column is
-    sparkjoy's only where every session had it on."""
+    compares costs, every arm replayed alike; otherwise each session's cost is what its log
+    records. The column is sparkjoy's only where every session had it on."""
     data = {}
     items = []
     arms = list(h.arms) if compare else ["ran"]
+    usd = {arm: lambda r, arm=arm: getattr(r, arm).usd for arm in arms}
+    if not compare:
+        usd["ran"] = lambda r: logged_usd(r.s)
     ran = (
         h.arms["ran"]
         if h.name != "claude" or all(r.s.mode == "on" for r in rows)
         else "As run"
     )
     label = {**h.arms, "ran": ran}
-    for i, r in enumerate(sorted(rows, key=lambda r: -(r.ran.usd or 0))):
+    for i, r in enumerate(sorted(rows, key=lambda r: -(usd["ran"](r) or 0))):
         s = r.s
         data[i] = chart_data(r, replayed, h)
         model = (
@@ -1781,7 +1794,7 @@ def sessions_list(
             "requests": len(s.size),
             "compactions": len(s.compactions),
             "questions": len(s.verdicts),
-            "ran": f"{r.ran.usd or 0:.2f}",
+            "ran": f"{usd['ran'](r) or 0:.2f}",
             **(
                 {"default": f"{r.default.usd or 0:.2f}"}
                 if h.has_default and r.default is not None
@@ -1808,8 +1821,7 @@ def sessions_list(
             + "</div>"
         )
         costs = "".join(
-            f'<span class="num{" strong" if arm == "ran" else ""}">'
-            f"{dollars(getattr(r, arm).usd if getattr(r, arm) is not None else None)}</span>"
+            f'<span class="num{" strong" if arm == "ran" else ""}">{dollars(usd[arm](r))}</span>'
             for arm in arms
         )
         items.append(
@@ -1842,8 +1854,8 @@ def sessions_list(
         + "</div>"
     )
     totals = rows if foot_rows is None else foot_rows
-    priced = [r for r in totals if r.ran.usd is not None]
-    total = lambda f: sum(getattr(r, f).usd for r in priced)
+    priced = [r for r in totals if usd["ran"](r) is not None]
+    total = lambda arm: sum(usd[arm](r) for r in priced)
     unpriced = len(totals) - len(priced)
     subs = [r.subagents for r in totals if r.subagents is not None]
     foot_label = (
@@ -4452,11 +4464,12 @@ def main():
                 f", at Claude Code's 400k default, its default auto-compact window, which "
                 f"compacts after any request from {tokens(fit.DEFAULT)}, and at the full 1M "
                 f"window, which compacts at about {tokens(fit.AUTO)}."
-                if compare and h.has_default
+                if h.has_default
                 else ", and without sparkjoy's compactions."
-                if compare
-                else "."
             )
+            if compare
+            else "Costs are what its requests and sparkjoy's checks in it cost as its log "
+            "records them, at its model's list prices."
         )
         sections_map["sessions"] = section(
             "sessions",
