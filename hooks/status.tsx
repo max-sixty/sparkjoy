@@ -316,7 +316,7 @@ export function drawStatus(
   }
 
   const row = (label: string, body: RenderChildren) => (
-    <Box flexDirection="row">
+    <Box flexDirection="row" alignItems="flex-start">
       <Box width={LABEL} flexShrink={0}>
         <Text dimColor>{label}</Text>
       </Box>
@@ -386,7 +386,9 @@ export function drawStatus(
           'context',
           <Text wrap="truncate-end">
             {runs.map(run => (
-              <Text color={run.color}>{run.text}</Text>
+              <Text mono color={run.color}>
+                {run.text}
+              </Text>
             ))}
             <Text bold> {scale}</Text>
           </Text>,
