@@ -3649,11 +3649,12 @@ def beta_text(b, fmt=".2f"):
 
 
 def beta_comparison(beta, threshold):
-    """Compare a verdict's β with its threshold: 'β 1.5 > 0.37', 'β 0.1 < 0.54', or 'β 0.5 = 0.5'."""
+    """Compare a verdict's β with its threshold in the words of its line in the transcript
+    (`betaComparison` in hooks/decision.ts): 'value of context 1.5 > 0.37 threshold'."""
     if beta is None or threshold is None:
         return ""
     sign = "<" if beta < threshold else ">" if beta > threshold else "="
-    return f"β {beta_text(beta, 'g')} {sign} {beta_text(threshold, 'g')}"
+    return f"value of context {beta_text(beta, 'g')} {sign} {beta_text(threshold, 'g')} threshold"
 
 
 # Dot order inside each stacked column of `beta_chart`: compactions on the bottom, keeps above,
@@ -3949,8 +3950,8 @@ def work_mix(S, verdicts, h=CLAUDE):
         )
         also = ""
     note = (
-        f"{lead_text}, the model estimated β for the work ahead: how much more a request gets done "
-        "with more context, where doubling the context makes a request 2<sup>β</sup> times as "
+        f"{lead_text}, the model estimated β, the value of context for the work ahead: how much more "
+        "a request gets done with more context, where doubling the context makes a request 2<sup>β</sup> times as "
         f"effective.{also}"
     )
     body = [beta_chart(streams)]

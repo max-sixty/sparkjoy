@@ -81,18 +81,17 @@ IDLE = {
     300: 4 * 60,
 }  # seconds idle before sparkjoy asks, by cache lifetime (IDLE_MS, hooks/decision.ts)
 # The line sparkjoy writes in the transcript for each verdict (`verdictLine` in hooks/decision.ts),
-# under its current name and the one it had before it was published. An answer that gave β appends
-# its comparison with the threshold at that size after a middle dot. A failure's line, and pre-β
+# under its current name and the one it had before it was published. A failure's line, and pre-β
 # lines written before sparkjoy had a structured log, put a colon before their reason. A question
 # that missed the prompt cache (MISSED in hooks/decision.ts) says how much of its input it read
-# from it, then may say more.
+# from it, then may say more. Where the answer gave β, the line ends by comparing it with the
+# threshold, which stays part of the reason here: sparkjoy's log holds both as numbers.
 VERDICT = re.compile(
     r"(?P<plugin>sparkjoy|compact-when-done): (?:"
     r"(?P<kind>Compacting|Would compact|Kept|Unreadable verdict|No verdict|Dropped the verdict) "
     r"at (?P<tokens>\d+)k tokens(?:, idle (?P<idle>\d+) minutes)?"
     r"(?:, after missing the prompt cache[^(]* \(read (?P<read>\d+)k of (?P<input>\d+)k(?:;[^)]*)?\))?"
-    r"|Failed)(?: · |: )(?P<reason>.*?)"
-    r"(?: · β (?P<beta>-?\d+(?:\.\d+)?(?:e[+-]\d+)?) [<>=] (?P<threshold>\d+(?:\.\d+)?))?",
+    r"|Failed)(?: · |: )(?P<reason>.*)",
     re.S,
 )
 # Every line sparkjoy writes in the transcript, under either name, and those Claude Code writes
@@ -186,10 +185,10 @@ class Verdict:
     # question since 28 November 2026. A line says so only when the question missed, so a line
     # alone can't tell a hit from a question asked before lines said it.
     measured: bool = False
-    beta: float | None = None  # the β its answer gave, where it gave one
-    threshold: float | None = (
-        None  # the β below which its check said to compact, where its line or record states one
-    )
+    # The β its answer gave, and the β below which its check said to compact, each where
+    # sparkjoy's log records one.
+    beta: float | None = None
+    threshold: float | None = None
 
 
 @dataclass
@@ -739,12 +738,6 @@ def transcript(path, since=None, until=None, data=DATA):
                         line["reason"],
                         line["read"]
                         and (int(line["read"]) * 1000, int(line["input"]) * 1000),
-                        beta=None if line["beta"] is None else float(line["beta"]),
-                        threshold=(
-                            None
-                            if line["threshold"] is None
-                            else float(line["threshold"])
-                        ),
                     )
                 )
         elif e.get("subtype") == "compact_boundary":
