@@ -429,7 +429,6 @@ MIN_COMPACTED_SESSIONS = 2
 # What each reason sparkjoy logs for asking nothing at a turn end (`skipped`) says.
 SKIPS = {
     "threshold 0": "the context was below where its figures and bias toward compacting start checks",
-    "below floor": "the context was below where its figures and bias toward compacting start checks",
     "window": "the context window was smaller than 1M",
     "moved on": "the conversation had moved on",
     "no size": "Claude Code hadn't measured the context yet",
@@ -555,28 +554,27 @@ def can_replay(p, window):
 
 
 def logged_usd(s):
-    """What session `s`'s main conversation and sparkjoy's checks in it cost as its log records
-    them, each cache write at its own lifetime's list price, or None for a model with no price
-    here. The log records no usage for writing a compaction's summary, so this leaves that out."""
+    """What session `s`'s main conversation cost as its log records it, with sparkjoy's checks in
+    it as the replay prices them (`fit.asked`), or None for a model with no price here: at the
+    prices its harness recorded where it recorded them (Pi), and otherwise at its model's list
+    prices, each cache write at its own lifetime's. A compaction's summary is left out."""
     c = fit.session_prices(s)
     if c is None:
         return None
-    usage = [s.inp.sum(), s.read.sum(), s.write5.sum(), s.write1h.sum(), s.out.sum()]
-    main = fit.dollars(s.model, usage)
-    if (
-        main is None
-    ):  # prices derived from the session's own usage, at its cache lifetime
-        main = float(
-            (s.read + c.write * s.write + c.input * s.inp + c.output * s.out).sum()
-        )
-        main *= c.read
+    if s.prices is None:
+        # A write not split by lifetime counts as a one-hour one, as `fit.subagents` takes it.
+        split = (s.write5.sum(), (s.write - s.write5).sum())
+        main = fit.dollars(s.model, [s.inp.sum(), s.read.sum(), *split, s.out.sum()])
+    else:
+        paid = s.read + c.write * s.write + c.input * s.inp + c.output * s.out
+        main = float(paid.sum()) * c.read
     return main + float(fit.asked(s, c).sum()) * c.read
 
 
-def replayed(S, p, *, opened=None, subagents=None, h=CLAUDE):
+def replayed(S, p, *, opened=None, subagents=None, h=CLAUDE, window=None):
     """Replay `S` with `fit.as_run` at `p`, returning `(replays, rows)` where `replays` is False
     when `p` lacks valid finite K, P and N and each row carries unreplayed runs instead."""
-    replays = can_replay(p, usual_window(S))
+    replays = can_replay(p, usual_window(S) if window is None else window)
     unreplayed = lambda s: fit.Run(
         None, s.size, np.zeros(len(s.size)), None, len(s.compactions)
     )
@@ -984,16 +982,16 @@ def lead(
             "auto-compact window"
         )
         return (
-            f"**sparkjoy can't act in {'this session' if small == 1 else f'these {small:,} sessions'}.** "
+            f"**This page leaves out {'this session' if small == 1 else f'these {small:,} sessions'}.** "
             + (
                 f"{'It' if small == 1 else 'They'} compacted {cause}."
                 if k == small
                 else f"{k:,} of them compacted {cause}, and none of them passed {tokens(SMALL)}."
             )
-            + " sparkjoy acts only in sessions with a 1M window, so in "
-            + ("this one" if small == 1 else "these")
-            + " it did nothing and cost nothing. To have it act, use a model with a 1M context "
-            "window, with no smaller auto-compact window set."
+            + " sparkjoy checked nothing in "
+            + ("it" if small == 1 else "them")
+            + f", so it cost nothing there. It checks from {starts}, on a model with a 1M context "
+            "window."
         )
     if saving and not thin:
         ran, full, default, _ = saving
@@ -1115,7 +1113,7 @@ def lead(
                 f" In classify mode, in {plural(cov['classify'], 'session')}, it checked "
                 f"**{times(classified)}** without compacting."
             )
-        if not thin:  # enough compactions, but none with a request after it to replay
+        if not thin and not any((s.made == "sparkjoy").any() for s in S):
             return (
                 f"{subject} The report compares costs once a session goes on after one of "
                 "sparkjoy's compactions, and none of these did."
@@ -1157,13 +1155,26 @@ def lead(
         )
     if k_on:
         who_ = "It" if len(on) == 1 else f"{k_on:,} of them"
-        why = dict.fromkeys(x for s in on if reached(s, h) for x in s.skips)
+        # The turn ends sparkjoy logged from that start on: where it asked and no verdict came,
+        # a fault; where it says why it asked nothing, that reason.
+        first = fit.default_start(h.name, window, default_c)
+        past = [
+            why
+            for s in on
+            if reached(s, h)
+            for x, why in s.logged_turns
+            if x is not None and x >= first
+        ]
+        reasons = dict.fromkeys(why for why in past if why)
         out += f" {who_} reached that default start with sparkjoy on" + (
-            ", and its log gives why it didn't check: "
-            + "; ".join(SKIPS.get(x, f"“{x}”") for x in why)
+            ", where sparkjoy asked and no verdict came, which points to a fault: `/sparkjoy "
+            "bug` drafts a report of it."
+            if None in past
+            else ", and its log gives why it didn't check: "
+            + "; ".join(SKIPS.get(x, f"“{x}”") for x in reasons)
             + "."
-            if why
-            else "."
+            if reasons
+            else ". If it should have checked, `/sparkjoy bug` drafts a report of it."
         )
     if k_rest and on:
         who_ = (
@@ -3835,12 +3846,12 @@ def turn_ends_to_check(turn_ends, h=CLAUDE):
     rows = []
     for title, group in (
         (
-            f"{mark('compacted')}Compacted: any with β at or above the threshold, then "
+            f"{mark('compacted')}Said to compact: any with β at or above the threshold, then "
             "those nearest it",
             compacted,
         ),
         (
-            f"{mark('kept')}Kept: any with β below the threshold, then those nearest it",
+            f"{mark('kept')}Said to keep: any with β below the threshold, then those nearest it",
             kept,
         ),
     ):
@@ -3878,19 +3889,15 @@ def review_section(verdicts, h=CLAUDE):
     """The turn-end verdicts nearest to going the other way, with the model's reasons
     (`turn_ends_to_check`), as a section of their own, which a thin window's page keeps; "" where
     no turn-end verdict gave β."""
-    turn_ends = [
-        (s, v)
-        for s, v in verdicts
-        if v.beta is not None and v.kind != "dropped" and v.idle is None
-    ]
-    if not (rows := turn_ends_to_check(turn_ends, h)):
+    if not (rows := turn_ends_to_check(verdicts, h)):
         return ""
     return section(
         "review",
         "Turn ends to review",
-        "At each check the model estimated β, how much the work ahead gains from context, and "
-        "compacted where β fell below the threshold the check stated. These are the turn ends whose "
-        "verdicts came nearest to going the other way, with the model's reasons.",
+        "At each check the model estimated β, how much the work ahead gains from context, and the "
+        "check asked it to compact where β fell below the threshold the check stated. These are "
+        "the turn ends whose verdicts came nearest to going the other way, with the model's "
+        "reasons.",
         rows,
     )
 
@@ -4439,7 +4446,7 @@ def main():
         if can_replay(p, window)
         else replace(p, K=default_p.K, P=default_p.P, E=0.0, N=default_p.N)
     )
-    replays, rows = replayed(S, replay_p, subagents=sub_usd, h=h)
+    replays, rows = replayed(S, replay_p, subagents=sub_usd, h=h, window=window)
     # On harnesses that log session lifecycle (Claude Code), compare costs only over sessions
     # where sparkjoy was on so off, classify, and pre-install sessions never dilute the arms.
     cost_rows = (
@@ -4570,9 +4577,9 @@ def main():
                 else ", and without sparkjoy's compactions."
             )
             if compare
-            else "Costs are what its requests and sparkjoy's checks in it cost as its log "
-            "records them, at its model's list prices; the log records nothing for writing a "
-            "compaction's summary, so they leave that out."
+            else "Costs are what its requests cost as its log records them, with sparkjoy's "
+            "checks in it as the report estimates them, and leave out writing a compaction's "
+            "summary."
         )
         sections_map["sessions"] = section(
             "sessions",
