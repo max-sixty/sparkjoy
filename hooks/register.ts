@@ -90,6 +90,7 @@ import {
   LATE_MS,
   missing as missingCache,
   MODES,
+  QUIET_MS,
   question,
   resolveFigures,
   sampleChance,
@@ -460,9 +461,10 @@ export const register: Register = (on, options) => {
     if (e.agentId === undefined && watch.turn === e.turnId) watch.turn = undefined
     const result = await next(e)
     // The judge runs outside the turn, on a timer of its own, so the turn
-    // ends without waiting for it.
+    // ends without waiting for it, and only once the turn end has stayed
+    // quiet (QUIET_MS), so a turn that starts at once costs no check.
     if (watch.isInteractive && e.agentId === undefined) {
-      $.clock.after(0, () => void afterTurn($, settings, watch, changes, e))
+      $.clock.after(QUIET_MS, () => void afterTurn($, settings, watch, changes, e))
     }
     return result
   })
@@ -716,11 +718,12 @@ async function afterTurn(
           : undefined
     if (idleFrom !== undefined && tokens >= idleFrom && wait !== undefined) {
       facts.idle_wait_minutes = wait / 60_000
-      const due = (await $.clock.now()) + wait
+      // The wait counts from the turn's end, QUIET_MS before now.
+      const due = (await $.clock.now()) + wait - QUIET_MS
       const pending = { changes, due, tokens }
       watch.idle = pending
       $.clock.after(
-        wait,
+        wait - QUIET_MS,
         () => void checkIdle($, settings, watch, pending, say, wait / 60_000),
       )
     }

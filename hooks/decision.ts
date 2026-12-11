@@ -152,6 +152,17 @@ export const WINDOW = 1_000_000
 // so 5 to 6 minutes after the question.
 export const IDLE_MS = { '1h': 55 * 60_000, '5m': 4 * 60_000 } as const
 
+// How long a turn end stays quiet before the Claude Code mod checks it. A
+// turn often ends only to start again within a second or two, as a background
+// task's notification, a monitor's event or another session's message arrives,
+// and a check started at once reads the whole context for a verdict the new
+// turn then drops. In my sessions of 28 Nov to 10 Dec 2026, 885 of the 911
+// dropped turn-end verdicts had the next turn start within 2 seconds of the
+// turn end (447M of the 877M tokens checks read), against 3 of 705 verdicts
+// that stood. Claude Code reports no structured sign of such a turn coming:
+// a Stop hook's background tasks say the session may be woken, not when.
+export const QUIET_MS = 2_000
+
 // Inside a turn, where the Claude Code mod can't compact, it samples instead:
 // it asks the turn-end question about a request the turn goes on from, with a
 // chance of `perMillion` in 1M for each token the context gained since the

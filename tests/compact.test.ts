@@ -7,7 +7,7 @@ import type {
   TurnUsage,
 } from 'claude-code'
 import { type Engine, expect, mock, test } from 'claude-code/testing'
-import { sampleChance } from '../hooks/decision'
+import { QUIET_MS, sampleChance } from '../hooks/decision'
 import { dataDirOf, messageKey } from '../hooks/register'
 
 const USAGE = {
@@ -296,6 +296,8 @@ function engine(
       reason: 'answer',
       usage,
     })
+    // The check waits for the turn end to stay quiet.
+    await clock.advance(QUIET_MS)
     await clock.settle()
   }
 
@@ -431,7 +433,7 @@ test('each verdict and compaction is logged outside the transcript, with what it
   )
   expect(rest.length).toBe(3)
   expect(kept).toEqual({
-    t: '1970-01-01T00:00:00.000Z',
+    t: '1970-01-01T00:00:02.000Z',
     session: 's1',
     version: null,
     claude_code: '2.1.332',
@@ -489,6 +491,7 @@ test('sparkjoy logs each session start and turn end, with why it asked nothing',
     turnId: 't3',
     reason: 'aborted',
   })
+  await clock.advance(QUIET_MS)
   await clock.settle()
   await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: '' } })
   await clock.settle()
@@ -1156,6 +1159,7 @@ test('the judge waits for every hook of the turn’s end', async ($, on) => {
 
   await clock.advance(1)
   await ended
+  await clock.advance(QUIET_MS)
   await clock.settle()
   expect(compactions).toEqual([''])
 })
@@ -1812,7 +1816,7 @@ test('a compaction by another plugin while the judge runs drops its verdict', as
     reason: 'answer',
     usage: HOUR,
   })
-  await clock.advance(500)
+  await clock.advance(QUIET_MS + 500)
   // Another plugin compacts between turns, raising no turn start.
   await $.session.compact({ trigger: 'plugin', messages: [said('m0')] } as never)
   await clock.advance(1_000)
@@ -2033,7 +2037,7 @@ test('a session left idle is asked again before its prompt cache lapses', async 
   await begin($)
 
   await turn($, 't1')
-  await clock.advance(IDLE - 1)
+  await clock.advance(IDLE - QUIET_MS - 1)
   expect(forks).toEqual([])
 
   await clock.advance(1)
@@ -2106,7 +2110,7 @@ test('a compaction while the idle question runs drops its verdict', async ($, on
   await begin($)
 
   await turn($, 't1')
-  await clock.advance(IDLE + 500)
+  await clock.advance(IDLE - QUIET_MS + 500)
   resize(undefined)
   await clock.advance(500)
   await clock.settle()
@@ -2135,7 +2139,7 @@ test('a turn begun meanwhile restarts the wait', async ($, on) => {
   await turn($, 't1')
   await clock.advance(30 * 60_000)
   await turn($, 't2')
-  await clock.advance(IDLE - 1)
+  await clock.advance(IDLE - QUIET_MS - 1)
   expect(compactions).toEqual([])
 
   await clock.advance(1)
@@ -2165,7 +2169,7 @@ test('the idle wait runs from the turn’s end, however long the judge takes', a
   await begin($)
 
   await turn($, 't1')
-  await clock.advance(IDLE - 1)
+  await clock.advance(IDLE - QUIET_MS - 1)
   expect(forks.length).toBe(1)
 
   await clock.advance(1)
@@ -2226,7 +2230,7 @@ test('an idle session on a five-minute cache is asked after 4 minutes', async ($
   await begin($)
 
   await turn($, 't1')
-  await clock.advance(IDLE_5M - 1)
+  await clock.advance(IDLE_5M - QUIET_MS - 1)
   expect(forks).toEqual([])
 
   await clock.advance(1)
@@ -2809,5 +2813,30 @@ test('/sparkjoy says sparkjoy is inactive where nobody is at a terminal prompt',
 
   expect(text?.split('\n')[0]).toStartWith(
     "On, but inactive here: sparkjoy acts only where Claude Code runs in a terminal, not in the VS Code extension's panel, the desktop app, claude -p or the Agent SDK. Where active,",
+  )
+})
+
+test('a turn that starts within the quiet spell after a turn end costs no check', async ($, on) => {
+  const { begin, clock, forks, records } = engine(on)
+  await begin($)
+
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await $.turn.complete({
+    answer: 'Waiting on CI.',
+    durationMs: 1,
+    isAborted: false,
+    turnId: 't1',
+    reason: 'answer',
+    usage: HOUR,
+  })
+  // A background task's notification starts the next turn a second later.
+  await clock.advance(1_000)
+  await $.turn.start({ text: 'CI passed', turnId: 't2' })
+  await clock.advance(QUIET_MS)
+  await clock.settle()
+
+  expect(forks).toEqual([])
+  expect(records('1970-01-01').find(r => r.turn_id === 't1')).toEqual(
+    expect.objectContaining({ skipped: 'moved on' }),
   )
 })
