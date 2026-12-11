@@ -1312,9 +1312,9 @@ def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
     assert summary == [
         "sparkjoy can't act in these 2 sessions. 1 of them compacted before 200k, at the end of a "
         "200k context window or of a smaller auto-compact window, and none of them passed 200k. "
-        "sparkjoy acts only in sessions with a 1M window, and checks from 164k tokens, so in "
-        "these it did nothing and cost nothing. To have it act, use a model with a 1M context "
-        "window."
+        "sparkjoy acts only in sessions with a 1M window, so in these it did nothing and cost "
+        "nothing. To have it act, use a model with a 1M context window, with no smaller "
+        "auto-compact window set."
     ]
     assert 'id="figures"' not in page
     # The header counts no sessions beside the opening's two.
@@ -1511,9 +1511,30 @@ def test_says_where_sparkjoy_on_with_no_check_starts_checking(tmp_path):
             request("10:01:10Z", 290_000, 10_000),
         ],
     )
+    assert summary[0].endswith("It reached that default start with sparkjoy on.")
+    # Where the log says why it asked nothing, as a bias of −2 starting checks from 309k does, the
+    # opening gives that reason rather than a fault.
+    biased = tmp_path / "biased"
+    log(
+        biased,
+        start
+        + [
+            logged(t, event="turn.complete", skipped="threshold 0")
+            for t in ("10:00:15", "10:01:15")
+        ],
+    )
+    summary, _ = report(
+        biased,
+        [
+            prompt("10:00:00Z", "hello"),
+            request("10:00:10Z", 0, 290_000),
+            prompt("10:01:00Z", "and again"),
+            request("10:01:10Z", 290_000, 10_000),
+        ],
+    )
     assert summary[0].endswith(
-        "It reached that while sparkjoy was on, so it should have checked there: `/sparkjoy bug` "
-        "drafts a report of it."
+        "It reached that default start with sparkjoy on, and its log gives why it didn't check: "
+        "the context was below where its figures and bias toward compacting start checks."
     )
 
 
@@ -1533,6 +1554,7 @@ def test_a_thin_window_compares_no_costs(tmp_path):
     sessions = bundle["sections"]["sessions"]
     assert '<div class="list one-arm">' in sessions
     assert 'data-sort="default"' not in sessions and 'data-sort="full"' not in sessions
+    assert "data-default=" not in sessions and "data-full=" not in sessions
     assert 'data-sort="ran">As run</button>' in sessions
     # Where sparkjoy checks is its default alone: the page has no fitted figures to point to.
     assert "fitted" not in bundle["sections"]["compactions"]
@@ -1565,7 +1587,7 @@ def test_a_context_smaller_than_the_shared_prefix_costs_nothing_negative(tmp_pat
     across sessions: no request is written back at less than nothing. The page compares no costs
     here, so the session's cost is what its log records: each request writing 20k to 27.5k at $8
     a million, with 500 tokens of output at $20, about $3.20."""
-    _, _, _, bundle = draft(
+    _, summary_json, _, bundle = draft(
         tmp_path,
         [
             e
@@ -1577,12 +1599,52 @@ def test_a_context_smaller_than_the_shared_prefix_costs_nothing_negative(tmp_pat
         ],
     )
     assert '<span class="num strong">$3</span>' in bundle["sections"]["sessions"]
+    # summary.json, which the skill's agent answers from, gives the same figure.
+    top = summary_json["top_sessions"][0]
+    assert top["ran_usd"] == 3.2 and top["default_usd"] is None
     paid = loaded(
         tmp_path,
         "[float(x) for r in report.replayed(S, fit.defaults()[0])[1] "
         "for arm in (r.ran, r.default, r.full) for x in arm.paid]",
     )
     assert min(paid) >= 0
+
+
+def test_compactions_no_session_went_on_after_say_so(tmp_path):
+    """Five sessions, each ending as sparkjoy compacted it: enough compactions in enough sessions,
+    but no request after any of them to replay, which is what the comparison waits for."""
+    def ended(n):
+        return [
+            prompt("10:00:00Z", "start"),
+            request("10:00:10Z", 0, 200_000),
+            prompt("10:01:00Z", "fix the parser"),
+            request("10:01:10Z", 200_000, 100_000),
+            line("10:01:20Z", "sparkjoy: Compacting at 300k tokens: the fix landed"),
+            boundary("10:01:59Z"),
+            compact_summary("10:01:59Z"),
+        ]
+
+    summary, _ = report(tmp_path, ended(0), others=[ended(n) for n in range(1, 5)])
+    assert summary[0].endswith(
+        "The report compares costs once a session goes on after one of sparkjoy's compactions, "
+        "and none of these did."
+    )
+
+
+def test_prices_each_cache_write_at_its_own_lifetime_as_logged(tmp_path):
+    """Two writes of 500k, one to the five-minute cache at $5 a million and one to the one-hour
+    cache at $8, cost $6.50 as logged, with $0.02 of output: not $5 or $8 for both."""
+    _, summary_json, _, bundle = draft(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "start"),
+            five_minutes(request("10:00:10Z", 0, 500_000)),
+            prompt("10:01:00Z", "go on"),
+            request("10:01:10Z", 0, 500_000),
+        ],
+    )
+    assert summary_json["top_sessions"][0]["ran_usd"] == 6.52
+    assert '<span class="num strong">$7</span>' in bundle["sections"]["sessions"]
 
 
 def test_saves_the_figures_the_question_uses(tmp_path):
@@ -3816,9 +3878,8 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
     bn_summary, _ = report(brand_new, idle_session, others=[prior_comp])
     assert bn_summary[0] == (
         "sparkjoy was on in 1 of these 2 sessions and hasn't checked yet. It checks from 259k at a "
-        "turn end, or 164k in a session that sits idle. It reached that while sparkjoy was on, so "
-        "it should have checked there: `/sparkjoy bug` drafts a report of it. The other session "
-        "reached that while sparkjoy wasn't running."
+        "turn end, or 164k in a session that sits idle. It reached that default start with "
+        "sparkjoy on. The other session reached that while sparkjoy wasn't running."
     )
 
     # 2. Unloaded install: 0 lifecycle logs -> idle return surfaces and lead notes plugin check.

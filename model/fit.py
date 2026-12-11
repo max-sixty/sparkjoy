@@ -267,6 +267,8 @@ class Session:
     # turn.complete) were written for this session.
     mode: str = ""
     lifecycle_logged: bool = False
+    # Why sparkjoy asked nothing at each turn end its log records it skipping (`skipped`).
+    skips: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -821,6 +823,11 @@ def transcript(path, since=None, until=None):
         mode=mode,
         lifecycle_logged=lifecycle_logged,
         window=windows[-1] if windows else WINDOW,
+        skips=tuple(
+            r["skipped"]
+            for r in records
+            if r["event"] == "turn.complete" and r.get("skipped")
+        ),
     )
 
 

@@ -118,6 +118,7 @@ class Row:
     subagents: (
         float | None
     )  # what its subagents cost in dollars, None if any used an unpriced model
+    logged: float | None  # what it cost as its log records it (`logged_usd`)
 
 
 @dataclass
@@ -425,6 +426,17 @@ def reached(s, h=CLAUDE):
 
 MIN_COMPACTIONS = 5
 MIN_COMPACTED_SESSIONS = 2
+# What each reason sparkjoy logs for asking nothing at a turn end (`skipped`) says.
+SKIPS = {
+    "threshold 0": "the context was below where its figures and bias toward compacting start checks",
+    "below floor": "the context was below where its figures and bias toward compacting start checks",
+    "window": "the context window was smaller than 1M",
+    "moved on": "the conversation had moved on",
+    "no size": "Claude Code hadn't measured the context yet",
+    "off": "sparkjoy was off",
+    "aborted": "the turn was interrupted",
+    "error": "the turn ended in an error",
+}
 # The sections a thin window's default draft leaves out: they compare costs, or rest on more
 # verdicts and compactions than it has. They stay in bundle.json for an agent to put back.
 THIN_LEAVES_OUT = ("glance", "cost", "mix_of_work", "bias", "figures")
@@ -542,6 +554,21 @@ def can_replay(p, window):
     return {"K", "SUMMARY"} <= set(fit.resolved(shape, {}, window)[1])
 
 
+def logged_usd(s):
+    """What session `s`'s main conversation and sparkjoy's checks in it cost as its log records
+    them, each cache write at its own lifetime's list price, or None for a model with no price
+    here. The log records no usage for writing a compaction's summary, so this leaves that out."""
+    c = fit.session_prices(s)
+    if c is None:
+        return None
+    usage = [s.inp.sum(), s.read.sum(), s.write5.sum(), s.write1h.sum(), s.out.sum()]
+    main = fit.dollars(s.model, usage)
+    if main is None:  # prices derived from the session's own usage, at its cache lifetime
+        main = float((s.read + c.write * s.write + c.input * s.inp + c.output * s.out).sum())
+        main *= c.read
+    return main + float(fit.asked(s, c).sum()) * c.read
+
+
 def replayed(S, p, *, opened=None, subagents=None, h=CLAUDE):
     """Replay `S` with `fit.as_run` at `p`, returning `(replays, rows)` where `replays` is False
     when `p` lacks valid finite K, P and N and each row carries unreplayed runs instead."""
@@ -559,7 +586,7 @@ def replayed(S, p, *, opened=None, subagents=None, h=CLAUDE):
         else:
             checks, ran, full = None, unreplayed(s), unreplayed(s)
             default = unreplayed(s) if h.has_default else None
-        rows.append(Row(s, checks, ran, full, default, sub))
+        rows.append(Row(s, checks, ran, full, default, sub, logged_usd(s)))
     return replays, rows
 
 
@@ -941,8 +968,6 @@ def lead(
         )
     n, small = len(S), len(found) - len(S)
     these = "this session" if n == 1 else f"these {n:,} sessions"
-    if h.name == "claude":  # where sparkjoy acts, a 1M window
-        window = fit.WINDOW
     starts = (
         f"{tokens(fit.default_start(h.name, window, default_c))} at a turn end, or "
         f"{tokens(fit.default_idle_start(h.name, window, default_c))} in a session that sits idle"
@@ -961,11 +986,10 @@ def lead(
                 if k == small
                 else f"{k:,} of them compacted {cause}, and none of them passed {tokens(SMALL)}."
             )
-            + " sparkjoy acts only in sessions with a 1M window, and checks from "
-            + f"{tokens(fit.default_idle_start())} tokens, so in "
+            + " sparkjoy acts only in sessions with a 1M window, so in "
             + ("this one" if small == 1 else "these")
             + " it did nothing and cost nothing. To have it act, use a model with a 1M context "
-            "window."
+            "window, with no smaller auto-compact window set."
         )
     if saving and not thin:
         ran, full, default, _ = saving
@@ -1087,6 +1111,11 @@ def lead(
                 f" In classify mode, in {plural(cov['classify'], 'session')}, it checked "
                 f"**{times(classified)}** without compacting."
             )
+        if not thin:  # enough compactions, but none with a request after it to replay
+            return (
+                f"{subject} The report compares costs once a session goes on after one of "
+                "sparkjoy's compactions, and none of these did."
+            )
         if compacted >= MIN_COMPACTIONS:
             need = f"compacted in at least {MIN_COMPACTED_SESSIONS} sessions"
         elif cov["compacted_sessions"] >= MIN_COMPACTED_SESSIONS:
@@ -1124,9 +1153,13 @@ def lead(
         )
     if k_on:
         who_ = "It" if len(on) == 1 else f"{k_on:,} of them"
-        out += (
-            f" {who_} reached that while sparkjoy was on, so it should have checked there: "
-            "`/sparkjoy bug` drafts a report of it."
+        why = dict.fromkeys(x for s in on if reached(s, h) for x in s.skips)
+        out += f" {who_} reached that default start with sparkjoy on" + (
+            ", and its log gives why it didn't check: "
+            + "; ".join(SKIPS.get(x, f"“{x}”") for x in why)
+            + "."
+            if why
+            else "."
         )
     if k_rest and on:
         who_ = (
@@ -1134,7 +1167,10 @@ def lead(
             if len(rest) == 1
             else f"{k_rest:,} of the other {len(rest):,}"
         )
-        out += f" {who_} reached that while sparkjoy wasn't running."
+        # Only where none of them was in classify mode or off can sparkjoy have been not running.
+        out += f" {who_} reached that" + (
+            " while sparkjoy wasn't running." if all(not s.mode for s in rest) else "."
+        )
     elif k_rest:
         out += f" {'It' if n == 1 else f'{k_rest:,} of them'} reached that."
         if h.name == "claude":  # with no log of sparkjoy's at all
@@ -1750,16 +1786,6 @@ MODE_LABELS = {
 }
 
 
-def logged_usd(s):
-    """What session `s`'s requests and sparkjoy's checks in it cost as its log records them, at its
-    prices, or None for a model with no price here."""
-    c = fit.session_prices(s)
-    if c is None:
-        return None
-    paid = s.read + c.write * s.write + c.input * s.inp + c.output * s.out
-    return float(paid.sum() + fit.asked(s, c).sum()) * c.read
-
-
 def sessions_list(
     rows, replayed, h=CLAUDE, *, show_mode=False, foot_rows=None, compare=True
 ):
@@ -1772,7 +1798,7 @@ def sessions_list(
     arms = list(h.arms) if compare else ["ran"]
     usd = {arm: lambda r, arm=arm: getattr(r, arm).usd for arm in arms}
     if not compare:
-        usd["ran"] = lambda r: logged_usd(r.s)
+        usd["ran"] = lambda r: r.logged
     for i, r in enumerate(sorted(rows, key=lambda r: -(usd["ran"](r) or 0))):
         s = r.s
         data[i] = chart_data(r, replayed, h)
@@ -1794,13 +1820,7 @@ def sessions_list(
             "requests": len(s.size),
             "compactions": len(s.compactions),
             "questions": len(s.verdicts),
-            "ran": f"{usd['ran'](r) or 0:.2f}",
-            **(
-                {"default": f"{r.default.usd or 0:.2f}"}
-                if h.has_default and r.default is not None
-                else {}
-            ),
-            "full": f"{r.full.usd or 0:.2f}",
+            **{arm: f"{usd[arm](r) or 0:.2f}" for arm in arms},
             "subagents": f"{r.subagents or 0:.2f}",
         }
         attrs = " ".join(f'data-{k}="{esc(v)}"' for k, v in keys.items())
@@ -2000,8 +2020,16 @@ td:has(> .split) { width: 170px; }
 .split .warm { background: var(--keep); } .split .lapsed { background: var(--ran); } .split .none { background: var(--other); }
 .legend { display: inline-flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; align-items: center; }
 .chart-box + .legend { margin: 8px 0 18px; }
-/* A chart keeps its labels legible on a narrow screen and scrolls sideways within its box. */
-.chart-box, .detail .big { overflow-x: auto; }
+/* A chart keeps its labels legible on a narrow screen and scrolls sideways within its box, which
+   shades the edge where more of it lies and shows its scrollbar. */
+.chart-box, .detail .big { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--faint) transparent;
+  background:
+    linear-gradient(to right, var(--page) 40%, transparent) left / 28px 100% no-repeat local,
+    linear-gradient(to left, var(--page) 40%, transparent) right / 28px 100% no-repeat local,
+    linear-gradient(to right, color-mix(in srgb, var(--ink) 22%, transparent), transparent) left / 16px 100% no-repeat scroll,
+    linear-gradient(to left, color-mix(in srgb, var(--ink) 22%, transparent), transparent) right / 16px 100% no-repeat scroll; }
+:is(.chart-box, .detail .big)::-webkit-scrollbar { height: 6px; }
+:is(.chart-box, .detail .big)::-webkit-scrollbar-thumb { background: var(--faint); border-radius: 3px; }
 .chart-box > .chart:not(.square), .detail .big svg { min-width: 720px; }
 .legend i.line { display: inline-block; width: 14px; height: 0; border-top: 2px solid; vertical-align: 3px; margin-right: 5px; }
 .key-list { list-style: none; padding: 0; margin: 8px 0; color: var(--muted); font-size: 13px; }
@@ -2085,6 +2113,7 @@ details.session { border-bottom: 1px solid var(--rule); }
   .list.two-arms :is(.list-head, summary, .list-foot) > :is(:nth-child(3), :nth-child(7)) { display: none; }
   .list.one-arm :is(.list-head, summary, .list-foot) { grid-template-columns: minmax(0, 1fr) 72px; }
   .list.one-arm :is(.list-head, summary, .list-foot) > :nth-child(3) { display: none; }
+  .list .meta { white-space: normal; }
 }
 .spark svg { display: block; }
 .detail { padding: 4px 0 18px 26px; }
@@ -4156,7 +4185,10 @@ def build_summary(
             }
         )
     top = []
-    for r in sorted(rows, key=lambda r: -(r.ran.usd or 0))[:5]:
+    # As the session list does: replayed where the page compares costs, and otherwise as logged.
+    compare = bool(saving and not thin)
+    cost = (lambda r: r.ran.usd) if compare else (lambda r: r.logged)
+    for r in sorted(rows, key=lambda r: -(cost(r) or 0))[:5]:
         s = r.s
         top.append(
             {
@@ -4169,11 +4201,13 @@ def build_summary(
                     by == "sparkjoy" for _, by, _ in s.compactions
                 ),
                 "checks": len(s.verdicts),
-                "ran_usd": round(r.ran.usd, 2) if r.ran.usd is not None else None,
+                "ran_usd": round(cost(r), 2) if cost(r) is not None else None,
                 "default_usd": round(r.default.usd, 2)
-                if r.default is not None and r.default.usd is not None
+                if compare and r.default is not None and r.default.usd is not None
                 else None,
-                "full_usd": round(r.full.usd, 2) if r.full.usd is not None else None,
+                "full_usd": round(r.full.usd, 2)
+                if compare and r.full.usd is not None
+                else None,
             }
         )
     reasons = thin if saving else (thin or ["no priced replay available"])
@@ -4323,7 +4357,9 @@ def main():
     since, until = fit.parse_window(a)
     found = harnesses.load(h.name, source_dir, data_dir, since, until)
     S, p, c, model, ttl = prepare(found, h)
-    window = usual_window(S)
+    # sparkjoy acts only on a 1M window in Claude Code, so it states its thresholds there, whatever
+    # window a session's log records.
+    window = fit.WINDOW if h.name == "claude" else usual_window(S)
     cov = coverage(S, found)
     verdicts = sorted(((s, v) for s in S for v in s.verdicts), key=lambda sv: -sv[1].t)
     fitted = saved = None
@@ -4517,7 +4553,8 @@ def main():
             )
             if compare
             else "Costs are what its requests and sparkjoy's checks in it cost as its log "
-            "records them, at its model's list prices."
+            "records them, at its model's list prices; the log records nothing for writing a "
+            "compaction's summary, so they leave that out."
         )
         sections_map["sessions"] = section(
             "sessions",
