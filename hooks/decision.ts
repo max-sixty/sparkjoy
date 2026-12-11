@@ -910,7 +910,7 @@ export function formatStatusLines(
         ]
   const asks = startsClause({ asksFrom, idleFrom })
   const modeLine =
-    inactive === undefined || mode === 'off'
+    inactive === undefined
       ? MODES[mode].status(asks)
       : `${mode === 'on' ? 'On' : 'Classifying'}, but inactive here: sparkjoy ${inactive}. Where active, it checks whether to compact ${asks}.`
   return [
