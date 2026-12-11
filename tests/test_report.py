@@ -1280,7 +1280,7 @@ def test_a_first_run_says_sparkjoy_has_not_checked_and_where_it_starts(tmp_path)
     assert "with no idle check between" in page
 
 
-def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
+def test_sessions_on_a_200k_window_say_what_happened(tmp_path):
     """An account on a 200k window: one session compacted at 165k, the end of that window, and
     another the user compacted before it got that far, which shows no window of its own."""
     transcript(
@@ -1308,11 +1308,10 @@ def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
         ],
     )
     assert summary == [
-        "sparkjoy can't act in these 2 sessions. 1 of them compacted before 200k, at the end of a "
+        "This page leaves out these 2 sessions. 1 of them compacted before 200k, at the end of a "
         "200k context window or of a smaller auto-compact window, and none of them passed 200k. "
-        "sparkjoy acts only in sessions with a 1M window, so in these it did nothing and cost "
-        "nothing. To have it act, use a model with a 1M context window, with no smaller "
-        "auto-compact window set."
+        "sparkjoy checked nothing in them, so it cost nothing there. It checks from 259k at a turn "
+        "end, or 164k in a session that sits idle, on a model with a 1M context window."
     ]
     assert 'id="figures"' not in page
     # The header counts no sessions beside the opening's two.
@@ -1580,6 +1579,31 @@ def test_says_where_sparkjoy_on_with_no_check_starts_checking(tmp_path):
     assert summary[0].endswith(
         "It reached that default start with sparkjoy on, where sparkjoy asked and no verdict "
         "came, which points to a fault: `/sparkjoy bug` drafts a report of it."
+    )
+    # On at 20k and off at 300k: only the turn end past the start gives the reason.
+    turned_off = tmp_path / "turned-off"
+    log(
+        turned_off,
+        [
+            *start,
+            logged(
+                "10:00:15", event="turn.complete", tokens=20_000, skipped="threshold 0"
+            ),
+            logged("10:01:15", event="turn.complete", tokens=300_000, skipped="off"),
+        ],
+    )
+    summary, _ = report(
+        turned_off,
+        [
+            prompt("10:00:00Z", "hello"),
+            request("10:00:10Z", 0, 20_000),
+            prompt("10:01:00Z", "and again"),
+            request("10:01:10Z", 20_000, 280_000),
+        ],
+    )
+    assert summary[0].endswith(
+        "It reached that default start with sparkjoy on, and its log gives why it didn't check: "
+        "sparkjoy was off."
     )
 
 
@@ -2742,6 +2766,9 @@ def test_turn_ends_to_review_spread_across_sessions(tmp_path):
     # A thin window's default page keeps the model's reasons without the rest of the mix of work.
     _, default_page = report(tmp_path, entries, others=[other])
     assert 'id="review"' in default_page and 'id="mix-of-work"' not in default_page
+    # Each group says what its verdicts said, which a refused compaction or classify mode can part
+    # from what happened.
+    assert "Said to compact: any with β at or above the threshold" in boundary
 
 
 def test_mix_of_work_renders_with_mid_turn_samples_only(tmp_path):
@@ -3757,6 +3784,51 @@ def _rich_session(prefix_hour):
         prompt(f"{h3:02d}:02:00Z", "wrap up"),
         request(f"{h3:02d}:02:10Z", 30_000, 90_000),
     ]
+
+
+def test_a_busy_session_on_a_smaller_window_leaves_the_comparison(tmp_path):
+    """Two 1M sessions, each going on after three compactions of sparkjoy's, and a busier session
+    its log records on a 200k window: the comparison holds, as the replay takes the 1M window
+    sparkjoy acts in to judge the figures measured, whatever window most requests ran in."""
+    log(
+        tmp_path,
+        [logged("10:00:15", event="turn.complete", window=200_000, skipped="window")],
+        session="other-1",
+    )
+    busy = [
+        e
+        for i in range(30)
+        for e in (
+            prompt(f"18:{i:02d}:00Z", "next"),
+            request(f"18:{i:02d}:10Z", 50_000 + 1_000 * i, 1_000),
+        )
+    ]
+    summary, _, _, bundle = draft(
+        tmp_path, _rich_session(10), others=[_rich_session(14), busy]
+    )
+    assert summary[0].startswith("With sparkjoy, the main conversations")
+    assert "cost" in bundle["sections"]
+
+
+def test_prefers_the_prices_its_harness_recorded_for_the_logged_cost(tmp_path):
+    """A session whose harness recorded what its requests cost (as Pi does) is priced at those
+    prices as logged, not at its model's list prices."""
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "start"),
+            request("10:00:10Z", 0, 500_000),
+            prompt("10:01:00Z", "go on"),
+            request("10:01:10Z", 500_000, 1_000),
+        ],
+    )
+    listed, recorded = loaded(
+        tmp_path,
+        "[report.logged_usd(s) for s in "
+        "(S[0], fit.replace(S[0], prices=fit.prices('claude-opus-5', 3600)))]",
+    )
+    # The 500k write at the recorded $10 a million rather than Opus 5.5's $8.
+    assert round(listed, 2) == 4.13 and round(recorded, 2) == 5.29
 
 
 def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
