@@ -216,7 +216,8 @@ per dollar under the [cost model](docs/cost-model.md#my-sessions):
 
 Across those 234 sessions (207 started with `claude agents`, where Claude Code's
 built-in idle compaction does not run[^idle]), sparkjoy kept larger contexts than the 400k
-default on turns sparkjoy kept context, and smaller ones where it compacted.
+default in the turns after the model chose to keep the context, and smaller ones in the turns
+after it chose to compact.
 
 |                           | With sparkjoy  | 400k default   | Full 1M window  |
 | ------------------------- | -------------- | -------------- | --------------- |
@@ -391,15 +392,18 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   starts checking from ~260k tokens at a turn end and ~165k in an idle session. If
   your sessions hold less after a compaction, run `/sparkjoy report` to fit your
   own parameters or set a positive `compact_bias` in [Settings](#settings).
-- **Auto-compact window override.** Where Claude Code's 400k window is active,
-  sparkjoy sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to 1M in Claude Code's process
-  environment (no settings file changed), so the main conversation and
-  same-model subagents compact at ~967k and `/context` shows percentages of 1M.
-  Because plugins cannot check subagents, long subagents also read up to 1M
-  rather than compacting at 400k (the replay holds subagent spend fixed). Child
-  processes inherit the env var (nested Claude Code with sparkjoy resets its
-  own); any explicit `/autocompact`, `/config`, settings, or env override wins
-  (change `/autocompact` or `/config` between turns).
+- **Auto-compact window override.** Where Claude Code's 400k auto-compact window
+  is active, sparkjoy sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to 1M in Claude
+  Code's process environment, without changing any settings file. The main
+  conversation and subagents on the same model then compact at ~967k, and
+  `/context` and a status line show percentages of 1M. sparkjoy can't check
+  subagents, so a long subagent now runs to ~967k before compacting; the replay
+  counts each subagent at what it cost as it ran. Child processes inherit the
+  variable: a nested Claude Code session with sparkjoy resets its own window,
+  and a nested `claude -p` without sparkjoy keeps 1M. A window set with
+  `/autocompact`, `/config`, a settings file, or the variable itself takes
+  precedence; change it between turns, since Claude Code blocks both commands
+  mid-turn.
 - **Managed accounts.** On Team/Enterprise accounts and some machines with
   managed settings, Claude Code prevents plugins from suppressing its built-in
   idle compaction, so Claude Code's idle compaction still runs even when the
@@ -987,16 +991,16 @@ the policies request by request, weighting each request by its ordinary cost
 (cached read, input, and output, without compaction summaries or cache writes).
 Cost and work below are relative to the full 1M window:
 
-| Metric                                      | With sparkjoy  | 400k default   | Full 1M window  |
-| ------------------------------------------- | -------------- | -------------- | --------------- |
-| Requests per compaction                     | 122            | 157            | 732             |
-| Mid-turn compactions                        | 18             | 750            | 143             |
-| Mean context, turns after a keep verdict    | 363k           | 259k           | 525k            |
-| Mean context, turns after a compact verdict | 224k           | 254k           | 560k            |
-| Cost                                        | \$12,534 (67%) | \$12,077 (64%) | \$18,775 (100%) |
-| Cost of checks (included)                   | \$132          | —              | —               |
-| Work done                                   | 79%            | 66%            | 100%            |
-| Efficiency                                  | 118%           | 102%           | 100%            |
+| Metric                                               | With sparkjoy  | 400k default   | Full 1M window  |
+| ---------------------------------------------------- | -------------- | -------------- | --------------- |
+| Requests per compaction                              | 122            | 157            | 732             |
+| Mid-turn compactions                                 | 18             | 750            | 143             |
+| Mean context, turns after the model chose to keep it | 363k           | 259k           | 525k            |
+| Mean context, turns after the model chose to compact | 224k           | 254k           | 560k            |
+| Cost                                                 | \$12,534 (67%) | \$12,077 (64%) | \$18,775 (100%) |
+| Cost of checks (included)                            | \$132          | —              | —               |
+| Work done                                            | 79%            | 66%            | 100%            |
+| Efficiency                                           | 118%           | 102%           | 100%            |
 
 As the sessions ran, sparkjoy was 15% more efficient than the 400k default and
 18% more efficient than the full 1M window, with 13% of requests above 400k

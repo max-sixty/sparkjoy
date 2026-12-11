@@ -514,7 +514,7 @@ kept at leaf-save-icon-merge-ask. The first batch and the earlier wording's
 runs told another size ran from the prototype of `run.py`, whose requests read the same cache entries
 `run.py`'s did, so they sent the same bytes through the turn's reply.
 
-### Fields the hook doesn't read
+### Fields the hook doesn't act on
 
 The hook acts only on `compact` (displaying `reason` and `beta`, and logging `next`),
 yet each question asks for `next` and `beta` first. Earlier questions asked for `next` and `needs_detail` first.

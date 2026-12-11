@@ -406,16 +406,16 @@ the policies request by request, weighting each request by its ordinary cost
 (cached read, input, and output, without compaction summaries or cache writes).
 Cost and work below are relative to the full 1M window:
 
-| Metric                                      | With sparkjoy  | 400k default   | Full 1M window  |
-| ------------------------------------------- | -------------- | -------------- | --------------- |
-| Requests per compaction                     | 122            | 157            | 732             |
-| Mid-turn compactions                        | 18             | 750            | 143             |
-| Mean context, turns after a keep verdict    | 363k           | 259k           | 525k            |
-| Mean context, turns after a compact verdict | 224k           | 254k           | 560k            |
-| Cost                                        | \$12,534 (67%) | \$12,077 (64%) | \$18,775 (100%) |
-| Cost of checks (included)                   | \$132          | —              | —               |
-| Work done                                   | 79%            | 66%            | 100%            |
-| Efficiency                                  | 118%           | 102%           | 100%            |
+| Metric                                               | With sparkjoy  | 400k default   | Full 1M window  |
+| ---------------------------------------------------- | -------------- | -------------- | --------------- |
+| Requests per compaction                              | 122            | 157            | 732             |
+| Mid-turn compactions                                 | 18             | 750            | 143             |
+| Mean context, turns after the model chose to keep it | 363k           | 259k           | 525k            |
+| Mean context, turns after the model chose to compact | 224k           | 254k           | 560k            |
+| Cost                                                 | \$12,534 (67%) | \$12,077 (64%) | \$18,775 (100%) |
+| Cost of checks (included)                            | \$132          | —              | —               |
+| Work done                                            | 79%            | 66%            | 100%            |
+| Efficiency                                           | 118%           | 102%           | 100%            |
 
 As the sessions ran, sparkjoy was 15% more efficient than the 400k default and
 18% more efficient than the full 1M window, with 13% of requests above 400k
