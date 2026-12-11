@@ -2207,8 +2207,8 @@ def against_default(rows, a, e, mid_beta):
     sparkjoy's questions. Each column's All row is the difference the cost table shows, and "" where
     the sessions have no price."""
     labels = {
-        "keep": "Turns after Claude said keep",
-        "compact": "Turns after Claude said compact",
+        "keep": "Turns after a keep verdict",
+        "compact": "Turns after a compact verdict",
         "cut": "Turns with no check before them, which the 400k default cuts in the middle",
         "other": "Other turns with no check before them",
         "compaction": "The request after each compaction",
@@ -2318,7 +2318,7 @@ def against_default(rows, a, e, mid_beta):
         "group's share of the difference between sparkjoy and the 400k default. With sparkjoy the "
         f"requests carry {tokens(total[1] / total[0])} on average, against "
         f"{tokens(total[2] / total[0])} at the default, which is why they cost more. sparkjoy "
-        "keeps more context than the default in the turns after Claude said keep, and in long turns that "
+        "keeps more context than the default in the turns after a keep verdict, and in long turns that "
         "start below where it checks, which the default cuts in the middle and sparkjoy leaves to "
         "end.</p>"
     )

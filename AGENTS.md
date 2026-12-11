@@ -10,7 +10,9 @@ code is not enough: when reviewing a change to such text, judge whether it reads
 plainly, and raise wording that doesn't.
 
 Write the project name in all lowercase (`sparkjoy`), including at the start of
-a sentence. In user-facing text and docs, call the request in which sparkjoy
+a sentence. Call the judge behind sparkjoy checks "the model" (or "sparkjoy" /
+"a keep or compact verdict") rather than bare "Claude", which blurs with Claude
+Code's defaults. In user-facing text and docs, call the request in which sparkjoy
 asks the model whether to compact a **check** (even where the code names it
 `question`) and the model's answer a **verdict**. Use plain "check" unless the
 text distinguishes a turn-end check from an idle check, and write "cost of
@@ -18,7 +20,7 @@ checks", "including checks" or "cached reads for those checks" rather than noun
 stacks like "check costs" or "check reads".
 
 In user-facing text, reports, and charts, call work done per dollar
-**efficiency** (defined where a text first uses it), use **work done** (and
+**efficiency** (defined on its first use outside a headline or TL;DR), use **work done** (and
 **request effectiveness** for a single request in the model) for the numerator,
 **cost per unit of effectiveness** only for the minimized mathematical objective
 $J(X)$, and **most efficient threshold** for $X^*(\beta)$. Reserve "savings" for

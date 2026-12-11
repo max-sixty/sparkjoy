@@ -564,7 +564,7 @@ def test_breaks_the_difference_from_the_400k_default_down_by_turn(tmp_path):
     ran, default, _ = (float(c.strip("$").replace(",", "")) for c in costs(page))
     table = page[page.index("<h3>Against the 400k default</h3>") :]
     table = table[: table.index("</table>")]
-    assert "<td>Turns after Claude said compact</td>" in table
+    assert "<td>Turns after a compact verdict</td>" in table
     signed = lambda c: (
         (-1 if c[0] == "−" else 1) * float(c.lstrip("+−$").replace(",", ""))
     )
