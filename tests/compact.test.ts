@@ -83,8 +83,9 @@ const DATA = `${HOME}/.claude/plugins/data/sparkjoy-inline`
 // as a parent Claude Code's sparkjoy would, which it refuses to set above
 // `refusesAbove`, by a hook's rejection where `rejects`, an `/autocompact` whose picker saves the window `picks` to the
 // settings (none when undefined), estimating that the next request adds
-// `pending` to the context, on Claude Code `version`, and a record of what it
-// was asked.
+// `pending` to the context, on Claude Code `version`, in the desktop app where
+// `isDesktop`, attached to `surfaces`, where a `/compact` the mod runs waits
+// `queueMs` for its turn, and a record of what it was asked.
 function engine(
   on: On,
   {
@@ -117,9 +118,14 @@ function engine(
     pending = 0,
     isUsageBroken = false,
     version = '2.1.332',
+    isDesktop = false,
+    surfaces = [] as ('terminal' | 'desktop')[],
+    queueMs = 0,
   } = {},
 ) {
   const clock = mock.clock(on)
+  // The test's own engine, which compacts as `/compact` runs.
+  let host: Engine | undefined
   let savedAt = clock.now()
   let size: number | undefined = tokens
   let failures = compactFailures
@@ -195,6 +201,8 @@ function engine(
     return { value: undefined }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.surfaces', () => ({ value: surfaces }))
+  on('session.attach', (_, e) => ({ clientId: e.clientId }))
   on('turn.start', (_, e) => {
     messages.push(e.turnId)
     return { turnId: e.turnId }
@@ -255,6 +263,8 @@ function engine(
   // A plugin's `$.session.compact` reaches here as the plugin made it, with no
   // `trigger`; the engine stamps it `plugin`.
   on('session.compact', async (_, e) => {
+    if (isDesktop && e.trigger === undefined)
+      throw new Error('not available in a headless (-p / SDK) session yet')
     if (compactMs > 0) await clock.sleep(compactMs)
     if (failures-- > 0) throw new Error('a turn is in flight')
     if (e.trigger === undefined || e.trigger === 'plugin')
@@ -265,8 +275,16 @@ function engine(
     messages.push(`summary ${compactions.length}`)
     return SUMMARY
   })
-  on('command.run', (_, e) => {
+  on('command.run', async (_, e) => {
     commands.push(e.args ? `${e.command} ${e.args}` : e.command)
+    if (e.command === 'compact' && isDesktop) {
+      if (queueMs > 0) await clock.sleep(queueMs)
+      const { skip } = await host!.session.compact({
+        trigger: 'manual',
+        messages: messages.map(said),
+      } as never)
+      return skip === undefined ? {} : { text: `Not compacted · ${skip}` }
+    }
     if (e.command === 'autocompact') {
       autocompacts.push(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW)
       if (picks !== undefined) [autoWindow, autoSource] = [picks, 'settings']
@@ -316,12 +334,16 @@ function engine(
 
   // Starts the session the mod hears, under the REPL unless told otherwise.
   async function begin($: Engine, isInteractive = true) {
+    host = $
     await $.session.start({
       cwd: '/',
       surface: isInteractive ? 'terminal' : null,
       isInteractive,
     })
   }
+
+  // The desktop app attaches as it shows the session to a person.
+  const attach = ($: Engine) => $.session.attach({ surface: 'desktop', clientId: 'c1' })
 
   const resize = (to: number | undefined) => (size = to)
 
@@ -377,6 +399,7 @@ function engine(
     records,
     files,
     begin,
+    attach,
     turn,
     step,
     resize,
@@ -414,6 +437,84 @@ test('a finished turn compacts with no instructions and no /compact row', async 
   expect(compactions).toEqual([''])
   expect(commands).toEqual([])
   expect(logs).toEqual(['Compacting at 500k tokens · the PR merged · β 0.1 < 0.64'])
+})
+
+test('in the desktop app a finished turn compacts through /compact', async ($, on) => {
+  const { begin, attach, own, commands, logs, turn, records } = engine(on, {
+    isDesktop: true,
+  })
+  await begin($, false)
+  await attach($)
+
+  await turn($, 't1')
+
+  expect(commands).toEqual(['compact'])
+  expect(own).toEqual(['manual'])
+  expect(logs).toEqual(['Compacting at 500k tokens · the PR merged · β 0.1 < 0.64'])
+  const { skip, error } = records('1970-01-01').find(r => r.phase === 'end')!
+  expect([skip, error]).toEqual([undefined, undefined])
+})
+
+test('in the desktop app a /compact that waited behind a new turn compacts nothing', async ($, on) => {
+  const { begin, attach, clock, own, commands, turn, records } = engine(on, {
+    isDesktop: true,
+    queueMs: 1_000,
+  })
+  await begin($, false)
+  await attach($)
+  await turn($, 't1')
+
+  // Claude Code started it before the command reached the queue.
+  await $.turn.start({ text: 'one more thing', turnId: 't2' })
+  await clock.advance(1_000)
+  await clock.settle()
+
+  expect(commands).toEqual(['compact'])
+  expect(own).toEqual([])
+  expect(records('1970-01-01').find(r => r.phase === 'end')?.skip).toBe(
+    'Not compacted · the conversation moved on',
+  )
+})
+
+test('in the desktop app a /compact the user types goes ahead', async ($, on) => {
+  const { begin, attach, own, type, turn } = engine(on, {
+    isDesktop: true,
+    verdict: KEEP,
+  })
+  await begin($, false)
+  await attach($)
+  await turn($, 't1')
+
+  await type($, 'compact')
+
+  expect(own).toEqual(['manual'])
+})
+
+test('in the desktop app /sparkjoy off says how to turn sparkjoy off', async ($, on) => {
+  const { begin, attach, type } = engine(on, { isDesktop: true })
+  await begin($, false)
+  await attach($)
+
+  const { text: already } = await type($, 'sparkjoy', 'on')
+  const { text } = await type($, 'sparkjoy', 'off')
+
+  expect(already).toStartWith('On')
+  expect(text).toBe(
+    'Still on: Claude Code lets a plugin change its settings only in a terminal. Ask Claude to set mode to "off" under pluginConfigs["sparkjoy@sparkjoy"].options in ~/.claude/settings.json, which applies at once.',
+  )
+})
+
+test('sparkjoy stays on as it reloads in a session the desktop app shows', async ($, on) => {
+  // As a change of its settings reloads it, with no new attach.
+  const { begin, type } = engine(on, { isDesktop: true, surfaces: ['desktop'] })
+  await begin($, false)
+
+  const { text } = await type($, 'sparkjoy')
+
+  expect(text).toStartWith('On. It checks')
+  expect(text).toEndWith(
+    'ask Claude to set mode (on, classify or off), compact_bias, samples_per_million or instructions under pluginConfigs["sparkjoy@sparkjoy"].options in ~/.claude/settings.json.',
+  )
 })
 
 test('each verdict and compaction is logged outside the transcript, with what its line drops', async ($, on) => {
@@ -2841,14 +2942,14 @@ test('each record goes to the file for its session and hour, in UTC', async ($, 
   ])
 })
 
-test('/sparkjoy says sparkjoy is inactive where nobody is at a terminal prompt', async ($, on) => {
+test('/sparkjoy says sparkjoy is inactive where nobody is at a prompt', async ($, on) => {
   const { begin, type } = engine(on)
   await begin($, false)
 
   const { text } = await type($, 'sparkjoy')
 
   expect(text?.split('\n')[0]).toStartWith(
-    "On, but inactive here: sparkjoy acts only where Claude Code runs in a terminal, not in the VS Code extension's panel, the desktop app, claude -p or the Agent SDK. Where active,",
+    "On, but inactive here: sparkjoy acts only where Claude Code runs in a terminal or the desktop app, not in the VS Code extension's panel, claude -p or the Agent SDK. Where active,",
   )
 })
 

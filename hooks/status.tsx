@@ -28,9 +28,17 @@ import {
 // What `/sparkjoy` takes after its name, in the order its hint lists them.
 export const WORDS = ['on', 'classify', 'off', 'report', 'bug'] as const
 
-// How to change the settings, the last line of the text.
-export const HOW =
-  '/sparkjoy on lets the model decide when to compact, /sparkjoy classify only shows verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the mid-turn samples and the instructions.'
+// Where the settings file holds sparkjoy's settings.
+export const OPTIONS =
+  'under pluginConfigs["sparkjoy@sparkjoy"].options in ~/.claude/settings.json'
+
+// How to change the settings, the last line of the text. Outside a terminal,
+// neither `/sparkjoy` nor /config can.
+export function how({ isTerminal }: Status) {
+  return isTerminal
+    ? '/sparkjoy on lets the model decide when to compact, /sparkjoy classify only shows verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the mid-turn samples and the instructions.'
+    : `To change its settings here, ask Claude to set mode (on, classify or off), compact_bias, samples_per_million or instructions ${OPTIONS}.`
+}
 
 // The status's lines of text, quoting the user's instructions whole where
 // `isWhole`, as formatStatusLines says, then the mid-turn samples where they
@@ -61,11 +69,11 @@ function samplesLines({ mode, samples_per_million: n }: Status['settings']) {
 }
 
 // Why sparkjoy runs no checks in the session, where it runs none for a reason
-// other than its mode: a host with no person at a terminal prompt, or a window
-// under 1M. A user there would otherwise see the mod on and never see it act.
+// other than its mode: a host with no person at a prompt sparkjoy knows of, or
+// a window under 1M. A user there would otherwise see the mod on and never see it act.
 function inactive({ isInteractive, window }: Status) {
   if (!isInteractive)
-    return "sparkjoy acts only where Claude Code runs in a terminal, not in the VS Code extension's panel, the desktop app, claude -p or the Agent SDK"
+    return "sparkjoy acts only where Claude Code runs in a terminal or the desktop app, not in the VS Code extension's panel, claude -p or the Agent SDK"
   if (window < WINDOW)
     return `this session's context window is ${size(window)}, and sparkjoy acts only in sessions with a 1M window`
 }
@@ -263,7 +271,7 @@ export function drawStatus(
       ? look.does
       : status.isInteractive
         ? `inactive in this ${size(window)} session`
-        : 'inactive outside a terminal'
+        : 'inactive outside a terminal and the desktop app'
   // What sparkjoy does from a context of `x`, and its color: none where it
   // does nothing there, as while off, but for the compaction at the end of
   // the context window.
@@ -473,7 +481,7 @@ export function drawStatus(
           items(
             <Text dimColor>
               /sparkjoy{' '}
-              {WORDS.map((word, i) => (
+              {(status.isTerminal ? WORDS : WORDS.slice(-2)).map((word, i) => (
                 <Text>
                   {i > 0 && ' · '}
                   <Text bold={word === settings.mode}>{word}</Text>
@@ -481,8 +489,9 @@ export function drawStatus(
               ))}
             </Text>,
             <Text dimColor>
-              /config sets the bias toward compacting, the mid-turn samples and the
-              instructions
+              {status.isTerminal
+                ? '/config sets the bias toward compacting, the mid-turn samples and the instructions'
+                : how(status)}
             </Text>,
           ),
         )}
