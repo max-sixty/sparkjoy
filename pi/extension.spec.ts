@@ -37,7 +37,7 @@ import {
   type SparkjoyPiOptions,
   type SparkjoyPiVerdict,
 } from './extension'
-import { readFiguresFile } from './report'
+import { generateReport, readFiguresFile } from './report'
 import { idleWaitMs, judgeStreamOptions, missedCache, modelFigures } from './shared'
 
 type RecordedCall = {
@@ -1632,6 +1632,20 @@ describe('pi/extension', () => {
       expect(savedFigures?.WRITE).toBeUndefined()
       expect(savedFigures?.OUTPUT).toBeUndefined()
       expect(savedFigures?.PRICE).toBeUndefined()
+
+      // A file path saves the figures there and leaves the ones Pi's checks read.
+      const live = readFileSync(join(dataDir, 'figures.json'), 'utf8')
+      const copy = join(dir, 'copy', 'figures.json')
+      const copied = await generateReport({
+        harness: 'pi',
+        sourceDir: sessionsDir,
+        dataDir,
+        figures: copy,
+        extraArgs: ['--no-open'],
+      })
+      rmSync(copied.htmlPath, { force: true })
+      expect(readFiguresFile(copy)?.K).toBe(savedFigures?.K)
+      expect(readFileSync(join(dataDir, 'figures.json'), 'utf8')).toBe(live)
     } finally {
       session.dispose()
       if (htmlPath) rmSync(htmlPath, { force: true })

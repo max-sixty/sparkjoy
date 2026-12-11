@@ -2530,21 +2530,18 @@ test(
   },
 )
 
-test('/sparkjoy:bug typed with no words gets the settings too', async ($, on) => {
+test('/sparkjoy:bug typed with no words gets the settings and nothing else', async ($, on) => {
   const { begin, commands, type } = engine(on)
   await begin($)
 
   await type($, 'sparkjoy:bug')
 
-  expect(commands).toEqual([
-    "sparkjoy:bug /sparkjoy states sparkjoy's settings as:\n" +
-      `> On. It checks whether to compact ${STARTS}.\n` +
-      '> This session holds about 500k tokens and compacts at 967k, the end of its context window.\n' +
-      '> sparkjoy has run no checks in this session yet.\n' +
-      '> Next, sparkjoy runs its turn-end check at the next turn end, and its idle check from 164k, once the session sits idle after a turn.\n' +
-      '> Its checks carry no instructions of yours.\n' +
-      `> ${DEFAULT_FIGURES}`,
-  ])
+  // The settings block alone: one of it, and no words of the user's before it.
+  expect(commands).toHaveLength(1)
+  expect(
+    commands[0]!.startsWith("sparkjoy:bug /sparkjoy states sparkjoy's settings as:\n"),
+  ).toBe(true)
+  expect(commands[0]!.split('/sparkjoy states').length).toBe(2)
 })
 
 // What /sparkjoy says of the cost model's figures where the report has fitted

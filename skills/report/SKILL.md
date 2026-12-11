@@ -1,7 +1,9 @@
 ---
 name: report
 description: Shows a page of what sparkjoy did in the user's Claude Code sessions, with each verdict, the context it kept and what that cost, and the thresholds fitted to them. Use for "sparkjoy report", "what has sparkjoy done", or "how much did compacting save".
-allowed-tools: Bash(uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" *)
+allowed-tools:
+  - Bash(uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" --data "${CLAUDE_PLUGIN_DATA}" *)
+  - Bash(uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" --render *)
 ---
 
 # sparkjoy report
@@ -18,9 +20,9 @@ uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" --data "${CLAUD
 With `--figures` the script also saves the fitted cost-model figures to
 `figures.json` in sparkjoy's data folder (where it reads sparkjoy's log), so
 from the next turn end the plugin uses them in place of its defaults. It covers
-the last 14 days; when the user names another window, pass `--since` and
-`--until`, each an ISO date or time (read as local time unless it carries an
-offset).
+the last 14 days; when the user names another window, add `--since` and
+`--until` at the end, each an ISO date or time (read as local time unless it
+carries an offset).
 
 It needs `uv`, which fetches Python and its locked dependencies on first use. If
 `uv` is missing, point the user to https://docs.astral.sh/uv/ to install it. The

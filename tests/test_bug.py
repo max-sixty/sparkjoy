@@ -15,7 +15,7 @@ from test_report import (
 
 
 def test_drafts_sparkjoys_lines_beside_the_requests_around_them(tmp_path):
-    projects = transcript(
+    transcript(
         tmp_path,
         [
             prompt("10:00:00Z", "fix the parser"),
@@ -43,26 +43,7 @@ def test_drafts_sparkjoys_lines_beside_the_requests_around_them(tmp_path):
         ],
         session="ab12cd34-0000",
     )
-    run = subprocess.run(
-        [
-            "uv",
-            "run",
-            "--script",
-            "--locked",
-            ROOT / "model/bug.py",
-            "ab12cd34-0000",
-            "--projects",
-            projects,
-            "--data",
-            tmp_path / "plugin-data",
-        ],
-        capture_output=True,
-        text=True,
-        env=isolated(tmp_path, TZ="UTC"),
-        check=True,
-    )
-    draft, where = run.stdout.rstrip("\n").rsplit("\n", 1)
-    assert where == "File it at https://github.com/max-sixty/sparkjoy/issues/new"
+    draft = bug(tmp_path, "ab12cd34-0000")
     assert draft.startswith(
         "## What happened\n\n_What the user saw and expected, and which of the lines below it "
         "concerns._\n\n## Settings\n\n_What `/sparkjoy` says._\n\n## Evidence\n\n"
@@ -90,12 +71,24 @@ Drafted with `/sparkjoy bug`.
     )
 
 
-def test_drafts_with_no_evidence_in_a_sessions_first_request(tmp_path):
-    projects = transcript(
+def test_drafts_with_no_evidence_where_the_transcript_has_none(tmp_path):
+    # A session's first request, and a session with no transcript at all.
+    transcript(
         tmp_path,
         [prompt("10:00:00Z", "/sparkjoy bug"), request("10:00:10Z", 20_000, 5_000)],
         session="ab12cd34-0001",
     )
+    for session in ("ab12cd34-0001", "ab12cd34-0002"):
+        draft = bug(tmp_path, session)
+        assert draft.startswith("## What happened\n")
+        assert draft.endswith(
+            ". No transcript evidence was available.\n\nDrafted with `/sparkjoy bug`.\n"
+        )
+
+
+def bug(tmp_path, session):
+    """The draft model/bug.py prints for `session`, whose transcripts are in `tmp_path`, checking
+    the line after it says where to file it."""
     run = subprocess.run(
         [
             "uv",
@@ -103,9 +96,9 @@ def test_drafts_with_no_evidence_in_a_sessions_first_request(tmp_path):
             "--script",
             "--locked",
             ROOT / "model/bug.py",
-            "ab12cd34-0001",
+            session,
             "--projects",
-            projects,
+            tmp_path / "projects",
             "--data",
             tmp_path / "plugin-data",
         ],
@@ -116,8 +109,4 @@ def test_drafts_with_no_evidence_in_a_sessions_first_request(tmp_path):
     )
     draft, where = run.stdout.rstrip("\n").rsplit("\n", 1)
     assert where == "File it at https://github.com/max-sixty/sparkjoy/issues/new"
-    assert draft.startswith("## What happened\n")
-    assert draft.endswith(
-        ". The session had no requests sparkjoy could attach as evidence.\n\n"
-        "Drafted with `/sparkjoy bug`.\n"
-    )
+    return draft

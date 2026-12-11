@@ -39,8 +39,8 @@ Fill in the two sections in italics:
   Evidence it concerns, if any. If the user gave no account, find the latest of
   sparkjoy's lines that looks like the problem: a line followed by "That looks
   like a bug", or a line saying a check missed the prompt cache. Describe it,
-  and ask whether that's the one. Where the draft has no evidence, as in a
-  session's first request, ask the user what went wrong if they haven't said.
+  and ask whether that's the one. Where the draft says no transcript evidence
+  was available, ask the user what went wrong if they haven't said.
 - **Settings**: the settings `/sparkjoy` gave you, with free text redacted as
   above. If custom instructions are set, say so, and state their rule in
   general terms only where it bears on the bug.
@@ -49,13 +49,15 @@ Show the user the title you'd give the issue and the whole report as you would
 file it. Name the repository the script printed, tell them that filing opens a
 public GitHub issue there that anyone can read, and ask them to check it for
 anything private before you file it. They can ask for changes, or add excerpts
-from the transcript themselves. File it there only once they agree, with the
-report as they last saw it:
+from the transcript themselves. File it there, or post anything else there such
+as a comment, only once they agree, with the report as they last saw it. Close
+the heredoc with a word that appears nowhere in the report, such as
+`SPARKJOY_REPORT_END`:
 
 ```
-gh issue create --repo <owner>/<repository> --title "<title>" --body-file - <<'SPARKJOY_REPORT_END'
+gh issue create --repo <owner>/<repository> --title "<title>" --body-file - <<'<word>'
 <the report>
-SPARKJOY_REPORT_END
+<word>
 ```
 
 Where `gh` is missing or not signed in, or the command is refused or denied,

@@ -74,7 +74,7 @@ sparkjoy requires Claude Code 2.1.321 or later, run in a terminal, on a model
 with a 1M context window (the default, Opus 5.5, has one). It stays inactive in
 the VS Code extension's chat panel, the desktop app, `claude -p` runs, and the
 Agent SDK. `/sparkjoy report` and `/sparkjoy bug` also require
-[uv](https://docs.astral.sh/uv/).
+[uv](https://docs.astral.sh/uv/), and on Windows Git Bash, from Git for Windows.
 
 sparkjoy is on once installed, in the session you installed it from; a session
 already open elsewhere picks it up after `/reload-plugins`. Every setting has a
@@ -434,11 +434,9 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   your `~/.claude/settings.json`; sparkjoy's own idle check still runs. Where an
   organization sets `allowManagedHooksOnly` or `allowManagedModsOnly`, sparkjoy
   doesn't load at all, and `/sparkjoy` is missing. Where it sets
-  `allowManagedPermissionRulesOnly`, `/sparkjoy report` and `/sparkjoy bug` ask
-  before each script they run.
-- **Git Bash on Windows.** `/sparkjoy report` and `/sparkjoy bug` need Git Bash,
-  from Git for Windows: without it, Claude Code runs commands in PowerShell,
-  which they don't support.
+  `allowManagedPermissionRulesOnly`, the scripts `/sparkjoy report` and
+  `/sparkjoy bug` run lose the skills' own permission and get whatever the
+  managed rules allow, ask for, or deny.
 - **Local logs.** sparkjoy writes session logs inside Claude Code's plugin data
   folder (see [Data and network access](#data-and-network-access)) and does not
   prune old files.
@@ -604,10 +602,11 @@ when you approve the draft.
   lets Claude run its own script (`uv run --script --locked
   <plugin>/model/report.py …` or `…/bug.py …`) without asking you, in `dontAsk`
   mode too; anything else Claude runs, filing the bug report included, asks as
-  usual. Asked in your own words instead, Claude first asks your permission to
-  start the skill, which `dontAsk` mode refuses. sparkjoy watches `/compact` so
-  an in-flight check drops its verdict instead of compacting twice. Where it
-  raises Claude Code's 400k auto-compact window (see [Limits](#limits)), it sets
+  usual. Asked in your own words instead, Claude needs permission to start the
+  skill: a `Skill` allow rule gives it, and otherwise Claude asks you, or in
+  `dontAsk` mode can't start it. sparkjoy watches `/compact` so an in-flight
+  check drops its verdict instead of compacting twice. Where it raises Claude
+  Code's 400k auto-compact window (see [Limits](#limits)), it sets
   `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `SPARKJOY_AUTO_COMPACT_WINDOW` in Claude
   Code's process environment, clearing them while `/autocompact` or `/config` is
   open so you can still change that setting.

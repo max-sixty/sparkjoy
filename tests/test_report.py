@@ -1822,6 +1822,28 @@ def test_keeps_to_sparkjoys_data_folder_whatever_plugins_shell_it_runs_in(tmp_pa
     assert not other.exists()
 
 
+def test_refuses_a_second_data_folder(tmp_path):
+    # The report's skill pre-approves a command that names sparkjoy's data folder first.
+    run = subprocess.run(
+        [
+            "uv",
+            "run",
+            "--script",
+            "--locked",
+            ROOT / "model/report.py",
+            "--data",
+            tmp_path / "plugin-data",
+            "--figures",
+            "--data",
+            tmp_path / "elsewhere",
+        ],
+        capture_output=True,
+        text=True,
+        env=isolated(tmp_path),
+    )
+    assert run.returncode != 0 and "--data names one folder" in run.stderr
+
+
 def test_saves_no_figures_without_compactions(tmp_path):
     figures = tmp_path / "plugin-data" / "figures.json"
     summary, page = report(

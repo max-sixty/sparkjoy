@@ -45,7 +45,8 @@ def request(s, j, t):
 
 def draft(s):
     """The bug report's Markdown, with placeholders for what only the user and the model know,
-    and the evidence from the session `s`, None where it has none, as in its first request."""
+    and the evidence from the session `s`, None where its transcript is missing or holds no more
+    than one request."""
     head = [
         "## What happened",
         "",
@@ -62,8 +63,8 @@ def draft(s):
         return "\n".join(
             [
                 *head,
-                f"sparkjoy {ROOT.name}, {platform.platform(terse=True)}. The session had no "
-                "requests sparkjoy could attach as evidence.",
+                f"sparkjoy {ROOT.name}, {platform.platform(terse=True)}. No transcript evidence "
+                "was available.",
                 "",
                 "Drafted with `/sparkjoy bug`.",
                 "",
@@ -130,11 +131,10 @@ def main():
         help="sparkjoy's data folder, which holds its log (default: %(default)s)",
     )
     a = ap.parse_args()
+    # A transcript can be missing, as where Claude Code keeps none.
     paths = list(a.projects.glob(f"*/{a.session}.jsonl"))
-    if not paths:
-        raise SystemExit(f"No transcript of session {a.session} in {a.projects}")
     manifest = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())
-    print(draft(fit.transcript(paths[0], data=a.data)))
+    print(draft(fit.transcript(paths[0], data=a.data) if paths else None))
     print(f"File it at {manifest['repository']}/issues/new")
 
 

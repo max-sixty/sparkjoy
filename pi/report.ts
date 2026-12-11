@@ -4,7 +4,7 @@
 
 import { spawn } from 'node:child_process'
 import {
-  copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -50,7 +50,8 @@ export interface ReportOptions {
   dataDir?: string
   /**
    * Save fitted figures: `true` for Pi, to `figures.json` in its data
-   * directory; for Pi Durable, the file to save them to.
+   * directory, where its checks read them; a file path to save them there
+   * instead, which Pi Durable needs.
    */
   figures?: boolean | string
   /** Extra CLI flags forwarded to `model/report.py` (e.g. `--since`, `--until`, `--no-open`). */
@@ -378,9 +379,6 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
   let tmpDir: string | undefined
   let sourceDir = options.sourceDir
   let dataDir = options.dataDir
-  // Where model/report.py saves a Pi Durable report's figures, in the data
-  // directory it exports, and the file the caller named for them.
-  let figuresCopy: [from: string, to: string] | undefined
 
   try {
     if (options.harness === 'durable') {
@@ -423,13 +421,16 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
       }
       sourceDir = sessionsDir
       dataDir = tmpDataDir
-      if (typeof options.figures === 'string') {
-        figuresCopy = [join(tmpDataDir, 'figures.json'), options.figures]
-      }
     } else if (typeof options.figures === 'string') {
-      throw new Error(
-        'A Pi report saves figures in its data directory: pass `figures: true`.',
-      )
+      // model/report.py saves figures only in the data directory it reads the
+      // log from, so a report that saves them to a file of the caller's reads
+      // a copy of the log, leaving the figures Pi's checks use as they are.
+      const { getAgentDir } = await import('@earendil-works/pi-coding-agent')
+      const log = join(dataDir ?? join(getAgentDir(), 'sparkjoy'), 'log')
+      tmpDir = mkdtempSync(join(tmpdir(), 'sparkjoy-report-'))
+      dataDir = join(tmpDir, 'data')
+      mkdirSync(dataDir)
+      if (existsSync(log)) cpSync(log, join(dataDir, 'log'), { recursive: true })
     }
 
     const args = [
@@ -483,9 +484,17 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
         })
       })
     })
-    if (figuresCopy && existsSync(figuresCopy[0])) {
-      mkdirSync(dirname(figuresCopy[1]), { recursive: true })
-      copyFileSync(...figuresCopy)
+    // Saved this run into a data directory of the report's own, the figures go
+    // to the caller's file: written over, so an existing one keeps its mode.
+    const fitted = dataDir && join(dataDir, 'figures.json')
+    if (typeof options.figures === 'string' && fitted && existsSync(fitted)) {
+      try {
+        mkdirSync(dirname(options.figures), { recursive: true })
+        writeFileSync(options.figures, readFileSync(fitted))
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        result.summary += `\nThe figures weren't saved to ${options.figures}: ${reason}`
+      }
     }
     return result
   } finally {

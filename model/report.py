@@ -4310,7 +4310,7 @@ def main():
     ap.add_argument(
         "--data",
         type=Path,
-        default=None,
+        action="append",
         help="sparkjoy's data folder, which holds its log and figures.json, the figures its checks "
         "use (defaults to the harness's own)",
     )
@@ -4340,13 +4340,7 @@ def main():
     a = ap.parse_args()
 
     if a.render is not None:
-        if (
-            a.figures
-            or a.since
-            or a.until
-            or a.projects is not None
-            or a.data is not None
-        ):
+        if a.figures or a.since or a.until or a.projects is not None or a.data:
             ap.error(
                 "--render cannot be combined with --figures, --since, --until, --projects, or "
                 "--data"
@@ -4373,7 +4367,11 @@ def main():
         ap.error(
             f"--harness {h.name} requires --projects (run through sparkjoy/report generateReport)"
         )
-    data_dir = a.data if a.data is not None else h.default_data()
+    # The report's skill pre-approves a command that names sparkjoy's data folder first, so a
+    # second one, which would otherwise take its place, is refused.
+    if a.data and len(a.data) > 1:
+        ap.error("--data names one folder")
+    data_dir = a.data[0] if a.data else h.default_data()
     if a.figures and data_dir is None:
         ap.error(f"--harness {h.name} saves figures only to the folder --data names")
     figures_path = data_dir / "figures.json" if a.figures else None
