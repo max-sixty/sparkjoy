@@ -294,7 +294,11 @@ def model_key(model):
     if not model:
         return model
     dashed = re.sub(r"(?<=\d)\.(?=\d)", "-", model)
-    held = [k for k in PRICES if re.search(re.escape(k) + r"(?!\d|[-.]\d{1,2}(?!\d))", dashed)]
+    held = [
+        k
+        for k in PRICES
+        if re.search(re.escape(k) + r"(?!\d|[-.]\d{1,2}(?!\d))", dashed)
+    ]
     return max(held, key=len, default=model)
 
 
@@ -800,7 +804,11 @@ def transcript(path, since=None, until=None):
     ]
     mode, lifecycle_logged = session_mode(records, verdicts, comps)
     # The context window the session ran in, where sparkjoy logged it at a turn's end.
-    windows = [r["window"] for r in records if r["event"] == "turn.complete" and r.get("window")]
+    windows = [
+        r["window"]
+        for r in records
+        if r["event"] == "turn.complete" and r.get("window")
+    ]
     return session(
         sorted(reqs.values(), key=lambda q: q[0]),
         comps,

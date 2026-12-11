@@ -867,9 +867,7 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     log(d_sampled, sample_events((1.5, 2.0, 2.2, 2.5, 2.8)))
     _, _, _, b_sampled = draft(d_sampled, entries)
     page_sampled = b_sampled["sections"]["cost"]
-    assert (
-        "counts at the β of your 5 mid-turn samples (median 2.20)" in page_sampled
-    )
+    assert "counts at the β of your 5 mid-turn samples (median 2.20)" in page_sampled
 
     d_uniform = tmp_path / "uniform"
     d_uniform.mkdir()
@@ -1347,7 +1345,9 @@ def test_prices_a_model_by_the_name_bedrock_vertex_or_a_gateway_gives_it(tmp_pat
             ],
             session=f"s{n}",
         )
-    assert loaded(tmp_path, "[(s.model, fit.session_prices(s) is not None) for s in S]") == [
+    assert loaded(
+        tmp_path, "[(s.model, fit.session_prices(s) is not None) for s in S]"
+    ) == [
         ["claude-opus-5-5", True],
         ["claude-sonnet-5-5", True],
         ["claude-haiku-5-5", True],
@@ -1409,14 +1409,30 @@ sys.path.insert(0, "model")
 runpy.run_path("model/report.py", run_name="__main__")
 """
     run = subprocess.run(
-        ["uv", "run", "-q", "--with", "numpy", "--with", "markdown-it-py", "python", "-c", code],
+        [
+            "uv",
+            "run",
+            "-q",
+            "--with",
+            "numpy",
+            "--with",
+            "markdown-it-py",
+            "python",
+            "-c",
+            code,
+        ],
         cwd=ROOT,
         capture_output=True,
         text=True,
         env=isolated(tmp_path, SPARKJOY_DATA=str(tmp_path / "plugin-data")),
     )
     assert run.returncode == 0, run.stderr
-    assert json.loads((tmp_path / "draft" / "summary.json").read_text())["coverage"]["total"] == 1
+    assert (
+        json.loads((tmp_path / "draft" / "summary.json").read_text())["coverage"][
+            "total"
+        ]
+        == 1
+    )
 
 
 def test_a_session_below_where_sparkjoy_asks_had_nothing_to_ask(tmp_path):
@@ -1545,7 +1561,9 @@ def test_a_thin_window_compares_no_costs(tmp_path):
     log(tmp_path, [logged("10:00:00", event="session.start", settings={"mode": "on"})])
     summary, summary_json, md, bundle = draft(
         tmp_path,
-        compacted_then(prompt("10:02:00Z", "next"), request("10:02:10Z", 30_000, 90_000)),
+        compacted_then(
+            prompt("10:02:00Z", "next"), request("10:02:10Z", 30_000, 90_000)
+        ),
         "--figures",
     )
     assert summary_json["thin_data"] is True
@@ -1577,7 +1595,10 @@ def test_sparkjoy_off_says_how_to_turn_it_on(tmp_path):
             request("10:01:10Z", 20_000, 1_000),
         ],
     )
-    assert summary[0] == "sparkjoy was off in this session. `/sparkjoy on` turns it back on."
+    assert (
+        summary[0]
+        == "sparkjoy was off in this session. `/sparkjoy on` turns it back on."
+    )
     assert 'data-sort="ran">As run</button>' in page
 
 
@@ -1613,6 +1634,7 @@ def test_a_context_smaller_than_the_shared_prefix_costs_nothing_negative(tmp_pat
 def test_compactions_no_session_went_on_after_say_so(tmp_path):
     """Five sessions, each ending as sparkjoy compacted it: enough compactions in enough sessions,
     but no request after any of them to replay, which is what the comparison waits for."""
+
     def ended(n):
         return [
             prompt("10:00:00Z", "start"),
@@ -3934,7 +3956,9 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
     # move the cost.
     assert "which is why they cost" not in tog_bundle["sections"]["cost"]
     tog_list = tog_bundle["sections"]["sessions"]
-    assert 'data-sort="ran">As run</button>' in tog_list and "context as run" in tog_list
+    assert (
+        'data-sort="ran">As run</button>' in tog_list and "context as run" in tog_list
+    )
     assert "Claude Code's 400k default, its default auto-compact window" in tog_list
 
     # 4. Classify mode: plural phrasing ("2 of those checks"), turn.complete mode="classify"
@@ -4047,7 +4071,10 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
     sm_summary, _, sm_md, _ = draft(single_many, six_comp, others=[classify_s])
     assert "where it checked **6 times** and compacted **6 times**" in sm_md
     # The page's tables count the classify session's checks too, so the opening accounts for them.
-    assert "In classify mode, in 1 session, it checked **2 times** without compacting." in sm_md
+    assert (
+        "In classify mode, in 1 session, it checked **2 times** without compacting."
+        in sm_md
+    )
     assert (
         "The report compares costs once sparkjoy has compacted in at least 2 sessions."
         in sm_summary[0]

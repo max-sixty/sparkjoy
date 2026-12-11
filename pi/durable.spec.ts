@@ -1339,7 +1339,9 @@ describe('pi/durable', () => {
         extraArgs: reportArgs,
       })
       rmSync(multi.htmlPath, { force: true })
-      expect(multi.summary).toContain('2 checks: 2 to compact; 2 compactions by sparkjoy')
+      expect(multi.summary).toContain(
+        '2 checks: 2 to compact; 2 compactions by sparkjoy',
+      )
 
       await expect(
         generateReport({

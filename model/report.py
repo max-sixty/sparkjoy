@@ -563,8 +563,12 @@ def logged_usd(s):
         return None
     usage = [s.inp.sum(), s.read.sum(), s.write5.sum(), s.write1h.sum(), s.out.sum()]
     main = fit.dollars(s.model, usage)
-    if main is None:  # prices derived from the session's own usage, at its cache lifetime
-        main = float((s.read + c.write * s.write + c.input * s.inp + c.output * s.out).sum())
+    if (
+        main is None
+    ):  # prices derived from the session's own usage, at its cache lifetime
+        main = float(
+            (s.read + c.write * s.write + c.input * s.inp + c.output * s.out).sum()
+        )
         main *= c.read
     return main + float(fit.asked(s, c).sum()) * c.read
 
@@ -1176,7 +1180,11 @@ def lead(
         if h.name == "claude":  # with no log of sparkjoy's at all
             out += " Check that the plugin is enabled."
     if not (k_on or k_rest or len(narrow) == n):
-        out += " It hasn't reached that yet." if n == 1 else " None of them has reached that yet."
+        out += (
+            " It hasn't reached that yet."
+            if n == 1
+            else " None of them has reached that yet."
+        )
     return out
 
 
@@ -2497,7 +2505,7 @@ def cost_section(
         )
         + '<p class="small">Work done is the <a href="'
         + DOC
-        + '">cost model</a>\'s estimate of what the requests got done, as a share of '
+        + "\">cost model</a>'s estimate of what the requests got done, as a share of "
         + ("the full window's" if h.has_default else "running without sparkjoy")
         + ". A request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what it would with "
         "1M. A turn after a check that gave β counts at that β, as if the model's estimates were "
@@ -2862,7 +2870,10 @@ def compactions_section(
     ]
     if h.has_default:
         marks.append(
-            (fit.DEFAULT, f"Claude Code's 400k default compacts at {tokens(fit.DEFAULT)}")
+            (
+                fit.DEFAULT,
+                f"Claude Code's 400k default compacts at {tokens(fit.DEFAULT)}",
+            )
         )
     chart = (
         '<div class="hist"><h3>Checks by the context they ran at</h3>'
@@ -3565,7 +3576,7 @@ def bias_chart(biases, h=CLAUDE):
     return (
         f'<div class="chart-box"><svg class="chart" viewBox="0 0 {W} {H}" role="img" '
         'aria-label="The β below which the model compacts at a turn end, against the context, at '
-        f"each bias toward compacting\">{''.join(parts)}</svg></div>"
+        f'each bias toward compacting">{"".join(parts)}</svg></div>'
     )
 
 
@@ -3608,7 +3619,11 @@ def bias_section(biases, h=CLAUDE):
         bias_chart(biases, h)
         + dots
         + table(
-            ["Bias", "Starts checking at, with the latest check's figures", "Would have compacted"],
+            [
+                "Bias",
+                "Starts checking at, with the latest check's figures",
+                "Would have compacted",
+            ],
             rows,
             numeric=(1, 2),
         ),
@@ -3770,7 +3785,7 @@ def beta_chart(streams):
     chart = (
         f'<div class="chart-box"><svg class="chart dotplot" viewBox="0 0 {W} {H:.0f}" role="img" '
         "aria-label=\"Distribution of the model's β estimates across turn ends, idle sessions and "
-        f"mid-turn samples\">{''.join(parts)}</svg></div>"
+        f'mid-turn samples">{"".join(parts)}</svg></div>'
     )
     keys = [
         f"<span>{mark(cls)}{text}</span>"
@@ -3848,12 +3863,15 @@ def turn_ends_to_check(turn_ends, h=CLAUDE):
                     esc(v.reason),
                 ]
             )
-    return table(
-        ["β", "Threshold", "Context", "Session", "Reason"],
-        rows,
-        numeric=(0, 1, 2),
-        cls="boundary",
-    ) + f'<p class="small">{h.boundary_hint}</p>'
+    return (
+        table(
+            ["β", "Threshold", "Context", "Session", "Reason"],
+            rows,
+            numeric=(0, 1, 2),
+            cls="boundary",
+        )
+        + f'<p class="small">{h.boundary_hint}</p>'
+    )
 
 
 def review_section(verdicts, h=CLAUDE):
