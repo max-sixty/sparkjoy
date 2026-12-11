@@ -2,7 +2,7 @@
 
 _December 10, 2026_
 
-Typing `/compact` into Claude Code feels a bit like recycling plastic: virtuous, though mostly on faith and unsure how much good it's really doing. Should I do it when my immediate task is done? Once I see `60%` in my statusline? Once I sense that the context might be corrupted?
+Typing `/compact` into Claude Code is a bit like recycling plastic: it feels virtuous, and I mostly just hope it's doing some good. Should I do it when my immediate task is done? Once I see `60%` in my statusline? Once I sense that the context might be corrupted?
 
 And then last week, Claude Code [cut its default auto-compact window from 1M to 400k](https://x.com/lydiahallie/status/2127937350835806672); has the correct number now been revealed?
 
