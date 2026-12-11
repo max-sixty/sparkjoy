@@ -434,9 +434,9 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
   your `~/.claude/settings.json`; sparkjoy's own idle check still runs. Where an
   organization sets `allowManagedHooksOnly` or `allowManagedModsOnly`, sparkjoy
   doesn't load at all, and `/sparkjoy` is missing. Where it sets
-  `allowManagedPermissionRulesOnly`, the scripts `/sparkjoy report` and
-  `/sparkjoy bug` run lose the skills' own permission and get whatever the
-  managed rules allow, ask for, or deny.
+  `allowManagedPermissionRulesOnly`, the organization's rules decide whether
+  `/sparkjoy report` and `/sparkjoy bug` run their scripts, ask you first, or
+  are refused.
 - **Local logs.** sparkjoy writes session logs inside Claude Code's plugin data
   folder (see [Data and network access](#data-and-network-access)) and does not
   prune old files.
