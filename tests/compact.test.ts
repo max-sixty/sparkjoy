@@ -452,7 +452,9 @@ test('in the desktop app a finished turn compacts through /compact', async ($, o
 
   expect(commands).toEqual(['compact'])
   expect(own).toEqual(['manual'])
-  expect(logs).toEqual(['Compacting at 500k tokens · the PR merged · β 0.1 < 0.64'])
+  expect(logs).toEqual([
+    'Compacting at 500k tokens · the PR merged · value of context 0.1 < 0.64 threshold',
+  ])
   const { skip, error } = records('1970-01-01').find(r => r.phase === 'end')!
   expect([skip, error]).toEqual([undefined, undefined])
 })
