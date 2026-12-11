@@ -1,24 +1,28 @@
 ---
 name: report
 description: Shows a page of what sparkjoy did in the user's Claude Code sessions, with each verdict, the context it kept and what that cost, and the thresholds fitted to them. Use for "sparkjoy report", "what has sparkjoy done", or "how much did compacting save".
-user-invocable: false
+allowed-tools:
+  - Bash(uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" --data "${CLAUDE_PLUGIN_DATA}" *)
+  - Bash(uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" --render *)
 ---
 
 # sparkjoy report
 
 Draft the report from the user's transcripts in `~/.claude/projects` (or
-`$CLAUDE_CONFIG_DIR/projects`):
+`$CLAUDE_CONFIG_DIR/projects`). Run it, and the command below that renders the
+page, with the Bash tool, on its own, with no `cd` or other command joined to
+it: this skill lets only these two run without asking the user's permission.
 
 ```
-SPARKJOY_DATA="${CLAUDE_PLUGIN_DATA}" uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" --figures --draft
+uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" --data "${CLAUDE_PLUGIN_DATA}" --figures --draft
 ```
 
 With `--figures` the script also saves the fitted cost-model figures to
 `figures.json` in sparkjoy's data folder (where it reads sparkjoy's log), so
 from the next turn end the plugin uses them in place of its defaults. It covers
-the last 14 days; when the user names another window, pass `--since` and
-`--until`, each an ISO date or time (read as local time unless it carries an
-offset).
+the last 14 days; when the user names another window, add `--since` and
+`--until` at the end, each an ISO date or time (read as local time unless it
+carries an offset).
 
 It needs `uv`, which fetches Python and its locked dependencies on first use. If
 `uv` is missing, point the user to https://docs.astral.sh/uv/ to install it. The
@@ -26,48 +30,50 @@ draft step reads every transcript modified in the window, its subagents' too, at
 low priority across the machine's cores, which takes about half a minute for two
 weeks of heavy use, and longer for a longer window.
 
-The draft prints a summary and the path of a private temporary directory holding
-three files:
+The draft prints a summary, then:
 
-- `summary.json`: structured facts for the window — per-session coverage (`on`,
-  `classify`, `off`, `unlogged`), whether data is thin, cost and efficiency
-  arms, check counts, shortfalls, mix of work, fitted figures with sample counts
-  and blend shares, top sessions, and available section placeholders.
-- `report.md`: a short editable Markdown template with the default opening
-  paragraph and `{{section}}` placeholders.
-- `bundle.json`: the pre-rendered HTML/SVG sections and interactive session
-  payload.
+- the facts about the window, as JSON: per-session coverage (`on`, `classify`,
+  `off`, `unlogged`), whether data is thin, cost and efficiency arms, check
+  counts, shortfalls, mix of work, fitted figures with sample counts and blend
+  shares, top sessions, and available section placeholders;
+- the page as Markdown: a short editable template with the default opening
+  paragraph and `{{section}}` placeholders;
+- last, the path of a private temporary directory holding the pre-rendered
+  sections, which only the render step reads.
 
-Read `summary.json` and `report.md` from that directory, then decide what best
-serves the user:
+Work from what it prints, since reading files in that directory would ask the
+user's permission, and decide what best serves the user:
 
 - **Answer in chat alone** when `sections_available` is empty or the window has
   no checks and no compactions worth opening a page for.
-- **When `thin_data` is true**, the default `report.md` already withholds
-  savings claims and drops `{{glance}}` and `{{cost}}`; keep it that way unless
-  the user specifically asks for the replay breakdown, and note any shortfalls
+- **When `thin_data` is true**, the default Markdown already withholds
+  savings claims and drops `{{glance}}`, `{{cost}}`, `{{mix_of_work}}`,
+  `{{bias}}` and `{{figures}}`, and its session list gives each session's cost
+  as it ran without comparing it; keep it that way unless the user
+  specifically asks for the replay breakdown, and note any shortfalls
   (such as cache misses, failed checks, or an unusual cost-more session) from
-  `summary.json` if relevant.
+  the facts if relevant.
 - **Shape the page when data is rich**: tighten the opening takeaway if anything
-  in `summary.json` stands out (partial coverage, a cache-miss cluster, an
-  outlier session, or a shifted threshold), insert short Markdown notes above or
-  between `{{section}}` placeholders where they help, or drop sections that add
-  noise. Edit `report.md` directly.
+  in the facts stands out (partial coverage, a cache-miss cluster, an outlier
+  session, or a shifted threshold), insert short Markdown notes above or between
+  `{{section}}` placeholders where they help, or drop sections that add noise.
 
 In everything the user sees — both the rendered page and your chat reply — write
 `sparkjoy` in lowercase, call each judge request a "check", its answer a
 "verdict", and the judge behind checks "the model" rather than bare "Claude",
 call work done per dollar "efficiency", call the numerator "work done", and
 reserve "savings" for dollar cost. The reader sees only the rendered page and
-your reply, never `summary.json`, `report.md`, `bundle.json`, or placeholder
-names, so never mention those files or internals in the page or your reply.
+your reply, never the draft's facts, template, directory, or placeholder names,
+so never mention them or other internals in the page or your reply.
 
-When opening a page is worthwhile, render `report.md` against `bundle.json` in
-the directory the draft printed (pass `--no-open` where no browser can open it,
-such as on a remote machine):
+When opening a page is worthwhile, render the Markdown, edited or not, against
+the directory the draft printed, passing it on stdin (pass `--no-open` where no
+browser can open it, such as on a remote machine):
 
 ```
-uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" --render <draft-dir>
+uv run --script --locked "${CLAUDE_PLUGIN_ROOT}/model/report.py" --render "<draft-dir>" <<'SPARKJOY_REPORT_END'
+<the page's Markdown>
+SPARKJOY_REPORT_END
 ```
 
 Rendering takes a fraction of a second and prints the HTML file's path. Reply
@@ -79,7 +85,8 @@ Available placeholders (included when the window has data for them):
 - `{{cost}}`: cost, work done, efficiency, mid-turn compactions, cost per day, and sessions that cost more with sparkjoy.
 - `{{compactions}}`: compactions by origin, checks by trigger and verdict, checks by context size, and post-compaction cache survival.
 - `{{problems}}`: cache misses (misses with no other session losing its cache are worth `/sparkjoy bug`), failed checks, late verdicts, and unasked idle returns.
-- `{{mix_of_work}}`: the model's β estimates at turn ends, in idle sessions, and in mid-turn samples, plus boundary turn ends.
+- `{{mix_of_work}}`: the model's β estimates at turn ends, in idle sessions, and in mid-turn samples.
+- `{{review}}`: the turn-end verdicts nearest to going the other way, with the model's reasons.
 - `{{bias}}`: β-threshold curves across biases with turn-end verdicts plotted and recounted.
 - `{{figures}}`: fitted thresholds and each measured figure beside its sample count, default, and blended value.
 - `{{sessions}}`: sortable, searchable session list with context traces, checks, and compactions.
@@ -92,9 +99,9 @@ the replay compacts each session two ways: at about 967k, the end of the full 1M
 window, and after any request from about 367k, Claude Code's 400k default. Work
 done is the cost model's estimate of what the requests got done at each turn's β
 (0.5 where no verdict gave one), which depends only on how much context each
-request kept; compactions in the middle of a turn are the measured difference
-between the columns.
+request kept; the counts of mid-turn compactions in each column come from the
+replay itself, not from the cost model.
 On a subscription the same tokens count against usage limits rather than a bill.
-The page leaves out sessions that compacted before 200k, as a session with a 200k
-context window does, and says so, since sparkjoy acts only in sessions with a 1M
-window.
+The page leaves out sessions that compacted before reaching 200k tokens, as a
+session with a 200k context window does, and says so, since sparkjoy acts only
+in sessions with a 1M window.

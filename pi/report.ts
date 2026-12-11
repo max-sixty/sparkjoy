@@ -4,6 +4,7 @@
 
 import { spawn } from 'node:child_process'
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -14,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@earendil-works/chord/context'
 import type { AssistantMessage, Message } from '@earendil-works/pi-ai'
@@ -47,7 +48,11 @@ export interface ReportOptions {
   storage?: Storage
   /** sparkjoy data directory holding logs and `figures.json` (Pi). */
   dataDir?: string
-  /** Save fitted figures (`true` uses Pi's `figures.json`; Pi Durable takes a file path). */
+  /**
+   * Save fitted figures: `true` for Pi, to `figures.json` in its data
+   * directory, where its checks read them; a file path to save them there
+   * instead, which Pi Durable needs.
+   */
   figures?: boolean | string
   /** Extra CLI flags forwarded to `model/report.py` (e.g. `--since`, `--until`, `--no-open`). */
   extraArgs?: readonly string[]
@@ -416,6 +421,16 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
       }
       sourceDir = sessionsDir
       dataDir = tmpDataDir
+    } else if (typeof options.figures === 'string') {
+      // model/report.py saves figures only in the data directory it reads the
+      // log from, so a report that saves them to a file of the caller's reads
+      // a copy of the log, leaving the figures Pi's checks use as they are.
+      const { getAgentDir } = await import('@earendil-works/pi-coding-agent')
+      const log = join(dataDir ?? join(getAgentDir(), 'sparkjoy'), 'log')
+      tmpDir = mkdtempSync(join(tmpdir(), 'sparkjoy-report-'))
+      dataDir = join(tmpDir, 'data')
+      mkdirSync(dataDir)
+      if (existsSync(log)) cpSync(log, join(dataDir, 'log'), { recursive: true })
     }
 
     const args = [
@@ -426,17 +441,13 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
       '--harness',
       options.harness,
       ...(sourceDir ? ['--projects', sourceDir] : []),
-      ...(options.figures === true
-        ? ['--figures']
-        : typeof options.figures === 'string'
-          ? ['--figures', options.figures]
-          : []),
+      ...(dataDir ? ['--data', dataDir] : []),
+      ...(options.figures ? ['--figures'] : []),
       ...(options.extraArgs ?? []),
     ]
-    return await new Promise<ReportResult>((resolve, reject) => {
+    const result = await new Promise<ReportResult>((resolve, reject) => {
       const child = spawn('uv', args, {
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: dataDir ? { ...process.env, SPARKJOY_DATA: dataDir } : process.env,
         signal: options.signal,
       })
       let stdout = ''
@@ -473,6 +484,19 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
         })
       })
     })
+    // Saved this run into a data directory of the report's own, the figures go
+    // to the caller's file: written over, so an existing one keeps its mode.
+    const fitted = dataDir && join(dataDir, 'figures.json')
+    if (typeof options.figures === 'string' && fitted && existsSync(fitted)) {
+      try {
+        mkdirSync(dirname(options.figures), { recursive: true })
+        writeFileSync(options.figures, readFileSync(fitted))
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        result.summary += `\nThe figures weren't saved to ${options.figures}: ${reason}`
+      }
+    }
+    return result
   } finally {
     if (tmpDir) rmSync(tmpDir, { recursive: true, force: true })
   }

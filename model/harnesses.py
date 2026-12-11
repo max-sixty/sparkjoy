@@ -71,9 +71,6 @@ class Harness:
     def default_data(self):
         if self.name == "claude":
             return fit.DATA
-        env = os.environ.get("SPARKJOY_DATA")
-        if env:
-            return Path(env)
         if self.name == "pi":
             return _pi_agent_dir() / "sparkjoy"
         return None
@@ -84,7 +81,7 @@ HARNESSES = {
         name="claude",
         label="Claude Code",
         arms={
-            "ran": "With sparkjoy",
+            "ran": "As run",
             "default": "400k default",
             "full": "Full 1M window",
         },
@@ -113,7 +110,7 @@ HARNESSES = {
     "pi": Harness(
         name="pi",
         label="Pi",
-        arms={"ran": "With sparkjoy", "full": "Without sparkjoy"},
+        arms={"ran": "As run", "full": "Without sparkjoy"},
         user_compact="/compact",
         config_bias_hint="Set it with <code>/sparkjoy compact_bias &lt;number&gt;</code>.",
         boundary_hint=(
@@ -139,7 +136,7 @@ HARNESSES = {
     "durable": Harness(
         name="durable",
         label="Pi Durable",
-        arms={"ran": "With sparkjoy", "full": "Without sparkjoy"},
+        arms={"ran": "As run", "full": "Without sparkjoy"},
         user_compact="manual compaction",
         config_bias_hint=(
             "Set <code>compact_bias</code> on <code>createSparkjoyDurableExtension</code> "
@@ -165,13 +162,6 @@ HARNESSES = {
         ),
     ),
 }
-
-
-def _model_key(model):
-    """Strip an optional provider prefix (`anthropic/claude-opus-4-6`) when matching `fit.PRICES`."""
-    if not model:
-        return ""
-    return model if model in fit.PRICES else model.rsplit("/", 1)[-1]
 
 
 def _subagent_cost(usage):
@@ -210,7 +200,7 @@ def derive_prices(usages, model, ttl):
                 tot[k] += t_k
                 cost[k] += c_k
 
-    key = _model_key(model)
+    key = fit.model_key(model)
     known = fit.prices(key, ttl) if key in fit.PRICES else None
     if total_usd <= 0:
         return known
@@ -520,7 +510,7 @@ def load_pi(root, data_dir, since, until=None, harness="pi"):
     ]
     if not files:
         return []
-    log_dir = data_dir / "log" if data_dir is not None else None
+    log_dir = data_dir / fit.LOG if data_dir is not None else None
     seen_ids = set()
     found = [
         pi_transcript(p, log_dir, since, until, seen_ids=seen_ids, harness=harness)
@@ -532,5 +522,5 @@ def load_pi(root, data_dir, since, until=None, harness="pi"):
 def load(harness, source_dir, data_dir, since, until=None):
     """Load sessions for `harness` in `[since, until)`."""
     if harness == "claude":
-        return fit.load(source_dir, since, until)
+        return fit.load(source_dir, since, until, data_dir)
     return load_pi(source_dir, data_dir, since, until, harness=harness)

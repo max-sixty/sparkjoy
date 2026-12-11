@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
@@ -1284,7 +1292,7 @@ describe('pi/durable', () => {
       })
       htmlPath = result.htmlPath
       expect(result.summary).toContain(
-        '2 checks: 2 compact; 2 compactions by sparkjoy; 1 of 2 missed the prompt cache',
+        '2 checks: 2 to compact; 2 compactions by sparkjoy; 1 of 2 missed the prompt cache',
       )
       const html = readFileSync(htmlPath, 'utf8')
       expect(html).toContain('Durable report workflow.')
@@ -1297,7 +1305,8 @@ describe('pi/durable', () => {
       expect(html).toContain('sparkjoy, at a turn end')
       expect(html).toContain('sparkjoy, in an idle session')
       expect(html).toContain('Checks that missed the prompt cache')
-      expect(html).toContain('id="compact-bias"')
+      // A thin window's page leaves out the bias, the mix of work and the fitted figures.
+      expect(html).not.toContain('id="compact-bias"')
       expect(html).not.toContain('400k default')
 
       const saved = readFiguresFile(figuresPath)
@@ -1308,7 +1317,6 @@ describe('pi/durable', () => {
       const defaultN = JSON.parse(
         readFileSync(join(import.meta.dir, '../docs/figures.json'), 'utf8'),
       ).fit.parameters.N.value as number
-      expect(html).toContain('1.1k<span class="hint">2 summaries</span>')
       expect(saved?.SUMMARY).toBeCloseTo((2 * 1_150 + 5 * defaultN) / 7, 1)
       // Price keys are omitted so another model keeps its own live pricing on reopen.
       expect(saved?.INPUT).toBeUndefined()
@@ -1328,18 +1336,44 @@ describe('pi/durable', () => {
         })
         rmSync(direct.htmlPath, { force: true })
         expect(direct.summary).toContain(
-          '2 checks: 2 compact; 2 compactions by sparkjoy',
+          '2 checks: 2 to compact; 2 compactions by sparkjoy',
         )
       } finally {
         await ro.close(BACKGROUND_CONTEXT)
       }
+      // Saving over an existing file keeps its mode, and a file that can't be
+      // written leaves the report, whose summary says the figures weren't saved.
+      chmodSync(figuresPath, 0o600)
+      const again = await generateReport({
+        harness: 'durable',
+        sourceDir: storeDir,
+        figures: figuresPath,
+        extraArgs: reportArgs,
+      })
+      rmSync(again.htmlPath, { force: true })
+      expect(statSync(figuresPath).mode & 0o777).toBe(0o600)
+      const blocker = join(dir, 'a-file')
+      writeFileSync(blocker, '')
+      const unsaved = await generateReport({
+        harness: 'durable',
+        sourceDir: storeDir,
+        figures: join(blocker, 'figures.json'),
+        extraArgs: reportArgs,
+      })
+      expect(existsSync(unsaved.htmlPath)).toBe(true)
+      rmSync(unsaved.htmlPath, { force: true })
+      expect(unsaved.summary).toContain(
+        `The figures weren't saved to ${join(blocker, 'figures.json')}: `,
+      )
       const multi = await generateReport({
         harness: 'durable',
         sourceDir: dir,
         extraArgs: reportArgs,
       })
       rmSync(multi.htmlPath, { force: true })
-      expect(multi.summary).toContain('2 checks: 2 compact; 2 compactions by sparkjoy')
+      expect(multi.summary).toContain(
+        '2 checks: 2 to compact; 2 compactions by sparkjoy',
+      )
 
       await expect(
         generateReport({

@@ -140,8 +140,9 @@ def logged(time, **facts):
     return {"t": f"{DAY}{time}.000Z", "session": "session", **facts}
 
 
-def _run_report(tmp_path, entries, *args, others=(), data=None):
-    """Run model/report.py on `entries` and `others` and return `(summary_lines, final_path)`."""
+def _run_report(tmp_path, entries, *args, others=(), env=None):
+    """Run model/report.py on `entries` and `others` and return `(summary_lines, final_path)`, with
+    sparkjoy's data folder in `tmp_path`, or, given `env`, with none named and `env` set."""
     projects = transcript(tmp_path, entries)
     for n, other in enumerate(others):
         transcript(tmp_path, other, f"other-{n}")
@@ -158,18 +159,12 @@ def _run_report(tmp_path, entries, *args, others=(), data=None):
             "2026-11-01T00:00Z",
             "--until",
             "2026-11-03T00:00Z",
+            *(["--data", tmp_path / "plugin-data"] if env is None else []),
             *args,
         ],
         capture_output=True,
         text=True,
-        env=isolated(
-            tmp_path,
-            **(
-                {"SPARKJOY_DATA": str(tmp_path / "plugin-data")}
-                if data is None
-                else data
-            ),
-        ),
+        env=isolated(tmp_path, **(env or {})),
         check=True,
     )
     # numpy warns rather than raises on a division by zero, so a page can look right over one.
@@ -178,29 +173,56 @@ def _run_report(tmp_path, entries, *args, others=(), data=None):
     return summary, Path(written)
 
 
-def report(tmp_path, entries, *args, others=(), data=None):
+def report(tmp_path, entries, *args, others=(), env=None):
     """The report's summary and page on the session of `entries` and the sessions of `others`,
-    with sparkjoy's data folder in `tmp_path` unless `data` gives the environment naming it."""
+    with sparkjoy's data folder in `tmp_path`, or, given `env`, with none named and `env` set."""
     summary, page = _run_report(
-        tmp_path, entries, "--no-open", *args, others=others, data=data
+        tmp_path, entries, "--no-open", *args, others=others, env=env
     )
     return summary, page.read_text()
 
 
-def draft(tmp_path, entries, *args, others=(), data=None):
-    """Run report.py --draft into `<tmp_path>/draft` and return `(summary_lines, summary_json,
-    report_md, bundle_json)`."""
-    out_dir = tmp_path / "draft"
-    summary, written = _run_report(
-        tmp_path, entries, "--draft", out_dir, *args, others=others, data=data
+def draft(tmp_path, entries, *args, others=(), env=None):
+    """Run report.py --draft and return `(summary_lines, facts, markdown, bundle_json)`."""
+    printed, written = _run_report(
+        tmp_path, entries, "--draft", *args, others=others, env=env
     )
-    assert written == out_dir
-    return (
-        summary,
-        json.loads((out_dir / "summary.json").read_text()),
-        (out_dir / "report.md").read_text(),
-        json.loads((out_dir / "bundle.json").read_text()),
+    return (*split_draft(printed), json.loads((written / "bundle.json").read_text()))
+
+
+def split_draft(lines):
+    """The lines --draft prints above its folder, as `(summary_lines, facts, markdown)`."""
+    summary, rest = "\n".join(lines).split("\n\nFacts about this window, as JSON:\n", 1)
+    facts, markdown = rest.split(
+        "\n\nThe page as Markdown, which --render reads from stdin:\n", 1
     )
+    return summary.split("\n"), json.loads(facts), markdown
+
+
+def render(draft_dir, markdown):
+    """Run report.py --render on `draft_dir` with `markdown` on stdin."""
+    return subprocess.run(
+        [
+            "uv",
+            "run",
+            "--script",
+            "--locked",
+            ROOT / "model/report.py",
+            "--render",
+            draft_dir,
+            "--no-open",
+        ],
+        input=markdown,
+        capture_output=True,
+        text=True,
+    )
+
+
+def full(tmp_path, entries, *args, others=(), env=None):
+    """The report's summary and every section it drafted, as one page's HTML, whether or not the
+    default page shows it: a thin window's page leaves some out."""
+    summary, _, _, bundle = draft(tmp_path, entries, *args, others=others, env=env)
+    return summary, "".join(bundle["sections"].values())
 
 
 def session_with_compactions():
@@ -267,7 +289,7 @@ def test_counts_questions_compactions_and_misses(tmp_path):
     assert summary == [
         "sparkjoy checked 7 times and compacted 2 times across this session. "
         "The report compares costs once sparkjoy has compacted at least 5 times across 2 or more sessions.",
-        "7 checks: 4 compact, 1 keep, 2 failed or no verdict; 2 compactions by sparkjoy.",
+        "7 checks: 4 to compact, 1 to keep, 2 failed or no verdict; 2 compactions by sparkjoy.",
     ]
     # Thin 1-session window omits Cost and At a glance from the default page, while --draft still
     # keeps the precomputed Cost component and exact replay arm totals available to the agent.
@@ -368,7 +390,7 @@ def test_a_miss_at_a_turn_end_counts_its_own_session_losing_its_cache(tmp_path):
         ],
     )
     assert summary[-1] == (
-        "1 check: 1 keep; 0 compactions by sparkjoy; 1 of 1 missed the "
+        "1 check: 1 to keep; 0 compactions by sparkjoy; 1 of 1 missed the "
         "prompt cache, 0 while other sessions lost their cache too."
     )
     assert (
@@ -818,10 +840,11 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     d_default.mkdir()
     _, _, _, b_default = draft(d_default, entries)
     page_default = b_default["sections"]["cost"]
-    assert "where b is the larger of 1.50 and the turn's own β." in page_default
     assert (
-        "Here 1.50 is sparkjoy's default until at least 5 mid-turn samples are logged."
-        in page_default
+        "the rest of that turn, until its context grows back to the size before the compaction, "
+        "counts at β 1.50, or the turn's own β where that is larger, so it does less than it would "
+        "have at that size. 1.50 is sparkjoy's default until at least 5 mid-turn samples are "
+        "logged." in page_default
     )
 
     usage = {
@@ -849,7 +872,7 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     _, _, _, b_few = draft(d_few, entries)
     page_few = b_few["sections"]["cost"]
     assert (
-        "Here 1.50 is sparkjoy's default until at least 5 mid-turn samples are logged "
+        "1.50 is sparkjoy's default until at least 5 mid-turn samples are logged "
         "(these sessions have 3)." in page_few
     )
 
@@ -859,12 +882,7 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     log(d_sampled, sample_events((1.5, 2.0, 2.2, 2.5, 2.8)))
     _, _, _, b_sampled = draft(d_sampled, entries)
     page_sampled = b_sampled["sections"]["cost"]
-    assert (
-        "does (x&nbsp;/&nbsp;x<sub>before</sub>)<sup>b</sup> of what a request at "
-        "x<sub>before</sub> would have done, averaged over the β recorded in each of your "
-        "5 mid-turn samples (median 2.20, mean 2.20) as b, and never more than it would do "
-        "at the turn's own β." in page_sampled
-    )
+    assert "counts at the β of your 5 mid-turn samples (median 2.20)" in page_sampled
 
     d_uniform = tmp_path / "uniform"
     d_uniform.mkdir()
@@ -1253,7 +1271,7 @@ def test_adds_subagents_only_of_the_sessions_whose_cost_it_adds(tmp_path):
     assert "With subagents" not in page
 
 
-def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path):
+def test_a_first_run_says_sparkjoy_has_not_checked_and_where_it_starts(tmp_path):
     """Before sparkjoy has run: the same session, with the user's compactions and none of
     sparkjoy's lines."""
     lines = ("sparkjoy: ", "compact-when-done: ")
@@ -1265,17 +1283,19 @@ def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path
             if not str(e.get("content", "")).startswith(lines)
         ],
     )
+    # No projection of what compacting would have saved: the page compares no costs yet.
     assert summary == [
-        "Compacting at every turn end from 539k and in every idle session from 208k would have left "
-        "this session's cost at $7.60, the cost of compacting only at the end of the full window, "
-        "replayed at Opus 5.5 list prices.",
+        "sparkjoy hasn't checked in this session. It checks from 259k at a turn end, or 164k in a "
+        "session that sits idle. It reached that. Check that the plugin is enabled.",
     ]
-    assert "<strong>$7.60</strong>" in page
+    assert 'id="figures"' not in page and 'id="cost"' not in page
+    # With no check and no fitted figures shown, the compactions say nothing of either.
+    assert "Each check here ran under" not in page and "fitted below" not in page
     # The return at 12:30 to 240k wrote the whole context again, with no idle question before it.
     assert "with no idle check between" in page
 
 
-def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
+def test_sessions_on_a_200k_window_say_what_happened(tmp_path):
     """An account on a 200k window: one session compacted at 165k, the end of that window, and
     another the user compacted before it got that far, which shows no window of its own."""
     transcript(
@@ -1303,11 +1323,127 @@ def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
         ],
     )
     assert summary == [
-        "sparkjoy can't act in these 2 sessions. 1 of them compacted before 200k, at the end of a "
-        "200k context window or of a smaller auto-compact window, and none of them passed 200k. "
-        "sparkjoy acts only in sessions with a 1M window, from 164k."
+        "sparkjoy checked nothing in these 2 sessions, so it cost nothing there. 1 of them "
+        "compacted before 200k, at the end of a 200k context window or of a smaller auto-compact "
+        "window, and none of them passed 200k. sparkjoy checks from 259k at a turn end, or 164k in "
+        "a session that sits idle. To have it act, use a model with a 1M context window, and set "
+        "no auto-compact window below where it checks."
     ]
     assert 'id="figures"' not in page
+    # The header counts no sessions beside the opening's two.
+    assert "0 sessions" not in page
+
+
+def test_prices_a_model_by_the_name_bedrock_vertex_or_a_gateway_gives_it(tmp_path):
+    """Amazon Bedrock, Google Vertex AI and gateways each name a model their own way. The report
+    prices a session by the model whose whole id its id holds (a gateway's dotted Opus 5.5, not
+    Opus 5), and leaves an alias it can't read unpriced."""
+    ids = [
+        "us.anthropic.claude-opus-5-5-v1:0",
+        "claude-sonnet-5-5@20261101",
+        "anthropic/claude-haiku-5-5",
+        "arn:aws:bedrock:us-east-1:123456789012:inference-profile/global.anthropic.claude-opus-5-5-v1:0",
+        "eu.anthropic.claude-opus-4-8-v1:0",
+        "anthropic/claude-opus-5.5",
+        "claude-haiku-5.5",
+        "claude-opus-5-5-20261101",
+        "team-opus",
+    ]
+    for n, model in enumerate(ids):
+        transcript(
+            tmp_path,
+            [
+                prompt("10:00:00Z", "start"),
+                request("10:00:10Z", 0, 20_000, model=model),
+                prompt("10:01:00Z", "go on"),
+                request("10:01:10Z", 20_000, 1_000, model=model),
+            ],
+            session=f"s{n}",
+        )
+    assert loaded(
+        tmp_path, "[(s.model, fit.session_prices(s) is not None) for s in S]"
+    ) == [
+        ["claude-opus-5-5", True],
+        ["claude-sonnet-5-5", True],
+        ["claude-haiku-5-5", True],
+        ["claude-opus-5-5", True],
+        ["claude-opus-4-8", True],
+        ["claude-opus-5-5", True],
+        ["claude-haiku-5-5", True],
+        ["claude-opus-5-5", True],
+        ["team-opus", False],
+    ]
+
+
+def test_a_compaction_the_log_says_sparkjoy_never_made_is_claude_codes(tmp_path):
+    """sparkjoy's verdict to compact at 961k, which Claude Code refused as a turn had started, then
+    Claude Code's own compaction at the end of the window a few seconds later: the log says
+    sparkjoy's attempt failed, so its line marks no compaction, and the compaction is Claude
+    Code's."""
+    log(
+        tmp_path,
+        [
+            # Recorded two seconds after its line, as some refusals are.
+            logged("10:00:22", event="compaction", phase="start", tokens=961_000),
+            logged(
+                "10:00:22",
+                event="compaction",
+                phase="end",
+                error="HooksError: a turn is in flight",
+            ),
+        ],
+    )
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "go"),
+            request("10:00:10Z", 900_000, 61_000),
+            line("10:00:20Z", "sparkjoy: Compacting at 961k tokens · all done"),
+            prompt("10:00:30Z", "one more"),
+            request("10:00:40Z", 961_000, 6_000, stop="tool_use"),
+            boundary("10:01:00Z", trigger="auto", before=967_000),
+            compact_summary("10:01:00Z"),
+            request("10:01:10Z", 30_000, 40_000),
+        ],
+    )
+    assert loaded(tmp_path, "[by for _, by, _ in S[0].compactions]") == ["auto"]
+
+
+def test_drafts_where_a_sandbox_refuses_a_lower_priority_and_a_process_pool(tmp_path):
+    """Claude Code's sandbox on macOS refuses `os.nice` and the semaphores a process pool needs,
+    so the report reads the transcripts one after another and still drafts."""
+    projects = transcript(tmp_path, session_with_compactions())
+    code = f"""
+import concurrent.futures, os, runpy, sys
+def refuse(*args, **kwargs):
+    raise PermissionError(1, "Operation not permitted")
+os.nice = concurrent.futures.ProcessPoolExecutor = refuse
+sys.argv = ["report.py", "--projects", {str(projects)!r}, "--data", {str(tmp_path / "plugin-data")!r},
+            "--since", "2026-11-01T00:00Z", "--until", "2026-11-03T00:00Z", "--draft"]
+sys.path.insert(0, "model")
+runpy.run_path("model/report.py", run_name="__main__")
+"""
+    run = subprocess.run(
+        [
+            "uv",
+            "run",
+            "-q",
+            "--with",
+            "numpy",
+            "--with",
+            "markdown-it-py",
+            "python",
+            "-c",
+            code,
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env=isolated(tmp_path),
+    )
+    assert run.returncode == 0, run.stderr
+    _, facts, _ = split_draft(run.stdout.splitlines()[:-1])
+    assert facts["coverage"]["total"] == 1
 
 
 def test_a_session_below_where_sparkjoy_asks_had_nothing_to_ask(tmp_path):
@@ -1321,15 +1457,299 @@ def test_a_session_below_where_sparkjoy_asks_had_nothing_to_ask(tmp_path):
         ],
     )
     assert summary == [
-        "No session reached where sparkjoy checks by default: 259k at a turn end, or 164k before the "
-        "session sat idle."
+        "sparkjoy hasn't checked in this session. It checks from 259k at a turn end, or 164k in a "
+        "session that sits idle. It hasn't reached that yet."
     ]
+
+
+def test_prices_each_session_of_a_window_with_no_compaction(tmp_path):
+    """A window with no compaction measures none of the figures a replay takes, so its sessions
+    replay at sparkjoy's defaults: each shows what it cost, at $8 a million for its one-hour cache
+    writes, rather than a dash and a footer counting it among sessions with no price."""
+    _, _, _, bundle = draft(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "start"),
+            request("10:00:10Z", 0, 200_000),
+            prompt("10:01:00Z", "go on"),
+            request("10:01:10Z", 200_000, 1_000),
+        ],
+    )
+    sessions = bundle["sections"]["sessions"]
+    assert '<span class="num strong">$2</span>' in sessions
+    assert "with a price" not in sessions
+    # No replayed line parts from the session as it ran, so no legend names one.
+    assert "full 1M window" not in sessions
+    # Nor is there a cost comparison, or a figures section with nothing fitted in it.
+    assert "cost" not in bundle["sections"] and "figures" not in bundle["sections"]
+
+
+def test_says_where_sparkjoy_on_with_no_check_starts_checking(tmp_path):
+    """sparkjoy on, with no check logged: the opening says where it starts checking and whether
+    the session reached that, since one that did and logged nothing points to a fault."""
+    start = [logged("10:00:00", event="session.start", settings={"mode": "on"})]
+    below = tmp_path / "below"
+    log(below, start)
+    summary, _ = report(
+        below,
+        [
+            prompt("10:00:00Z", "hello"),
+            request("10:00:10Z", 0, 20_000),
+            prompt("10:01:00Z", "and again"),
+            request("10:01:10Z", 20_000, 1_000),
+        ],
+    )
+    assert summary[0] == (
+        "sparkjoy was on in this session and hasn't checked yet. It checks from 259k at a turn "
+        "end, or 164k in a session that sits idle. It hasn't reached that yet."
+    )
+    # On a 200k window, as its log records, a session at 170k that sat idle reached no check.
+    narrow = tmp_path / "narrow"
+    log(
+        narrow,
+        start
+        + [
+            logged(t, event="turn.complete", window=200_000, skipped="window")
+            for t in ("10:00:15", "10:01:15")
+        ],
+    )
+    summary, _ = report(
+        narrow,
+        [
+            prompt("10:00:00Z", "hello"),
+            request("10:00:10Z", 0, 170_000),
+            prompt("12:00:00Z", "back after two hours"),
+            request("12:00:10Z", 0, 172_000),
+        ],
+    )
+    assert summary[0] == (
+        "sparkjoy was on in this session and hasn't checked yet. It checks from 259k at a turn "
+        "end, or 164k in a session that sits idle. It acts only in sessions with a 1M window, and "
+        "this one ran in a smaller one."
+    )
+    above = tmp_path / "above"
+    log(above, start)
+    summary, _ = report(
+        above,
+        [
+            prompt("10:00:00Z", "hello"),
+            request("10:00:10Z", 0, 290_000),
+            prompt("10:01:00Z", "and again"),
+            request("10:01:10Z", 290_000, 10_000),
+        ],
+    )
+    assert summary[0].endswith(
+        "It reached that default start with sparkjoy on. If it should have checked, "
+        "`/sparkjoy bug` drafts a report of it."
+    )
+    # Where the log says why it asked nothing, as a bias of −2 starting checks from 309k does, the
+    # opening gives that reason rather than a fault.
+    biased = tmp_path / "biased"
+    log(
+        biased,
+        start
+        + [
+            logged(t, event="turn.complete", tokens=x, skipped="threshold 0")
+            for t, x in (("10:00:15", 290_000), ("10:01:15", 300_000))
+        ],
+    )
+    summary, _ = report(
+        biased,
+        [
+            prompt("10:00:00Z", "hello"),
+            request("10:00:10Z", 0, 290_000),
+            prompt("10:01:00Z", "and again"),
+            request("10:01:10Z", 290_000, 10_000),
+        ],
+    )
+    assert summary[0].endswith(
+        "It reached that default start with sparkjoy on, and its log gives why it didn't check: "
+        "the context was below where its figures and bias toward compacting start checks."
+    )
+    # Every turn end below the start logs "threshold 0" too, so only those past it give the
+    # reason: one where sparkjoy asked at 300k and no verdict came points to a fault.
+    asked = tmp_path / "asked"
+    log(
+        asked,
+        [
+            *start,
+            logged(
+                "10:00:15", event="turn.complete", tokens=20_000, skipped="threshold 0"
+            ),
+            logged("10:01:15", event="turn.complete", tokens=300_000, skipped=None),
+        ],
+    )
+    summary, _ = report(
+        asked,
+        [
+            prompt("10:00:00Z", "hello"),
+            request("10:00:10Z", 0, 20_000),
+            prompt("10:01:00Z", "and again"),
+            request("10:01:10Z", 20_000, 280_000),
+        ],
+    )
+    assert summary[0].endswith(
+        "It reached that default start with sparkjoy on, where sparkjoy asked and no verdict "
+        "came, which points to a fault: `/sparkjoy bug` drafts a report of it."
+    )
+    # On at 20k and off at 300k: only the turn end past the start gives the reason.
+    turned_off = tmp_path / "turned-off"
+    log(
+        turned_off,
+        [
+            *start,
+            logged(
+                "10:00:15", event="turn.complete", tokens=20_000, skipped="threshold 0"
+            ),
+            logged("10:01:15", event="turn.complete", tokens=300_000, skipped="off"),
+        ],
+    )
+    summary, _ = report(
+        turned_off,
+        [
+            prompt("10:00:00Z", "hello"),
+            request("10:00:10Z", 0, 20_000),
+            prompt("10:01:00Z", "and again"),
+            request("10:01:10Z", 20_000, 280_000),
+        ],
+    )
+    assert summary[0].endswith(
+        "It reached that default start with sparkjoy on, and its log gives why it didn't check: "
+        "sparkjoy was off."
+    )
+
+
+def test_a_thin_window_compares_no_costs(tmp_path):
+    """One compaction of sparkjoy's is too few to compare costs, as the opening says, so the
+    default page holds no cost comparison anywhere: no cost tiles or table, no mix of work, bias or
+    fitted figures, and a session list with each session's cost as it ran and no other column."""
+    log(tmp_path, [logged("10:00:00", event="session.start", settings={"mode": "on"})])
+    summary, summary_json, md, bundle = draft(
+        tmp_path,
+        compacted_then(
+            prompt("10:02:00Z", "next"), request("10:02:10Z", 30_000, 90_000)
+        ),
+        "--figures",
+    )
+    assert summary_json["thin_data"] is True
+    assert "The report compares costs once sparkjoy has compacted" in summary[0]
+    assert re.findall(r"\{\{(\w+)\}\}", md) == ["compactions", "sessions"]
+    sessions = bundle["sections"]["sessions"]
+    assert '<div class="list one-arm">' in sessions
+    assert 'data-sort="default"' not in sessions and 'data-sort="full"' not in sessions
+    assert "data-default=" not in sessions and "data-full=" not in sessions
+    assert 'data-sort="ran">As run</button>' in sessions
+    # Where sparkjoy checks is its default alone: the page has no fitted figures to point to.
+    assert "fitted" not in bundle["sections"]["compactions"]
+
+
+def test_sparkjoy_off_says_how_to_turn_it_on(tmp_path):
+    log(
+        tmp_path,
+        [
+            logged("10:00:00", event="session.start", settings={"mode": "off"}),
+            logged("10:00:15", event="turn.complete", skipped="off"),
+        ],
+    )
+    summary, page = report(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "hello"),
+            request("10:00:10Z", 0, 20_000),
+            prompt("10:01:00Z", "and again"),
+            request("10:01:10Z", 20_000, 1_000),
+        ],
+    )
+    assert (
+        summary[0]
+        == "sparkjoy was off in this session. `/sparkjoy on` turns it back on."
+    )
+    assert 'data-sort="ran">As run</button>' in page
+
+
+def test_a_context_smaller_than_the_shared_prefix_costs_nothing_negative(tmp_path):
+    """Sixteen short turns an hour and five minutes apart, each finding the cache expired, on a
+    context of 20k, smaller than the 33k of system prompt and tools the replay takes to stay cached
+    across sessions: no request is written back at less than nothing. The page compares no costs
+    here, so the session's cost is what its log records: each request writing 20k to 27.5k at $8
+    a million, with 500 tokens of output at $20, about $3.20."""
+    _, summary_json, _, bundle = draft(
+        tmp_path,
+        [
+            e
+            for i in range(16)
+            for e in (
+                prompt(f"{i:02d}:{5 * (i % 12):02d}:00Z", "next"),
+                request(f"{i:02d}:{5 * (i % 12):02d}:10Z", 0, 20_000 + 500 * i),
+            )
+        ],
+    )
+    assert '<span class="num strong">$3</span>' in bundle["sections"]["sessions"]
+    # The facts the draft prints, which the skill's agent answers from, give the same figure.
+    top = summary_json["top_sessions"][0]
+    assert top["ran_usd"] == 3.2 and top["default_usd"] is None
+    paid = loaded(
+        tmp_path,
+        "[float(x) for r in report.replayed(S, fit.defaults()[0])[1] "
+        "for arm in (r.ran, r.default, r.full) for x in arm.paid]",
+    )
+    assert min(paid) >= 0
+
+
+def test_compactions_no_session_went_on_after_say_so(tmp_path):
+    """Five sessions, each ending as sparkjoy compacted it: enough compactions in enough sessions,
+    but no request after any of them to replay, which is what the comparison waits for."""
+
+    def ended(n):
+        return [
+            prompt("10:00:00Z", "start"),
+            request("10:00:10Z", 0, 200_000),
+            prompt("10:01:00Z", "fix the parser"),
+            request("10:01:10Z", 200_000, 100_000),
+            line("10:01:20Z", "sparkjoy: Compacting at 300k tokens: the fix landed"),
+            boundary("10:01:59Z"),
+            compact_summary("10:01:59Z"),
+        ]
+
+    summary, _ = report(tmp_path, ended(0), others=[ended(n) for n in range(1, 5)])
+    assert summary[0].endswith(
+        "The report compares costs once a session goes on after one of sparkjoy's compactions, "
+        "and none of these did."
+    )
+
+
+def test_prices_each_cache_write_at_its_own_lifetime_as_logged(tmp_path):
+    """Two writes of 500k, one to the five-minute cache at $5 a million and one to the one-hour
+    cache at $8, cost $6.50 as logged, with $0.02 of output: not $5 or $8 for both."""
+    _, summary_json, _, bundle = draft(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "start"),
+            five_minutes(request("10:00:10Z", 0, 500_000)),
+            prompt("10:01:00Z", "go on"),
+            request("10:01:10Z", 0, 500_000),
+        ],
+    )
+    assert summary_json["top_sessions"][0]["ran_usd"] == 6.52
+    assert '<span class="num strong">$7</span>' in bundle["sections"]["sessions"]
+    # A write the log doesn't split by lifetime, as some providers and releases before 2.1.326
+    # log it, counts as a one-hour one: $8 for the two, with the output.
+    unsplit = tmp_path / "unsplit"
+    unsplit.mkdir()
+    bare = [request("10:00:10Z", 0, 500_000), request("10:01:10Z", 0, 500_000)]
+    for r in bare:
+        del r["message"]["usage"]["cache_creation"]
+    _, unsplit_json, _, _ = draft(
+        unsplit,
+        [prompt("10:00:00Z", "start"), bare[0], prompt("10:01:00Z", "go on"), bare[1]],
+    )
+    assert unsplit_json["top_sessions"][0]["ran_usd"] == 8.02
 
 
 def test_saves_the_figures_the_question_uses(tmp_path):
     # In sparkjoy's data folder, where the plugin reads them, which the report makes.
     figures = tmp_path / "plugin-data" / "figures.json"
-    summary, page = report(tmp_path, session_with_compactions(), "--figures")
+    summary, page = full(tmp_path, session_with_compactions(), "--figures")
     # K is the median first request after the three compactions, 240k, 225k and 120k, as no turn is long
     # enough to measure what they read again; P what those requests read from the cache; SUMMARY the
     # 4,000-character summary at 0.54 output tokens a character. Every request ends its turn. Of the
@@ -1389,26 +1809,47 @@ def test_saves_the_figures_the_question_uses(tmp_path):
 
 
 def test_keeps_to_sparkjoys_data_folder_whatever_plugins_shell_it_runs_in(tmp_path):
-    # A session's shell can hold another plugin's $CLAUDE_PLUGIN_DATA; without $SPARKJOY_DATA, the
-    # figures go to the folder Claude Code gives sparkjoy.
+    # A session's shell can hold another plugin's $CLAUDE_PLUGIN_DATA; without --data, the figures go
+    # to the folder Claude Code gives sparkjoy.
     config, other = tmp_path / "config", tmp_path / "other-plugin"
     report(
         tmp_path,
         session_with_compactions(),
         "--figures",
-        data={"CLAUDE_CONFIG_DIR": str(config), "CLAUDE_PLUGIN_DATA": str(other)},
+        env={"CLAUDE_CONFIG_DIR": str(config), "CLAUDE_PLUGIN_DATA": str(other)},
     )
     assert (config / "plugins/data/sparkjoy-sparkjoy/figures.json").exists()
     assert not other.exists()
 
 
+def test_refuses_a_second_data_folder(tmp_path):
+    # The report's skill pre-approves a command that names sparkjoy's data folder first.
+    run = subprocess.run(
+        [
+            "uv",
+            "run",
+            "--script",
+            "--locked",
+            ROOT / "model/report.py",
+            "--data",
+            tmp_path / "plugin-data",
+            "--figures",
+            "--data",
+            tmp_path / "elsewhere",
+        ],
+        capture_output=True,
+        text=True,
+        env=isolated(tmp_path),
+    )
+    assert run.returncode != 0 and "--data names one folder" in run.stderr
+
+
 def test_saves_no_figures_without_compactions(tmp_path):
-    figures = tmp_path / "figures.json"
+    figures = tmp_path / "plugin-data" / "figures.json"
     summary, page = report(
         tmp_path,
         [prompt("10:00:00Z", "hello"), request("10:00:10Z", 0, 20_000)],
         "--figures",
-        figures,
     )
     assert not figures.exists()
     # A session of one request is no session the report reads.
@@ -1424,13 +1865,8 @@ def test_saves_no_figures_without_compactions(tmp_path):
 
 
 def test_a_figures_file_it_cannot_save_leaves_the_page(tmp_path):
-    (tmp_path / "data").write_text("")  # a file where the figures' folder would go
-    summary, page = report(
-        tmp_path,
-        session_with_compactions(),
-        "--figures",
-        tmp_path / "data" / "figures.json",
-    )
+    (tmp_path / "plugin-data").write_text("")  # a file where the data folder would go
+    summary, page = full(tmp_path, session_with_compactions(), "--figures")
     assert summary[-1].startswith(
         "sparkjoy keeps the figures it has: saving them failed: "
     )
@@ -1499,7 +1935,7 @@ def test_reads_verdicts_and_compactions_from_sparkjoys_log_where_a_session_has_o
         ],
     )
     assert summary[-1] == (
-        "2 checks: 2 compact; 2 compactions by sparkjoy; 1 of 2 missed the "
+        "2 checks: 2 to compact; 2 compactions by sparkjoy; 1 of 2 missed the "
         "prompt cache, 0 while other sessions lost their cache too."
     )
     assert '<td class="num">30k of 230k</td>' in page
@@ -1570,7 +2006,7 @@ def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
             },
         ],
     )
-    _, page = report(
+    _, page = full(
         tmp_path,
         [
             prompt("10:00:00Z", "go on"),
@@ -1645,7 +2081,7 @@ def test_bias_chart_handles_negative_beta(tmp_path):
             ),
         ],
     )
-    _, page = report(
+    _, page = full(
         tmp_path,
         [
             prompt("10:00:00Z", "start new task"),
@@ -1703,7 +2139,7 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
             ),
         ],
     )
-    summary, page = report(
+    summary, page = full(
         tmp_path,
         [
             prompt("10:00:00Z", "fix the parser"),
@@ -1720,7 +2156,7 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
             line("12:00:59Z", "sparkjoy: Kept at 300k tokens · as the line said last"),
         ],
     )
-    assert summary[-1] == "4 checks: 4 keep; 0 compactions by sparkjoy."
+    assert summary[-1] == "4 checks: 4 to keep; 0 compactions by sparkjoy."
     assert 'the fix is half done <span class="small">· β 0.4 &gt; 0.17</span>' in page
     assert 'as recorded idle <span class="small">· β 3 &gt; 0.77</span>' in page
     assert "as recorded first" in page and "as recorded last" in page
@@ -1817,6 +2253,7 @@ S = fit.load(
     fit.Path({str(tmp_path / "projects")!r}),
     datetime.fromisoformat("2026-11-01T00:00+00:00"),
     datetime.fromisoformat("2026-11-03T00:00+00:00"),
+    fit.Path({str(tmp_path / "plugin-data")!r}),
 )
 S = sorted(S, key=lambda s: s.path.stem)
 print(json.dumps(fit.jsonable({expr})))
@@ -1826,7 +2263,7 @@ print(json.dumps(fit.jsonable({expr})))
         cwd=ROOT,
         capture_output=True,
         text=True,
-        env=isolated(tmp_path, SPARKJOY_DATA=str(tmp_path / "plugin-data")),
+        env=isolated(tmp_path),
         check=True,
     )
     return json.loads(run.stdout)
@@ -2255,7 +2692,7 @@ def test_mix_of_work_shows_streams_and_turn_ends_to_check(tmp_path):
             ),
         ],
     )
-    _, page = report(
+    _, page = full(
         tmp_path,
         [
             prompt("10:00:00Z", "fix the parser"),
@@ -2272,10 +2709,10 @@ def test_mix_of_work_shows_streams_and_turn_ends_to_check(tmp_path):
         "the verdict came," in mix
     )
     assert ">−0.5<" in mix
-    assert "compact, none followed" in mix
+    assert "to compact, none followed" in mix
     # The compaction at its threshold went against the check, which keeps at equality, so it
     # comes first; then the 2 closest (gap 0.01, 0.05). The 3 keeps closest (gap 0.02, 0.06, 0.10).
-    boundary = mix.split("<h3>Turn ends to review</h3>")[1]
+    boundary = page.split('<section id="review">')[1].split("</section>")[0]
     assert "compact at threshold" in boundary
     assert "compact gap 0.01" in boundary
     assert "compact gap 0.05" in boundary
@@ -2347,14 +2784,20 @@ def test_turn_ends_to_review_spread_across_sessions(tmp_path):
         prompt("10:40:00Z", "continue"),
         request("10:40:10Z", 30_000, 370_000),
     ]
-    _, page = report(tmp_path, entries, others=[other])
-    boundary = page.split("<h3>Turn ends to review</h3>")[1].split("</table>")[0]
+    _, page = full(tmp_path, entries, others=[other])
+    boundary = page.split('<section id="review">')[1].split("</table>")[0]
     assert "near two" not in boundary
     assert (
         boundary.index("at threshold")
         < boundary.index("near one")
         < boundary.index("other session")
     )
+    # A thin window's default page keeps the model's reasons without the rest of the mix of work.
+    _, default_page = report(tmp_path, entries, others=[other])
+    assert 'id="review"' in default_page and 'id="mix-of-work"' not in default_page
+    # Each group says what its verdicts said, which a refused compaction or classify mode can part
+    # from what happened.
+    assert "Said to compact: any with β at or above the threshold" in boundary
 
 
 def test_mix_of_work_renders_with_mid_turn_samples_only(tmp_path):
@@ -2379,7 +2822,7 @@ def test_mix_of_work_renders_with_mid_turn_samples_only(tmp_path):
             ),
         ],
     )
-    _, page = report(
+    _, page = full(
         tmp_path,
         [
             prompt("10:00:00Z", "explore codebase"),
@@ -2393,7 +2836,7 @@ def test_mix_of_work_renders_with_mid_turn_samples_only(tmp_path):
     assert "Turn ends" not in mix
     assert "Idle" not in mix
     assert "β averaged" not in mix
-    assert "Turn ends to review" not in mix
+    assert 'id="review"' not in page
 
 
 def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
@@ -2417,7 +2860,6 @@ def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
             [],
             (ran[0], full[0], default[0], 0.1),
             {},
-            None,
             "p",
             1,
             {"ran": arm(*ran), "full": arm(*full), "default": arm(*default)},
@@ -2441,7 +2883,6 @@ def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
             },
             None,
             "the report ran without --figures",
-            None,
         ),
         [
             headline((10.0, 1.0), (10.0, 1.0), (10.0, 1.0)),
@@ -2478,12 +2919,12 @@ def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
         "at the full window and **just as** efficient as at the 400k default."
     )
     assert (
-        "Checking from the sizes your figures set, it is just as efficient (work done per dollar) as compacting "
+        "Checking from the sizes your figures set, this replay is just as efficient (work done per dollar) as compacting "
         "only at the end of the full window; checking from the default sizes, it is 16.7% less efficient than at "
         "the full window." in fig_first_eq
     )
     assert (
-        "Checking from the sizes your figures set, it is 5.3% more efficient (work done per dollar) than "
+        "Checking from the sizes your figures set, this replay is 5.3% more efficient (work done per dollar) than "
         "compacting only at the end of the full window; checking from the default sizes, it is just as efficient as at "
         "the full window." in fig_second_near
     )
@@ -2493,7 +2934,9 @@ def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
 
 
 def run_harness_report(tmp_path, harness, source_dir, *args, data_dir=None, check=True):
-    """Run model/report.py for `harness` on `source_dir` in the standard test window."""
+    """Run model/report.py's draft for `harness` on `source_dir` in the standard test window, and
+    return its summary and every section it drafted, with the sessions' chart data, as one page:
+    a thin window's default page leaves some sections out."""
     cmd = [
         "uv",
         "run",
@@ -2508,21 +2951,25 @@ def run_harness_report(tmp_path, harness, source_dir, *args, data_dir=None, chec
         "2026-11-01T00:00Z",
         "--until",
         "2026-11-03T00:00Z",
-        "--no-open",
+        "--draft",
+        *(["--data", data_dir] if data_dir is not None else []),
         *args,
     ]
-    extra_env = {"SPARKJOY_DATA": str(data_dir)} if data_dir is not None else {}
     run = subprocess.run(
         cmd,
         capture_output=True,
         text=True,
-        env=isolated(tmp_path, **extra_env),
+        env=isolated(tmp_path),
     )
     if check:
         assert run.returncode == 0, run.stderr
         assert "Warning" not in run.stderr, run.stderr
-        *summary, page = run.stdout.splitlines()
-        return summary, Path(page).read_text()
+        *printed, out = run.stdout.splitlines()
+        summary, _, _ = split_draft(printed)
+        bundle = json.loads((Path(out) / "bundle.json").read_text())
+        return summary, "".join(bundle["sections"].values()) + json.dumps(
+            bundle["data"], separators=(",", ":")
+        )
     return run
 
 
@@ -3086,7 +3533,7 @@ def test_pi_report_200k_implicit_cache_and_fork_dedup(tmp_path):
     )
     # 3 parent requests + 2 child requests = 5 total (NOT 8!), and 1 compaction (NOT 2!).
     assert "5 requests" in fork_page
-    assert "1 check: 1 compact; 1 compaction by sparkjoy" in "\n".join(fork_summary)
+    assert "1 check: 1 to compact; 1 compaction by sparkjoy" in "\n".join(fork_summary)
 
     # Unpriced local model (all usage costs 0, not in PRICES) stays unpriced rather than
     # falling back to Claude list prices.
@@ -3195,7 +3642,7 @@ def test_post_compaction_context_distribution_chart(tmp_path):
 
     two = tmp_path / "two"
     two.mkdir()
-    _, page_two = report(
+    _, page_two = full(
         two,
         [
             prompt("10:00:00Z", "fix the parser"),
@@ -3270,7 +3717,7 @@ def test_post_compaction_histogram_explains_fitted_mark_for_both_signs_of_E(tmp_
 
     pos = tmp_path / "pos"
     pos.mkdir()
-    _, page_pos = report(pos, session(normal_step=1_000, after_step=3_000))
+    _, page_pos = full(pos, session(normal_step=1_000, after_step=3_000))
     assert "fitted and default: 139k" in page_pos
     assert (
         "The fitted line marks 139k, the context after a compaction in the table above, "
@@ -3282,7 +3729,7 @@ def test_post_compaction_histogram_explains_fitted_mark_for_both_signs_of_E(tmp_
 
     neg = tmp_path / "neg"
     neg.mkdir()
-    _, page_neg = report(neg, session(normal_step=3_000, after_step=1_000))
+    _, page_neg = full(neg, session(normal_step=3_000, after_step=1_000))
     assert "fitted: 117k" in page_neg
     assert (
         "The fitted line marks 117k, the context after a compaction in the table above, "
@@ -3296,7 +3743,7 @@ def test_post_compaction_histogram_explains_fitted_mark_for_both_signs_of_E(tmp_
 def test_shrinkage_stabilizes_small_samples(tmp_path):
     """A single session whose idle pauses never lapsed (raw LAPSED = 0) stays near sparkjoy's
     default idle threshold rather than disabling idle checks, and displays sample size and weight."""
-    summary, page = report(
+    summary, page = full(
         tmp_path,
         [
             prompt("10:00:00Z", "work"),
@@ -3312,14 +3759,15 @@ def test_shrinkage_stabilizes_small_samples(tmp_path):
     # blending with prior weight 5 keeps LAPSED near default and idle checks active.
     saved = json.loads((tmp_path / "plugin-data" / "figures.json").read_text())
     assert saved["LAPSED"] > 0.4
-    assert "in every idle session from " in summary[0]
+    assert "in idle sessions (default " in summary[-1]
     assert '0%<span class="hint">1 idle pause</span>' in page
     assert '47%<span class="hint">17% yours</span>' in page
 
 
-def test_invalid_raw_k_falls_back_to_default_without_saving_or_replaying(tmp_path):
-    """Negative raw K from noisy post-compaction excess growth E is neither saved nor replayed."""
-    _, summary_json, _, bundle = draft(
+def test_invalid_raw_k_falls_back_to_default_without_saving_or_replaying_it(tmp_path):
+    """Negative raw K from noisy post-compaction excess growth E is neither saved nor replayed:
+    the replay takes sparkjoy's default K, P and N, so the session still has a cost."""
+    _, summary_json, md, bundle = draft(
         tmp_path,
         [
             prompt("10:00:00Z", "start"),
@@ -3334,9 +3782,10 @@ def test_invalid_raw_k_falls_back_to_default_without_saving_or_replaying(tmp_pat
     )
     saved = json.loads((tmp_path / "plugin-data" / "figures.json").read_text())
     assert "K" not in saved and "P" not in saved
-    assert summary_json["arms"] is None
-    assert summary_json["thin_data"] is True
-    assert "cost" not in bundle["sections"]
+    assert summary_json["thin_data"] is True and "{{cost}}" not in md
+    sessions = bundle["sections"]["sessions"]
+    assert re.search(r'<span class="num strong">\$\d+</span>', sessions)
+    assert "with a price" not in sessions
     assert "default used" in bundle["sections"]["figures"]
 
 
@@ -3364,9 +3813,54 @@ def _rich_session(prefix_hour):
     ]
 
 
+def test_a_busy_session_on_a_smaller_window_leaves_the_comparison(tmp_path):
+    """Two 1M sessions, each going on after three compactions of sparkjoy's, and a busier session
+    its log records on a 200k window: the comparison holds, as the replay takes the 1M window
+    sparkjoy acts in to judge the figures measured, whatever window most requests ran in."""
+    log(
+        tmp_path,
+        [logged("10:00:15", event="turn.complete", window=200_000, skipped="window")],
+        session="other-1",
+    )
+    busy = [
+        e
+        for i in range(30)
+        for e in (
+            prompt(f"18:{i:02d}:00Z", "next"),
+            request(f"18:{i:02d}:10Z", 50_000 + 1_000 * i, 1_000),
+        )
+    ]
+    summary, _, _, bundle = draft(
+        tmp_path, _rich_session(10), others=[_rich_session(14), busy]
+    )
+    assert summary[0].startswith("With sparkjoy, the main conversations")
+    assert "cost" in bundle["sections"]
+
+
+def test_prefers_the_prices_its_harness_recorded_for_the_logged_cost(tmp_path):
+    """A session whose harness recorded what its requests cost (as Pi does) is priced at those
+    prices as logged, not at its model's list prices."""
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "start"),
+            request("10:00:10Z", 0, 500_000),
+            prompt("10:01:00Z", "go on"),
+            request("10:01:10Z", 500_000, 1_000),
+        ],
+    )
+    listed, recorded = loaded(
+        tmp_path,
+        "[report.logged_usd(s) for s in "
+        "(S[0], fit.replace(S[0], prices=fit.prices('claude-opus-5', 3600)))]",
+    )
+    # The 500k write at the recorded $10 a million rather than Opus 5.5's $8.
+    assert round(listed, 2) == 4.13 and round(recorded, 2) == 5.29
+
+
 def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
     """Unedited `--draft` + `--render` reproduces the one-shot HTML identically on a rich window;
-    editing `report.md` renders custom Markdown, escapes raw HTML, updates nav/notes/data for
+    editing the Markdown renders custom Markdown, escapes raw HTML, updates nav/notes/data for
     dropped sections, and rejects unknown placeholders."""
     s1, s2 = _rich_session(10), _rich_session(14)
     one_shot_dir = tmp_path / "oneshot"
@@ -3375,7 +3869,8 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
 
     draft_root = tmp_path / "drafted"
     draft_root.mkdir()
-    _, summary_json, md_text, _ = draft(draft_root, s1, others=[s2])
+    printed, draft_dir = _run_report(draft_root, s1, "--draft", others=[s2])
+    _, summary_json, md_text = split_draft(printed)
     assert summary_json["thin_data"] is False
     assert summary_json["coverage"]["sparkjoy_compactions"] == 6
     assert summary_json["coverage"]["compacted_sessions"] == 2
@@ -3383,29 +3878,12 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
     assert "{{glance}}" in md_text and "{{cost}}" in md_text
     assert not md_text.startswith("---") and "<!--" not in md_text
 
-    # --draft without a path creates a private 0o700 temp directory and prints its path.
-    auto_root = tmp_path / "auto-draft"
-    auto_root.mkdir()
-    _, auto_dir = _run_report(auto_root, s1, "--draft", others=[s2])
-    assert auto_dir.is_dir() and (auto_dir / "report.md").is_file()
-    assert (auto_dir.stat().st_mode & 0o777) == 0o700
+    # --draft writes to a new private 0o700 temp directory and prints its path.
+    assert (draft_dir.stat().st_mode & 0o777) == 0o700
 
     # Unedited --render matches one-shot HTML verbatim.
-    render_run = subprocess.run(
-        [
-            "uv",
-            "run",
-            "--script",
-            "--locked",
-            ROOT / "model/report.py",
-            "--render",
-            draft_root / "draft",
-            "--no-open",
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+    render_run = render(draft_dir, md_text)
+    assert render_run.returncode == 0, render_run.stderr
     rendered_html = Path(render_run.stdout.strip()).read_text()
     assert rendered_html == one_shot_html
     assert 'id="cost"' in rendered_html and 'class="tiles"' in rendered_html
@@ -3423,24 +3901,9 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
         "```\n{{cost}}\n```\n\n"
         "> Quoted takeaway\n\n"
         "{{compactions}}\n"
-        "{{figures}}\n"
     )
-    (draft_root / "draft" / "report.md").write_text(edited)
-    edited_run = subprocess.run(
-        [
-            "uv",
-            "run",
-            "--script",
-            "--locked",
-            ROOT / "model/report.py",
-            "--render",
-            draft_root / "draft",
-            "--no-open",
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+    edited_run = render(draft_dir, edited)
+    assert edited_run.returncode == 0, edited_run.stderr
     edited_html = Path(edited_run.stdout.strip()).read_text()
     assert "comment stripped" not in edited_html
     assert (
@@ -3460,29 +3923,16 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
     assert "Costs replay each session's logged requests" not in edited_html
     assert '<script type="application/json" id="data">' not in edited_html
 
-    # Unknown and duplicate placeholders both fail clearly.
+    # Unknown and duplicate placeholders, and no Markdown at all, fail clearly.
     for bad_md, expected in (
         ("Lead.\n\n{{bogus}}\n", "Unknown section placeholder '{{bogus}}'"),
         (
-            "Lead.\n\n{{figures}}\n\n{{figures}}\n",
-            "Duplicate section placeholder '{{figures}}'",
+            "Lead.\n\n{{compactions}}\n\n{{compactions}}\n",
+            "Duplicate section placeholder '{{compactions}}'",
         ),
+        ("", "--render reads the page's Markdown from stdin, and got none"),
     ):
-        (draft_root / "draft" / "report.md").write_text(bad_md)
-        bad = subprocess.run(
-            [
-                "uv",
-                "run",
-                "--script",
-                "--locked",
-                ROOT / "model/report.py",
-                "--render",
-                draft_root / "draft",
-                "--no-open",
-            ],
-            capture_output=True,
-            text=True,
-        )
+        bad = render(draft_dir, bad_md)
         assert bad.returncode != 0
         assert expected in bad.stderr
 
@@ -3545,7 +3995,12 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
         )
     ]
     bn_summary, _ = report(brand_new, idle_session, others=[prior_comp])
-    assert bn_summary[0].startswith("Compacting at every turn end from ")
+    assert bn_summary[0] == (
+        "sparkjoy was on in 1 of these 2 sessions and hasn't checked yet. It checks from 259k at a "
+        "turn end, or 164k in a session that sits idle. It reached that default start with "
+        "sparkjoy on. If it should have checked, `/sparkjoy bug` drafts a report of it. The other "
+        "session reached that while sparkjoy wasn't running."
+    )
 
     # 2. Unloaded install: 0 lifecycle logs -> idle return surfaces and lead notes plugin check.
     unloaded = tmp_path / "unloaded"
@@ -3593,6 +4048,16 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
     )
     assert "All 2 sessions with sparkjoy on" in tog_bundle["sections"]["sessions"]
     assert "· sparkjoy off" in tog_bundle["sections"]["sessions"]
+    # The list's own column is as the sessions ran, as in the cost table, and the list says what
+    # the 400k default it compares with is.
+    # The breakdown against the default states the mean contexts without saying which way they
+    # move the cost.
+    assert "which is why they cost" not in tog_bundle["sections"]["cost"]
+    tog_list = tog_bundle["sections"]["sessions"]
+    assert (
+        'data-sort="ran">As run</button>' in tog_list and "context as run" in tog_list
+    )
+    assert "Claude Code's 400k default, its default auto-compact window" in tog_list
 
     # 4. Classify mode: plural phrasing ("2 of those checks"), turn.complete mode="classify"
     #    without session.start still classifies as classify, and no cost-more shortfall.
@@ -3632,6 +4097,27 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
         "after 2 of those checks. Classify mode logs each verdict without compacting."
     )
     assert "Sessions that cost more with sparkjoy" not in cls_page
+
+    # 4b. A classify run whose one check failed doesn't say it kept the context each time.
+    cls_failed = tmp_path / "classify-failed"
+    cls_failed.mkdir()
+    log(
+        cls_failed,
+        [logged("10:00:15", event="turn.complete", mode="classify", skipped=None)],
+        session="session",
+    )
+    cf_summary, _ = report(
+        cls_failed,
+        [
+            prompt("10:00:00Z", "work"),
+            request("10:00:10Z", 290_000, 10_000),
+            line("10:00:20Z", "sparkjoy: Failed: Error: the fork failed"),
+            prompt("10:01:00Z", "next"),
+            request("10:01:10Z", 300_000, 10_000),
+        ],
+    )
+    assert "kept the context each time" not in cf_summary[0]
+    assert "would have compacted after none of them" in cf_summary[0]
 
     # 5. Classify session with only Kept verdicts and turn.complete mode="classify" (no
     #    session.start in window) stays in classify mode rather than being misread as `on`.
@@ -3682,6 +4168,11 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
     ]
     sm_summary, _, sm_md, _ = draft(single_many, six_comp, others=[classify_s])
     assert "where it checked **6 times** and compacted **6 times**" in sm_md
+    # The page's tables count the classify session's checks too, so the opening accounts for them.
+    assert (
+        "In classify mode, in 1 session, it checked **2 times** without compacting."
+        in sm_md
+    )
     assert (
         "The report compares costs once sparkjoy has compacted in at least 2 sessions."
         in sm_summary[0]
