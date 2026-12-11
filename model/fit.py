@@ -304,7 +304,7 @@ def jsonable(v):
     if isinstance(v, (int, np.integer)):
         return int(v)
     v = float(v)
-    return None if np.isinf(v) else v
+    return None if not np.isfinite(v) else v
 
 
 def save_figures(sections):
@@ -884,12 +884,17 @@ def session_mode(records, verdicts, compactions):
     lifecycle_logged = any(
         r.get("event") in ("session.start", "turn.complete") for r in records
     )
-    start_modes = {
-        m
-        for r in records
-        if r.get("event") == "session.start"
-        and (m := (r.get("settings") or {}).get("mode")) in ("on", "classify", "off")
-    }
+    logged_modes = set()
+    for r in records:
+        ev = r.get("event")
+        if ev == "session.start":
+            m = (r.get("settings") or {}).get("mode")
+        elif ev == "turn.complete":
+            m = r.get("mode")
+        else:
+            continue
+        if m in ("on", "classify", "off"):
+            logged_modes.add(m)
     has_sj_comp = any(by == "sparkjoy" for _, _, by, _ in compactions)
     has_compacted = any(v.kind == "compacted" for v in verdicts)
     has_would_compact = any(v.kind == "would compact" for v in verdicts)
@@ -898,12 +903,12 @@ def session_mode(records, verdicts, compactions):
         or r.get("event") in ("verdict", "idle", "compaction", "sample")
         for r in records
     )
-    has_off_record = "off" in start_modes or any(
+    has_off_record = "off" in logged_modes or any(
         r.get("event") == "turn.complete" and r.get("skipped") == "off" for r in records
     )
-    if "on" in start_modes or has_sj_comp or has_compacted:
+    if "on" in logged_modes or has_sj_comp or has_compacted:
         return "on", lifecycle_logged
-    if "classify" in start_modes or has_would_compact:
+    if "classify" in logged_modes or has_would_compact:
         return "classify", lifecycle_logged
     if verdicts or has_active_record:
         return "on", lifecycle_logged

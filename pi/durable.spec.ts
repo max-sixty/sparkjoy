@@ -1291,7 +1291,9 @@ describe('pi/durable', () => {
       expect(html).toContain('Explore alternative branch.')
       expect(html).not.toContain('Subagent research.')
       expect(html).toContain('Its subagents cost')
-      expect(html).toContain('Not enough data yet to evaluate savings')
+      expect(html).toContain(
+        'The report compares costs once sparkjoy has compacted 5 times across 2 sessions.',
+      )
       expect(html).toContain('sparkjoy, at a turn end')
       expect(html).toContain('sparkjoy, in an idle session')
       expect(html).toContain('Checks that missed the prompt cache')

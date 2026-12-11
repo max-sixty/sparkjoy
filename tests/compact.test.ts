@@ -491,6 +491,7 @@ test('sparkjoy logs each session start and turn end, with why it asked nothing',
     }),
     expect.objectContaining({
       event: 'turn.complete',
+      mode: 'on',
       turn_id: 't1',
       reason: 'answer',
       usage: HOUR,
@@ -543,6 +544,7 @@ test(
     expect(records('1970-01-01')[1]).toEqual(
       expect.objectContaining({
         event: 'turn.complete',
+        mode: 'off',
         tokens: 500_000,
         skipped: 'off',
       }),

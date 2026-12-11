@@ -140,9 +140,8 @@ def logged(time, **facts):
     return {"t": f"{DAY}{time}.000Z", "session": "session", **facts}
 
 
-def report(tmp_path, entries, *args, others=(), data=None):
-    """The report's summary and page on the session of `entries` and the sessions of `others`,
-    with sparkjoy's data folder in `tmp_path` unless `data` gives the environment naming it."""
+def _run_report(tmp_path, entries, *args, others=(), data=None):
+    """Run model/report.py on `entries` and `others` and return `(summary_lines, final_path)`."""
     projects = transcript(tmp_path, entries)
     for n, other in enumerate(others):
         transcript(tmp_path, other, f"other-{n}")
@@ -159,7 +158,6 @@ def report(tmp_path, entries, *args, others=(), data=None):
             "2026-11-01T00:00Z",
             "--until",
             "2026-11-03T00:00Z",
-            "--no-open",
             *args,
         ],
         capture_output=True,
@@ -176,49 +174,27 @@ def report(tmp_path, entries, *args, others=(), data=None):
     )
     # numpy warns rather than raises on a division by zero, so a page can look right over one.
     assert "Warning" not in run.stderr, run.stderr
-    *summary, page = run.stdout.splitlines()
-    return summary, Path(page).read_text()
+    *summary, written = run.stdout.splitlines()
+    return summary, Path(written)
+
+
+def report(tmp_path, entries, *args, others=(), data=None):
+    """The report's summary and page on the session of `entries` and the sessions of `others`,
+    with sparkjoy's data folder in `tmp_path` unless `data` gives the environment naming it."""
+    summary, page = _run_report(
+        tmp_path, entries, "--no-open", *args, others=others, data=data
+    )
+    return summary, page.read_text()
 
 
 def draft(tmp_path, entries, *args, others=(), data=None):
     """Run report.py --draft into `<tmp_path>/draft` and return `(summary_lines, summary_json,
     report_md, bundle_json)`."""
-    projects = transcript(tmp_path, entries)
-    for i, other in enumerate(others):
-        transcript(tmp_path, other, session=f"other-{i}")
     out_dir = tmp_path / "draft"
-    run = subprocess.run(
-        [
-            "uv",
-            "run",
-            "--script",
-            "--locked",
-            ROOT / "model/report.py",
-            "--projects",
-            projects,
-            "--since",
-            "2026-11-01T00:00Z",
-            "--until",
-            "2026-11-03T00:00Z",
-            "--draft",
-            out_dir,
-            *args,
-        ],
-        capture_output=True,
-        text=True,
-        env=isolated(
-            tmp_path,
-            **(
-                {"SPARKJOY_DATA": str(tmp_path / "plugin-data")}
-                if data is None
-                else data
-            ),
-        ),
-        check=True,
+    summary, written = _run_report(
+        tmp_path, entries, "--draft", out_dir, *args, others=others, data=data
     )
-    assert "Warning" not in run.stderr, run.stderr
-    *summary, written = run.stdout.splitlines()
-    assert Path(written) == out_dir
+    assert written == out_dir
     return (
         summary,
         json.loads((out_dir / "summary.json").read_text()),
@@ -289,8 +265,8 @@ def costs(page):
 def test_counts_questions_compactions_and_misses(tmp_path):
     summary, page = report(tmp_path, session_with_compactions())
     assert summary == [
-        "Not enough data yet to evaluate savings: sparkjoy made 2 compactions across 1 session "
-        "(7 checks) in this window.",
+        "sparkjoy checked 7 times and compacted 2 times across this session. "
+        "The report compares costs once sparkjoy has compacted 5 times across 2 sessions.",
         "7 checks: 4 compact, 1 keep, 2 failed or no verdict; 2 compactions by sparkjoy.",
     ]
     # Thin 1-session window omits Cost and At a glance from the default page, while --draft still
@@ -418,7 +394,7 @@ def test_a_compaction_after_the_last_request_ends_its_session_and_costs_its_summ
             compact_summary("17:01:00Z"),
         ],
     )
-    arms_all = summary_json["arms"]["all"]
+    arms_all = summary_json["arms"]
     assert round(100 * (arms_all["ran"]["usd"] / arms_all["full"]["usd"] - 1)) == 91
     comp_html = bundle["sections"]["compactions"]
     cost_html = bundle["sections"]["cost"]
@@ -578,8 +554,8 @@ def test_compares_with_claude_codes_400k_default_beside_the_full_window(tmp_path
     cost_html = bundle["sections"]["cost"]
     _, default, full = costs(cost_html)
     assert full != default
-    assert summary_json["arms"]["all"]["ran"]["mid_turn"] == 0
-    assert summary_json["arms"]["all"]["default"]["mid_turn"] == 1
+    assert summary_json["arms"]["ran"]["mid_turn"] == 0
+    assert summary_json["arms"]["default"]["mid_turn"] == 1
     assert re.search(
         r'<tr><td>Compactions in the middle of a turn<span class="hint">[^<]*</span></td>'
         r'<td class="num">0</td><td class="num">1</td>',
@@ -996,7 +972,7 @@ def test_keeps_claude_codes_own_compactions_where_they_ran(tmp_path):
                 request("10:04:10Z", 30_000, 40_000),
             ],
         )
-        return summary_json["arms"]["all"]["ran"]["usd"]
+        return summary_json["arms"]["ran"]["usd"]
 
     assert cost("auto", 370_000) == cost("manual")
 
@@ -1028,7 +1004,7 @@ def test_adds_no_compaction_the_log_lacks_to_the_session_as_it_ran(tmp_path):
             request("10:05:10Z", 968_000, 10_000),
         ),
     )
-    assert summary_json["arms"]["all"]["ran"]["usd"] == pytest.approx(9.87)
+    assert summary_json["arms"]["ran"]["usd"] == pytest.approx(9.87)
 
 
 def test_models_no_idle_compaction_in_the_session_as_it_ran(tmp_path):
@@ -1052,7 +1028,7 @@ def test_models_no_idle_compaction_in_the_session_as_it_ran(tmp_path):
                 )
             ],
         )
-        arms_all = summary_json["arms"]["all"]
+        arms_all = summary_json["arms"]
         return arms_all["ran"]["usd"], arms_all["full"]["usd"]
 
     (open_ran, open_without), (bg_ran, bg_without) = (
@@ -1082,7 +1058,7 @@ def test_logged_idle_keep_refreshes_cache_in_as_ran_replay(tmp_path):
                 )
             ],
         )
-        return summary_json["arms"]["all"]["ran"]["usd"]
+        return summary_json["arms"]["ran"]["usd"]
 
     with_refresh = replayed(
         "refreshed",
@@ -1132,8 +1108,8 @@ def test_cold_pre_send_compaction_pricing_for_pending_and_user(tmp_path):
     fg = tmp_path / "fg"
     fg.mkdir()
     _, s_fg, _, _ = draft(fg, lapsed_rows)
-    bg_def = s_bg["arms"]["all"]["default"]["usd"]
-    fg_def = s_fg["arms"]["all"]["default"]["usd"]
+    bg_def = s_bg["arms"]["default"]["usd"]
+    fg_def = s_fg["arms"]["default"]["usd"]
     # Cold 380k compaction adds (40 - 1) * (380k - P) * $0.20/M ≈ $2.70 over warm idle compaction.
     assert bg_def - fg_def > 2.2
 
@@ -1153,7 +1129,7 @@ def test_cold_pre_send_compaction_pricing_for_pending_and_user(tmp_path):
                 request("11:30:10Z", 30_000, 90_000),
             ),
         )
-        return s_typed["arms"]["all"]["ran"]["usd"]
+        return s_typed["arms"]["ran"]["usd"]
 
     cold_typed = typed_cost("typed-cold", "11:29:50Z")
     warm_typed = typed_cost("typed-warm", "10:02:20Z")
@@ -1184,7 +1160,7 @@ def test_cold_pre_send_compaction_pricing_for_pending_and_user(tmp_path):
             five_minutes(request("10:58:10Z", 30_000, 90_000)),
         )
         _, s_5m, _, _ = draft(d, rows)
-        return s_5m["arms"]["all"]["ran"]["usd"]
+        return s_5m["arms"]["ran"]["usd"]
 
     warm_idle_5m = idle_5m("idle-5m-warm", "10:06:00Z", "10:07:10Z")
     cold_idle_5m = idle_5m("idle-5m-cold", None, "10:57:50Z")
@@ -1294,7 +1270,7 @@ def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path
         "this session's cost at $7.60, the cost of compacting only at the end of the full window, "
         "replayed at Opus 5.5 list prices.",
     ]
-    assert "<b>$7.60</b>" in page
+    assert "<strong>$7.60</strong>" in page
     # The return at 12:30 to 240k wrote the whole context again, with no idle question before it.
     assert "with no idle check between" in page
 
@@ -1781,7 +1757,7 @@ def test_prices_claude_codes_compaction_after_a_last_request_that_ended_no_turn(
                 *after,
             ),
         )
-        return summary_json["arms"]["all"]["ran"]["usd"]
+        return summary_json["arms"]["ran"]["usd"]
 
     assert (
         cost(boundary("10:04:00Z", "auto", 370_000), compact_summary("10:04:00Z"))
@@ -2445,6 +2421,7 @@ def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
             "p",
             1,
             {"ran": arm(*ran), "full": arm(*full), "default": arm(*default)},
+            cov=report.coverage(S, S),
         ),
         p_c := fit.defaults(),
         replay := lambda saved, saved_author: report.figures_section(
@@ -3000,7 +2977,10 @@ def test_pi_report_200k_implicit_cache_and_fork_dedup(tmp_path):
     )
     assert "GPT 200k session" in page
     assert "gpt-5.4" in page
-    assert "Not enough data yet to evaluate savings" in summary[0]
+    assert (
+        "The report compares costs once sparkjoy has compacted 5 times across 2 sessions."
+        in summary[0]
+    )
     assert '"ymax":200' in page
     assert "at 60k" in page and "at 140k" in page  # 200k scaled BETA_AT
     assert "$0.25 a million" in page and "cache write 10" in page
@@ -3339,7 +3319,7 @@ def test_shrinkage_stabilizes_small_samples(tmp_path):
 
 def test_invalid_raw_k_falls_back_to_default_without_saving_or_replaying(tmp_path):
     """Negative raw K from noisy post-compaction excess growth E is neither saved nor replayed."""
-    summary, page = report(
+    _, summary_json, _, bundle = draft(
         tmp_path,
         [
             prompt("10:00:00Z", "start"),
@@ -3354,8 +3334,10 @@ def test_invalid_raw_k_falls_back_to_default_without_saving_or_replaying(tmp_pat
     )
     saved = json.loads((tmp_path / "plugin-data" / "figures.json").read_text())
     assert "K" not in saved and "P" not in saved
-    assert "too few requests followed to replay" in summary[0]
-    assert "default used" in page
+    assert summary_json["arms"] is None
+    assert summary_json["thin_data"] is True
+    assert "cost" not in bundle["sections"]
+    assert "default used" in bundle["sections"]["figures"]
 
 
 def _rich_session(prefix_hour):
@@ -3395,10 +3377,18 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
     draft_root.mkdir()
     _, summary_json, md_text, _ = draft(draft_root, s1, others=[s2])
     assert summary_json["thin_data"] is False
-    assert summary_json["coverage"]["compactions"] == 6
+    assert summary_json["coverage"]["sparkjoy_compactions"] == 6
     assert summary_json["coverage"]["compacted_sessions"] == 2
-    assert 0 < summary_json["arms"]["all"]["ran"]["work_pct"] <= 100
+    assert 0 < summary_json["arms"]["ran"]["work_pct"] <= 100
     assert "{{glance}}" in md_text and "{{cost}}" in md_text
+    assert not md_text.startswith("---") and "<!--" not in md_text
+
+    # --draft without a path creates a private 0o700 temp directory and prints its path.
+    auto_root = tmp_path / "auto-draft"
+    auto_root.mkdir()
+    _, auto_dir = _run_report(auto_root, s1, "--draft", others=[s2])
+    assert auto_dir.is_dir() and (auto_dir / "report.md").is_file()
+    assert (auto_dir.stat().st_mode & 0o777) == 0o700
 
     # Unedited --render matches one-shot HTML verbatim.
     render_run = subprocess.run(
@@ -3420,16 +3410,17 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
     assert rendered_html == one_shot_html
     assert 'id="cost"' in rendered_html and 'class="tiles"' in rendered_html
 
-    # Agent edits: custom frontmatter, Markdown commentary, safe HTML escaping, dropped sections.
+    # Agent edits: Markdown commentary (including fenced code with placeholder text, parens in
+    # links, nested emphasis, safe HTML/link filtering) and dropped sections.
     edited = (
-        "---\n"
-        "window: Custom window label\n"
-        "---\n\n"
         "<!-- comment stripped -->\n"
-        "Custom **lead** with `inline` code, *emphasis*, [link](#compactions), and <script>x</script>.\n\n"
+        "Custom **lead** with ***both***, `inline`, [wiki](https://en.wikipedia.org/wiki/Foo_(bar)), "
+        "[bad](javascript:alert(1)), and <script>x</script>.\n\n"
         "## Agent note\n\n"
         "- First bullet\n"
+        "  continued\n"
         "- Second bullet\n\n"
+        "```\n{{cost}}\n```\n\n"
         "> Quoted takeaway\n\n"
         "{{compactions}}\n"
         "{{figures}}\n"
@@ -3451,43 +3442,48 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
         check=True,
     )
     edited_html = Path(edited_run.stdout.strip()).read_text()
-    assert "Custom window label" in edited_html
     assert "comment stripped" not in edited_html
     assert (
-        '<p class="lead">Custom <b>lead</b> with <code>inline</code> code, <em>emphasis</em>, '
-        '<a href="#compactions">link</a>, and &lt;script&gt;x&lt;/script&gt;.</p>'
+        '<p class="lead">Custom <strong>lead</strong> with <em><strong>both</strong></em>, '
+        '<code>inline</code>, <a href="https://en.wikipedia.org/wiki/Foo_(bar)">wiki</a>, '
+        "[bad](javascript:alert(1)), and &lt;script&gt;x&lt;/script&gt;.</p>"
         in edited_html
     )
-    assert (
-        "<h2>Agent note</h2><ul><li>First bullet</li><li>Second bullet</li></ul>"
-        in edited_html
-    )
-    assert "<blockquote><p>Quoted takeaway</p></blockquote>" in edited_html
+    assert "<h2>Agent note</h2>" in edited_html
+    assert "<li>First bullet\ncontinued</li>\n<li>Second bullet</li>" in edited_html
+    assert "<pre><code>{{cost}}\n</code></pre>" in edited_html
+    assert "<blockquote>\n<p>Quoted takeaway</p>\n</blockquote>" in edited_html
     assert '<a href="#cost">Cost</a>' not in edited_html
     assert '<a href="#sessions">Sessions</a>' not in edited_html
     assert '<a href="#compactions">Compactions</a>' in edited_html
     assert "Costs replay each session's logged requests" not in edited_html
     assert '<script type="application/json" id="data">' not in edited_html
 
-    # Unknown placeholder errors clearly with available names.
-    (draft_root / "draft" / "report.md").write_text("Lead.\n\n{{bogus}}\n")
-    bad = subprocess.run(
-        [
-            "uv",
-            "run",
-            "--script",
-            "--locked",
-            ROOT / "model/report.py",
-            "--render",
-            draft_root / "draft",
-            "--no-open",
-        ],
-        capture_output=True,
-        text=True,
-    )
-    assert bad.returncode != 0
-    assert "Unknown section placeholder '{{bogus}}'" in bad.stderr
-    assert "compactions" in bad.stderr
+    # Unknown and duplicate placeholders both fail clearly.
+    for bad_md, expected in (
+        ("Lead.\n\n{{bogus}}\n", "Unknown section placeholder '{{bogus}}'"),
+        (
+            "Lead.\n\n{{figures}}\n\n{{figures}}\n",
+            "Duplicate section placeholder '{{figures}}'",
+        ),
+    ):
+        (draft_root / "draft" / "report.md").write_text(bad_md)
+        bad = subprocess.run(
+            [
+                "uv",
+                "run",
+                "--script",
+                "--locked",
+                ROOT / "model/report.py",
+                "--render",
+                draft_root / "draft",
+                "--no-open",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert bad.returncode != 0
+        assert expected in bad.stderr
 
 
 def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
@@ -3500,8 +3496,8 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
         request("12:30:10Z", 30_000, 270_000),
     ]
 
-    # 1. Fresh install: 1 active session + 2 pre-install unlogged sessions -> 33% active,
-    #    thin-data lead, and pre-install idle returns are not flagged as shortfalls.
+    # 1. Fresh install with 1 active compaction + 2 pre-install unlogged sessions -> thin-data
+    #    lead without cost/cost-more claims, and pre-install idle returns are not shortfalls.
     fresh = tmp_path / "fresh"
     fresh.mkdir()
     log(
@@ -3520,60 +3516,85 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
     assert fresh_json["coverage"]["unlogged"] == 2
     assert fresh_json["coverage"]["active_share"] == pytest.approx(1 / 3)
     assert fresh_json["thin_data"] is True
-    assert "1 of 3 sessions** (33%)" in fresh_md
+    assert "**1 of these 3 sessions**" in fresh_md
+    assert "compacted 5 times across 2 sessions" in fresh_md
     assert "{{cost}}" not in fresh_md and "cost" in fresh_bundle["sections"]
+    assert "Sessions that cost more with sparkjoy" not in fresh_bundle["sections"].get(
+        "problems", ""
+    )
     assert fresh_json["shortfalls"]["unasked_idle_returns"]["count"] == 0
     assert "with no idle check between" not in fresh_bundle["sections"].get(
         "problems", ""
     )
 
-    # 2. Unloaded install: 0 lifecycle logs -> idle return still surfaces as a shortfall.
-    unloaded = tmp_path / "unloaded"
-    unloaded.mkdir()
-    _, unloaded_page = report(unloaded, idle_session)
-    assert "with no idle check between" in unloaded_page
-
-    # 3. Toggled off and on: 2 active sessions (6 compactions) + 1 explicitly off session ->
-    #    67% active, off session excluded from cost comparison and idle-return shortfalls.
-    toggled = tmp_path / "toggled"
-    toggled.mkdir()
+    # 1b. Brand-new Claude Code install (only session.start on the current session, 0 verdicts,
+    #     prior manual compaction) keeps the fresh-install projection headline consistently with Pi.
+    brand_new = tmp_path / "brand-new"
+    brand_new.mkdir()
     log(
-        toggled,
+        brand_new,
         [logged("10:00:00", event="session.start", settings={"mode": "on"})],
         session="session",
     )
-    log(
+    prior_comp = [
+        e
+        for e in session_with_compactions()
+        if not str(e.get("content", "")).startswith(
+            ("sparkjoy: ", "compact-when-done: ")
+        )
+    ]
+    bn_summary, _ = report(brand_new, idle_session, others=[prior_comp])
+    assert bn_summary[0].startswith("Compacting at every turn end from ")
+
+    # 2. Unloaded install: 0 lifecycle logs -> idle return surfaces and lead notes plugin check.
+    unloaded = tmp_path / "unloaded"
+    unloaded.mkdir()
+    unloaded_summary, unloaded_page = report(unloaded, idle_session)
+    assert "with no idle check between" in unloaded_page
+    assert "Check that the plugin is enabled." in unloaded_summary[0]
+
+    # 3. Toggled off on more than half of sessions (2 on with 6 compactions, 3 off):
+    #    cost comparison stays rich and compares ONLY the 2 `on` sessions.
+    toggled = tmp_path / "toggled"
+    toggled.mkdir()
+    for name in ("session", "other-0"):
+        log(
+            toggled,
+            [logged("10:00:00", event="session.start", settings={"mode": "on"})],
+            session=name,
+        )
+    for name in ("other-1", "other-2", "other-3"):
+        log(
+            toggled,
+            [
+                logged("10:00:00", event="session.start", settings={"mode": "off"}),
+                logged("10:00:15", event="turn.complete", mode="off", skipped="off"),
+            ],
+            session=name,
+        )
+    _, tog_json, tog_md, tog_bundle = draft(
         toggled,
-        [logged("14:00:00", event="session.start", settings={"mode": "on"})],
-        session="other-0",
-    )
-    log(
-        toggled,
-        [
-            logged("10:00:00", event="session.start", settings={"mode": "off"}),
-            logged("10:00:15", event="turn.complete", skipped="off"),
-        ],
-        session="other-1",
-    )
-    _, tog_json, _, tog_bundle = draft(
-        toggled, _rich_session(10), others=[_rich_session(14), idle_session]
+        _rich_session(10),
+        others=[_rich_session(14), idle_session, idle_session, idle_session],
     )
     assert tog_json["coverage"]["on"] == 2
-    assert tog_json["coverage"]["off"] == 1
+    assert tog_json["coverage"]["off"] == 3
     assert tog_json["thin_data"] is False
-    assert tog_json["arms"]["all"]["priced_sessions"] == 2
+    assert tog_json["arms"]["priced_sessions"] == 2
+    assert "2 of these 5 sessions where sparkjoy was on" in tog_md
     assert tog_json["shortfalls"]["unasked_idle_returns"]["count"] == 0
-    assert "with no idle check between" not in tog_bundle["sections"].get(
-        "problems", ""
+    assert (
+        "3 sessions where sparkjoy was not on are left out of the cost comparison."
+        in tog_bundle["sections"]["cost"]
     )
-    assert any("where sparkjoy was off" in n["html"] for n in tog_bundle["notes"])
 
-    # 4. Classify mode: classify-mode lead and no false "cost more with sparkjoy" shortfall.
+    # 4. Classify mode: plural phrasing ("2 of those checks"), turn.complete mode="classify"
+    #    without session.start still classifies as classify, and no cost-more shortfall.
     cls_dir = tmp_path / "classify"
     cls_dir.mkdir()
     log(
         cls_dir,
-        [logged("10:00:00", event="session.start", settings={"mode": "classify"})],
+        [logged("10:00:15", event="turn.complete", mode="classify", skipped=None)],
         session="session",
     )
     cls_summary, cls_page = report(
@@ -3587,16 +3608,48 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
             ),
             prompt("10:01:00Z", "next"),
             request("10:01:10Z", 300_000, 80_000),
+            line(
+                "10:01:20Z",
+                "sparkjoy: Would compact at 380k tokens · done · β 0.1 < 0.30",
+            ),
+            line(
+                "10:01:30Z",
+                "sparkjoy: Kept at 380k tokens · still going · β 0.8 > 0.30",
+            ),
             boundary("10:02:00Z", "auto", 380_000),
             compact_summary("10:02:00Z"),
             request("10:02:10Z", 30_000, 90_000),
         ],
     )
     assert cls_summary[0] == (
-        "In classify mode across 1 session, sparkjoy gave 1 verdict (1 would compact) and "
-        "compacted nothing."
+        "In classify mode, sparkjoy checked 3 times in 1 session and would have compacted "
+        "after 2 of those checks. Classify mode logs each verdict without compacting."
     )
     assert "Sessions that cost more with sparkjoy" not in cls_page
+
+    # 5. Classify session with only Kept verdicts and turn.complete mode="classify" (no
+    #    session.start in window) stays in classify mode rather than being misread as `on`.
+    cls_keep = tmp_path / "classify-keep"
+    cls_keep.mkdir()
+    log(
+        cls_keep,
+        [logged("10:00:15", event="turn.complete", mode="classify", skipped=None)],
+        session="session",
+    )
+    _, ck_json, _, _ = draft(
+        cls_keep,
+        [
+            prompt("10:00:00Z", "work"),
+            request("10:00:10Z", 290_000, 10_000),
+            line("10:00:20Z", "sparkjoy: Kept at 300k tokens · mid-task"),
+            prompt("10:01:00Z", "next"),
+            request("10:01:10Z", 300_000, 10_000),
+        ],
+    )
+    assert ck_json["coverage"]["classify"] == 1
+    assert ck_json["coverage"]["on"] == 0
+    assert ck_json["thin_data"] is True
+    assert ck_json["thin_reasons"]
 
 
 def test_measure_and_estimate_from_beta_distribution(tmp_path):
