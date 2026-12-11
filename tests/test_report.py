@@ -3266,7 +3266,14 @@ def test_mixed_window_excludes_pre_sparkjoy_sessions_from_comparison_while_fitti
     empty_old = mixed / "plugin-data" / "log" / "empty" / "2026-10-31.jsonl"
     empty_old.parent.mkdir(parents=True)
     empty_old.write_text("")
-    summary, page = report(mixed, sj_session, others=[pre_session])
+    summary, page = report(
+        mixed,
+        sj_session,
+        "--until",
+        "2026-11-02T12:00Z",
+        others=[pre_session],
+        data={"SPARKJOY_DATA": str(mixed / "plugin-data"), "TZ": "UTC"},
+    )
     assert "the main conversation of this session cost" in summary[0]
     assert "came in the middle of a turn" not in summary[0]
     assert "with no idle check between" not in page
