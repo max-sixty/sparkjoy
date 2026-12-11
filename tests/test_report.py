@@ -1527,7 +1527,10 @@ def test_says_where_sparkjoy_on_with_no_check_starts_checking(tmp_path):
             request("10:01:10Z", 290_000, 10_000),
         ],
     )
-    assert summary[0].endswith("It reached that default start with sparkjoy on.")
+    assert summary[0].endswith(
+        "It reached that default start with sparkjoy on. If it should have checked, "
+        "`/sparkjoy bug` drafts a report of it."
+    )
     # Where the log says why it asked nothing, as a bias of −2 starting checks from 309k does, the
     # opening gives that reason rather than a fault.
     biased = tmp_path / "biased"
@@ -1535,8 +1538,8 @@ def test_says_where_sparkjoy_on_with_no_check_starts_checking(tmp_path):
         biased,
         start
         + [
-            logged(t, event="turn.complete", skipped="threshold 0")
-            for t in ("10:00:15", "10:01:15")
+            logged(t, event="turn.complete", tokens=x, skipped="threshold 0")
+            for t, x in (("10:00:15", 290_000), ("10:01:15", 300_000))
         ],
     )
     summary, _ = report(
@@ -1551,6 +1554,32 @@ def test_says_where_sparkjoy_on_with_no_check_starts_checking(tmp_path):
     assert summary[0].endswith(
         "It reached that default start with sparkjoy on, and its log gives why it didn't check: "
         "the context was below where its figures and bias toward compacting start checks."
+    )
+    # Every turn end below the start logs "threshold 0" too, so only those past it give the
+    # reason: one where sparkjoy asked at 300k and no verdict came points to a fault.
+    asked = tmp_path / "asked"
+    log(
+        asked,
+        [
+            *start,
+            logged(
+                "10:00:15", event="turn.complete", tokens=20_000, skipped="threshold 0"
+            ),
+            logged("10:01:15", event="turn.complete", tokens=300_000, skipped=None),
+        ],
+    )
+    summary, _ = report(
+        asked,
+        [
+            prompt("10:00:00Z", "hello"),
+            request("10:00:10Z", 0, 20_000),
+            prompt("10:01:00Z", "and again"),
+            request("10:01:10Z", 20_000, 280_000),
+        ],
+    )
+    assert summary[0].endswith(
+        "It reached that default start with sparkjoy on, where sparkjoy asked and no verdict "
+        "came, which points to a fault: `/sparkjoy bug` drafts a report of it."
     )
 
 
@@ -1667,6 +1696,18 @@ def test_prices_each_cache_write_at_its_own_lifetime_as_logged(tmp_path):
     )
     assert summary_json["top_sessions"][0]["ran_usd"] == 6.52
     assert '<span class="num strong">$7</span>' in bundle["sections"]["sessions"]
+    # A write the log doesn't split by lifetime, as some providers and releases before 2.1.326
+    # log it, counts as a one-hour one: $8 for the two, with the output.
+    unsplit = tmp_path / "unsplit"
+    unsplit.mkdir()
+    bare = [request("10:00:10Z", 0, 500_000), request("10:01:10Z", 0, 500_000)]
+    for r in bare:
+        del r["message"]["usage"]["cache_creation"]
+    _, unsplit_json, _, _ = draft(
+        unsplit,
+        [prompt("10:00:00Z", "start"), bare[0], prompt("10:01:00Z", "go on"), bare[1]],
+    )
+    assert unsplit_json["top_sessions"][0]["ran_usd"] == 8.02
 
 
 def test_saves_the_figures_the_question_uses(tmp_path):
@@ -3901,7 +3942,8 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
     assert bn_summary[0] == (
         "sparkjoy was on in 1 of these 2 sessions and hasn't checked yet. It checks from 259k at a "
         "turn end, or 164k in a session that sits idle. It reached that default start with "
-        "sparkjoy on. The other session reached that while sparkjoy wasn't running."
+        "sparkjoy on. If it should have checked, `/sparkjoy bug` drafts a report of it. The other "
+        "session reached that while sparkjoy wasn't running."
     )
 
     # 2. Unloaded install: 0 lifecycle logs -> idle return surfaces and lead notes plugin check.

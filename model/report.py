@@ -561,7 +561,14 @@ def logged_usd(s):
     c = fit.session_prices(s)
     if c is None:
         return None
-    usage = [s.inp.sum(), s.read.sum(), s.write5.sum(), s.write1h.sum(), s.out.sum()]
+    # A write not split by lifetime counts as a one-hour one, as `fit.subagents` takes it.
+    usage = [
+        s.inp.sum(),
+        s.read.sum(),
+        s.write5.sum(),
+        (s.write - s.write5).sum(),
+        s.out.sum(),
+    ]
     main = fit.dollars(s.model, usage)
     if (
         main is None
@@ -1157,13 +1164,26 @@ def lead(
         )
     if k_on:
         who_ = "It" if len(on) == 1 else f"{k_on:,} of them"
-        why = dict.fromkeys(x for s in on if reached(s, h) for x in s.skips)
+        # The turn ends sparkjoy logged from that start on: where it asked and no verdict came,
+        # a fault; where it says why it asked nothing, that reason.
+        first = fit.default_start(h.name, window, default_c)
+        past = [
+            why
+            for s in on
+            if reached(s, h)
+            for x, why in s.logged_turns
+            if x is not None and x >= first
+        ]
+        reasons = dict.fromkeys(why for why in past if why)
         out += f" {who_} reached that default start with sparkjoy on" + (
-            ", and its log gives why it didn't check: "
-            + "; ".join(SKIPS.get(x, f"“{x}”") for x in why)
+            ", where sparkjoy asked and no verdict came, which points to a fault: `/sparkjoy "
+            "bug` drafts a report of it."
+            if None in past
+            else ", and its log gives why it didn't check: "
+            + "; ".join(SKIPS.get(x, f"“{x}”") for x in reasons)
             + "."
-            if why
-            else "."
+            if reasons
+            else ". If it should have checked, `/sparkjoy bug` drafts a report of it."
         )
     if k_rest and on:
         who_ = (
