@@ -77,7 +77,7 @@ So far we've assumed context matters equally throughout a session, giving one fi
 
 An alternative to a fixed threshold is asking the session's own model whether it still needs the context. That is what sparkjoy does! Because the conversation is already cached at each turn end, forking it for a short check costs about \$0.07. The check runs after the reply without blocking the next prompt unless the model decides to compact.
 
-Inverting the minima from the previous chart gives a threshold curve for how much the work needs to rely on context: compacting now is more efficient whenever $`\beta`$ is below the curve (assuming that need held from here on).
+The previous chart's minima map each $`\beta`$ to its most efficient threshold. Flipped, they give each context size a $`\beta`$ threshold: compacting now is more efficient whenever the work's $`\beta`$ is below it, if the work keeps that $`\beta`$ from here on.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-dark/f6e0e65983c0.svg">
