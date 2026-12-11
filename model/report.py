@@ -411,7 +411,10 @@ def reached(s, h=CLAUDE):
     """sparkjoy would have asked in the session with its default figures within the window: at a
     turn end whose last request read where it starts asking at turn ends or more, or after a turn
     end at which it sets its idle timer (`fit.idle_turn_ends`), once the session had sat idle as
-    long as it waits for that turn's cache lifetime (`fit.idle_asked`)."""
+    long as it waits for that turn's cache lifetime (`fit.idle_asked`). In Claude Code it never
+    asks in a session its log records on a window smaller than 1M."""
+    if h.name == "claude" and s.window < fit.WINDOW:
+        return False
     c = fit.session_prices(s)
     turn_start = fit.default_start(h.name, s.window, c)
     idle_s = fit.default_idle_start(h.name, s.window, c)
@@ -938,6 +941,8 @@ def lead(
         )
     n, small = len(S), len(found) - len(S)
     these = "this session" if n == 1 else f"these {n:,} sessions"
+    if h.name == "claude":  # where sparkjoy acts, a 1M window
+        window = fit.WINDOW
     starts = (
         f"{tokens(fit.default_start(h.name, window, default_c))} at a turn end, or "
         f"{tokens(fit.default_idle_start(h.name, window, default_c))} in a session that sits idle"
@@ -1037,6 +1042,8 @@ def lead(
                 else f"would have compacted after **{would:,}** of those checks"
                 if would
                 else "kept the context each time"
+                if all(v.kind == "kept" for _, v in verdicts)
+                else "would have compacted after none of them"
             )
             return (
                 f"In classify mode, sparkjoy checked **{times(len(verdicts))}** in "
@@ -1046,11 +1053,6 @@ def lead(
         return (
             f"In classify mode across **{plural(cov['classify'], 'session')}**, "
             "sparkjoy logged no checks yet. Classify mode logs each verdict without compacting."
-        )
-    if compacted and not saving and not thin:
-        return (
-            f"sparkjoy compacted {times(compacted)} in this window, and too few requests followed "
-            "to replay what that saved."
         )
     if (saving and thin) or compacted or verdicts:
         n_checks = (
@@ -1114,6 +1116,12 @@ def lead(
     else:
         out = f"sparkjoy hasn't checked in {these}."
     out += f" It checks from {starts}."
+    if narrow := [s for s in on if s.window < fit.WINDOW]:
+        out += (
+            " It acts only in sessions with a 1M window, and "
+            + ("this one" if n == 1 else f"{len(narrow):,} of them")
+            + " ran in a smaller one."
+        )
     if k_on:
         who_ = "It" if len(on) == 1 else f"{k_on:,} of them"
         out += (
@@ -1131,7 +1139,7 @@ def lead(
         out += f" {'It' if n == 1 else f'{k_rest:,} of them'} reached that."
         if h.name == "claude":  # with no log of sparkjoy's at all
             out += " Check that the plugin is enabled."
-    if not (k_on or k_rest):
+    if not (k_on or k_rest or len(narrow) == n):
         out += " It hasn't reached that yet." if n == 1 else " None of them has reached that yet."
     return out
 
@@ -1889,7 +1897,6 @@ CSS = """
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
-/* A long word in prose, such as a folder's path, wraps on a narrow screen. */
 p { overflow-wrap: break-word; }
 main { max-width: 960px; margin: 0 auto; padding: 28px 20px 80px; }
 header { display: flex; align-items: center; justify-content: space-between; gap: 8px 20px;
@@ -2429,8 +2436,9 @@ def cost_section(
         + ". A request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what it would with "
         "1M. A turn after a check that gave β counts at that β, as if the model's estimates were "
         f"right; every other turn counts at {fit.BASE:g}. After a compaction in the middle of a "
-        f"turn, the rest of that turn counts at {mid_beta}, so it does less than it would have at "
-        f"the size before the compaction.{mid_note} A compaction's summary and the cache write "
+        f"turn, the rest of that turn, until its context grows back to the size before the "
+        f"compaction, counts at {mid_beta}, so it does less than it would have at that size."
+        f"{mid_note} A compaction's summary and the cache write "
         "after it count as cost but not as work.</p>"
         + "<h3>Work done against cost</h3>"
         + work_against_cost(a, e, h)
@@ -2646,7 +2654,7 @@ def against_default(rows, a, e, mid_beta):
         + '<p class="small">Work done is in percentage points of the full window, showing each '
         "group's share of the difference between sparkjoy and the 400k default. With sparkjoy the "
         f"requests carry {tokens(total[1] / total[0])} on average, against "
-        f"{tokens(total[2] / total[0])} at the default, which is why they cost more. sparkjoy "
+        f"{tokens(total[2] / total[0])} at the default. sparkjoy "
         "keeps more context than the default in the turns after the model chose to keep the context, and in long turns that "
         "start below where it checks, which the default cuts in the middle and sparkjoy leaves to "
         "end."
@@ -4311,10 +4319,16 @@ def main():
         else None
     )
     default_p = fit.defaults(h.name, default_c)[0]
-    # A window with no compaction measures none of the figures a replay of one takes, so its
-    # sessions replay at sparkjoy's defaults; with no compaction of sparkjoy's to compare, that
-    # prices each session and the context it would have kept without sparkjoy, and claims nothing.
-    replay_p = default_p if p is None else p
+    # The replay takes sparkjoy's defaults for the figures of a compaction (K, P, E and N) where
+    # the window measured none, as with no compaction, or none it can use, as with too few
+    # requests after one, so each session still has a cost (as `thresholds` does).
+    replay_p = (
+        default_p
+        if p is None
+        else p
+        if can_replay(p, window)
+        else replace(p, K=default_p.K, P=default_p.P, E=0.0, N=default_p.N)
+    )
     replays, rows = replayed(S, replay_p, subagents=sub_usd, h=h)
     # On harnesses that log session lifecycle (Claude Code), compare costs only over sessions
     # where sparkjoy was on so off, classify, and pre-install sessions never dilute the arms.

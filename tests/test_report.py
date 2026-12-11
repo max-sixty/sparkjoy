@@ -826,9 +826,10 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     _, _, _, b_default = draft(d_default, entries)
     page_default = b_default["sections"]["cost"]
     assert (
-        "the rest of that turn counts at β 1.50, or the turn's own β where that is larger, so it "
-        "does less than it would have at the size before the compaction. 1.50 is sparkjoy's "
-        "default until at least 5 mid-turn samples are logged." in page_default
+        "the rest of that turn, until its context grows back to the size before the compaction, "
+        "counts at β 1.50, or the turn's own β where that is larger, so it does less than it would "
+        "have at that size. 1.50 is sparkjoy's default until at least 5 mid-turn samples are "
+        "logged." in page_default
     )
 
     usage = {
@@ -867,8 +868,7 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     _, _, _, b_sampled = draft(d_sampled, entries)
     page_sampled = b_sampled["sections"]["cost"]
     assert (
-        "the rest of that turn counts at the β of your 5 mid-turn samples (median 2.20)"
-        in page_sampled
+        "counts at the β of your 5 mid-turn samples (median 2.20)" in page_sampled
     )
 
     d_uniform = tmp_path / "uniform"
@@ -1321,14 +1321,17 @@ def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
 
 def test_prices_a_model_by_the_name_bedrock_vertex_or_a_gateway_gives_it(tmp_path):
     """Amazon Bedrock, Google Vertex AI and gateways each name a model their own way. The report
-    prices a session by the model its id holds, the longest where several do (Sonnet 5.5, not
-    Sonnet 5), and leaves an alias it can't read unpriced."""
+    prices a session by the model whose whole id its id holds (a gateway's dotted Opus 5.5, not
+    Opus 5), and leaves an alias it can't read unpriced."""
     ids = [
         "us.anthropic.claude-opus-5-5-v1:0",
         "claude-sonnet-5-5@20261101",
         "anthropic/claude-haiku-5-5",
         "arn:aws:bedrock:us-east-1:123456789012:inference-profile/global.anthropic.claude-opus-5-5-v1:0",
         "eu.anthropic.claude-opus-4-8-v1:0",
+        "anthropic/claude-opus-5.5",
+        "claude-haiku-5.5",
+        "claude-opus-5-5-20261101",
         "team-opus",
     ]
     for n, model in enumerate(ids):
@@ -1348,6 +1351,9 @@ def test_prices_a_model_by_the_name_bedrock_vertex_or_a_gateway_gives_it(tmp_pat
         ["claude-haiku-5-5", True],
         ["claude-opus-5-5", True],
         ["claude-opus-4-8", True],
+        ["claude-opus-5-5", True],
+        ["claude-haiku-5-5", True],
+        ["claude-opus-5-5", True],
         ["team-opus", False],
     ]
 
@@ -1360,9 +1366,10 @@ def test_a_compaction_the_log_says_sparkjoy_never_made_is_claude_codes(tmp_path)
     log(
         tmp_path,
         [
-            logged("10:00:20", event="compaction", phase="start", tokens=961_000),
+            # Recorded two seconds after its line, as some refusals are.
+            logged("10:00:22", event="compaction", phase="start", tokens=961_000),
             logged(
-                "10:00:20",
+                "10:00:22",
                 event="compaction",
                 phase="end",
                 error="HooksError: a turn is in flight",
@@ -1393,11 +1400,7 @@ def test_drafts_where_a_sandbox_refuses_a_lower_priority_and_a_process_pool(tmp_
 import concurrent.futures, os, runpy, sys
 def refuse(*args, **kwargs):
     raise PermissionError(1, "Operation not permitted")
-class Pool:
-    def __init__(self, *args, **kwargs):
-        refuse()
-os.nice = refuse
-concurrent.futures.ProcessPoolExecutor = Pool
+os.nice = concurrent.futures.ProcessPoolExecutor = refuse
 sys.argv = ["report.py", "--projects", {str(projects)!r}, "--since", "2026-11-01T00:00Z",
             "--until", "2026-11-03T00:00Z", "--draft", {str(tmp_path / "draft")!r}]
 sys.path.insert(0, "model")
@@ -1469,6 +1472,30 @@ def test_says_where_sparkjoy_on_with_no_check_starts_checking(tmp_path):
         "sparkjoy was on in this session and hasn't checked yet. It checks from 259k at a turn "
         "end, or 164k in a session that sits idle. It hasn't reached that yet."
     )
+    # On a 200k window, as its log records, a session at 170k that sat idle reached no check.
+    narrow = tmp_path / "narrow"
+    log(
+        narrow,
+        start
+        + [
+            logged(t, event="turn.complete", window=200_000, skipped="window")
+            for t in ("10:00:15", "10:01:15")
+        ],
+    )
+    summary, _ = report(
+        narrow,
+        [
+            prompt("10:00:00Z", "hello"),
+            request("10:00:10Z", 0, 170_000),
+            prompt("12:00:00Z", "back after two hours"),
+            request("12:00:10Z", 0, 172_000),
+        ],
+    )
+    assert summary[0] == (
+        "sparkjoy was on in this session and hasn't checked yet. It checks from 259k at a turn "
+        "end, or 164k in a session that sits idle. It acts only in sessions with a 1M window, and "
+        "this one ran in a smaller one."
+    )
     above = tmp_path / "above"
     log(above, start)
     summary, _ = report(
@@ -1524,6 +1551,29 @@ def test_sparkjoy_off_says_how_to_turn_it_on(tmp_path):
     )
     assert summary[0] == "sparkjoy was off in this session. `/sparkjoy on` turns it back on."
     assert 'data-sort="ran">As run</button>' in page
+
+
+def test_a_context_smaller_than_the_shared_prefix_costs_nothing_negative(tmp_path):
+    """Sixteen short turns an hour and five minutes apart, each finding the cache expired, on a
+    context of 20k, smaller than the 33k of system prompt and tools the replay takes to stay cached
+    across sessions: no request is written back at less than nothing."""
+    transcript(
+        tmp_path,
+        [
+            e
+            for i in range(16)
+            for e in (
+                prompt(f"{i:02d}:{5 * (i % 12):02d}:00Z", "next"),
+                request(f"{i:02d}:{5 * (i % 12):02d}:10Z", 0, 20_000 + 500 * i),
+            )
+        ],
+    )
+    paid = loaded(
+        tmp_path,
+        "[float(x) for r in report.replayed(S, fit.defaults()[0])[1] "
+        "for arm in (r.ran, r.default, r.full) for x in arm.paid]",
+    )
+    assert min(paid) >= 0
 
 
 def test_saves_the_figures_the_question_uses(tmp_path):
@@ -3523,9 +3573,10 @@ def test_shrinkage_stabilizes_small_samples(tmp_path):
     assert '47%<span class="hint">17% yours</span>' in page
 
 
-def test_invalid_raw_k_falls_back_to_default_without_saving_or_replaying(tmp_path):
-    """Negative raw K from noisy post-compaction excess growth E is neither saved nor replayed."""
-    _, summary_json, _, bundle = draft(
+def test_invalid_raw_k_falls_back_to_default_without_saving_or_replaying_it(tmp_path):
+    """Negative raw K from noisy post-compaction excess growth E is neither saved nor replayed:
+    the replay takes sparkjoy's default K, P and N, so the session still has a cost."""
+    _, summary_json, md, bundle = draft(
         tmp_path,
         [
             prompt("10:00:00Z", "start"),
@@ -3540,9 +3591,10 @@ def test_invalid_raw_k_falls_back_to_default_without_saving_or_replaying(tmp_pat
     )
     saved = json.loads((tmp_path / "plugin-data" / "figures.json").read_text())
     assert "K" not in saved and "P" not in saved
-    assert summary_json["arms"] is None
-    assert summary_json["thin_data"] is True
-    assert "cost" not in bundle["sections"]
+    assert summary_json["thin_data"] is True and "{{cost}}" not in md
+    sessions = bundle["sections"]["sessions"]
+    assert re.search(r'<span class="num strong">\$\d+</span>', sessions)
+    assert "with a price" not in sessions
     assert "default used" in bundle["sections"]["figures"]
 
 
@@ -3805,6 +3857,9 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
     assert "· sparkjoy off" in tog_bundle["sections"]["sessions"]
     # The list covers sessions sparkjoy didn't act in, so its own column is as they ran, and it
     # says what the 400k default it compares with is.
+    # The breakdown against the default states the mean contexts without saying which way they
+    # move the cost.
+    assert "which is why they cost" not in tog_bundle["sections"]["cost"]
     tog_list = tog_bundle["sections"]["sessions"]
     assert 'data-sort="ran">As run</button>' in tog_list and "context as run" in tog_list
     assert "Claude Code's 400k default, its default auto-compact window" in tog_list
@@ -3847,6 +3902,27 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
         "after 2 of those checks. Classify mode logs each verdict without compacting."
     )
     assert "Sessions that cost more with sparkjoy" not in cls_page
+
+    # 4b. A classify run whose one check failed doesn't say it kept the context each time.
+    cls_failed = tmp_path / "classify-failed"
+    cls_failed.mkdir()
+    log(
+        cls_failed,
+        [logged("10:00:15", event="turn.complete", mode="classify", skipped=None)],
+        session="session",
+    )
+    cf_summary, _ = report(
+        cls_failed,
+        [
+            prompt("10:00:00Z", "work"),
+            request("10:00:10Z", 290_000, 10_000),
+            line("10:00:20Z", "sparkjoy: Failed: Error: the fork failed"),
+            prompt("10:01:00Z", "next"),
+            request("10:01:10Z", 300_000, 10_000),
+        ],
+    )
+    assert "kept the context each time" not in cf_summary[0]
+    assert "would have compacted after none of them" in cf_summary[0]
 
     # 5. Classify session with only Kept verdicts and turn.complete mode="classify" (no
     #    session.start in window) stays in classify mode rather than being misread as `on`.

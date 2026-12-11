@@ -1284,7 +1284,7 @@ describe('pi/durable', () => {
       })
       htmlPath = result.htmlPath
       expect(result.summary).toContain(
-        '2 checks: 2 compact; 2 compactions by sparkjoy; 1 of 2 missed the prompt cache',
+        '2 checks: 2 to compact; 2 compactions by sparkjoy; 1 of 2 missed the prompt cache',
       )
       const html = readFileSync(htmlPath, 'utf8')
       expect(html).toContain('Durable report workflow.')
@@ -1297,7 +1297,8 @@ describe('pi/durable', () => {
       expect(html).toContain('sparkjoy, at a turn end')
       expect(html).toContain('sparkjoy, in an idle session')
       expect(html).toContain('Checks that missed the prompt cache')
-      expect(html).toContain('id="compact-bias"')
+      // A thin window's page leaves out the bias, the mix of work and the fitted figures.
+      expect(html).not.toContain('id="compact-bias"')
       expect(html).not.toContain('400k default')
 
       const saved = readFiguresFile(figuresPath)
@@ -1308,7 +1309,6 @@ describe('pi/durable', () => {
       const defaultN = JSON.parse(
         readFileSync(join(import.meta.dir, '../docs/figures.json'), 'utf8'),
       ).fit.parameters.N.value as number
-      expect(html).toContain('1.1k<span class="hint">2 summaries</span>')
       expect(saved?.SUMMARY).toBeCloseTo((2 * 1_150 + 5 * defaultN) / 7, 1)
       // Price keys are omitted so another model keeps its own live pricing on reopen.
       expect(saved?.INPUT).toBeUndefined()
@@ -1328,7 +1328,7 @@ describe('pi/durable', () => {
         })
         rmSync(direct.htmlPath, { force: true })
         expect(direct.summary).toContain(
-          '2 checks: 2 compact; 2 compactions by sparkjoy',
+          '2 checks: 2 to compact; 2 compactions by sparkjoy',
         )
       } finally {
         await ro.close(BACKGROUND_CONTEXT)
@@ -1339,7 +1339,7 @@ describe('pi/durable', () => {
         extraArgs: reportArgs,
       })
       rmSync(multi.htmlPath, { force: true })
-      expect(multi.summary).toContain('2 checks: 2 compact; 2 compactions by sparkjoy')
+      expect(multi.summary).toContain('2 checks: 2 to compact; 2 compactions by sparkjoy')
 
       await expect(
         generateReport({

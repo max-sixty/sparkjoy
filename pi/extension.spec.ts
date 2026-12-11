@@ -1615,11 +1615,12 @@ describe('pi/extension', () => {
 
       const html = readFileSync(htmlPath, 'utf8')
       expect(html).toContain('Investigate the report pipeline.')
-      expect(html).toContain('Without sparkjoy')
+      // A thin window's page compares no costs, and leaves out the bias and the fitted figures.
+      expect(html).not.toContain('Without sparkjoy')
       expect(html).not.toContain('400k default')
       expect(html).toContain('Checks that missed the prompt cache')
-      expect(html).toContain('id="compact-bias"')
-      expect(html).toContain('Saved: from the next turn end')
+      expect(html).not.toContain('id="compact-bias"')
+      expect(notices[0]!.msg).toContain('Saved figures fitted to these sessions')
       expect(notices[0]!.msg).toContain('1 of 2 missed the prompt cache')
 
       const savedFigures = readFiguresFile(join(dataDir, 'figures.json'))
