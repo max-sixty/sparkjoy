@@ -24,7 +24,7 @@ Read the draft and edit it in place for a public GitHub issue. A reader should
 learn what sparkjoy did and how it was set, and nothing about the user or their
 work: no names of people, companies, projects, repositories or files, no local
 paths or credentials, and no account of what the user was doing. Quote nothing
-the user or Claude wrote in the conversation. Apply this to all free text in
+that the user or you wrote in the conversation. Apply this to all free text in
 the draft and settings: the reasons in sparkjoy's lines, which reach you only
 through the draft, any unreadable reply or error message, and the user's
 instructions. Keep what each says about sparkjoy's decision or failure, and its
@@ -33,10 +33,11 @@ shape, and cut or generalize the rest.
 Fill in the two sections in italics:
 
 - **What happened**: what went wrong, what the user expected, and the line in
-  Evidence it concerns. If the user gave no account, describe the latest line
-  of sparkjoy's that `/sparkjoy bug` concerns, and ask whether that's the one:
-  the line before one saying "That looks like a bug", or a line saying a check
-  missed the prompt cache.
+  Evidence it concerns. Words the user typed after `/sparkjoy bug` are their
+  account. If they gave none, find the latest of sparkjoy's lines that looks
+  like the problem: a line followed by "That looks like a bug", or a line
+  saying a check missed the prompt cache. Describe it, and ask whether that's
+  the one.
 - **Settings**: the settings `/sparkjoy` gave you, with free text redacted as
   above. If custom instructions are set, say so, and state their rule in
   general terms only where it bears on the bug.
