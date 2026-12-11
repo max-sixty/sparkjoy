@@ -1286,7 +1286,10 @@ async function runCommand(
     const text = `The user typed /sparkjoy ${args.trim()}. Run the sparkjoy:${word} skill for them.${context}`
     $.clock.after(
       0,
-      () => void $.prompt.submit({ text }).catch(error => $.ui.log(`Failed: ${error}`)),
+      () =>
+        void $.prompt
+          .submit({ text })
+          .catch(error => $.ui.log(`Failed: ${said(error)}`)),
     )
     return {
       text:
