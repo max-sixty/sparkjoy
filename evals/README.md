@@ -526,9 +526,11 @@ fields thought in 3.
 ## Against the live plugin
 
 A run rebuilds the request the live fork sends, but without the session's
-thinking blocks ([Published transcripts](#published-transcripts)), so a verdict
-sparkjoy logged at a real turn end is only roughly comparable to a run there,
-even once the question it asked is the one the run asks. sparkjoy writes every verdict into
+thinking blocks, so a verdict sparkjoy logged at a real turn end is not directly
+comparable to a run there, even once the question it asked is the one the run
+asks. The difference runs one way: without thinking blocks a run compacts more
+often than the live fork did, in 28 of 60 runs against 4 of 60 on the same
+cases ([Published transcripts](#published-transcripts)). sparkjoy writes every verdict into
 the transcript, so turn ends asked under the question as it stands will give
 live verdicts to compare against, and to grade by what each session did next.
 
