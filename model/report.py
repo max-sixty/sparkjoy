@@ -1211,7 +1211,9 @@ def lines(days, h=CLAUDE):
             parts.append(
                 f'<text class="tick" x="{x(i):.1f}" y="{H - 6}" text-anchor="middle">{d:%b} {d.day}</text>'
             )
-    for name, label in h.arms.items():
+    # The arms in reverse, so sparkjoy's line, often within a few dollars of the default's, is
+    # drawn on top.
+    for name, label in reversed(h.arms.items()):
         points = " ".join(
             f"{x(i):.1f},{y(v[name]):.1f}" for i, (_, v, _) in enumerate(days)
         )
@@ -1495,19 +1497,20 @@ def legend(replayed, h=CLAUDE):
     )
 
 
-# Each mark carries its dot's code (CODES), so an opened session's legend keeps only the marks its
-# chart draws.
+# How the charts' legends name each mark, by its dot's code (CODES): the mark's class and words.
+MARK_KEYS = (
+    ("c", "compacted", "compact"),
+    ("w", "would compact", "compact, none followed"),
+    ("k", "kept", "keep"),
+    ("o", "other", "dropped"),
+    ("x", "square", "another's compaction"),
+    ("f", "failed", "failed or no verdict"),
+)
+# Each mark carries its code, so an opened session's legend keeps only the marks its chart draws.
 MARKS = (
     "".join(
-        f'<span data-code="{code}">{mark(k)}{label}</span>'
-        for k, code, label in (
-            ("compacted", "c", "compact"),
-            ("would compact", "w", "compact, none followed"),
-            ("kept", "k", "keep"),
-            ("other", "o", "dropped"),
-            ("square", "x", "another's compaction"),
-            ("failed", "f", "failed or no verdict"),
-        )
+        f'<span data-code="{code}">{mark(cls)}{label}</span>'
+        for code, cls, label in MARK_KEYS
     )
     + "</span>"
 )
@@ -1816,10 +1819,13 @@ details.session { border-bottom: 1px solid var(--rule); }
 .detail thead th { position: sticky; top: 0; background: var(--page); }
 button.more { margin: 10px 0 10px 26px; font: inherit; font-size: 13px; color: var(--link); background: none;
   border: 1px solid var(--rule); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
-svg .l { fill: none; stroke-width: 1.6; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+svg .l { fill: none; stroke-width: 1.6; stroke-linejoin: round; vector-effect: non-scaling-stroke; pointer-events: none; }
 svg .l.ran { stroke: var(--ran); } svg .l.default { stroke: var(--default); stroke-width: 1.1; }
 svg .l.full { stroke: var(--full); stroke-width: 1.1; }
 svg .d { stroke: var(--page); stroke-width: 1.5; } svg .d.c { fill: var(--ran); } svg .d.w { fill: color-mix(in srgb, var(--ran) 45%, var(--page)); }
+/* A session chart draws its marks under its lines, where a halo would only erase a dense run's
+   neighbours; keeps stay rings. */
+.big svg .d:not(.k) { stroke: none; }
 svg .d.k { fill: var(--page); stroke: var(--ran); } svg .d.o, svg .d.x { fill: var(--other); } svg .d.f { fill: var(--bad); }
 .detail > .legend { margin: 6px 0 0; }
 svg .g { stroke: var(--rule); }
@@ -1873,14 +1879,13 @@ function draw(d, W, H, pad, lines, full) {
       : el('circle', { class: 'd ' + code, cx: x(j, d.n), cy: y(k), r: radius }, svg)
     el('title', {}, c).textContent = tip
   }
-  // Dropped verdicts go under the lines: a session whose turns end faster than a check answers
-  // drops one at every turn end, and their haloed dots would otherwise erase its line.
-  if (full) d.dots.filter(([, , code]) => code === 'o').forEach(dot)
+  // The marks go under the lines, which take no pointer: a run of checks at every turn end
+  // would otherwise draw a band of haloed dots over the line it marks.
+  if (full) d.dots.forEach(dot)
   for (const name of lines.filter(name => d[name])) {
     const v = d[name].match(/../g).map(p => parseInt(p, 36))
     el('polyline', { class: 'l ' + name, points: v.map((k, i) => `${x(i, v.length).toFixed(1)},${y(k).toFixed(1)}`).join(' ') }, svg)
   }
-  if (full) d.dots.filter(([, , code]) => code !== 'o').forEach(dot)
   return svg
 }
 for (const box of document.querySelectorAll('.spark[data-i]'))
@@ -2431,7 +2436,7 @@ def compactions_section(
         if q_rows
         else ""
     )
-    said = sum(v.kind == "compacted" for _, v in verdicts)
+    said = given["compacted"]
     ran = sum(by == "sparkjoy" for s in S for _, by, _ in s.compactions)
     notes = [
         "A verdict is dropped when the conversation moved on before it came."
@@ -2445,7 +2450,7 @@ def compactions_section(
         if said > ran
         else "",
     ]
-    if q_rows and any(notes):
+    if any(notes):
         asked += f'<p class="small">{" ".join(n for n in notes if n)}</p>'
     defaults = (
         fit.default_start(h.name, window, default_c),
@@ -2466,7 +2471,9 @@ def compactions_section(
         + histogram(sizes, marks, window=window)
         + '<p class="legend">'
         + "".join(
-            f'<span><i class="sw {cls}"></i>{name}</span>' for cls, _, name in answers
+            f'<span><i class="sw {cls}"></i>{name}</span>'
+            for cls, kinds, name in answers
+            if any(kind in kinds for _, kind in sizes)
         )
         + "</p>"
         + (
@@ -2518,17 +2525,24 @@ def compactions_section(
         if after_rows
         else ""
     )
+    # A size sparkjoy never checks from, as where an idle check can't pay, goes unnamed.
+    idle_at = (
+        f", and in sessions idle for {fit.IDLE[3600] // 60} minutes "
+        f"({fit.IDLE[300] // 60} on the 5-minute cache) from {tokens(defaults[1])}"
+        if np.isfinite(defaults[1])
+        else ""
+    )
     note = (
-        f"sparkjoy checks at turn ends from {tokens(defaults[0])}, and in sessions idle for "
-        f"{fit.IDLE[3600] // 60} minutes ({fit.IDLE[300] // 60} on the 5-minute cache) from "
-        f"{tokens(defaults[1])}: the sizes at which compacting can first be worthwhile"
+        f"By default, sparkjoy checks at turn ends from {tokens(defaults[0])}{idle_at}: "
+        "where compacting can first be worthwhile."
         + (
-            f". With the figures fitted below, they are {tokens(starts[0])} and "
-            f"{tokens(starts[1])}"
+            f" With the figures fitted below, it checks from {tokens(starts[0])}"
+            + (f" and {tokens(starts[1])}" if np.isfinite(starts[1]) else "")
+            + "."
             if fitted
             else ""
         )
-        + ". Each check here ran under the figures sparkjoy had at the time."
+        + " Each check here ran under the figures sparkjoy had at the time."
     )
     return section(
         "compactions",
@@ -2581,7 +2595,7 @@ def problems_section(S, verdicts, missed, rows, returned, floor, h=CLAUDE):
         body = (
             "<p>A check reads the context from the prompt cache that its turn, or the session "
             "before it sat idle, left behind. Beside each miss are the sessions that sent a request "
-            "between that turn's end and the check, this one included, and how many of them "
+            "between that turn's end and the check, this one too if it sent any, and how many of them "
             f"wrote their whole context to the cache again within its lifetime. {h.miss_hint} "
             "The cost is what reading the "
             "rest of the context from a cache write cost over reading it from the cache.</p>"
@@ -2763,7 +2777,7 @@ def problems_section(S, verdicts, missed, rows, returned, floor, h=CLAUDE):
                 "it saves where the session ends, or moves on to other work, soon after; sparkjoy's "
                 "checks, and any that missed the cache, add to it. "
                 + (
-                    f"The {len(shown)} that cost most more, of {len(worse):,}:"
+                    f"The {len(shown)} with the largest difference, of {len(worse):,}:"
                     if len(worse) > len(shown)
                     else ""
                 )
@@ -2990,21 +3004,18 @@ def figures_section(
     if len(after_sizes) >= 2:
         arr = np.asarray(after_sizes, dtype=float)
         p10, p25, med, p75, p90 = np.percentile(arr, [10, 25, 50, 75, 90])
-        # A fitted figure that rounds to the default shares its mark, rather than two labels
-        # stacked over one line.
+        # Figures that round alike share one mark, named for each of them, rather than labels
+        # stacked over one line. Only the default alone is dashed.
+        named = {}
+        for name, at in (("median", med), ("fitted", p.K), ("default", dp.K)):
+            if np.isfinite(at):
+                named.setdefault(tokens(at), (at, []))[1].append(name)
+        k_marks = [
+            (at, f"{' and '.join(names)}: {key}", names == ["default"])
+            for key, (at, names) in named.items()
+        ]
         fitted = np.isfinite(p.K) and tokens(p.K) != tokens(med)
-        same = fitted and np.isfinite(dp.K) and tokens(p.K) == tokens(dp.K)
-        k_marks = [(med, f"median: {tokens(med)}", False)]
-        if fitted:
-            k_marks.append(
-                (
-                    p.K,
-                    f"fitted: {tokens(p.K)}" + (", as the default" if same else ""),
-                    False,
-                )
-            )
-        if np.isfinite(dp.K) and not same:
-            k_marks.append((dp.K, f"default: {tokens(dp.K)}", True))
+        shared = np.isfinite(dp.K) and len(named[tokens(dp.K)][1]) > 1
         if len(after_sizes) >= 10:
             spread = (
                 f"half fell between {tokens(p25)} and {tokens(p75)} "
@@ -3028,9 +3039,9 @@ def figures_section(
                     "grew more slowly in the first few requests after a compaction than in the "
                     "first few requests of other turns."
                 )
-        if same:
+        if shared:
             notes.append(
-                "sparkjoy's default for the context after a compaction is the same."
+                "The default is sparkjoy's own figure for the context after a compaction."
             )
         elif np.isfinite(dp.K):
             notes.append(
@@ -3237,8 +3248,8 @@ def beta_comparison(beta, threshold):
 
 
 # Dot order inside each stacked column of `beta_chart`: compactions on the bottom, keeps above,
-# dropped on top, so each column reads as a small stacked bar.
-STACK_ORDER = {"c": 0, "w": 1, "k": 2, "o": 3, "f": 4}
+# so each column reads as a small stacked bar.
+STACK_ORDER = {"c": 0, "w": 1, "k": 2, "f": 3}
 
 
 def beta_chart(streams, h=CLAUDE):
@@ -3372,12 +3383,7 @@ def beta_chart(streams, h=CLAUDE):
     )
     keys = [
         f"<span>{mark(cls)}{text}</span>"
-        for code, cls, text in (
-            ("c", "compacted", "compact"),
-            ("w", "would compact", "compact, none followed"),
-            ("k", "kept", "keep"),
-            ("o", "other", "dropped"),
-        )
+        for code, cls, text in MARK_KEYS
         if code in codes_seen
     ]
     if has_iqr:
@@ -3389,12 +3395,13 @@ def beta_chart(streams, h=CLAUDE):
 BOUNDARY = 3
 
 
-def spread(ranked):
+def spread(ranked, against):
     """The first BOUNDARY of `ranked`, in its order, taking each session's first before any
-    session's second, so one long session doesn't fill the table."""
+    session's second, so one long session doesn't fill the table. A verdict that went `against`
+    its threshold counts as a first wherever it comes from, so none gives way to a nearer case."""
     firsts, rest, seen = [], [], set()
     for s, v in ranked:
-        (rest if id(s) in seen else firsts).append((s, v))
+        (firsts if against(v) or id(s) not in seen else rest).append((s, v))
         seen.add(id(s))
     chosen = {id(v) for _, v in (firsts + rest)[:BOUNDARY]}
     return [(s, v) for s, v in ranked if id(v) in chosen]
@@ -3405,24 +3412,33 @@ def turn_ends_to_check(turn_ends, h=CLAUDE):
     threshold (with any decision that went against its stated threshold listed first), from as
     many sessions as there are rows (`spread`)."""
     priced = [(s, v) for s, v in turn_ends if v.turn_end]
-    compacted = spread(
-        sorted(
-            (sv for sv in priced if sv[1].kind in ("compacted", "would compact")),
-            key=lambda sv: (sv[1].turn_end.threshold - sv[1].beta, -sv[1].t),
+
+    def nearest(kinds, gap):
+        """The verdicts of `kinds` by `gap` from their threshold, below 0 where they went
+        against it."""
+        ranked = sorted(
+            (sv for sv in priced if sv[1].kind in kinds),
+            key=lambda sv: (gap(sv[1]), -sv[1].t),
         )
+        return spread(ranked, lambda v: gap(v) < 0)
+
+    compacted = nearest(
+        ("compacted", "would compact"), lambda v: v.turn_end.threshold - v.beta
     )
-    kept = spread(
-        sorted(
-            (sv for sv in priced if sv[1].kind == "kept"),
-            key=lambda sv: (sv[1].beta - sv[1].turn_end.threshold, -sv[1].t),
-        )
-    )
+    kept = nearest(("kept",), lambda v: v.beta - v.turn_end.threshold)
     if not compacted and not kept:
         return ""
     rows = []
     for title, group in (
-        (f"{mark('compacted')}Compacted above or nearest the threshold", compacted),
-        (f"{mark('kept')}Kept below or nearest the threshold", kept),
+        (
+            f"{mark('compacted')}Compacted: any with β above the threshold, then those "
+            "nearest it",
+            compacted,
+        ),
+        (
+            f"{mark('kept')}Kept: any with β below the threshold, then those nearest it",
+            kept,
+        ),
     ):
         if not group:
             continue
@@ -3497,8 +3513,8 @@ def work_mix(S, verdicts, h=CLAUDE):
             if items
         ]
         also = (
-            f" The chart also shows {h.possessive} β in {' and '.join(extra)}, which the table leaves "
-            "out so that no turn end counts twice."
+            f" The chart also shows {h.possessive} β in {' and '.join(extra)}, which the averages below "
+            "leave out so that no turn end counts twice."
             if extra
             else ""
         )

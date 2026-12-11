@@ -74,6 +74,22 @@ shows, each section only where it has something to show:
   idle sessions from, with no idle check between; and sessions sparkjoy checked
   in that cost more with it than at the full window. Misses that keep coming
   with no other session losing its cache are worth `/sparkjoy bug`.
+- **Mix of work**: a dotplot of Claude's β estimates (how much more a request gets
+  done with more context) from the verdicts the conversation waited for, split across
+  turn ends, idle sessions and mid-turn samples,
+  showing each stream's stacked estimates, middle 50% (IQR) and median; the turn-end
+  mean β, median β, and share of turns above β = 1; and the turn ends to
+  check — the decisions to compact above or nearest to their β threshold and to keep
+  below or nearest to it, each session's nearest first, with links to their sessions
+  and Claude's reasons — so you
+  can judge whether to adjust the bias toward compacting or your custom instructions. Turn-end estimates come only where
+  compacting can be worthwhile, and each β is Claude's estimate.
+- **Bias toward compacting**: a chart of the β below which Claude compacts at a turn end
+  against the context, a line for biases -2, 0 and 2 and the one last used,
+  with a dot for each turn-end verdict; then, at each bias from -2
+  to 2 and the one last used, where sparkjoy starts checking at a turn end and
+  how many of the turn-end verdicts that recorded Claude's β would have
+  compacted, recounted by the rule each check states.
 - **Fitted figures**: each figure fitted to these sessions beside sparkjoy's
   default: where it checks at turn ends and in idle sessions, the β thresholds
   its checks state at a few sizes, and the measured figures, and whether they
@@ -81,20 +97,6 @@ shows, each section only where it has something to show:
   the context on the first request after each compaction, with its median and
   the fitted and default figures. A window without compactions has nothing to
   fit them to, and the plugin keeps the ones it had.
-- **Bias toward compacting**: a chart of the β below which Claude compacts at a turn end
-  against the context, a line for biases -2, 0 and 2 and the one last used,
-  with a dot for each turn-end verdict; then, at each bias from -2
-  to 2 and the one last used, where sparkjoy starts checking at a turn end and
-  how many of the turn-end verdicts that recorded Claude's β would have
-  compacted, recounted by the rule each check states.
-- **Mix of work**: a dotplot of Claude's β estimates (how much more a request gets
-  done with more context) split across turn ends, idle sessions and mid-turn samples,
-  showing each stream's stacked estimates, middle 50% (IQR) and median; the turn-end
-  mean β, median β, and share of turns above β = 1; and the turn ends to
-  check — the decisions to compact above or nearest to their β threshold and to keep
-  below or nearest to it, with links to their sessions and Claude's reasons — so you
-  can judge whether to adjust the bias toward compacting or your custom instructions. Turn-end estimates come only where
-  compacting can be worthwhile, and each β is Claude's estimate.
 - **Sessions**: every session, sortable and searchable, with its context per
   request, its compactions, sparkjoy's checks and its cost in each column.
   Opening one shows its context at each request, as it ran and replayed, and

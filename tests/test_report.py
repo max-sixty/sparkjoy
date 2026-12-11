@@ -3100,7 +3100,7 @@ def test_post_compaction_context_distribution_chart(tmp_path):
         "60k to 120k, with a median of 90k. "
         "The dashed line marks 139k, sparkjoy's default for the context after a compaction."
     ) in page_two
-    assert "median: 90k" in page_two
+    assert "median and fitted: 90k" in page_two
     assert "default: 139k" in page_two
 
     svg = loaded(
