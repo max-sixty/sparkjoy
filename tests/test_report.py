@@ -1240,11 +1240,8 @@ def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path
         "replayed at Opus 5.5 list prices.",
     ]
     assert "<b>$7.60</b>" in page
-    # Without any sparkjoy log, idle returns still surface as shortfalls (so a broken install
-    # whose hooks never loaded isn't hidden), and the session list labels the column honestly.
-    assert 'id="problems"' in page
-    assert ">As run</button>" in page
-    assert "Each check here ran under the figures sparkjoy had at the time." not in page
+    # The return at 12:30 to 240k wrote the whole context again, with no idle question before it.
+    assert "with no idle check between" in page
 
 
 def test_sessions_on_a_200k_window_say_sparkjoy_cannot_act(tmp_path):
@@ -1314,7 +1311,7 @@ def test_saves_the_figures_the_question_uses(tmp_path):
     # reads on Opus 5.5, where a read costs $0.20 a million. LAPSED is 1 and ENDED 0, since each turn
     # end from K that sat idle long enough for an idle question, at 10:05 and 12:30, was followed by
     # a request two and a half hours later, past the hour the question would have refreshed the cache
-    # for; with them, compacting an idle session can first be worthwhile from 231k.
+    # for; before shrinkage, compacting an idle session can first be worthwhile from 231k.
     # Each measured figure is blended with sparkjoy's default using prior weight 5:
     # `(n * measured + 5 * default) / (n + 5)` with n = 3 compactions/summaries for K, P and SUMMARY,
     # n = 1 session for G, OUT, IN and READ, and n = 2 settled idle pauses for LAPSED and ENDED.
@@ -1348,8 +1345,8 @@ def test_saves_the_figures_the_question_uses(tmp_path):
         in page
     )
     assert (
-        "The default counts as much as 5 of the compactions, summaries, sessions or idle pauses"
-        in page
+        "counts as much as 5 of the compactions, summaries, sessions or idle pauses the figure "
+        "was measured from" in page
     )
     assert (
         '<tr><td>Context after a compaction <span class="small">(K)</span></td>'
@@ -3186,8 +3183,8 @@ def test_post_compaction_context_distribution_chart(tmp_path):
     assert (
         "Context on the first request after each of the 2 compactions in these sessions: "
         "60k to 120k, with a median of 90k. "
-        "The fitted line marks 125k, the fitted context after a compaction in the table above, "
-        "blending the 90k median toward sparkjoy's 139k default. "
+        "The fitted line marks 125k, the context after a compaction in the table above, "
+        "which averages the 90k median with sparkjoy's 139k default. "
         "The dashed line marks 139k, sparkjoy's default for the context after a compaction."
     ) in page_two
     assert "median: 90k" in page_two
@@ -3241,8 +3238,8 @@ def test_post_compaction_histogram_explains_fitted_mark_for_both_signs_of_E(tmp_
     _, page_pos = report(pos, session(normal_step=1_000, after_step=3_000))
     assert "fitted and default: 139k" in page_pos
     assert (
-        "The fitted line marks 139k, the fitted context after a compaction in the table above, "
-        "blending the measured 138k toward sparkjoy's 139k default. "
+        "The fitted line marks 139k, the context after a compaction in the table above, "
+        "which averages the measured 138k with sparkjoy's 139k default. "
         "The measured 138k is the median plus about 38k, because the context grew faster in the "
         "first few requests after a compaction than in the first few requests of other turns."
     ) in page_pos
@@ -3253,216 +3250,12 @@ def test_post_compaction_histogram_explains_fitted_mark_for_both_signs_of_E(tmp_
     _, page_neg = report(neg, session(normal_step=3_000, after_step=1_000))
     assert "fitted: 117k" in page_neg
     assert (
-        "The fitted line marks 117k, the fitted context after a compaction in the table above, "
-        "blending the measured 62k toward sparkjoy's 139k default. "
+        "The fitted line marks 117k, the context after a compaction in the table above, "
+        "which averages the measured 62k with sparkjoy's 139k default. "
         "The measured 62k is the median less about 38k, because the context grew more slowly in "
         "the first few requests after a compaction than in the first few requests of other turns. "
         "The dashed line marks 139k, sparkjoy's default for the context after a compaction."
     ) in page_neg
-
-
-def test_fresh_install_without_compactions_avoids_shortfalls_and_unreplayed_cost_columns(
-    tmp_path,
-):
-    """A newly installed user whose current session only just logged `session.start`, with an
-    earlier 1M session that had no compactions and an idle return, sees a fresh-install headline,
-    no false shortfalls, and a session list without empty replay cost columns. When sparkjoy has
-    written no log at all (e.g. hooks never loaded), the report still surfaces both signals."""
-    entries = [
-        prompt("10:00:00Z", "work"),
-        request("10:00:10Z", 290_000, 10_000),
-        prompt("12:30:00Z", "back"),
-        request("12:30:10Z", 30_000, 270_000),
-    ]
-    fresh = tmp_path / "fresh"
-    fresh.mkdir()
-    log(
-        fresh,
-        [logged("20:00:00", event="session.start", settings={"mode": "on"})],
-        session="current-session",
-    )
-    summary, page = report(fresh, entries)
-    assert summary == [
-        "Before sparkjoy started, this session reached where it checks by default: "
-        "259k at a turn end, or 164k before the session sat idle."
-    ]
-    assert 'id="problems"' not in page
-    assert 'class="list no-replays"' in page
-    assert "costs of the 0 with a price" not in page
-    assert (
-        "sparkjoy fits these figures once a session in the window has compacted" in page
-    )
-
-    unloaded = tmp_path / "unloaded"
-    unloaded.mkdir()
-    broken_summary, broken_page = report(unloaded, entries)
-    assert broken_summary == [
-        "sparkjoy logged no verdict in this session, which reached where it checks by default: "
-        "259k at a turn end, or 164k before the session sat idle."
-    ]
-    assert 'id="problems"' in broken_page
-    assert "with no idle check between" in broken_page
-
-
-def test_mixed_window_excludes_pre_sparkjoy_sessions_from_comparison_while_fitting_all(
-    tmp_path,
-):
-    """When sparkjoy started partway through the window, cost, mid-turn compactions, shortfalls,
-    and the session list cover only sessions active since then while fitting uses all sessions.
-    Once a pre-window log file exists, all sessions in the window stay included."""
-    pre_session = [
-        dated(prompt("10:00:00Z", "pre work"), "2026-11-01"),
-        dated(request("10:00:10Z", 200_000, 10_000, stop="tool_use"), "2026-11-01"),
-        dated(request("10:01:10Z", 210_000, 170_000, stop="tool_use"), "2026-11-01"),
-        dated(boundary("10:02:00Z", "auto", 380_000), "2026-11-01"),
-        dated(compact_summary("10:02:00Z"), "2026-11-01"),
-        dated(request("10:02:10Z", 30_000, 90_000), "2026-11-01"),
-        dated(prompt("12:30:00Z", "back pre"), "2026-11-01"),
-        dated(request("12:30:10Z", 30_000, 180_000), "2026-11-01"),
-    ]
-    sj_session = [
-        prompt("10:00:00Z", "with sparkjoy"),
-        request("10:00:10Z", 290_000, 10_000),
-        line("10:00:20Z", "sparkjoy: Compacting at 300k tokens · done · β 0.1 < 0.30"),
-        boundary("10:00:59Z", "manual", 300_000),
-        compact_summary("10:00:59Z"),
-        prompt("10:02:00Z", "next"),
-        request("10:02:10Z", 30_000, 90_000),
-    ]
-
-    mixed = tmp_path / "mixed"
-    mixed.mkdir()
-    # An empty dated log file from before the window must not hide in-window logs or disable trimming.
-    empty_old = mixed / "plugin-data" / "log" / "empty" / "2026-10-31.jsonl"
-    empty_old.parent.mkdir(parents=True)
-    empty_old.write_text("")
-    summary, page = report(
-        mixed,
-        sj_session,
-        "--until",
-        "2026-11-02T12:00Z",
-        others=[pre_session],
-        data={"SPARKJOY_DATA": str(mixed / "plugin-data"), "TZ": "UTC"},
-    )
-    assert "the main conversation of this session cost" in summary[0]
-    assert "came in the middle of a turn" not in summary[0]
-    assert "with no idle check between" not in page
-    assert "leaves out 1 earlier session; the figures are fitted to both." in page
-    assert "Fitted to both sessions" in page
-    assert "Nov 2, 2026 · 1 session" in page
-    assert "Nov 2 to Nov 2" not in page
-
-    steady = tmp_path / "steady"
-    steady.mkdir()
-    old_log = steady / "plugin-data" / "log" / "older" / "2026-10-31.jsonl"
-    old_log.parent.mkdir(parents=True)
-    old_log.write_text(
-        json.dumps({"t": "2026-10-31T10:00:00.000Z", "event": "session.start"}) + "\n"
-    )
-    steady_summary, steady_page = report(steady, sj_session, others=[pre_session])
-    assert "of these 2 sessions cost" in steady_summary[0]
-    assert "earlier session" not in steady_page
-
-
-def test_classify_mode_leads_with_verdicts_and_omits_cost_shortfall(tmp_path):
-    """When sparkjoy gave verdicts without compacting (in classify or on mode), the headline leads
-    with those verdicts rather than the pre-install hypothetical replay, and checked sessions are
-    not flagged as costing more."""
-    summary, page = report(
-        tmp_path,
-        [
-            prompt("10:00:00Z", "work"),
-            request("10:00:10Z", 290_000, 10_000),
-            line(
-                "10:00:20Z",
-                "sparkjoy: Would compact at 300k tokens · done · β 0.1 < 0.30",
-            ),
-            prompt("10:01:00Z", "next"),
-            request("10:01:10Z", 300_000, 80_000),
-            boundary("10:02:00Z", "auto", 380_000),
-            compact_summary("10:02:00Z"),
-            request("10:02:10Z", 30_000, 90_000),
-        ],
-    )
-    assert summary[0].startswith(
-        "In classify mode, sparkjoy gave 1 verdict (1 to compact), costing $0.06. Compacting at "
-        "every turn end from "
-    )
-    assert "Sessions that cost more with sparkjoy" not in page
-
-
-def test_sparse_edge_cases_never_crash_write_invalid_figures_or_say_from_never(
-    tmp_path,
-):
-    """Tiny costs rounding to $0.00 don't divide by zero, infinite fitted starts phrase cleanly
-    without 'from never', and negative K from noisy E is neither replayed nor saved."""
-    # 1. Tiny Haiku session whose baseline rounds to $0.00.
-    tiny = tmp_path / "tiny"
-    tiny.mkdir()
-    tiny_summary, _ = report(
-        tiny,
-        [
-            prompt("10:00:00Z", "work"),
-            request("10:00:10Z", 5_000, 500, output=10, model="claude-haiku-5-5"),
-            line("10:00:20Z", "sparkjoy: Compacting at 6k tokens: done"),
-            boundary("10:00:59Z", "manual", 6_000),
-            compact_summary("10:00:59Z"),
-            request("10:02:10Z", 1_000, 500, output=10, model="claude-haiku-5-5"),
-        ],
-    )
-    assert tiny_summary[0].startswith(
-        "With sparkjoy, the main conversation of this session cost $0.01: about the same as "
-        "keeping the full 1M window"
-    )
-
-    # 2. Infinite fitted starts (even after shrinkage) never produce "from never".
-    inf_dir = tmp_path / "inf"
-    inf_dir.mkdir()
-    big_summary = {
-        "type": "user",
-        "timestamp": f"{DAY}10:00:59Z",
-        "isCompactSummary": True,
-        "message": {"role": "user", "content": "Summary:\n" + "x" * 750_000},
-    }
-    inf_session = [
-        prompt("10:00:00Z", "work"),
-        request("10:00:10Z", 100_000, 10_000),
-        request("10:00:20Z", 110_000, 5_000_000),
-        boundary("10:00:59Z", "manual", 950_000),
-        big_summary,
-        request("10:02:10Z", 940_000, 10_000),
-    ]
-    inf_summary, inf_page = report(
-        inf_dir,
-        inf_session,
-        "--figures",
-        others=[inf_session for _ in range(5)],
-    )
-    assert "from never" not in "\n".join(inf_summary)
-    assert "from never" not in inf_page
-    assert "wouldn't check before the end of the full window" in inf_summary[0]
-    assert "would never check before the full window" in inf_summary[-1]
-
-    # 3. Negative K from noisy excess growth E is neither saved nor replayed.
-    neg_k = tmp_path / "neg_k"
-    neg_k.mkdir()
-    neg_summary, _ = report(
-        neg_k,
-        [
-            prompt("10:00:00Z", "start"),
-            request("10:00:05Z", 100_000, 10_000),
-            *_turn(1, 120_000, 10_000),
-            line("10:02:00Z", "sparkjoy: Compacting at 320k tokens: done"),
-            boundary("10:02:10Z"),
-            compact_summary("10:02:10Z"),
-            *_turn(3, 80_000, 1_000),
-        ],
-        "--figures",
-    )
-    saved = json.loads((neg_k / "plugin-data" / "figures.json").read_text())
-    assert "K" not in saved and "P" not in saved
-    assert "too few requests followed to replay" in neg_summary[0]
-    assert "from never" not in "\n".join(neg_summary)
 
 
 def test_shrinkage_stabilizes_small_samples(tmp_path):
@@ -3487,3 +3280,24 @@ def test_shrinkage_stabilizes_small_samples(tmp_path):
     assert "in every idle session from " in summary[0]
     assert '0%<span class="hint">1 idle pause</span>' in page
     assert '47%<span class="hint">17% yours</span>' in page
+
+
+def test_invalid_raw_k_falls_back_to_default_without_saving_or_replaying(tmp_path):
+    """Negative raw K from noisy post-compaction excess growth E is neither saved nor replayed."""
+    summary, page = report(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "start"),
+            request("10:00:05Z", 100_000, 10_000),
+            *_turn(1, 120_000, 10_000),
+            line("10:02:00Z", "sparkjoy: Compacting at 320k tokens: done"),
+            boundary("10:02:10Z"),
+            compact_summary("10:02:10Z"),
+            *_turn(3, 80_000, 1_000),
+        ],
+        "--figures",
+    )
+    saved = json.loads((tmp_path / "plugin-data" / "figures.json").read_text())
+    assert "K" not in saved and "P" not in saved
+    assert "too few requests followed to replay" in summary[0]
+    assert "default used" in page

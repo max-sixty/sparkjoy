@@ -1107,11 +1107,13 @@ than a 10k-token span:
 your parameters so sparkjoy uses them instead of mine. Turn-end checks then
 start at your $`X^*(0)`$ and idle checks start where your $`\ell`$ and $`e`$
 first make compacting cheaper than keeping. Fitting needs at least one
-compaction in the window, which measures $`K`$. Each measured figure is blended
-toward sparkjoy's default with a prior weight of 5
-($`(n \cdot \text{measured} + 5 \cdot \text{default}) / (n + 5)`$, counting
-compactions, summaries, sessions, or idle pauses), so small samples stay near
-the defaults and larger windows converge to your own sessions.
+compaction in the window, which measures $`K`$. Each figure is then a weighted
+average of your measurement and mine,
+$`(n \cdot \text{measured} + 5 \cdot \text{default}) / (n + 5)`$, where $`n`$
+counts what the figure was measured from: compactions for $`K`$ and $`P`$,
+summaries for $`N`$, sessions for $`g`$, $`h`$ and the tokens per request, and
+idle pauses for $`\ell`$ and $`e`$. With 5 of them your measurement and mine
+count equally; with 50, yours counts for 91%.
 
 ### Prices by model
 
