@@ -44,8 +44,10 @@ serves the user:
 - **Answer in chat alone** when `sections_available` is empty or the window has
   no checks and no compactions worth opening a page for.
 - **When `thin_data` is true**, the default `report.md` already withholds
-  savings claims and drops `{{glance}}` and `{{cost}}`; keep it that way unless
-  the user specifically asks for the replay breakdown, and note any shortfalls
+  savings claims and drops `{{glance}}`, `{{cost}}`, `{{mix_of_work}}`,
+  `{{bias}}` and `{{figures}}`, and its session list gives each session's cost
+  as it ran without comparing it; keep it that way unless the user
+  specifically asks for the replay breakdown, and note any shortfalls
   (such as cache misses, failed checks, or an unusual cost-more session) from
   `summary.json` if relevant.
 - **Shape the page when data is rich**: tighten the opening takeaway if anything

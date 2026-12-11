@@ -283,14 +283,17 @@ MODEL = "claude-opus-5-5"  # whose list prices the docs' figures are at
 
 
 def model_key(model):
-    """The model of PRICES whose id `model` holds, the longest where several do, as the ids
-    providers give hold it: Amazon Bedrock's (`us.anthropic.claude-opus-5-5-v1:0`, or an
-    inference profile's ARN), Google Vertex AI's (`claude-opus-5-5@20261101`) and a gateway's
-    prefixed one (`anthropic/claude-opus-5-5`). Any other id, such as a gateway's alias, stays as
-    it is, with no price here."""
+    """The model of PRICES whose whole id `model` holds, as the ids providers give hold it: Amazon
+    Bedrock's (`us.anthropic.claude-opus-5-5-v1:0`, or an inference profile's ARN), Google Vertex
+    AI's (`claude-opus-5-5@20261101`) and a gateway's, prefixed and dotted
+    (`anthropic/claude-opus-5.5`). A longer version isn't a match: `claude-opus-5-5` holds
+    `claude-opus-5` but names another model. Any other id, such as a gateway's alias, stays as it
+    is, with no price here."""
     if not model:
         return model
-    return max((k for k in PRICES if k in model), key=len, default=model)
+    dashed = re.sub(r"(?<=\d)\.(?=\d)", "-", model)
+    held = [k for k in PRICES if re.search(re.escape(k) + r"(?!\d|[-.]\d{1,2}(?!\d))", dashed)]
+    return max(held, key=len, default=model)
 
 
 def prices(model, ttl):
@@ -777,17 +780,25 @@ def transcript(path, since=None, until=None):
         + u["cache_read_input_tokens"]
         + u["cache_creation_input_tokens"]
     ]
-    # A line for a compaction the log says never ran, as when a turn had started, marks none:
-    # Claude Code's own compaction can follow it within BEFORE.
-    refused = [a for a, _, ran in attempts(records) if not ran]
+    # A line marks a compaction of sparkjoy's unless the attempt the log records next, within
+    # BEFORE of it, never ran, as when a turn had started: Claude Code's own compaction can follow
+    # within BEFORE too. A line with no record after it, as before the log, still marks one.
+    tried = attempts(records)
+    made = [(a, b) for a, b, ran in tried if ran]
     marks["sparkjoy"] = [
-        m for m in marks["sparkjoy"] if not any(abs(m - a) <= 1 for a in refused)
+        m
+        for m in marks["sparkjoy"]
+        if next(
+            (ran for a, _, ran in tried if m - 1 <= a <= m + BEFORE["sparkjoy"]), True
+        )
     ]
     comps = [
-        (t, took, origin(t - took, t, trigger, marks, spans(records)), before)
+        (t, took, origin(t - took, t, trigger, marks, made), before)
         for t, took, trigger, before in bounds
     ]
     mode, lifecycle_logged = session_mode(records, verdicts, comps)
+    # The context window the session ran in, where sparkjoy logged it at a turn's end.
+    windows = [r["window"] for r in records if r["event"] == "turn.complete" and r.get("window")]
     return session(
         sorted(reqs.values(), key=lambda q: q[0]),
         comps,
@@ -809,6 +820,7 @@ def transcript(path, since=None, until=None):
         until=until.timestamp() if until else np.inf,
         mode=mode,
         lifecycle_logged=lifecycle_logged,
+        window=windows[-1] if windows else WINDOW,
     )
 
 
@@ -1842,10 +1854,12 @@ def replay(s, p, c, threshold, ttl, anywhere=np.inf, idle=None, asks=None, auto=
                 # After a compaction the context is K, or less where it held less to begin with,
                 # which happens only below K, at a session's first turn ends.
                 left = min(K, ctx)
-                ctx, written = left + grew, left - P + grew
+                ctx, written = left + grew, max(left - P, 0) + grew
             else:
                 ctx += grew
-                written = ctx - P if cold else grew
+                # After a lapse the context is written again, but for the part of it, at most all
+                # of it, read from a cache shared across sessions.
+                written = max(ctx - P, 0) if cold else grew
             if ctx >= auto:
                 cost += compaction_cost(ctx, cold, p, c)
                 compacted[j] += ctx
