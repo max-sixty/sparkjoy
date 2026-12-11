@@ -851,7 +851,7 @@ describe('pi/extension', () => {
       ])
 
       expect(await status(ctx)).toContain(
-        'at a turn end from 63k, where compacting can first be worthwhile,',
+        'at turn ends from 63k and in idle sessions from 26k, the sizes where compacting can first be worthwhile.',
       )
     } finally {
       ctx.cleanup()
@@ -882,7 +882,7 @@ describe('pi/extension', () => {
       expect(ctx.events.map(e => e.idle_minutes)).toEqual([55])
 
       expect(await status(ctx)).toContain(
-        'at no turn end, as its cost model finds compacting at one never worthwhile, and in an idle session from 25k, where compacting can first be worthwhile.',
+        'at no turn end, as its cost model finds compacting at one never worthwhile, and in idle sessions from 25k, where compacting can first be worthwhile.',
       )
     } finally {
       ctx.cleanup()
