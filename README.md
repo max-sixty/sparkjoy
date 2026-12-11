@@ -359,7 +359,7 @@ schema ablations.
 | --------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `mode`                | `on`    | `on`, `classify`, or `off`, matching the commands above                                                                                                                                                                                                                             |
 | `compact_bias`        | `0`     | Compacts more often when positive and less often when negative (`2` halves the modeled compaction cost, `4` quarters it, `-2` doubles it); `/sparkjoy report` previews values                                                                                                       |
-| `instructions`        | none    | Custom guidance appended to the prompt ([The prompt](#the-prompt))                                                                                                                                                                                                                  |
+| `instructions`        | none    | Custom guidance appended to [the prompt](#the-prompt)                                                                                                                                                                                                                               |
 | `samples_per_million` | `1`     | How many times sparkjoy checks per 1M tokens the context grows inside a turn, past where it checks at turn ends (~260k by default). It logs each verdict for `/sparkjoy report` without acting on it or printing it; in my sessions this costs about \$0.50 a day. `0` turns it off |
 
 These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
@@ -473,8 +473,8 @@ definition to cap its window earlier.
 <summary>sparkjoy compacts once my work is finished, just before I close the session. Isn't that a waste?</summary>
 
 Only a tiny one. Most of a compaction's cost is the cache write on the request
-that follows it: at 500k tokens, that accounts for \$0.82 of the \$1.05 total
-([Costs](docs/cost-model.md#costs)). Closing the
+that follows it: at 500k tokens, that accounts for \$0.82 of the
+[\$1.05 compaction cost](docs/cost-model.md#costs). Closing the
 session right afterward avoids that \$0.82; the compaction itself costs \$0.23
 (\$0.10 to read the warm cached context plus \$0.13 for the summary).
 
@@ -1246,7 +1246,7 @@ as sessions change, so sparkjoy checks at every turn end past $`X^*(0)`$.
     requests in my sessions. The post-compaction cache write is broken down by
     characters contributed per source to the first request after each of the 478
     compactions and the requests following it, converted at characters per token
-    fitted to logged usage ([`model/context.py`](model/context.py)).
+    fitted to logged usage in [`model/context.py`](model/context.py).
 
 </details>
 <!-- End of the generated copy. -->
