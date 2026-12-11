@@ -92,7 +92,8 @@ shows, each section only where it has something to show:
   compacted, recounted by the rule each check states.
 - **Fitted figures**: each figure fitted to these sessions beside sparkjoy's
   default: where it checks at turn ends and in idle sessions, the β thresholds
-  its checks state at a few sizes, and the measured figures, and whether they
+  its checks state at a few sizes, and each measured figure beside its sample
+  size and the figure sparkjoy uses, blended with its default, and whether they
   were saved. When at least two compactions exist, it also shows a histogram of
   the context on the first request after each compaction, with its median and
   the fitted and default figures. A window without compactions has nothing to
