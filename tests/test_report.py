@@ -1276,6 +1276,8 @@ def test_a_first_run_says_sparkjoy_has_not_checked_and_where_it_starts(tmp_path)
         "session that sits idle. It reached that. Check that the plugin is enabled.",
     ]
     assert 'id="figures"' not in page and 'id="cost"' not in page
+    # With no check and no fitted figures shown, the compactions say nothing of either.
+    assert "Each check here ran under" not in page and "fitted below" not in page
     # The return at 12:30 to 240k wrote the whole context again, with no idle question before it.
     assert "with no idle check between" in page
 
@@ -1449,6 +1451,8 @@ def test_prices_each_session_of_a_window_with_no_compaction(tmp_path):
     sessions = bundle["sections"]["sessions"]
     assert '<span class="num strong">$2</span>' in sessions
     assert "with a price" not in sessions
+    # No replayed line parts from the session as it ran, so no legend names one.
+    assert "full 1M window" not in sessions
     # Nor is there a cost comparison, or a figures section with nothing fitted in it.
     assert "cost" not in bundle["sections"] and "figures" not in bundle["sections"]
 
@@ -1529,7 +1533,7 @@ def test_a_thin_window_compares_no_costs(tmp_path):
     sessions = bundle["sections"]["sessions"]
     assert '<div class="list one-arm">' in sessions
     assert 'data-sort="default"' not in sessions and 'data-sort="full"' not in sessions
-    assert 'data-sort="ran">With sparkjoy</button>' in sessions
+    assert 'data-sort="ran">As run</button>' in sessions
     # Where sparkjoy checks is its default alone: the page has no fitted figures to point to.
     assert "fitted" not in bundle["sections"]["compactions"]
 
@@ -2530,7 +2534,7 @@ def test_mix_of_work_shows_streams_and_turn_ends_to_check(tmp_path):
     assert "to compact, none followed" in mix
     # The compaction at its threshold went against the check, which keeps at equality, so it
     # comes first; then the 2 closest (gap 0.01, 0.05). The 3 keeps closest (gap 0.02, 0.06, 0.10).
-    boundary = mix.split("<h3>Turn ends to review</h3>")[1]
+    boundary = page.split('<section id="review">')[1].split("</section>")[0]
     assert "compact at threshold" in boundary
     assert "compact gap 0.01" in boundary
     assert "compact gap 0.05" in boundary
@@ -2603,13 +2607,16 @@ def test_turn_ends_to_review_spread_across_sessions(tmp_path):
         request("10:40:10Z", 30_000, 370_000),
     ]
     _, page = full(tmp_path, entries, others=[other])
-    boundary = page.split("<h3>Turn ends to review</h3>")[1].split("</table>")[0]
+    boundary = page.split('<section id="review">')[1].split("</table>")[0]
     assert "near two" not in boundary
     assert (
         boundary.index("at threshold")
         < boundary.index("near one")
         < boundary.index("other session")
     )
+    # A thin window's default page keeps the model's reasons without the rest of the mix of work.
+    _, default_page = report(tmp_path, entries, others=[other])
+    assert 'id="review"' in default_page and 'id="mix-of-work"' not in default_page
 
 
 def test_mix_of_work_renders_with_mid_turn_samples_only(tmp_path):
@@ -2648,7 +2655,7 @@ def test_mix_of_work_renders_with_mid_turn_samples_only(tmp_path):
     assert "Turn ends" not in mix
     assert "Idle" not in mix
     assert "β averaged" not in mix
-    assert "Turn ends to review" not in mix
+    assert 'id="review"' not in page
 
 
 def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
@@ -3860,8 +3867,8 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
     )
     assert "All 2 sessions with sparkjoy on" in tog_bundle["sections"]["sessions"]
     assert "· sparkjoy off" in tog_bundle["sections"]["sessions"]
-    # The list covers sessions sparkjoy didn't act in, so its own column is as they ran, and it
-    # says what the 400k default it compares with is.
+    # The list's own column is as the sessions ran, as in the cost table, and the list says what
+    # the 400k default it compares with is.
     # The breakdown against the default states the mean contexts without saying which way they
     # move the cost.
     assert "which is why they cost" not in tog_bundle["sections"]["cost"]

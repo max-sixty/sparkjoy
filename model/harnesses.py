@@ -84,7 +84,7 @@ HARNESSES = {
         name="claude",
         label="Claude Code",
         arms={
-            "ran": "With sparkjoy",
+            "ran": "As run",
             "default": "400k default",
             "full": "Full 1M window",
         },
@@ -113,7 +113,7 @@ HARNESSES = {
     "pi": Harness(
         name="pi",
         label="Pi",
-        arms={"ran": "With sparkjoy", "full": "Without sparkjoy"},
+        arms={"ran": "As run", "full": "Without sparkjoy"},
         user_compact="/compact",
         config_bias_hint="Set it with <code>/sparkjoy compact_bias &lt;number&gt;</code>.",
         boundary_hint=(
@@ -139,7 +139,7 @@ HARNESSES = {
     "durable": Harness(
         name="durable",
         label="Pi Durable",
-        arms={"ran": "With sparkjoy", "full": "Without sparkjoy"},
+        arms={"ran": "As run", "full": "Without sparkjoy"},
         user_compact="manual compaction",
         config_bias_hint=(
             "Set <code>compact_bias</code> on <code>createSparkjoyDurableExtension</code> "

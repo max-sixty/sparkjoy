@@ -1708,9 +1708,8 @@ def events(s, h=CLAUDE):
     )
 
 
-def legend(replayed, h=CLAUDE, ran="with sparkjoy"):
-    """The legend of an opened session's chart, naming the replayed lines where there are any, and
-    the session's own `ran`."""
+def legend(replayed, h=CLAUDE):
+    """The legend of an opened session's chart, naming the replayed lines where there are any."""
     replayed_lines = (
         '<span><i class="line default"></i>400k default</span>'
         '<span><i class="line full"></i>full 1M window</span>'
@@ -1719,7 +1718,7 @@ def legend(replayed, h=CLAUDE, ran="with sparkjoy"):
     )
     return (
         '<span class="legend"><span><i class="line ran"></i>'
-        + (f"{ran}</span>" if replayed else "context per request</span>")
+        + ("as run</span>" if replayed else "context per request</span>")
         + (replayed_lines if replayed else "")
         + MARKS
     )
@@ -1767,19 +1766,13 @@ def sessions_list(
     """Every session, each a row that opens into its chart and its questions, sortable and
     searchable by the page's script. Its costs compare the arms where `compare`, as where the page
     compares costs, every arm replayed alike; otherwise each session's cost is what its log
-    records. The column is sparkjoy's only where every session had it on."""
+    records."""
     data = {}
     items = []
     arms = list(h.arms) if compare else ["ran"]
     usd = {arm: lambda r, arm=arm: getattr(r, arm).usd for arm in arms}
     if not compare:
         usd["ran"] = lambda r: logged_usd(r.s)
-    ran = (
-        h.arms["ran"]
-        if h.name != "claude" or all(r.s.mode == "on" for r in rows)
-        else "As run"
-    )
-    label = {**h.arms, "ran": ran}
     for i, r in enumerate(sorted(rows, key=lambda r: -(usd["ran"](r) or 0))):
         s = r.s
         data[i] = chart_data(r, replayed, h)
@@ -1847,7 +1840,7 @@ def sessions_list(
         (None, "Context per request", "spark-head"),
         ("compactions", "Compactions", "num"),
         ("questions", "Checks", "num"),
-        *((arm, label[arm], "num") for arm in arms),
+        *((arm, h.arms[arm], "num") for arm in arms),
         ("subagents", "Subagents", "num"),
     ]
     head = (
@@ -1888,17 +1881,30 @@ def sessions_list(
         else ""
     )
     foot = more + foot
-    full_legend = "at the full 1M window" if h.has_default else "without sparkjoy"
+    # The legends name a replayed line only where one parts from a session as it ran: elsewhere
+    # it lies under that session's own.
+    parted = replayed and any(
+        not np.array_equal(r.ran.trace, arm.trace)
+        for r in rows
+        for arm in (r.full, r.default)
+        if arm is not None
+    )
+    full_legend = (
+        f'<span><i class="line full"></i>'
+        f"{'at the full 1M window' if h.has_default else 'without sparkjoy'}</span>"
+        if parted
+        else ""
+    )
     search = (
         '<div class="list-tools"><input type="search" class="find" placeholder="Find a session" '
         'aria-label="Find a session"><span class="matches small" aria-live="polite"></span>'
-        f'<span class="legend"><span><i class="line ran"></i>context {ran.lower()}</span>'
-        f'<span><i class="line full"></i>{full_legend}</span></span></div>'
+        '<span class="legend"><span><i class="line ran"></i>context as run</span>'
+        f"{full_legend}</span></div>"
     )
     list_cls = {3: "list", 2: "list two-arms", 1: "list one-arm"}[len(arms)]
     return (
         search
-        + f'<template id="legend">{legend(replayed, h, ran.lower())}</template>'
+        + f'<template id="legend">{legend(parted, h)}</template>'
         + f'<div class="{list_cls}">{head}{"".join(items)}{foot}</div>',
         data,
     )
@@ -2478,7 +2484,7 @@ def cost_section(
     days = daily(rows, since, until, h)
     if len(days) > 1:
         line_legend = (
-            '<p class="legend"><span><i class="line ran"></i>with sparkjoy</span>'
+            '<p class="legend"><span><i class="line ran"></i>as run</span>'
             + (
                 '<span><i class="line default"></i>400k default</span>'
                 '<span><i class="line full"></i>full 1M window</span></p>'
@@ -2673,7 +2679,7 @@ def against_default(rows, a, e, mid_beta):
             [
                 "",
                 "Requests",
-                "Mean context with sparkjoy",
+                "Mean context as run",
                 "Mean context at the 400k default",
                 "Cost",
                 "Work done, points",
@@ -2826,7 +2832,9 @@ def compactions_section(
         (starts[0], f"turn ends, {whose}: {tokens(starts[0])}"),
     ]
     if h.has_default:
-        marks.append((fit.DEFAULT, f"400k default compacts at {tokens(fit.DEFAULT)}"))
+        marks.append(
+            (fit.DEFAULT, f"Claude Code's 400k default compacts at {tokens(fit.DEFAULT)}")
+        )
     chart = (
         '<div class="hist"><h3>Checks by the context they ran at</h3>'
         + histogram(sizes, marks, window=window)
@@ -2905,11 +2913,13 @@ def compactions_section(
             else ""
         )
         + (
-            f" With the figures fitted below, it checks {with_fit}."
-            if fitted and (with_fit := checks(*starts))
+            f" With the figures fitted below, it checks {with_fit}. Each check here ran under "
+            "the figures sparkjoy had at the time."
+            if fitted and (with_fit := checks(*starts)) and verdicts
+            else f" With the figures fitted below, it checks {with_fit}."
+            if fitted and with_fit
             else ""
         )
-        + " Each check here ran under the figures sparkjoy had at the time."
     ).strip()
     return section(
         "compactions",
@@ -3809,22 +3819,38 @@ def turn_ends_to_check(turn_ends, h=CLAUDE):
                     esc(v.reason),
                 ]
             )
-    return (
-        "<h3>Turn ends to review</h3>"
-        + table(
-            ["β", "Threshold", "Context", "Session", "Reason"],
-            rows,
-            numeric=(0, 1, 2),
-            cls="boundary",
-        )
-        + f'<p class="small">{h.boundary_hint}</p>'
+    return table(
+        ["β", "Threshold", "Context", "Session", "Reason"],
+        rows,
+        numeric=(0, 1, 2),
+        cls="boundary",
+    ) + f'<p class="small">{h.boundary_hint}</p>'
+
+
+def review_section(verdicts, h=CLAUDE):
+    """The turn-end verdicts nearest to going the other way, with the model's reasons
+    (`turn_ends_to_check`), as a section of their own, which a thin window's page keeps; "" where
+    no turn-end verdict gave β."""
+    turn_ends = [
+        (s, v)
+        for s, v in verdicts
+        if v.beta is not None and v.kind != "dropped" and v.idle is None
+    ]
+    if not (rows := turn_ends_to_check(turn_ends, h)):
+        return ""
+    return section(
+        "review",
+        "Turn ends to review",
+        "At each check the model estimated β, how much the work ahead gains from context, and "
+        "compacted where β fell below the threshold the check stated. These are the turn ends whose "
+        "verdicts came nearest to going the other way, with the model's reasons.",
+        rows,
     )
 
 
 def work_mix(S, verdicts, h=CLAUDE):
     """The model's β estimates across turn ends, idle sessions and mid-turn samples: a dotplot of
-    every stream with data, the turn-end summary, and the turn-end verdicts closest to the
-    threshold; "" where no answer or sample gave β. Idle checks and mid-turn samples stay out of
+    every stream with data and the turn-end summary; "" where no answer or sample gave β. Idle checks and mid-turn samples stay out of
     the turn-end summary so turn ends are not double-counted. Verdicts the conversation moved on
     from stay out too, as they do from the bias section's recount: a session whose turns end
     faster than a check answers, such as one answering a stream of notifications, yields a dropped
@@ -3901,8 +3927,6 @@ def work_mix(S, verdicts, h=CLAUDE):
             f'<p class="small">{summary}{range_note}Each β is the model\'s estimate rather '
             "than a measurement.</p>"
         )
-        if edges := turn_ends_to_check(turn_ends, h):
-            body.append(edges)
     return section("mix-of-work", "Mix of work", note, *body)
 
 
@@ -3911,6 +3935,7 @@ NAV_SECTIONS = (
     ("compactions", "Compactions"),
     ("problems", "Fell short"),
     ("mix-of-work", "Mix of work"),
+    ("review", "Turn ends"),
     ("compact-bias", "Bias toward compacting"),
     ("figures", "Figures"),
     ("sessions", "Sessions"),
@@ -4460,6 +4485,8 @@ def main():
     # before the figures sparkjoy fits by itself.
     if mix := work_mix(S, verdicts, h):
         sections_map["mix_of_work"] = mix
+    if review := review_section(verdicts, h):
+        sections_map["review"] = review
     if biases := recount(verdicts):
         sections_map["bias"] = bias_section(biases, h)
     # A window with nothing to fit them to has no figures section: what the report kept or saved
