@@ -17,8 +17,9 @@
 
 sparkjoy is a Claude Code plugin that lets the model decide when to compact. By
 default, Claude Code compacts once context passes ~367k tokens[^window], almost
-always mid-turn. sparkjoy compacts finished work early, so you keep 1M context
-when work needs it at roughly the cost of a 400k window. sparkjoy is 15% more
+always mid-turn. sparkjoy lets sessions run longer when they need the context
+and compacts them early when they don't. You get close to full-window
+performance at roughly the cost of the default window. sparkjoy is 15% more
 efficient than the 400k default and 18% more efficient than the full 1M window
 ([methodology](#efficiency)). Read [When should Claude Code compact?](docs/when-to-compact.md)
 for the write-up and rules of thumb for compacting by hand.
@@ -821,6 +822,30 @@ higher $`\beta`$ is on those turns. The [Last 14
 days](docs/cost-model.md#last-14-days) replay values the work of each turn after a verdict at the
 $`\beta`$ that verdict gave, so it counts every verdict as right.
 
+#### Estimating efficiency from a β distribution
+
+[`fit.estimate`](model/fit.py) estimates the cost, work done, and efficiency of four
+ways to compact — the full 1M window, Claude Code's 400k default, compacting at every
+turn end from 367k and every idle session from 164k, and sparkjoy — from the fitted
+parameters and a per-request list of $`\beta`$ values, without replaying transcripts. It
+generates synthetic sessions and runs them through the same replay (`fit.replay`) and
+work-done accounting as `/sparkjoy report`, so it includes what the steady-state cycle
+formula leaves out: compactions in the middle of a turn, tasks that end before the
+context reaches 967k, cache lapses paid only by policies that keep the context, and
+sessions that end.
+
+Three figures beyond the steady-state parameters set the shape of those sessions: how
+widely turn length varies (standard deviation over mean, 1.67 in my sessions), mean
+session length (413 requests), and the mean gap in turns between independent redraws of
+$`\beta`$ (3.1 by default, from the lag-1 correlation of 0.68 measured across 343
+consecutive turn-end verdicts the conversation waited for in December 4 to 10; independent
+redraws keep the marginal $`\beta`$ distribution exact and give correlation
+$`1 - 1 / \text{stretch}`$ regardless of repeated draws). Pass one $`\beta`$ per request rather than one per verdict:
+while Claude keeps the context, sparkjoy checks again at every turn end, and those turns are short, so a list of verdicts overcounts the work
+Claude chose to keep. Use `fit.judged_betas` for the requests in turns a verdict judged
+(`[v is not None for v in fit.judged(s)]`); it gives the rest 0.5, which no verdict
+measured.
+
 ### Idle sessions
 
 Once the prompt cache expires, compacting must rewrite the full context to the
@@ -1105,8 +1130,14 @@ than a 10k-token span:
 `/sparkjoy report` fits this model to your last 14 days of transcripts and saves
 your parameters so sparkjoy uses them instead of mine. Turn-end checks then
 start at your $`X^*(0)`$ and idle checks start where your $`\ell`$ and $`e`$
-first make compacting cheaper than keeping. Fitting needs at least a few compactions in the 14-day window to estimate $`K`$
-and $`N`$, and some idle sessions above $`K`$ to estimate $`\ell`$ and $`e`$.
+first make compacting cheaper than keeping. Fitting needs at least one
+compaction in the window, which measures $`K`$. Each figure is then a weighted
+average of your measurement and mine,
+$`(n \cdot \text{measured} + 5 \cdot \text{default}) / (n + 5)`$, where $`n`$
+counts what the figure was measured from: compactions for $`K`$ and $`P`$,
+summaries for $`N`$, sessions for $`g`$, $`h`$ and the tokens per request, and
+idle pauses for $`\ell`$ and $`e`$. With 5 of them your measurement and mine
+count equally; with 50, yours counts for 91%.
 
 ### Prices by model
 
