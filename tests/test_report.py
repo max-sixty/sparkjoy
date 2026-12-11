@@ -1530,6 +1530,8 @@ def test_a_thin_window_compares_no_costs(tmp_path):
     assert '<div class="list one-arm">' in sessions
     assert 'data-sort="default"' not in sessions and 'data-sort="full"' not in sessions
     assert 'data-sort="ran">With sparkjoy</button>' in sessions
+    # Where sparkjoy checks is its default alone: the page has no fitted figures to point to.
+    assert "fitted" not in bundle["sections"]["compactions"]
 
 
 def test_sparkjoy_off_says_how_to_turn_it_on(tmp_path):

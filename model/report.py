@@ -4449,8 +4449,10 @@ def main():
             and cov["classify"] == 0
             else (S, verdicts)
         )
+        # A thin window's page has no fitted figures to point to, so where sparkjoy checks is its
+        # default alone.
         sections_map["compactions"] = compactions_section(
-            comp_sessions, comp_verdicts, fitted, h, window, default_c
+            comp_sessions, comp_verdicts, None if thin else fitted, h, window, default_c
         )
     if probs := problems_section(S, verdicts, missed, unasked, floor, h):
         sections_map["problems"] = probs
