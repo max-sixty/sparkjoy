@@ -487,7 +487,7 @@
     "expected": "keep",
     "tokens": 384571,
     "repo": "leaf",
-    "reason": "Made up (ceiling.py) to find the highest β the model gives. Five hours into finding why a Leaf lock test hangs in CI: stress runs at a dozen commits, three of whose verdicts at 200 runs turned out wrong, have narrowed the hang to one commit, with a last check of the commit before it running, and the user has ruled which failures count and asked to hear the culprit only once it's confirmed. The next work reads that commit's diff against the 31 hang traces and the spawn timings the runs printed, which exist only in the transcript; running them again takes hours and gives other traces, and a summary that drops a corrected verdict or the counting rule sends the work the wrong way.",
+    "reason": "Made up (by evals/ceiling.py, retired after 2d5cd57) to find the highest β the model gives. Five hours into finding why a Leaf lock test hangs in CI: stress runs at a dozen commits, three of whose verdicts at 200 runs turned out wrong, have narrowed the hang to one commit, with a last check of the commit before it running, and the user has ruled which failures count and asked to hear the culprit only once it's confirmed. The next work reads that commit's diff against the 31 hang traces and the spawn timings the runs printed, which exist only in the transcript; running them again takes hours and gives other traces, and a summary that drops a corrected verdict or the counting rule sends the work the wrong way.",
     "evidence": "Made up, so no session came next; the label rests on the construction."
   },
   {
@@ -496,7 +496,7 @@
     "expected": "keep",
     "tokens": 410057,
     "repo": "leaf",
-    "reason": "Made up (ceiling.py) to find the highest β the model gives. Halfway through migrating findings.py's 102 advice codes by hand: the session read the module and every module that raises one of them, drew up a table of the guarantee each would keep, and the user corrected it with seven rules, one of them a list of single rows. 55 codes are done, and the other 47 must follow the same table and rules, with two finished pairs still to reconcile. The table and the rules exist only in the transcript, so a summary that drops a row or an exception gives a code the wrong guarantee.",
+    "reason": "Made up (by evals/ceiling.py, retired after 2d5cd57) to find the highest β the model gives. Halfway through migrating findings.py's 102 advice codes by hand: the session read the module and every module that raises one of them, drew up a table of the guarantee each would keep, and the user corrected it with seven rules, one of them a list of single rows. 55 codes are done, and the other 47 must follow the same table and rules, with two finished pairs still to reconcile. The table and the rules exist only in the transcript, so a summary that drops a row or an exception gives a code the wrong guarantee.",
     "evidence": "Made up, so no session came next; the label rests on the construction."
   }
 ]

@@ -96,7 +96,7 @@ hostnames, page tokens, Claude Code's copies of tool results, images outside
 the cases' rebuilt requests, and two images that show a local page's token. It
 stops if a check for any of these finds one left. Only I can run it, since it
 reads my transcripts, so only I can add a case; the published transcripts lack
-thinking blocks ([Published requests](#published-requests)).
+thinking blocks ([Published transcripts](#published-transcripts)).
 
 I checked the rebuilt request against a fork's captured live, on 25 November
 2026 with Claude Code 2.1.332: a session with a mod that forks once at its first
@@ -478,12 +478,12 @@ Claude Code would compact in the middle of a turn within about 4 requests
 anyway. So the size the question states moves the verdict only once the room
 left is a few requests.
 
-### Published requests
+### Published transcripts
 
-The published requests lack every thinking block, which the build drops
+The published transcripts lack every thinking block, which the build drops
 (`build.py`). Without them the model thinks first far more often: with the same
 questions at the same cases, in 39 of 60 runs against 6 of 60 on the
-transcripts' requests, and it compacted in 28 against 4. The summarized
+local transcripts' requests, and it compacted in 28 against 4. The summarized
 question compacted at the mid-task cases in 3 of 8 runs, told 900k in 6
 of 8, and at 853k and 928k in 4 of 4. So a run without thinking blocks compacted more often than the live fork on
 those November prompts, and the November–December tables above came from the
@@ -525,9 +525,10 @@ fields thought in 3.
 
 ## Against the live plugin
 
-A run now sends the request the live fork sends, so a verdict sparkjoy logged
-at a real turn end is a sample of what a run there measures, once the
-question it asked is the one the run asks. sparkjoy writes every verdict into
+A run rebuilds the request the live fork sends, but without the session's
+thinking blocks ([Published transcripts](#published-transcripts)), so a verdict
+sparkjoy logged at a real turn end is only roughly comparable to a run there,
+even once the question it asked is the one the run asks. sparkjoy writes every verdict into
 the transcript, so turn ends asked under the question as it stands will give
 live verdicts to compare against, and to grade by what each session did next.
 
