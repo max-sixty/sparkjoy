@@ -1240,9 +1240,9 @@ def test_a_first_run_leads_with_what_the_fitted_starts_would_have_saved(tmp_path
         "replayed at Opus 5.5 list prices.",
     ]
     assert "<b>$7.60</b>" in page
-    # sparkjoy hadn't run in this session yet, so pre-install idle returns don't show as shortfalls,
-    # and the session list labels the actual-run column honestly.
-    assert 'id="problems"' not in page
+    # Without any sparkjoy log, idle returns still surface as shortfalls (so a broken install
+    # whose hooks never loaded isn't hidden), and the session list labels the column honestly.
+    assert 'id="problems"' in page
     assert ">As run</button>" in page
     assert "Each check here ran under the figures sparkjoy had at the time." not in page
 
@@ -3207,21 +3207,22 @@ def test_fresh_install_without_compactions_avoids_shortfalls_and_unreplayed_cost
 ):
     """A newly installed user whose current session only just logged `session.start`, with an
     earlier 1M session that had no compactions and an idle return, sees a fresh-install headline,
-    no false shortfalls, and a session list without empty replay cost columns."""
+    no false shortfalls, and a session list without empty replay cost columns. When sparkjoy has
+    written no log at all (e.g. hooks never loaded), the report still surfaces both signals."""
+    entries = [
+        prompt("10:00:00Z", "work"),
+        request("10:00:10Z", 290_000, 10_000),
+        prompt("12:30:00Z", "back"),
+        request("12:30:10Z", 30_000, 270_000),
+    ]
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
     log(
-        tmp_path,
+        fresh,
         [logged("20:00:00", event="session.start", settings={"mode": "on"})],
         session="current-session",
     )
-    summary, page = report(
-        tmp_path,
-        [
-            prompt("10:00:00Z", "work"),
-            request("10:00:10Z", 290_000, 10_000),
-            prompt("12:30:00Z", "back"),
-            request("12:30:10Z", 30_000, 270_000),
-        ],
-    )
+    summary, page = report(fresh, entries)
     assert summary == [
         "Before sparkjoy started, this session reached where it checks by default: "
         "259k at a turn end, or 164k before the session sat idle."
@@ -3232,6 +3233,16 @@ def test_fresh_install_without_compactions_avoids_shortfalls_and_unreplayed_cost
     assert (
         "sparkjoy fits these figures once a session in the window has compacted" in page
     )
+
+    unloaded = tmp_path / "unloaded"
+    unloaded.mkdir()
+    broken_summary, broken_page = report(unloaded, entries)
+    assert broken_summary == [
+        "sparkjoy logged no verdict in this session, which reached where it checks by default: "
+        "259k at a turn end, or 164k before the session sat idle."
+    ]
+    assert 'id="problems"' in broken_page
+    assert "with no idle check between" in broken_page
 
 
 def test_mixed_window_excludes_pre_sparkjoy_sessions_from_comparison_while_fitting_all(

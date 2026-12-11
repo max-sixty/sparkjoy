@@ -896,7 +896,7 @@ def lead(
     h=CLAUDE,
     window=fit.WINDOW,
     default_c=None,
-    active_reached=True,
+    before_start=False,
 ):
     """The page's headline and the summary's first line, with what reads in bold between **: what
     these sessions cost with sparkjoy against the comparison arms, the work they got done for each
@@ -1061,7 +1061,7 @@ def lead(
     other = "the other" if small else "these"
     if not k:
         return f"No {'other ' if small else ''}session reached where sparkjoy checks by default: {starts}."
-    if not active_reached:
+    if before_start:
         return (
             f"Before sparkjoy started, {'the other' if small else 'this'} session reached where "
             f"it checks by default: {starts}."
@@ -2916,8 +2916,7 @@ def problems_section(
         and r.rewrote
         and r.usd is not None
         and r.usd > 0
-        and first_at is not None
-        and r.s.done[r.j - 1] + fit.IDLE[r.s.ttl] >= first_at
+        and (first_at is None or r.s.done[r.j - 1] + fit.IDLE[r.s.ttl] >= first_at)
     ]
     if unasked:
         out.append(
@@ -4002,7 +4001,7 @@ def main():
     )
     missed = misses(found, verdicts)
     x = arms(rows, h=h) if saving else None
-    active_reached = any(reached(s, h) for s in active)
+    before_start = first_at is not None and not any(reached(s, h) for s in active)
     headline = lead(
         found if not trimmed else report_S,
         report_S,
@@ -4016,7 +4015,7 @@ def main():
         h,
         window,
         default_c,
-        active_reached=active_reached,
+        before_start=before_start,
     )
 
     sections, data = [], {}
