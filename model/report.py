@@ -1887,8 +1887,10 @@ CSS = """
   --full: #d57353; --keep: #a35a80; --other: #8d97a6; --bad: #eb6263; --good: #3fb950;
   --good-bg: #12281c; --good-border: #235935; --good-ink: #56d364; --link: #ec6da9; --hover: #12171e; } }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--page); color: var(--ink); overflow-wrap: break-word;
+body { margin: 0; background: var(--page); color: var(--ink);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+/* A long word in prose, such as a folder's path, wraps on a narrow screen. */
+p { overflow-wrap: break-word; }
 main { max-width: 960px; margin: 0 auto; padding: 28px 20px 80px; }
 header { display: flex; align-items: center; justify-content: space-between; gap: 8px 20px;
   flex-wrap: wrap; padding-bottom: 14px;
@@ -4247,10 +4249,6 @@ def main():
     cov = coverage(S, found)
     verdicts = sorted(((s, v) for s in S for v in s.verdicts), key=lambda sv: -sv[1].t)
     fitted = saved = None
-    unfit = (
-        "Where to check idle sessions from can be fitted once these sessions include a compaction, "
-        "which shows how large the context is after one."
-    )
     # Why the question keeps the figures it has.
     kept = (
         "the window holds no compactions to fit them to"
@@ -4260,7 +4258,6 @@ def main():
     if p is not None:
         if np.isfinite([p.K, p.P, p.N, p.g, p.out, p.h]).all():
             fitted = thresholds(S, p, model, ttl, c=c, h=h, window=window)
-        unfit = "The window holds too few requests to fit the cost model."
         if figures_path:
             used_fig, taken_fig = (
                 (fitted["figures"], fitted["taken"])
@@ -4405,13 +4402,11 @@ def main():
         sections_map["mix_of_work"] = mix
     if biases := recount(verdicts):
         sections_map["bias"] = bias_section(biases, h)
+    # A window with nothing to fit them to has no figures section: what the report kept or saved
+    # is in its summary.
     if fitted:
         sections_map["figures"] = figures_section(
             S, p, c, fitted, saved, kept, figures_path, h, default_figures_path
-        )
-    elif S:
-        sections_map["figures"] = section(
-            "figures", "Fitted figures", "", f"<p>{unfit}</p>"
         )
     if rows:
         listing, data = sessions_list(

@@ -1437,7 +1437,8 @@ def test_prices_each_session_of_a_window_with_no_compaction(tmp_path):
     sessions = bundle["sections"]["sessions"]
     assert '<span class="num strong">$2</span>' in sessions
     assert "with a price" not in sessions
-    assert "cost" not in bundle["sections"]
+    # Nor is there a cost comparison, or a figures section with nothing fitted in it.
+    assert "cost" not in bundle["sections"] and "figures" not in bundle["sections"]
 
 
 def test_says_why_sparkjoy_on_in_a_session_logged_no_checks(tmp_path):
@@ -3574,7 +3575,6 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
         "```\n{{cost}}\n```\n\n"
         "> Quoted takeaway\n\n"
         "{{compactions}}\n"
-        "{{figures}}\n"
     )
     (draft_root / "draft" / "report.md").write_text(edited)
     edited_run = subprocess.run(
@@ -3615,8 +3615,8 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
     for bad_md, expected in (
         ("Lead.\n\n{{bogus}}\n", "Unknown section placeholder '{{bogus}}'"),
         (
-            "Lead.\n\n{{figures}}\n\n{{figures}}\n",
-            "Duplicate section placeholder '{{figures}}'",
+            "Lead.\n\n{{compactions}}\n\n{{compactions}}\n",
+            "Duplicate section placeholder '{{compactions}}'",
         ),
     ):
         (draft_root / "draft" / "report.md").write_text(bad_md)
