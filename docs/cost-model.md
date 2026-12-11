@@ -666,4 +666,4 @@ as sessions change, so sparkjoy checks at every turn end past $`X^*(0)`$.
     requests in my sessions. The post-compaction cache write is broken down by
     characters contributed per source to the first request after each of the 478
     compactions and the requests following it, converted at characters per token
-    fitted to logged usage ([`model/context.py`](../model/context.py)).
+    fitted to logged usage in [`model/context.py`](../model/context.py).
