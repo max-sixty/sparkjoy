@@ -3597,3 +3597,100 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
         "compacted nothing."
     )
     assert "Sessions that cost more with sparkjoy" not in cls_page
+
+
+def test_measure_and_estimate_from_beta_distribution(tmp_path):
+    """fit.measure records turn_cv and session_requests, fit.replay accepts a per-request idle
+    threshold array, and fit.estimate reproduces the core efficiency relationships across policy
+    arms from fitted parameters and a per-request β distribution."""
+    # Session 1: turns of 1 and 5 requests (6 total) with an idle pause after turn 2, plus a
+    # compaction so fit.measure runs.
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "first"),
+            request("10:00:05Z", 100_000, 100_000),
+            line("10:00:20Z", "sparkjoy: Compacting at 200k tokens: done"),
+            boundary("10:00:30Z"),
+            compact_summary("10:00:30Z"),
+            *_turn(1, 200_000, 2_000, count=5),
+        ],
+        session="s1",
+    )
+    # Session 2: two turns separated by a 2-hour idle pause (4 requests total).
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "t1"),
+            request("10:00:05Z", 180_000, 20_000),
+            prompt("12:05:00Z", "t2"),
+            request("12:05:05Z", 200_000, 20_000, stop="tool_use"),
+            request("12:05:10Z", 220_000, 20_000, stop="tool_use"),
+            request("12:05:15Z", 240_000, 20_000),
+        ],
+        session="s2",
+    )
+    measured, idle_comp = loaded(
+        tmp_path,
+        """(lambda p, c: [
+            (lambda m: [m.turn, m.turn_cv, m.session_requests])(fit.measure(S, 3600, c)),
+            [
+                fit.replay(S[1], p, c, float("inf"), 3600, idle=[500_000, 500_000, 500_000, 150_000])[3:],
+                fit.replay(S[1], p, c, float("inf"), 3600, idle=[150_000, 500_000, 500_000, 500_000])[3:],
+            ],
+        ])(*fit.defaults())""",
+    )
+    # Turn lengths across s1 [1, 5] and s2 [1, 3]: mean = 2.5, std = sqrt(2.75), cv = sqrt(2.75)/2.5.
+    assert measured[0] == pytest.approx(2.5)
+    assert measured[1] == pytest.approx((2.75**0.5) / 2.5)
+    assert measured[2] == pytest.approx(5.0)
+    # Per-request idle threshold compacts only at the turn end where ctx >= idle[j].
+    assert idle_comp[0][0] == [0.0, 0.0, 0.0, 0.0] and idle_comp[0][1] > 0
+    assert idle_comp[1][0][1] > 0 and idle_comp[1][1] == 0.0
+
+    checks = loaded(
+        tmp_path,
+        """(lambda p, c: {
+            "seed_a": fit.estimate(p, c, [0.0, 1.5], requests=60_000, seed=7),
+            "seed_b": fit.estimate(p, c, [0.0, 1.5], requests=60_000, seed=7),
+            "no_mid": fit.estimate(p, c, [0.0, 1.5], mid_beta=(), requests=60_000, seed=7),
+            "opened": fit.estimate(p, c, [0.0, 1.5], opened=True, requests=60_000, seed=7),
+            "flat_beta": fit.estimate(p, c, [0.5], requests=60_000, seed=7),
+            "lean_k": fit.estimate(
+                fit.replace(p, K=65_000.0), c, [0.0, 1.5], requests=60_000, seed=7
+            ),
+        })(*fit.defaults())""",
+    )
+    assert checks["seed_a"] == checks["seed_b"]
+    # Mid-turn penalty lowers default's efficiency and widens sparkjoy's edge over default.
+    assert (
+        checks["seed_a"]["default"]["efficiency"]
+        < checks["no_mid"]["default"]["efficiency"]
+    )
+    assert (
+        checks["seed_a"]["sparkjoy"]["efficiency"]
+        / checks["seed_a"]["default"]["efficiency"]
+        > checks["no_mid"]["sparkjoy"]["efficiency"]
+        / checks["no_mid"]["default"]["efficiency"]
+    )
+    # Built-in idle compaction on full narrows sparkjoy's efficiency advantage over full.
+    assert (
+        checks["opened"]["sparkjoy"]["efficiency"]
+        < checks["seed_a"]["sparkjoy"]["efficiency"]
+    )
+    # Bimodal β lets adaptive thresholds beat fixed turn-end; flat β=0.5 sits below fixed turn-end
+    # by the cost of checks; a leaner K widens the adaptive gain.
+    assert (
+        checks["seed_a"]["sparkjoy"]["efficiency"]
+        > checks["seed_a"]["fixed_turn_end"]["efficiency"]
+    )
+    assert (
+        checks["flat_beta"]["sparkjoy"]["efficiency"]
+        < checks["flat_beta"]["fixed_turn_end"]["efficiency"]
+    )
+    assert (
+        checks["lean_k"]["sparkjoy"]["efficiency"]
+        / checks["lean_k"]["fixed_turn_end"]["efficiency"]
+        > checks["seed_a"]["sparkjoy"]["efficiency"]
+        / checks["seed_a"]["fixed_turn_end"]["efficiency"]
+    )
