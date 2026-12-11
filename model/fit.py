@@ -2116,8 +2116,9 @@ def estimate(
     with `0.5`, and raw verdicts overcount kept stretches) without transcripts.
 
     Generates synthetic sessions from `p.turn`, `p.turn_cv`, `p.session_requests`, `p.idle_turns`,
-    `p.idle_lapsed`, `p.idle_ended`, and `stretch` (mean turns in a row sharing a β; 3.3 is the
-    mean run in the author's Dec 4–10 verdicts), then runs them through `replay`, `request_work`,
+    `p.idle_lapsed`, `p.idle_ended`, and `stretch` (mean turns between independent redraws of β
+    from `betas`, preserving its marginal distribution with lag-1 correlation `1 - 1 / stretch`;
+    3.3 matches the author's Dec 4–10 verdicts), then runs them through `replay`, `request_work`,
     `work_price`, and `geks`. Pass `mid_beta=()` to omit the mid-turn penalty, and `opened=True`
     to enable Claude Code's idle compaction at `CC_IDLE` on `full` and `default`."""
     pool = np.round(np.asarray(betas, float), 2)
@@ -2125,6 +2126,9 @@ def estimate(
     # same lapse outcomes from `p.idle_turns`, `p.idle_lapsed`, and `p.idle_ended`.
     ttl = 3600
     p_end_turn = min(p.turn / p.session_requests, 1.0)
+    # `p.idle_turns` divides interior idle pauses by all turn ends (the last gets gap 0), so
+    # rescale for the `n_turns - 1` interior turn ends.
+    p_idle = min(p.idle_turns / (1.0 - p_end_turn), 1.0) if p_end_turn < 1 else 0.0
     p_after = p.idle_lapsed / (1.0 - p.idle_ended)
     m_nb = p.turn - 1.0
     v_nb = (p.turn_cv * p.turn) ** 2
@@ -2167,7 +2171,7 @@ def estimate(
         gap = np.full(n, 10.0)
         gap[0] = 0.0
         idle_arr = np.zeros(n)
-        idled = rng.random(n_turns - 1) < p.idle_turns
+        idled = rng.random(n_turns - 1) < p_idle
         after = rng.random(n_turns - 1) < p_after
         nxt = ends_idx[:-1] + 1
         g_sec = np.where(after[idled], float(IDLE[ttl] + ttl + 60), float(ttl + 60))

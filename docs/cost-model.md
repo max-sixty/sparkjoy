@@ -253,9 +253,11 @@ sessions that end.
 
 Three figures beyond the steady-state parameters set the shape of those sessions: how
 widely turn length varies (standard deviation over mean, 1.67 in my sessions), mean
-session length (413 requests), and how many turns in a row share a $`\beta`$ (3.3 by
-default, the mean run in my December 4 to 10 verdicts). Pass one $`\beta`$ per request
-rather than one per verdict: while Claude keeps the context, sparkjoy checks again at
+session length (413 requests), and the mean gap in turns between independent redraws of
+$`\beta`$ (3.3 by default, matching the turn-to-turn correlation of about 0.7 in my
+December 4 to 10 verdicts; redrawing from the full pool keeps the marginal $`\beta`$
+distribution exact even when consecutive redraws pick the same value). Pass one $`\beta`$
+per request rather than one per verdict: while Claude keeps the context, sparkjoy checks again at
 every turn end, and those turns are short, so a list of verdicts overcounts the work
 Claude chose to keep. Use `fit.judged_betas` for the requests in turns a verdict judged
 (`[v is not None for v in fit.judged(s)]`); it gives the rest 0.5, which no verdict
