@@ -81,7 +81,8 @@ Available placeholders (included when the window has data for them):
 - `{{cost}}`: cost, work done, efficiency, mid-turn compactions, cost per day, and sessions that cost more with sparkjoy.
 - `{{compactions}}`: compactions by origin, checks by trigger and verdict, checks by context size, and post-compaction cache survival.
 - `{{problems}}`: cache misses (misses with no other session losing its cache are worth `/sparkjoy bug`), failed checks, late verdicts, and unasked idle returns.
-- `{{mix_of_work}}`: the model's β estimates at turn ends, in idle sessions, and in mid-turn samples, plus boundary turn ends.
+- `{{mix_of_work}}`: the model's β estimates at turn ends, in idle sessions, and in mid-turn samples.
+- `{{review}}`: the turn-end verdicts nearest to going the other way, with the model's reasons.
 - `{{bias}}`: β-threshold curves across biases with turn-end verdicts plotted and recounted.
 - `{{figures}}`: fitted thresholds and each measured figure beside its sample count, default, and blended value.
 - `{{sessions}}`: sortable, searchable session list with context traces, checks, and compactions.
