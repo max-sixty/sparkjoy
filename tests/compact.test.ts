@@ -2790,12 +2790,16 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
     expect(drawn).toContain('● sparkjoy on · lets the model decide when to compact')
     // The session stands among the sizes sparkjoy does more from.
     expect(sizesOf(drawn)).toEqual([
-      ['●', '164k', 'checks when the session sits idle, next in 50 min'],
-      ['●', '259k', 'checks when a turn ends'],
+      [
+        '●',
+        '164k',
+        'checks whether to compact when the session sits idle, next in 50 min',
+      ],
+      ['●', '259k', 'checks whether to compact when a turn ends'],
       ['→', '500k', 'this session now'],
       ['○', '967k', 'the end of the context window, where the session compacts'],
     ])
-    expect(drawn).toContain('Kept at 500k tokens · 5 min ago')
+    expect(drawn).toContain('Latest check · Kept at 500k tokens · 5 min ago')
     expect(drawn).toContain('mid-debug')
     expect(drawn).toContain(
       'These sizes are defaults. /sparkjoy report fits them to your sessions.',
@@ -2825,7 +2829,9 @@ test('/sparkjoy says a compaction sparkjoy made, what it cost, and no idle quest
   ])
   const ui = await row($, 'terminal', text!)
   const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)
-  expect(drawn).toContain('Compacted at 500k tokens · just now · cost about $1.05')
+  expect(drawn).toContain(
+    'Latest check · Compacted at 500k tokens · just now · cost about $1.05',
+  )
   expect(drawn).toContain('the PR merged')
   await ui.unmount()
 })
@@ -2880,7 +2886,7 @@ test('/sparkjoy promises no question that comes only past where the session comp
   const ui = await row($, 'terminal', text!)
   const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)
   expect(sizesOf(drawn)).toEqual([
-    ['●', '164k', 'checks when the session sits idle'],
+    ['●', '164k', 'checks whether to compact when the session sits idle'],
     ['→', '200k', 'this session now'],
     [
       '○',

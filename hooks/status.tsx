@@ -236,10 +236,10 @@ export function drawStatus(
   const sizes = [
     {
       at: idleFrom,
-      what: 'checks when the session sits idle',
+      what: 'checks whether to compact when the session sits idle',
       next: idleInMs === undefined ? '' : `, next in ${minutes(idleInMs)}`,
     },
-    { at: asksFrom, what: 'checks when a turn ends' },
+    { at: asksFrom, what: 'checks whether to compact when a turn ends' },
     { at: tokens, what: 'this session now', isNow: true },
     {
       at: compactsAt,
@@ -287,6 +287,7 @@ export function drawStatus(
       {last && (
         <Box flexDirection="column">
           <Text>
+            <Text dimColor>Latest check · </Text>
             <Text color={KINDS[last.kind] ?? 'text'} bold>
               {last.kind}
             </Text>
