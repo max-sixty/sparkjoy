@@ -912,7 +912,7 @@ export function formatStatusLines(
   const modeLine =
     inactive === undefined || mode === 'off'
       ? MODES[mode].status(asks)
-      : `${mode === 'on' ? 'On' : 'Classifying'}, but inactive here: ${inactive}. Where active, it checks whether to compact ${asks}.`
+      : `${mode === 'on' ? 'On' : 'Classifying'}, but inactive here: sparkjoy ${inactive}. Where active, it checks whether to compact ${asks}.`
   return [
     modeLine,
     ...biasLine,

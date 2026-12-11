@@ -357,7 +357,7 @@ export const register: Register = (on, options) => {
       const { value = [] } = await $.state.get(STATUSES)
       const shown = value.filter(one => e.props.text.endsWith(one.text))
       const current = shown.at(-1)?.status
-      return current === undefined ? next(e) : drawStatus($.ui.resolve(e), e, current)
+      return current === undefined ? next(e) : drawStatus($.ui.resolve(e), current)
     },
   )
 
