@@ -53,7 +53,7 @@ The same 40× cache write-to-read ratio makes other ways of reducing context exp
 
 So far we only minimized cost per request, treating every request as equally effective. But requests with more context are generally more effective! Once compaction drops useful history, later requests re-read files, repeat dead ends, or miss earlier constraints.
 
-A power law can model how effectiveness scales with context. Each doubling of context multiplies how much a request gets done by the same factor, $`2^\beta`$. As a base case, I assume 4× the context gets 2× as much done, which is $`\beta = 0.5`$. In comparison, extra context adds nothing at $`\beta = 0`$, effectiveness scales linearly at $`\beta = 1`$, and values above 1 reflect work where losing context risks rework or mistakes.
+A power law can model how effectiveness scales with context. Each doubling of context multiplies how much a request gets done by the same factor, $`2^\beta`$. The base case is $`\beta = 0.5`$, where 4× the context gets 2× as much done. In comparison, extra context adds nothing at $`\beta = 0`$, effectiveness scales linearly at $`\beta = 1`$, and values above 1 reflect work where losing context risks rework or mistakes.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-effectiveness-dark/efd5e0b70db1.svg">
