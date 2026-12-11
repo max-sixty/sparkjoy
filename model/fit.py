@@ -2105,7 +2105,7 @@ def estimate(
     betas,
     *,
     mid_beta=MID_BETA,
-    stretch=3.3,
+    stretch=3.1,
     opened=False,
     requests=500_000,
     seed=0,
@@ -2118,9 +2118,10 @@ def estimate(
     Generates synthetic sessions from `p.turn`, `p.turn_cv`, `p.session_requests`, `p.idle_turns`,
     `p.idle_lapsed`, `p.idle_ended`, and `stretch` (mean turns between independent redraws of β
     from `betas`, preserving its marginal distribution with lag-1 correlation `1 - 1 / stretch`;
-    3.3 matches the author's Dec 4–10 verdicts), then runs them through `replay`, `request_work`,
-    `work_price`, and `geks`. Pass `mid_beta=()` to omit the mid-turn penalty, and `opened=True`
-    to enable Claude Code's idle compaction at `CC_IDLE` on `full` and `default`."""
+    3.1 comes from `r = 0.68` across 343 consecutive turn-end verdicts in Dec 4–10), then runs
+    them through `replay`, `request_work`, `work_price`, and `geks`. Pass `mid_beta=()` to omit
+    the mid-turn penalty, and `opened=True` to enable Claude Code's idle compaction at `CC_IDLE`
+    on `full` and `default`."""
     pool = np.round(np.asarray(betas, float), 2)
     # `replay` checks only `gap > ttl` and `gap <= IDLE[ttl] + ttl`, so any ttl reproduces the
     # same lapse outcomes from `p.idle_turns`, `p.idle_lapsed`, and `p.idle_ended`.
