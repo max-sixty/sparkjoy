@@ -2015,7 +2015,7 @@ test('the first session on a machine, on a 200k window, says sparkjoy is inactiv
   await clock.settle()
 
   expect(logs).toEqual([
-    "sparkjoy is installed, but inactive here: this session's context window is 200k, and sparkjoy acts only in sessions with a 1M window. /sparkjoy shows where a session stands.",
+    "sparkjoy is installed, but inactive here: it needs a 1M context window, and this session's is 200k. /sparkjoy shows where a session stands.",
   ])
 })
 

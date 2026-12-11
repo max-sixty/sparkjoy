@@ -69,7 +69,7 @@ function samplesLines({ mode, samples_per_million: n }: Status['settings']) {
 // sparkjoy knows of, a window under 1M, or a session that reaches no size
 // sparkjoy checks from. A user there would otherwise see the mod on and never
 // see it act.
-function inactive(status: Status) {
+export function inactive(status: Status) {
   const { settings, isInteractive, window, idleFrom, asksFrom } = status
   if (settings.mode === 'off') return
   if (!isInteractive) return 'runs only in a terminal or the desktop app'

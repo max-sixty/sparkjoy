@@ -102,7 +102,7 @@ import {
   verdictLine,
   WINDOW,
 } from './decision'
-import { drawStatus, how, OPTIONS, statusText, WORDS } from './status'
+import { drawStatus, how, inactive, OPTIONS, statusText, WORDS } from './status'
 import {
   cachedPluginOf,
   type Installation,
@@ -1487,8 +1487,8 @@ async function lastVerdict($: EngineInterface, now: number): Promise<Last | unde
 const WELCOMED = 'welcomed'
 
 // Says once what sparkjoy does and when it first acts, since its first verdict
-// can be hours of work away, or never come where the session's window is under
-// 1M, and a user who sees nothing happen takes it for broken.
+// can be hours of work away, or never come (`inactive`), and a user who sees
+// nothing happen takes it for broken.
 async function welcome($: EngineInterface, settings: Settings, watch: Watch) {
   try {
     if (settings.mode === 'off' || (await $.store.get(WELCOMED)) !== undefined) return
@@ -1498,9 +1498,10 @@ async function welcome($: EngineInterface, settings: Settings, watch: Watch) {
       settings.mode === 'on'
         ? 'and compacts when the model says to'
         : 'and shows each verdict without compacting'
+    const why = inactive(status)
     $.ui.log(
-      status.window < WINDOW
-        ? `sparkjoy is installed, but inactive here: this session's context window is ${thousands(status.window)}, and sparkjoy acts only in sessions with a 1M window. ${how}`
+      why !== undefined
+        ? `sparkjoy is installed, but inactive here: it ${why}. ${how}`
         : `sparkjoy is ${MODES[settings.mode].state}. It asks the model whether to compact ${startsClause(status)}, ${does}. ${how}`,
     )
     await $.store.set(WELCOMED, true)
