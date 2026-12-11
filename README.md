@@ -752,7 +752,7 @@ one at 1M:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-effectiveness-dark/efd5e0b70db1.svg">
-  <img alt="Request effectiveness relative to 1M context against context size, for β of 0 (extra context adds nothing), 0.25, 0.5 (base case, drawn thicker), and 1 (scales linearly) on one blue ramp. β = 0 rises from 0 to 100% at 0 and stays flat; the others rise from 0 to 100% at 1M, β = 1 in a straight line. Doubling context multiplies effectiveness by 2^β." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-effectiveness-light/51c6162f5f7a.svg">
+  <img alt="Request effectiveness relative to 1M context against context size, for β of 0 (extra context adds nothing), 0.25, 0.5 (base case, drawn thicker), and 1 (scales linearly) on one blue ramp. β = 0 jumps to 100% at the left edge and stays flat; the others rise from 0 to 100% at 1M, β = 1 in a straight line. Doubling context multiplies effectiveness by 2^β." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-effectiveness-light/51c6162f5f7a.svg">
 </picture>
 
 Over a cycle from $`K`$ to $`X`$ at $`1/g`$ requests per token, the most
@@ -845,8 +845,8 @@ $`\beta`$ (3.1 by default, from the lag-1 correlation of 0.68 measured across 34
 consecutive turn-end verdicts the conversation waited for in December 4 to 10; independent
 redraws keep the marginal $`\beta`$ distribution exact and give correlation
 $`1 - 1 / \text{stretch}`$ regardless of repeated draws). Pass one $`\beta`$ per request rather than one per verdict:
-while Claude keeps the context, sparkjoy checks again at every turn end, and those turns are short, so a list of verdicts overcounts the work
-Claude chose to keep. Use `fit.judged_betas` for the requests in turns a verdict judged
+while the model keeps the context, sparkjoy checks again at every turn end, and those turns are short, so a list of verdicts overcounts the work
+the model chose to keep. Use `fit.judged_betas` for the requests in turns a verdict judged
 (`[v is not None for v in fit.judged(s)]`); it gives the rest 0.5, which no verdict
 measured.
 
