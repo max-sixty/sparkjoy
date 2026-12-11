@@ -6,6 +6,8 @@
 """Writes a page about what sparkjoy did in your sessions (Claude Code, Pi, or Pi Durable), and opens it.
 
     uv run --script model/report.py                                    # Claude Code, last 14 days
+    uv run --script model/report.py --figures --draft DIR              # write summary.json, report.md, bundle.json
+    uv run --script model/report.py --render DIR                       # render edited report.md + bundle.json to HTML
     uv run --script model/report.py --harness pi                       # Pi sessions
     uv run --script model/report.py --harness durable --projects DIR   # Pi Durable, as generateReport exports it
     uv run --script model/report.py --since 2026-11-01 --until 2026-11-08
@@ -15,21 +17,29 @@ The page answers, in this order: what these sessions cost with sparkjoy and how 
 compacted in the middle of a turn, against running without sparkjoy (and on Claude Code against
 its 400k default); how often they compacted, and who compacted them; where sparkjoy fell short,
 such as checks that missed the prompt cache; each session, which opens into its checks and
-compactions; and the figures fitted to these sessions beside sparkjoy's defaults. Before sparkjoy
-has compacted it opens on what compacting where it would check, with figures fitted to these
-sessions, would have saved, or on why it had nothing to do.
+compactions; and the figures fitted to these sessions beside sparkjoy's defaults. When a window has
+too few sparkjoy compactions or low active coverage, the default draft states coverage and check
+health instead of a savings claim and leaves out the cost summary tiles and table, while keeping
+all components available in bundle.json.
+
+With --draft DIR it writes summary.json (structured facts for an agent), report.md (a short
+editable Markdown template with {{section}} placeholders), and bundle.json (pre-rendered HTML/SVG
+sections and session explorer data) without writing HTML. With --render DIR it renders the edited
+report.md against bundle.json to a private HTML file and opens it. Running without --draft or
+--render runs the same template and renderer in one shot.
 
 On Claude Code it leaves out sessions compacted before 200k, as in a 200k context window, where
 sparkjoy doesn't act; on Pi and Pi Durable sparkjoy acts on any context window. With --figures it
 also saves, as JSON, the figures sparkjoy's check uses, fitted to the same sessions, to
 figures.json in the harness's data folder or to the file it names. It prints a short summary and
-the page's path.
+the page's (or draft directory's) path.
 """
 
 import argparse
 import base64
 import html
 import json
+import re
 import tempfile
 import warnings
 import webbrowser
@@ -280,9 +290,13 @@ class Return:
 
 def returns(S, floor, p, h=CLAUDE):
     """Each Return in these sessions to a context of `floor` or more, newest first, with what an
-    idle compaction would have saved by the figures `p`."""
+    idle compaction would have saved by the figures `p`. Skips sessions where sparkjoy was off,
+    and—when lifecycle logs show sparkjoy is loaded—unlogged sessions from before install."""
     rows = []
+    has_lifecycle = any(s.lifecycle_logged for s in S)
     for s in S:
+        if s.mode == "off" or (has_lifecycle and s.mode == ""):
+            continue
         c = fit.session_prices(s)
         made = {
             int(np.searchsorted(s.t, t)): (by, idle) for t, by, _, _, idle in made_at(s)
@@ -403,6 +417,51 @@ def reached(s, h=CLAUDE):
     turn_end = s.end & (s.size >= turn_start) & (s.done < s.until)
     idle = any(fit.idle_asked(s, j, ttl) for j, ttl in fit.idle_turn_ends(s, idle_s))
     return bool(turn_end.any() or idle)
+
+
+def coverage(S, found, h=CLAUDE):
+    """Per-session sparkjoy coverage over `S` (1M sessions on Claude Code, all on Pi/Durable)."""
+    on = sum(s.mode == "on" for s in S)
+    classify = sum(s.mode == "classify" for s in S)
+    off = sum(s.mode == "off" for s in S)
+    unlogged = len(S) - on - classify - off
+    return {
+        "total": len(S),
+        "excluded_200k": len(found) - len(S),
+        "on": on,
+        "classify": classify,
+        "off": off,
+        "unlogged": unlogged,
+        "active_share": on / len(S) if S else 0.0,
+        "checked_sessions": sum(bool(s.verdicts) for s in S),
+        "compacted_sessions": sum(
+            any(by == "sparkjoy" for _, by, _ in s.compactions) for s in S
+        ),
+        "compactions": sum(by == "sparkjoy" for s in S for _, by, _ in s.compactions),
+        "reached_threshold": sum(reached(s, h) for s in S),
+        "lifecycle_logged": any(s.lifecycle_logged for s in S),
+    }
+
+
+def thin_reasons(cov):
+    """Why a window with sparkjoy compactions has too little data for a default savings claim;
+    empty when the window has enough data."""
+    reasons = []
+    if cov["compactions"] < SHRINK_PRIOR:
+        reasons.append(
+            f"only {plural(cov['compactions'], 'compaction')} by sparkjoy "
+            f"(fewer than {SHRINK_PRIOR})"
+        )
+    if cov["compacted_sessions"] < 2:
+        reasons.append(
+            f"sparkjoy compacted in only {plural(cov['compacted_sessions'], 'session')}"
+        )
+    if cov["lifecycle_logged"] and cov["total"] > 0 and cov["active_share"] < 0.5:
+        reasons.append(
+            f"sparkjoy was active in {cov['on']:,} of {cov['total']:,} sessions "
+            f"({cov['active_share']:.0%})"
+        )
+    return reasons
 
 
 def usual_model(S):
@@ -838,14 +897,6 @@ def esc(text):
     return html.escape(str(text), quote=True)
 
 
-def bold(text):
-    """A sentence as HTML, with what it puts between ** in bold."""
-    return "".join(
-        f"<b>{esc(part)}</b>" if i % 2 else esc(part)
-        for i, part in enumerate(text.split("**"))
-    )
-
-
 def lead(
     found,
     S,
@@ -859,12 +910,16 @@ def lead(
     h=CLAUDE,
     window=fit.WINDOW,
     default_c=None,
+    *,
+    cov=None,
+    thin=False,
 ):
     """The page's headline and the summary's first line, with what reads in bold between **: what
     these sessions cost with sparkjoy against the comparison arms, the work they got done for each
     dollar (`efficiency` of the arms `a`), and how many of their compactions came in the middle of
-    a turn; or, where it made no compaction, what compacting where it would ask with the fitted
-    figures would have saved; or why it had nothing to do."""
+    a turn; or, where data is thin, a plain coverage and activity statement without a savings
+    claim; or, where it made no compaction, classify-mode activity, what compacting where it would
+    ask with the fitted figures would have saved, or why it had nothing to do."""
     if not found:
         what = (
             "interactive Claude Code session"
@@ -898,6 +953,25 @@ def lead(
                 else f"{k:,} of them compacted {cause}, and none of them passed {tokens(SMALL)}."
             )
             + f" sparkjoy acts only in sessions with a 1M window, from {tokens(fit.default_idle_start())}."
+        )
+    if saving and thin:
+        n_checks = len(verdicts)
+        if cov and cov["lifecycle_logged"] and cov["on"] < cov["total"]:
+            return (
+                "Not enough data yet to evaluate savings: sparkjoy was active in "
+                f"**{cov['on']:,} of {cov['total']:,} sessions** ({cov['active_share']:.0%}) "
+                f"in this window, with **{plural(n_checks, 'check')}** and "
+                f"**{plural(compacted, 'compaction')} by sparkjoy**."
+            )
+        comp_sessions = (
+            cov["compacted_sessions"]
+            if cov
+            else sum(any(by == "sparkjoy" for _, by, _ in s.compactions) for s in S)
+        )
+        return (
+            "Not enough data yet to evaluate savings: sparkjoy made "
+            f"**{plural(compacted, 'compaction')}** across **{plural(comp_sessions, 'session')}** "
+            f"({plural(n_checks, 'check')}) in this window."
         )
     if saving:
         ran, full, default, _ = saving
@@ -959,6 +1033,30 @@ def lead(
         return (
             f"sparkjoy compacted {times(compacted)} in this window, and too few requests followed "
             "to replay what that saved."
+        )
+    if cov and cov["classify"] > 0 and cov["on"] == 0:
+        would = sum(v.kind == "would compact" for _, v in verdicts)
+        if verdicts:
+            extra = f" ({plural(would, 'would compact')})" if would else ""
+            return (
+                f"In classify mode across **{plural(cov['classify'], 'session')}**, "
+                f"sparkjoy gave **{plural(len(verdicts), 'verdict')}**{extra} and compacted nothing."
+            )
+        return (
+            f"In classify mode across **{plural(cov['classify'], 'session')}**, "
+            "sparkjoy logged no verdicts yet."
+        )
+    if (
+        cov
+        and cov["lifecycle_logged"]
+        and cov["on"] > 0
+        and cov["on"] < cov["total"]
+        and not verdicts
+    ):
+        return (
+            "Not enough data yet to evaluate savings: sparkjoy was active in "
+            f"**{cov['on']:,} of {cov['total']:,} sessions** ({cov['active_share']:.0%}) "
+            "in this window and logged no verdicts yet."
         )
     if fitted:
         turn, idle = fitted["starts"]
@@ -1742,6 +1840,11 @@ a:hover { text-decoration: underline; }
 h2 { font-size: 19px; margin: 44px 0 2px; letter-spacing: -0.01em; }
 h3 { font-size: 14px; margin: 24px 0 6px; }
 p { margin: 8px 0; }
+main > ul, main > ol { margin: 8px 0 14px; padding-left: 22px; }
+main > :is(ul, ol) li { margin: 4px 0; }
+blockquote { margin: 12px 0; padding: 6px 14px; border-left: 3px solid var(--rule); color: var(--muted); }
+blockquote p { margin: 4px 0; }
+hr { border: 0; border-top: 1px solid var(--rule); margin: 24px 0; }
 .note { color: var(--muted); margin: 2px 0 14px; }
 .small { font-size: 12.5px; color: var(--muted); }
 .share { display: inline-block; min-width: 5.6em; font-size: 12.5px; color: var(--muted); }
@@ -2826,11 +2929,13 @@ def problems_section(S, verdicts, missed, rows, returned, floor, h=CLAUDE):
                 ),
             )
         )
-    # Sessions sparkjoy asked or sampled in, since only there did it change what they cost.
+    # Sessions sparkjoy asked or sampled in (outside classify mode), since only there did it change
+    # what they cost by acting.
     worse = [
         r
         for r in rows
         if (r.s.verdicts or r.s.samples)
+        and r.s.mode != "classify"
         and r.ran.usd is not None
         and r.ran.usd > r.full.usd
     ]
@@ -3677,29 +3782,150 @@ def work_mix(S, verdicts, h=CLAUDE):
     return section("mix-of-work", "Mix of work", note, *body)
 
 
-def page(S, since, until, headline, sections, data, notes):
-    zone = datetime.now().astimezone().strftime("%Z")
-    window = (
-        f"{days(since, until)} · {plural(len(S), 'session')} · "
-        f"{sum(len(s.size) for s in S):,} requests · times in {zone}"
-    )
+NAV_SECTIONS = (
+    ("cost", "Cost"),
+    ("compactions", "Compactions"),
+    ("problems", "Fell short"),
+    ("mix-of-work", "Mix of work"),
+    ("compact-bias", "Bias toward compacting"),
+    ("figures", "Figures"),
+    ("sessions", "Sessions"),
+)
+
+
+def parse_frontmatter(text):
+    """Parse optional leading YAML-like `key: value` frontmatter fenced by `---` lines."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}, text
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            meta = {}
+            for raw in lines[1:i]:
+                if ":" in raw:
+                    k, v = raw.split(":", 1)
+                    meta[k.strip()] = v.strip()
+            return meta, "\n".join(lines[i + 1 :])
+    return {}, text
+
+
+def _format_emphasis(text):
+    out = esc(text)
+    out = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", out)
+    out = re.sub(r"(?<!\*)\*(?!\s)(.+?)(?<!\s)\*(?!\*)", r"<em>\1</em>", out)
+    return out
+
+
+def inline_markdown(text):
+    """Safe stdlib inline Markdown: `code`, [label](url), **bold**, and *italic*."""
+    out = []
+    for i, part in enumerate(re.split(r"(`[^`\n]+`)", text)):
+        if i % 2:
+            out.append(f"<code>{esc(part[1:-1])}</code>")
+            continue
+        for j, chunk in enumerate(re.split(r"(\[[^\]\n]+\]\([^)\s]+\))", part)):
+            if j % 2:
+                m = re.fullmatch(r"\[([^\]\n]+)\]\(([^)\s]+)\)", chunk)
+                if m and m[2].startswith(("https://", "http://", "#")):
+                    out.append(f'<a href="{esc(m[2])}">{_format_emphasis(m[1])}</a>')
+                else:
+                    out.append(esc(chunk))
+            else:
+                out.append(_format_emphasis(chunk))
+    return "".join(out)
+
+
+def render_markdown(md_text, bundle):
+    """Render an edited `report.md` template against precomputed HTML components in `bundle`."""
+    meta, body = parse_frontmatter(md_text)
+    body = re.sub(r"<!--.*?-->", "", body, flags=re.DOTALL)
+    sections = bundle.get("sections") or {}
+    blocks, placed = [], set()
+    para, list_kind, list_items, quote = [], None, [], []
+
+    def flush():
+        nonlocal para, list_kind, list_items, quote
+        if para:
+            cls = ' class="lead"' if not blocks else ""
+            blocks.append(f"<p{cls}>{inline_markdown(' '.join(para))}</p>")
+            para = []
+        if list_items:
+            tag = list_kind
+            blocks.append(
+                f"<{tag}>"
+                + "".join(f"<li>{inline_markdown(x)}</li>" for x in list_items)
+                + f"</{tag}>"
+            )
+            list_kind, list_items = None, []
+        if quote:
+            blocks.append(
+                f"<blockquote><p>{inline_markdown(' '.join(quote))}</p></blockquote>"
+            )
+            quote = []
+
+    for raw in body.splitlines():
+        s = raw.strip()
+        if not s:
+            flush()
+            continue
+        if m := re.fullmatch(r"\{\{\s*([a-z0-9_]+)\s*\}\}", s):
+            flush()
+            key = m[1]
+            if key not in sections:
+                avail = ", ".join(sections) or "none"
+                raise ValueError(
+                    f"Unknown section placeholder '{{{{{key}}}}}'; available: {avail}"
+                )
+            blocks.append(sections[key])
+            placed.add(key)
+            continue
+        if m := re.fullmatch(r"(#{1,4})\s+(.+)", s):
+            flush()
+            tag = f"h{max(2, len(m[1]))}"
+            blocks.append(f"<{tag}>{inline_markdown(m[2])}</{tag}>")
+            continue
+        if re.fullmatch(r"---+", s):
+            flush()
+            blocks.append("<hr>")
+            continue
+        if m := re.fullmatch(r">\s?(.*)", s):
+            if para or list_items:
+                flush()
+            quote.append(m[1])
+            continue
+        if m := re.fullmatch(r"[-*]\s+(.+)", s):
+            if para or quote or (list_kind and list_kind != "ul"):
+                flush()
+            list_kind = "ul"
+            list_items.append(m[1])
+            continue
+        if m := re.fullmatch(r"\d+\.\s+(.+)", s):
+            if para or quote or (list_kind and list_kind != "ol"):
+                flush()
+            list_kind = "ol"
+            list_items.append(m[1])
+            continue
+        if list_items or quote:
+            flush()
+        para.append(s)
+    flush()
+
+    rendered = "".join(blocks)
+    window = meta.get("window") or bundle["window"]
+    title = meta.get("title") or "sparkjoy report"
     nav = "".join(
         f'<a href="#{key}">{label}</a>'
-        for key, label in (
-            ("cost", "Cost"),
-            ("compactions", "Compactions"),
-            ("problems", "Fell short"),
-            ("mix-of-work", "Mix of work"),
-            ("compact-bias", "Bias toward compacting"),
-            ("figures", "Figures"),
-            ("sessions", "Sessions"),
-        )
-        if f'id="{key}"' in sections
+        for key, label in NAV_SECTIONS
+        if f'id="{key}"' in rendered
     )
     parts = [
-        f'<header><h1>{logo()}</h1><span class="window">{window}</span><nav>{nav}</nav></header>',
-        f'<p class="lead">{bold(headline)}</p>',
-        sections,
+        f'<header><h1>{logo()}</h1><span class="window">{esc(window)}</span><nav>{nav}</nav></header>',
+        rendered,
+    ]
+    notes = [
+        n["html"]
+        for n in (bundle.get("notes") or [])
+        if not n.get("requires") or any(req in placed for req in n["requires"])
     ]
     if notes:
         parts.append(
@@ -3707,18 +3933,289 @@ def page(S, since, until, headline, sections, data, notes):
             + "".join(f"<li>{n}</li>" for n in notes)
             + "</ul></footer>"
         )
-    payload = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
-    script = (
-        f'<script type="application/json" id="data">{payload}</script><script>{SCRIPT}</script>'
-        if data
-        else ""
-    )
+    data = bundle.get("data") if "sessions" in placed else None
+    script = ""
+    if data:
+        payload = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
+        script = f'<script type="application/json" id="data">{payload}</script><script>{SCRIPT}</script>'
     return (
         f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
         f'<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"<title>sparkjoy report</title>{icon()}<style>{CSS}</style></head><body><main>"
+        f"<title>{esc(title)}</title>{icon()}<style>{CSS}</style></head><body><main>"
         f"{''.join(parts)}</main>{script}</body></html>"
     )
+
+
+def _arm_summary(rows, h=CLAUDE):
+    priced = [r for r in rows if r.ran.usd is not None]
+    if not priced:
+        return None
+    a = arms(priced, h=h)
+    e = efficiency(a)
+    subs = [r.subagents for r in priced if r.subagents is not None]
+    out = {
+        "priced_sessions": len(priced),
+        "subagents_usd": round(sum(subs), 2) if subs else None,
+    }
+    for key in h.arms:
+        work, eff = e[key]
+        out[key] = {
+            "usd": round(a[key].usd, 2),
+            "work_pct": round(work, 1),
+            "efficiency_pct": round(eff, 1),
+            "mid_turn": a[key].mid_turn,
+            "compactions": a[key].compactions,
+            "requests": a[key].requests,
+        }
+    return out
+
+
+def window_label(S, since, until, cov):
+    zone = datetime.now().astimezone().strftime("%Z")
+    if cov["lifecycle_logged"] and cov["on"] < cov["total"]:
+        if cov["on"] > 0:
+            sess = f"{cov['on']:,} of {cov['total']:,} sessions active ({cov['active_share']:.0%})"
+        elif cov["classify"] > 0:
+            sess = f"{cov['classify']:,} of {cov['total']:,} sessions in classify mode"
+        elif cov["off"] > 0:
+            sess = f"{cov['off']:,} of {cov['total']:,} sessions off"
+        else:
+            sess = plural(len(S), "session")
+    else:
+        sess = plural(len(S), "session")
+    return f"{days(since, until)} · {sess} · {sum(len(s.size) for s in S):,} requests · times in {zone}"
+
+
+def draft_markdown(window, headline, sections_map, default_order, thin):
+    """Build the editable `report.md` template pre-filled with the default lead and placeholders."""
+    avail = ", ".join(sections_map)
+    if thin:
+        hint = (
+            f"Thin data: {'; '.join(thin)}. Rewrite or refine the opening, include/drop "
+            "placeholders, or skip --render and reply in chat. "
+            f"Available placeholders (glance and cost omitted by default): {avail}."
+        )
+    elif avail:
+        hint = (
+            "Edit freely before --render: refine the lead, add Markdown commentary between "
+            f"sections, reorder or drop placeholders. Available placeholders: {avail}."
+        )
+    else:
+        hint = "No chart sections for this window; you can skip --render and answer in chat."
+    lines = [
+        "---",
+        f"window: {window}",
+        "---",
+        "",
+        f"<!-- {hint} -->",
+        "",
+        headline,
+    ]
+    if default_order:
+        lines.append("")
+        lines.extend(f"{{{{{key}}}}}" for key in default_order)
+    return "\n".join(lines) + "\n"
+
+
+def build_summary(
+    S,
+    rows,
+    cost_rows,
+    since,
+    until,
+    cov,
+    thin,
+    verdicts,
+    missed,
+    returned,
+    saving,
+    p,
+    c,
+    fitted,
+    saved,
+    kept,
+    figures_path,
+    h,
+    window,
+    default_c,
+    sections_map,
+    default_order,
+):
+    """Compact JSON facts (~3 KB) written to `summary.json` for the agent editing `report.md`."""
+    counts = Counter(v.kind for _, v in verdicts)
+    measured = sum(v.measured for _, v in verdicts)
+    logged_misses = [m for m in missed if m.v.measured]
+    shared_misses = sum(1 for m in logged_misses if m.others)
+    unasked = [r for r in returned if r.then == "not asked" and r.rewrote]
+    worse = [
+        r
+        for r in rows
+        if (r.s.verdicts or r.s.samples)
+        and r.s.mode != "classify"
+        and r.ran.usd is not None
+        and r.ran.usd > r.full.usd
+    ]
+    arms_info = {}
+    if saving:
+        arms_info["all"] = _arm_summary(cost_rows, h)
+        on_rows = [r for r in cost_rows if r.s.mode == "on"]
+        if 0 < len(on_rows) < len(cost_rows):
+            active_summary = _arm_summary(on_rows, h)
+            if active_summary:
+                arms_info["active_only"] = active_summary
+    turn_betas = [
+        v.beta
+        for _, v in verdicts
+        if v.beta is not None and v.idle is None and v.kind != "dropped"
+    ]
+    idle_betas = [
+        v.beta
+        for _, v in verdicts
+        if v.beta is not None and v.idle is not None and v.kind != "dropped"
+    ]
+    sample_betas = [v.beta for s in S for v in s.samples if v.beta is not None]
+    mix_info = None
+    if turn_betas or idle_betas or sample_betas:
+        mix_info = {
+            "turn_end_estimates": len(turn_betas),
+            "turn_end_mean_beta": round(float(np.mean(turn_betas)), 2)
+            if turn_betas
+            else None,
+            "turn_end_median_beta": round(float(np.median(turn_betas)), 2)
+            if turn_betas
+            else None,
+            "turn_end_above_1_share": round(
+                sum(b > 1 for b in turn_betas) / len(turn_betas), 3
+            )
+            if turn_betas
+            else None,
+            "idle_estimates": len(idle_betas),
+            "mid_turn_samples": len(sample_betas),
+        }
+    fig_info = {
+        "saved": bool(saved),
+        "saved_path": str(figures_path) if saved and figures_path else None,
+        "kept_reason": None if saved else kept,
+        "prior_weight": SHRINK_PRIOR,
+    }
+    if fitted:
+        dp, dc = fit.defaults(h.name, c)
+        defaults = figures(dp, dc)
+        taken = set(fitted["taken"])
+        fig_info.update(
+            {
+                "model": model_name(fitted["model"]),
+                "ttl_seconds": fitted["ttl"],
+                "starts": {
+                    "turn": fitted["starts"][0],
+                    "idle": fitted["starts"][1],
+                    "default_turn": fit.default_start(h.name, window, default_c),
+                    "default_idle": fit.default_idle_start(h.name, window, default_c),
+                },
+                "parameters": [
+                    {
+                        "name": name,
+                        "label": label,
+                        "default": defaults[name],
+                        "measured": getattr(p, field)
+                        if np.isfinite(getattr(p, field))
+                        else None,
+                        "n": getattr(p, sample[0]),
+                        "unit": sample[1],
+                        "fitted": fitted["figures"][name],
+                        "weight_yours": round(
+                            getattr(p, sample[0])
+                            / (getattr(p, sample[0]) + SHRINK_PRIOR),
+                            3,
+                        )
+                        if name in taken
+                        else 0.0,
+                    }
+                    for name, field, label, _, sample in FIGURES
+                    if field is not None
+                ],
+            }
+        )
+    top = []
+    for r in sorted(rows, key=lambda r: -(r.ran.usd or 0))[:5]:
+        s = r.s
+        top.append(
+            {
+                "id": f"s-{s.session_id}",
+                "title": s.title,
+                "mode": s.mode or "unlogged",
+                "requests": len(s.size),
+                "compactions": len(s.compactions),
+                "sparkjoy_compactions": sum(
+                    by == "sparkjoy" for _, by, _ in s.compactions
+                ),
+                "checks": len(s.verdicts),
+                "ran_usd": round(r.ran.usd, 2) if r.ran.usd is not None else None,
+                "default_usd": round(r.default.usd, 2)
+                if r.default is not None and r.default.usd is not None
+                else None,
+                "full_usd": round(r.full.usd, 2) if r.full.usd is not None else None,
+            }
+        )
+    return fit.jsonable(
+        {
+            "window": {
+                "harness": h.name,
+                "since": since.isoformat(),
+                "until": until.isoformat(),
+                "label": days(since, until),
+                "requests": sum(len(s.size) for s in S),
+            },
+            "coverage": cov,
+            "thin_data": bool(thin) if saving else cov["compactions"] == 0,
+            "thin_reasons": thin if saving else [],
+            "arms": arms_info or None,
+            "checks": {
+                "total": len(verdicts),
+                "compact": sum(counts[k] for k in ("compacted", "would compact")),
+                "would_compact": counts["would compact"],
+                "keep": counts["kept"],
+                "dropped": counts["dropped"],
+                "failed": counts["failed"],
+                "cost_usd": round(saving[3], 2) if saving else None,
+                "mid_turn_samples": sum(len(s.samples) for s in S),
+                "missed": len(missed),
+                "missed_measured": measured,
+                "missed_logged": len(logged_misses),
+                "missed_shared": shared_misses,
+            },
+            "shortfalls": {
+                "cache_misses": {
+                    "count": len(missed),
+                    "shared": sum(1 for m in missed if m.others),
+                    "usd": round(sum(m.usd for m in missed if m.usd is not None), 2),
+                },
+                "failed_checks": counts["failed"],
+                "late_verdicts": counts["dropped"],
+                "unasked_idle_returns": {
+                    "count": len(unasked),
+                    "usd": round(sum(r.usd for r in unasked if r.usd is not None), 2),
+                },
+                "cost_more_sessions": {
+                    "count": len(worse),
+                    "usd": round(sum(r.ran.usd - r.full.usd for r in worse), 2),
+                },
+            },
+            "mix_of_work": mix_info,
+            "figures": fig_info,
+            "top_sessions": top,
+            "sections_available": list(sections_map),
+            "sections_in_default_draft": default_order,
+        }
+    )
+
+
+def write_html(html_text):
+    """Write a private HTML report file (`0600`) in the temp directory and return its path."""
+    fd, path = tempfile.mkstemp(prefix="sparkjoy-report-", suffix=".html")
+    with open(fd, "w") as out:
+        out.write(html_text)
+    return path
 
 
 def main():
@@ -3751,7 +4248,42 @@ def main():
         help="also save the figures sparkjoy's checks use, fitted to these sessions, to this "
         "JSON file; with no file named, to the harness's default figures file",
     )
+    mode_group = ap.add_mutually_exclusive_group()
+    mode_group.add_argument(
+        "--draft",
+        type=Path,
+        metavar="DIR",
+        help="write summary.json, report.md, and bundle.json into DIR without rendering HTML",
+    )
+    mode_group.add_argument(
+        "--render",
+        type=Path,
+        metavar="DIR",
+        help="render edited report.md against bundle.json in DIR to a self-contained HTML file",
+    )
     a = ap.parse_args()
+
+    if a.render is not None:
+        if a.figures or a.since or a.until or a.projects is not None:
+            ap.error(
+                "--render cannot be combined with --figures, --since, --until, or --projects"
+            )
+        md_path = a.render / "report.md"
+        bundle_path = a.render / "bundle.json"
+        if not md_path.is_file() or not bundle_path.is_file():
+            ap.error(f"--render expects report.md and bundle.json in {a.render}")
+        try:
+            html_text = render_markdown(
+                md_path.read_text(), json.loads(bundle_path.read_text())
+            )
+        except (ValueError, json.JSONDecodeError) as e:
+            ap.error(str(e))
+        path = write_html(html_text)
+        print(path)
+        if not a.no_open:
+            webbrowser.open(Path(path).as_uri())
+        return
+
     h = harnesses.HARNESSES[a.harness]
     source_dir = a.projects if a.projects is not None else h.default_projects()
     if source_dir is None:
@@ -3770,6 +4302,7 @@ def main():
     found = harnesses.load(h.name, source_dir, data_dir, since, until)
     S, p, c, model, ttl = prepare(found, h)
     window = usual_window(S)
+    cov = coverage(S, found, h)
     verdicts = sorted(((s, v) for s in S for v in s.verdicts), key=lambda sv: -sv[1].t)
     fitted = saved = None
     unfit = (
@@ -3815,7 +4348,9 @@ def main():
         sub_usd = [s.subagent_usd for s in S]
     replays, rows = replayed(S, p, subagents=sub_usd, h=h)
     compacted = [s for s in S if (s.made == "sparkjoy").any()]
-    priced = [r for r in rows if r.ran.usd is not None]
+    # Exclude sessions where the user explicitly turned sparkjoy off from cost/efficiency arms.
+    cost_rows = [r for r in rows if r.s.mode != "off"] if cov["on"] > 0 else rows
+    priced = [r for r in cost_rows if r.ran.usd is not None]
     # As they ran, at the full window (and at the default on Claude Code), and the checks, summed
     # over the sessions with a price.
     saving = (
@@ -3847,10 +4382,11 @@ def main():
         S, floor, p if replays else fit.defaults(h.name, default_c)[0], h
     )
     missed = misses(found, verdicts)
-    x = arms(rows, h=h) if saving else None
+    x = arms(cost_rows, h=h) if saving else None
+    thin = thin_reasons(cov) if saving else []
     headline = lead(
         found,
-        S,
+        [r.s for r in cost_rows] if saving else S,
         verdicts,
         saving,
         unpriced,
@@ -3861,98 +4397,144 @@ def main():
         h,
         window,
         default_c,
+        cov=cov,
+        thin=bool(thin),
     )
 
-    sections, data = [], {}
+    sections_map, data = {}, {}
     if saving:
-        sections.append(glance(S, rows, missed, verdicts, saving, h))
-        sections.append(cost_section(rows, since, until, h))
+        sections_map["glance"] = glance(
+            [r.s for r in cost_rows], cost_rows, missed, verdicts, saving, h
+        )
+        sections_map["cost"] = cost_section(cost_rows, since, until, h)
     if verdicts or any(s.compactions for s in S):
-        sections.append(compactions_section(S, verdicts, fitted, h, window, default_c))
-    sections.append(problems_section(S, verdicts, missed, rows, returned, floor, h))
+        sections_map["compactions"] = compactions_section(
+            S, verdicts, fitted, h, window, default_c
+        )
+    if probs := problems_section(S, verdicts, missed, rows, returned, floor, h):
+        sections_map["problems"] = probs
     # The sections that lead to what the reader can change, the bias and their instructions, come
     # before the figures sparkjoy fits by itself.
     if mix := work_mix(S, verdicts, h):
-        sections.append(mix)
+        sections_map["mix_of_work"] = mix
     if biases := recount(verdicts):
-        sections.append(bias_section(biases, h))
+        sections_map["bias"] = bias_section(biases, h)
     if fitted:
-        sections.append(
-            figures_section(
-                S, p, c, fitted, saved, kept, figures_path, h, default_figures_path
-            )
+        sections_map["figures"] = figures_section(
+            S, p, c, fitted, saved, kept, figures_path, h, default_figures_path
         )
     elif S:
-        sections.append(section("figures", "Fitted figures", "", f"<p>{unfit}</p>"))
+        sections_map["figures"] = section(
+            "figures", "Fitted figures", "", f"<p>{unfit}</p>"
+        )
     if rows:
         listing, data = sessions_list(rows, replays, h)
-        sections.append(
-            section(
-                "sessions",
-                "Sessions",
-                f"Open a session for its context at each request and each of sparkjoy's checks "
-                f"and {h.label}'s compactions in it. Costs replay its requests at its model's "
-                "list prices.",
-                listing,
-            )
+        sections_map["sessions"] = section(
+            "sessions",
+            "Sessions",
+            f"Open a session for its context at each request and each of sparkjoy's checks "
+            f"and {h.label}'s compactions in it. Costs replay its requests at its model's "
+            "list prices.",
+            listing,
         )
 
     notes = []
     if saving:
         if h.has_default:
             notes.append(
-                "Costs replay each session's logged requests at the list prices of its model: as they "
-                "ran, with every compaction where it ran and sparkjoy's checks included "
-                f"({usd(saving[3])} of the total); and without sparkjoy's compactions, with each "
-                f"session compacting after any request from {tokens(fit.DEFAULT)}, Claude Code's 400k "
-                "default since "
-                f"2.1.334, or at about {tokens(fit.AUTO)}, the end of the full window. In both, Claude "
-                f"Code also compacts an idle context from {tokens(fit.CC_IDLE)} in a session someone "
-                "had open. On a subscription the same tokens count against usage limits "
-                "rather than a bill."
+                {
+                    "requires": ["glance", "cost"],
+                    "html": (
+                        "Costs replay each session's logged requests at the list prices of its model: as they "
+                        "ran, with every compaction where it ran and sparkjoy's checks included "
+                        f"({usd(saving[3])} of the total); and without sparkjoy's compactions, with each "
+                        f"session compacting after any request from {tokens(fit.DEFAULT)}, Claude Code's 400k "
+                        "default since "
+                        f"2.1.334, or at about {tokens(fit.AUTO)}, the end of the full window. In both, Claude "
+                        f"Code also compacts an idle context from {tokens(fit.CC_IDLE)} in a session someone "
+                        "had open. On a subscription the same tokens count against usage limits "
+                        "rather than a bill."
+                    ),
+                }
             )
         else:
             notes.append(
-                "Costs replay each session's logged requests at the prices recorded for its model: "
-                "as they ran, with every compaction where it ran and sparkjoy's checks included "
-                f"({usd(saving[3])} of the total); and without sparkjoy's compactions, letting "
-                f"{h.label} compact on its own as the context nears its limit. On a subscription "
-                "the same tokens count against usage limits rather than a bill."
+                {
+                    "requires": ["glance", "cost"],
+                    "html": (
+                        "Costs replay each session's logged requests at the prices recorded for its model: "
+                        "as they ran, with every compaction where it ran and sparkjoy's checks included "
+                        f"({usd(saving[3])} of the total); and without sparkjoy's compactions, letting "
+                        f"{h.label} compact on its own as the context nears its limit. On a subscription "
+                        "the same tokens count against usage limits rather than a bill."
+                    ),
+                }
+            )
+        if cov["off"] > 0 and cov["on"] > 0:
+            notes.append(
+                {
+                    "requires": ["glance", "cost"],
+                    "html": (
+                        f"{plural(cov['off'], 'session')} where sparkjoy was off "
+                        f"{'is' if cov['off'] == 1 else 'are'} left out of the cost comparison."
+                    ),
+                }
             )
     if (small := len(found) - len(S)) and S:
         notes.append(
-            f"{small:,} of these {len(found):,} sessions compacted before {tokens(SMALL)}, at the "
-            "end of a 200k context window or of a smaller auto-compact window, so this page leaves "
-            f"{'it' if small == 1 else 'them'} out: sparkjoy acts only in sessions with a 1M "
-            "window."
+            {
+                "requires": None,
+                "html": (
+                    f"{small:,} of these {len(found):,} sessions compacted before {tokens(SMALL)}, at the "
+                    "end of a 200k context window or of a smaller auto-compact window, so this page leaves "
+                    f"{'it' if small == 1 else 'them'} out: sparkjoy acts only in sessions with a 1M "
+                    "window."
+                ),
+            }
         )
     if any(v.plugin == "compact-when-done" for _, v in verdicts):
         old = sum(v.plugin == "compact-when-done" for _, v in verdicts)
         notes.append(
-            f"{old:,} of these verdicts came from the plugin under its old name, compact-when-done, "
-            "which logged only verdicts to compact."
+            {
+                "requires": None,
+                "html": (
+                    f"{old:,} of these verdicts came from the plugin under its old name, compact-when-done, "
+                    "which logged only verdicts to compact."
+                ),
+            }
         )
     if verdicts and any(not v.measured for _, v in verdicts):
         notes.append(
-            "sparkjoy's log records whether a check read the prompt cache since November 28, "
-            "2026, so the miss rate counts only the checks since then."
+            {
+                "requires": None,
+                "html": (
+                    "sparkjoy's log records whether a check read the prompt cache since November 28, "
+                    "2026, so the miss rate counts only the checks since then."
+                ),
+            }
         )
 
-    # A file of its own, readable by this user alone: the page quotes prompts and reasons.
-    fd, path = tempfile.mkstemp(prefix="sparkjoy-report-", suffix=".html")
-    with open(fd, "w") as out:
-        out.write(page(S, since, until, headline, "".join(sections), data, notes))
+    default_order = [k for k in sections_map if not (thin and k in ("glance", "cost"))]
+    win_text = window_label(S, since, until, cov)
+    md_text = draft_markdown(win_text, headline, sections_map, default_order, thin)
+    bundle = {
+        "version": 1,
+        "window": win_text,
+        "sections": sections_map,
+        "data": data,
+        "notes": notes,
+    }
 
     # The summary: the headline, then a line each for the compactions, the questions and the
     # figures, as the page puts them.
-    print(headline.replace("**", ""))
+    summary_lines = [headline.replace("**", "")]
     if compacted or verdicts:
         k = sum(by == "sparkjoy" for s in S for _, by, _ in s.compactions)
         counts = Counter(v.kind for _, v in verdicts)
         measured = sum(v.measured for _, v in verdicts)
         logged = [m for m in missed if m.v.measured]
         others = sum(1 for m in logged if m.others)
-        print(
+        summary_lines.append(
             f"{plural(len(verdicts), 'check')}: "
             + ", ".join(
                 f"{n:,} {name}"
@@ -3986,7 +4568,7 @@ def main():
             prefix = "Saved figures fitted to these sessions: sparkjoy now checks"
         else:
             prefix = f"Saved figures fitted to these sessions to {figures_path}, which would check"
-        print(
+        summary_lines.append(
             f"{prefix} from {tokens(turn)} at turn ends (default {tokens(def_turn)}) and "
             f"{tokens(idle)} in idle sessions (default {tokens(def_idle)})."
         )
@@ -3997,12 +4579,53 @@ def main():
             for name, _, label, _, _ in FIGURES
             if name not in saved and (h.name == "claude" or name not in PRICE_KEYS)
         ]
-        print(
+        summary_lines.append(
             "Saved the figures fitted to these sessions; sparkjoy keeps its defaults for those "
             "they couldn't measure: " + "; ".join(unmeasured) + "."
         )
     elif figures_path:
-        print(f"sparkjoy keeps the figures it has: {kept}")
+        summary_lines.append(f"sparkjoy keeps the figures it has: {kept}")
+
+    for line in summary_lines:
+        print(line)
+
+    if a.draft is not None:
+        a.draft.mkdir(parents=True, exist_ok=True)
+        summary_data = build_summary(
+            S,
+            rows,
+            cost_rows,
+            since,
+            until,
+            cov,
+            thin,
+            verdicts,
+            missed,
+            returned,
+            saving,
+            p,
+            c,
+            fitted,
+            saved,
+            kept,
+            figures_path,
+            h,
+            window,
+            default_c,
+            sections_map,
+            default_order,
+        )
+        (a.draft / "summary.json").write_text(
+            json.dumps(summary_data, indent=2, ensure_ascii=False) + "\n"
+        )
+        (a.draft / "report.md").write_text(md_text)
+        (a.draft / "bundle.json").write_text(
+            json.dumps(bundle, separators=(",", ":"), ensure_ascii=False)
+        )
+        print(a.draft)
+        return
+
+    path = write_html(render_markdown(md_text, bundle))
     print(path)
     if not a.no_open:  # with no desktop to open it on, the path above is the way to it
         webbrowser.open(Path(path).as_uri())
