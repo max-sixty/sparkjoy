@@ -22,7 +22,7 @@ TL;DR:
 
 ## Minimizing cost per request
 
-Let's start with a really simple model: suppose extra context doesn't make requests any more effective, so a request at 150k tokens gets as much done as one at 800k. Even then, compacting too early raises total cost because every compaction has an upfront cost. At Opus 5.5 API list prices with the 1-hour prompt cache (used for examples throughout; thresholds on [other models](cost-model.md#prices-by-model) depend only on their price ratios), a warm compaction costs about \$1 at any context size:
+Let's start with a really simple model: suppose extra context doesn't make requests any more effective, so a request at 150k tokens gets as much done as one at 800k. At Opus 5.5 API list prices with the 1-hour prompt cache (used for examples throughout; thresholds on [other models](cost-model.md#prices-by-model) depend only on their price ratios), a warm compaction costs about \$1 at any context size:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-inputs-dark/eaa35d765220.svg">
@@ -31,7 +31,7 @@ Let's start with a really simple model: suppose extra context doesn't make reque
 
 Most of that \$1 is the cache write afterwards: about 140k tokens remain, and all but the ~35k of system prompt and tool definitions, which stay cached, are written again at 40× the read price. Only reading the old context grows with its size, and even at 967k, where a 1M window compacts, that adds just \$0.19.
 
-Waiting for the full window pays that \$1 rarely but re-reads a huge context on every request, one per batch of tool calls. Like Goldilocks, here are three thresholds: too low, just right, and too high:
+Compact too early and we pay that \$1 too often. Wait too long and we pay to re-read a large context on every request. Like Goldilocks, here are three thresholds: too low, just right, and too high:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-cycles-dark/54264e7d73c8.svg">
