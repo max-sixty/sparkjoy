@@ -4,7 +4,6 @@
 
 import { spawn } from 'node:child_process'
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -50,8 +49,7 @@ export interface ReportOptions {
   dataDir?: string
   /**
    * Save fitted figures: `true` for Pi, to `figures.json` in its data
-   * directory, where its checks read them; a file path to save them there
-   * instead, which Pi Durable needs.
+   * directory, where its checks read them; a file path for Pi Durable.
    */
   figures?: boolean | string
   /** Extra CLI flags forwarded to `model/report.py` (e.g. `--since`, `--until`, `--no-open`). */
@@ -422,15 +420,9 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
       sourceDir = sessionsDir
       dataDir = tmpDataDir
     } else if (typeof options.figures === 'string') {
-      // model/report.py saves figures only in the data directory it reads the
-      // log from, so a report that saves them to a file of the caller's reads
-      // a copy of the log, leaving the figures Pi's checks use as they are.
-      const { getAgentDir } = await import('@earendil-works/pi-coding-agent')
-      const log = join(dataDir ?? join(getAgentDir(), 'sparkjoy'), 'log')
-      tmpDir = mkdtempSync(join(tmpdir(), 'sparkjoy-report-'))
-      dataDir = join(tmpDir, 'data')
-      mkdirSync(dataDir)
-      if (existsSync(log)) cpSync(log, join(dataDir, 'log'), { recursive: true })
+      throw new Error(
+        'A Pi report saves figures only to `figures.json` in its data directory: pass `figures: true`.',
+      )
     }
 
     const args = [
@@ -484,8 +476,8 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
         })
       })
     })
-    // Saved this run into a data directory of the report's own, the figures go
-    // to the caller's file: written over, so an existing one keeps its mode.
+    // Saved this run into a Pi Durable report's own data directory, the figures
+    // go to the caller's file: written over, so an existing one keeps its mode.
     const fitted = dataDir && join(dataDir, 'figures.json')
     if (typeof options.figures === 'string' && fitted && existsSync(fitted)) {
       try {

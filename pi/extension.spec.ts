@@ -1633,19 +1633,16 @@ describe('pi/extension', () => {
       expect(savedFigures?.OUTPUT).toBeUndefined()
       expect(savedFigures?.PRICE).toBeUndefined()
 
-      // A file path saves the figures there and leaves the ones Pi's checks read.
-      const live = readFileSync(join(dataDir, 'figures.json'), 'utf8')
-      const copy = join(dir, 'copy', 'figures.json')
-      const copied = await generateReport({
-        harness: 'pi',
-        sourceDir: sessionsDir,
-        dataDir,
-        figures: copy,
-        extraArgs: ['--no-open'],
-      })
-      rmSync(copied.htmlPath, { force: true })
-      expect(readFiguresFile(copy)?.K).toBe(savedFigures?.K)
-      expect(readFileSync(join(dataDir, 'figures.json'), 'utf8')).toBe(live)
+      // Pi saves figures only where its checks read them, so a file path is rejected.
+      await expect(
+        generateReport({
+          harness: 'pi',
+          sourceDir: sessionsDir,
+          dataDir,
+          figures: join(dir, 'copy', 'figures.json'),
+          extraArgs: ['--no-open'],
+        }),
+      ).rejects.toThrow('A Pi report saves figures only to `figures.json`')
     } finally {
       session.dispose()
       if (htmlPath) rmSync(htmlPath, { force: true })
