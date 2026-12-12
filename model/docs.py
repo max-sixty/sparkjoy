@@ -471,7 +471,7 @@ def mid_turn(S, p, c, ttl, cost, effectiveness):
 def recent_report(projects):
     """The 14-day report (`REPORT_SINCE` to `REPORT_UNTIL`) that supplies the README's headline
     work-per-dollar figures and `work.svg`, calling `/sparkjoy report`'s pipeline (`report.prepare`,
-    `report.replayed`, `report.arms`, `report.efficiency`, `report.mid_turn_betas`)."""
+    `report.replayed`, `report.Comparison`)."""
     since, until = (
         datetime.fromisoformat(t).astimezone(UTC) for t in (REPORT_SINCE, REPORT_UNTIL)
     )
@@ -482,9 +482,9 @@ def recent_report(projects):
         replays, rows = report.replayed(S, p, opened=opened)
         if not replays:
             raise RuntimeError("14-day report window lacks compactions to replay")
-        priced = [r for r in rows if r.ran.usd is not None]
-        a = report.arms(rows)
-        e = report.efficiency(a)
+        comparison = report.Comparison(rows)
+        a, priced = comparison.arms, comparison.priced
+        e = comparison.efficiency
         mapping = (
             ("full_window", "full"),
             ("default", "default"),
@@ -517,8 +517,8 @@ def recent_report(projects):
                 "mean_context_after_compact": float(traces[arm][compacted].mean()),
                 "share_from_400k": float((traces[arm] >= 400_000).mean()),
             }
-        checks_usd = sum(r.checks for r in priced)
-        return rows, {
+        checks_usd = comparison.check_usd
+        return comparison, {
             "checks_usd": checks_usd,
             "checks_share": checks_usd / a["ran"].usd,
             "arms": arms_out,
@@ -533,11 +533,11 @@ def recent_report(projects):
             },
         }
 
-    rows, as_ran = summarize(None)
+    comparison, as_ran = summarize(None)
     _, open_ = summarize(True)
     # Without the mid-turn penalty (each request at its turn's β alone), backing the README caveat.
-    plain = report.efficiency(report.arms(rows, ()))
-    mid_betas, mid_samples = report.mid_turn_betas(rows)
+    plain = report.Comparison(comparison.rows, ()).efficiency
+    mid_betas, mid_samples = comparison.mid_betas, comparison.mid_samples
     judged_beta_turns = len(
         {
             id(v)

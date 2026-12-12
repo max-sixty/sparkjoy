@@ -1324,8 +1324,13 @@ def test_adds_subagents_only_of_the_sessions_whose_cost_it_adds(tmp_path):
         prompt("10:01:00Z", "and again"),
         request("10:01:10Z", 300_000, 10_000, model="claude-unpriced-9"),
     ]
-    _, page = report(tmp_path, session_with_compactions(), others=[unpriced])
-    assert "With subagents" not in page
+    _, facts, _, bundle = draft(tmp_path, session_with_compactions(), others=[unpriced])
+    cost = bundle["sections"]["cost"]
+    assert "With subagents" not in cost
+    assert facts["arms"]["subagents_usd"] == 0
+    # The table describes both sessions. The draft's arm totals cover the priced one.
+    assert "The same 8 requests" in cost
+    assert facts["arms"]["ran"]["requests"] == 6
 
 
 def test_a_first_run_says_sparkjoy_has_not_checked_and_where_it_starts(tmp_path):
@@ -2307,6 +2312,7 @@ def loaded(tmp_path, expr):
     code = f"""
 import json, sys
 from datetime import datetime
+from types import SimpleNamespace
 sys.path.insert(0, "model")
 import fit, report
 S = fit.load(
@@ -2914,15 +2920,14 @@ def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
     )
     expr = """(lambda: (
         arm := lambda usd, work: report.Arm(usd, work, 10, 0, 0),
+        comparison := lambda a: SimpleNamespace(arms=a, priced=S, efficiency=report.efficiency(a)),
         headline := lambda ran, full, default: report.lead(
             S,
             S,
             [],
-            (ran[0], full[0], default[0], 0.1),
+            comparison({"ran": arm(*ran), "full": arm(*full), "default": arm(*default)}),
             {},
             "p",
-            1,
-            {"ran": arm(*ran), "full": arm(*full), "default": arm(*default)},
             cov=report.coverage(S, S),
         ),
         p_c := fit.defaults(),
