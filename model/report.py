@@ -89,9 +89,6 @@ ANSWERS = (
     ("other", ("dropped",), "dropped"),
     ("bad", ("failed", "unreadable", "no verdict"), "failed or no verdict"),
 )
-# The ways of running these sessions the page compares, in its columns' order: as they ran, and
-# replayed without sparkjoy's compactions at Claude Code's 400k default and at the full window.
-ARMS = CLAUDE.arms
 # How docs/cost-model.md writes each measured figure.
 SYMBOLS = {
     "K": "K",
@@ -128,8 +125,8 @@ class Arm:
     """One way of running the sessions, summed over them."""
 
     usd: float  # over the sessions with a price
-    # Over the same sessions, the work the requests got done (`work_levels`), in a unit common to
-    # ARMS.
+    # Over the same sessions, the work the requests got done (`fit.geks`), in a unit common to
+    # the arms.
     work: float
     requests: int
     compactions: int  # every compaction (fit.Run.compactions)
@@ -156,7 +153,7 @@ def mid_turn_betas(rows):
 
 
 def priced_work(r, mid_beta, h=CLAUDE):
-    """A session's requests in each of `h.arms`, as `work_levels` counts them: each request's work at
+    """A session's requests in each of `h.arms`, as `Comparison` counts them: each request's work at
     its turn's β (fit.judged_betas, fit.request_work, pricing mid-turn compactions across `mid_beta`),
     and the price of that work (fit.work_price). Over the requests that carry context in every arm;
     returns which those are too."""
@@ -172,37 +169,40 @@ def priced_work(r, mid_beta, h=CLAUDE):
     return ok, work, price
 
 
-def work_levels(rows, mid_beta=None, h=CLAUDE):
-    """Each of `h.arms`' work done over the sessions with a price, in a unit common to them, by the
-    GEKS index (`fit.geks`)."""
-    if mid_beta is None:
-        mid_beta, _ = mid_turn_betas(rows)
-    parts = [priced_work(r, mid_beta, h) for r in rows if r.ran.usd is not None]
-    if not parts:
-        return dict.fromkeys(h.arms, 0.0)
-    work = {name: np.concatenate([w[name] for _, w, _ in parts]) for name in h.arms}
-    price = {name: np.concatenate([q[name] for _, _, q in parts]) for name in h.arms}
-    return fit.geks(work, price)
+class Comparison:
+    """One replay comparison. Requests and compactions cover all sessions,
+    work and cost only the sessions with a price."""
 
-
-def arms(rows, mid_beta=None, h=CLAUDE):
-    """Each of `h.arms`, summed over the sessions, its cost and work done over those with a price.
-    In the middle of a turn are decided compactions (sparkjoy and the harness, `Run.compacted`). A
-    /compact comes at a turn's start."""
-    levels = work_levels(rows, mid_beta, h)
-    out = {}
-    for name in h.arms:
-        usd = 0.0
-        requests = made = mid = 0
-        for r in rows:
-            run = getattr(r, name)
-            if r.ran.usd is not None:
-                usd += run.usd
-            requests += len(run.trace)
-            made += run.compactions
-            mid += int(fit.mid_turn(r.s, run.compacted > 0).sum())
-        out[name] = Arm(usd, levels[name], requests, made, mid)
-    return out
+    def __init__(self, rows, mid_beta=None, h=CLAUDE):
+        self.rows = rows
+        self.priced = [r for r in rows if r.ran.usd is not None]
+        self.check_usd = sum(r.checks for r in self.priced)
+        self.subagents = [r.subagents for r in self.priced if r.subagents is not None]
+        self.mid_betas, self.mid_samples = mid_turn_betas(rows)
+        if mid_beta is not None:
+            self.mid_betas = mid_beta
+        parts = [priced_work(r, self.mid_betas, h) for r in self.priced]
+        self.masks = [ok for ok, _, _ in parts]
+        self.work = {
+            name: np.concatenate([w[name] for _, w, _ in parts]) for name in h.arms
+        }
+        self.price = {
+            name: np.concatenate([q[name] for _, _, q in parts]) for name in h.arms
+        }
+        levels = fit.geks(self.work, self.price)
+        self.arms = {}
+        for name in h.arms:
+            usd = 0.0
+            requests = made = mid = 0
+            for r in rows:
+                run = getattr(r, name)
+                if r.ran.usd is not None:
+                    usd += run.usd
+                requests += len(run.trace)
+                made += run.compactions
+                mid += int(fit.mid_turn(r.s, run.compacted > 0).sum())
+            self.arms[name] = Arm(usd, levels[name], requests, made, mid)
+        self.efficiency = efficiency(self.arms)
 
 
 def moment(v):
@@ -867,7 +867,7 @@ def compare(ratio, noun="", *, digits=0, equal="as much", bold=False):
 
 
 def efficiency(a):
-    """Each of `arms`' work done and efficiency (work done per dollar) as the page shows them, in
+    """Each arm's work done and efficiency (work done per dollar) as the page shows them, in
     percent of the full window's: work done to a tenth, and efficiency from that and the costs as
     `usd` shows them, so that a reader's own division agrees."""
     full = a["full"]
@@ -937,11 +937,9 @@ def lead(
     found,
     S,
     verdicts,
-    saving,
+    comparison,
     unpriced,
     projects,
-    priced=0,
-    a=None,
     h=CLAUDE,
     window=fit.WINDOW,
     default_c=None,
@@ -951,7 +949,7 @@ def lead(
 ):
     """The page's headline and the summary's first line, with what reads in bold between **: what
     these sessions cost with sparkjoy against the comparison arms, the work they got done for each
-    dollar (`efficiency` of the arms `a`), and how many of their compactions came in the middle of
+    dollar, and how many of their compactions came in the middle of
     a turn; or, where data is thin, a plain coverage and activity statement without a savings
     claim; or, where it made no compaction, classify-mode activity, or that it hasn't checked yet,
     where it starts, and which sessions reached that."""
@@ -994,8 +992,10 @@ def lead(
             + f" sparkjoy checks from {starts}. To have it act, use a model with a 1M context "
             "window, and set no auto-compact window below where it checks."
         )
-    if saving and not thin:
-        ran, full, default, _ = saving
+    if comparison and not thin:
+        a = comparison.arms
+        priced = len(comparison.priced)
+        ran, full = a["ran"].usd, a["full"].usd
 
         def than(x):
             a_, b_ = as_shown(ran), as_shown(x)
@@ -1022,7 +1022,7 @@ def lead(
                 else f"the {priced:,} of these {n:,} sessions on a model this report has a price for"
             )
             opening = f"With sparkjoy, the main {'conversation' if n == 1 else 'conversations'} of {these_priced}"
-        e = efficiency(a)
+        e = comparison.efficiency
         per = lambda name: compare(
             e["ran"][1] / e[name][1], "efficient", equal="just as", bold=True
         )
@@ -1033,7 +1033,7 @@ def lead(
             mid = (a["ran"].mid_turn, a["default"].mid_turn)
             return (
                 f"{opening} cost **{usd(ran)}**: "
-                f"{than(full)} keeping the full 1M window and {than(default)} "
+                f"{than(full)} keeping the full 1M window and {than(a['default'].usd)} "
                 f"Claude Code's 400k default. By the cost model's estimate of work done per dollar, {subj} {verb} "
                 f"{per('full')} at the full window and {per('default')} at the 400k default."
                 + (
@@ -1055,7 +1055,7 @@ def lead(
                 else ""
             )
         )
-    if unpriced and not saving:
+    if unpriced and not comparison:
         return (
             f"sparkjoy compacted only in sessions on {', '.join(unpriced)}, which this report has "
             "no price for."
@@ -1081,7 +1081,7 @@ def lead(
             f"In classify mode across **{plural(cov['classify'], 'session')}**, "
             "sparkjoy logged no checks yet. Classify mode logs each verdict without compacting."
         )
-    if (saving and thin) or compacted or verdicts:
+    if (comparison and thin) or compacted or verdicts:
         n_checks = (
             sum(len(s.verdicts) for s in S if s.mode == "on")
             if cov["lifecycle_logged"]
@@ -2315,11 +2315,11 @@ def cache_lost(S):
     return lost, sum(int(d.sum()) for d in due)
 
 
-def glance(S, rows, misses_, verdicts, saving, h=CLAUDE):
+def glance(comparison, misses_, verdicts, h=CLAUDE):
     """Tiles for what these sessions did beside their cost, which the headline gives: how often they
     compacted in the middle of a turn and at all, what sparkjoy's questions cost, and how often they
     missed the prompt cache against the main conversations' requests."""
-    a = arms(rows, h=h)
+    a = comparison.arms
     ran = a["ran"]
     if h.has_default:
         default = a["default"]
@@ -2350,15 +2350,15 @@ def glance(S, rows, misses_, verdicts, saving, h=CLAUDE):
             else "none",
         ),
         tile(
-            usd(saving[3]),
+            usd(comparison.check_usd),
             "Cost of checks",
             f"{plural(len(verdicts), 'check')}"
             + (
                 f", plus {plural(samples, 'mid-turn sample')} logged but never acted on;"
-                if (samples := sum(len(s.samples) for s in S))
+                if (samples := sum(len(r.s.samples) for r in comparison.rows))
                 else ","
             )
-            + f" {pct(saving[3] / ran.usd, False)} of the main conversations' cost",
+            + f" {pct(comparison.check_usd / ran.usd, False)} of the main conversations' cost",
         ),
     ]
     measured = sum(v.measured for _, v in verdicts)
@@ -2382,23 +2382,20 @@ def glance(S, rows, misses_, verdicts, saving, h=CLAUDE):
 
 
 def cost_section(
-    rows,
+    comparison,
     since,
     until,
     h=CLAUDE,
     *,
-    check_usd=0.0,
     worse=(),
     excluded_sessions=0,
 ):
     """What the sessions cost and got done in each of `h.arms`, side by side, with which way each
     row is better, their cost per day, and any sessions that cost more with sparkjoy."""
-    a = arms(rows, h=h)
-    e = efficiency(a)
-    # Only the sessions whose own cost the Cost row adds.
-    subs = [
-        r.subagents for r in rows if r.subagents is not None and r.ran.usd is not None
-    ]
+    rows, a = comparison.rows, comparison.arms
+    check_usd = comparison.check_usd
+    e = comparison.efficiency
+    subs = comparison.subagents
     sub = sum(subs)
     covers = (
         ""
@@ -2488,7 +2485,7 @@ def cost_section(
             f"and replayed without sparkjoy's compactions, letting {h.label} compact on its own "
             "as the context nears its limit."
         )
-    mid_betas, mid_samples = mid_turn_betas(rows)
+    mid_betas, mid_samples = comparison.mid_betas, comparison.mid_samples
     if mid_samples >= MIN_MID_SAMPLES:
         mid_beta = (
             f"the β of your {plural(mid_samples, 'mid-turn sample')} "
@@ -2528,7 +2525,7 @@ def cost_section(
         "after it count as cost but not as work.</p>"
         + "<h3>Work done against cost</h3>"
         + work_against_cost(a, e, h)
-        + (against_default(rows, a, e, mid_betas) if h.has_default else "")
+        + (against_default(comparison) if h.has_default else "")
     )
     days = daily(rows, since, until, h)
     if len(days) > 1:
@@ -2623,12 +2620,11 @@ def cost_section(
     return section("cost", "Cost and efficiency", note, out)
 
 
-def against_default(rows, a, e, mid_beta):
+def against_default(comparison):
     """Where the sessions with sparkjoy cost more or less than at the 400k default, and got more or
     less done, by the turns the difference came in: those a verdict judged, by its answer; those
     the default cuts in the middle; the rest; the request after each compaction in either; and
-    sparkjoy's questions. Each column's All row is the difference the cost table shows, and "" where
-    the sessions have no price."""
+    sparkjoy's questions. Each column's All row is the difference the cost table shows."""
     labels = {
         "keep": "Turns after the model chose to keep the context",
         "compact": "Turns after the model chose to compact",
@@ -2639,11 +2635,9 @@ def against_default(rows, a, e, mid_beta):
     }
     # Requests, the context they carried with sparkjoy and at the default, and dollars.
     acc = {key: np.zeros(4) for key in labels}
-    # Each request's row, its work and the price of its work in each arm (`priced_work`).
+    a, e = comparison.arms, comparison.efficiency
     parts = []
-    for r in rows:
-        if r.ran.usd is None:
-            continue
+    for r, ok in zip(comparison.priced, comparison.masks, strict=True):
         s, ran, default = r.s, r.ran, r.default
         c = fit.prices(s.model, s.ttl)
         asked = fit.asked(s, c) * c.read
@@ -2667,14 +2661,10 @@ def against_default(rows, a, e, mid_beta):
                 cost[m].sum(),
             )
         acc["questions"][3] += asked.sum()
-        ok, work, price = priced_work(r, mid_beta)
-        parts.append((label[ok], work, price))
+        parts.append(label[ok])
     r, d, full = a["ran"], a["default"], a["full"]
-    if not full.work:
-        return ""
-    label = np.concatenate([x for x, _, _ in parts])
-    work = {name: np.concatenate([w[name] for _, w, _ in parts]) for name in ARMS}
-    price = {name: np.concatenate([q[name] for _, _, q in parts]) for name in ARMS}
+    label = np.concatenate(parts)
+    work, price = comparison.work, comparison.price
     # Each row's part of the difference in work: its requests' terms in the exact additive split of
     # the Fisher index of sparkjoy's work over the default's, F - 1 = sum of v (ratio - 1) (Diewert,
     # 2002), in points of the full window's at the default's level. What the GEKS index adds to make
@@ -4068,13 +4058,14 @@ def render_markdown(md_text, bundle):
     )
 
 
-def _arm_summary(rows, h=CLAUDE):
-    priced = [r for r in rows if r.ran.usd is not None]
-    if not priced:
-        return None
-    a = arms(priced, h=h)
-    e = efficiency(a)
-    subs = [r.subagents for r in priced if r.subagents is not None]
+def _arm_summary(comparison, h=CLAUDE):
+    # The draft's arm totals use only priced sessions and their mid-turn samples.
+    priced = comparison.priced
+    if len(priced) != len(comparison.rows):
+        comparison = Comparison(priced, h=h)
+    a = comparison.arms
+    e = comparison.efficiency
+    subs = comparison.subagents
     out = {
         "priced_sessions": len(priced),
         "subagents_usd": round(sum(subs), 2) if subs else None,
@@ -4107,7 +4098,6 @@ def _round_param(v):
 def build_summary(
     S,
     rows,
-    cost_rows,
     since,
     until,
     cov,
@@ -4116,7 +4106,7 @@ def build_summary(
     missed,
     unasked,
     worse,
-    saving,
+    comparison,
     p,
     c,
     fitted,
@@ -4204,7 +4194,7 @@ def build_summary(
         )
     top = []
     # As the session list does: replayed where the page compares costs, and otherwise as logged.
-    compare = bool(saving and not thin)
+    compare = bool(comparison and not thin)
     cost = (lambda r: r.ran.usd) if compare else (lambda r: r.logged)
     for r in sorted(rows, key=lambda r: -(cost(r) or 0))[:5]:
         s = r.s
@@ -4228,7 +4218,7 @@ def build_summary(
                 else None,
             }
         )
-    reasons = thin if saving else (thin or ["no priced replay available"])
+    reasons = thin if comparison else (thin or ["no priced replay available"])
     return fit.jsonable(
         {
             "window": {
@@ -4239,15 +4229,15 @@ def build_summary(
                 "requests": sum(len(s.size) for s in S),
             },
             "coverage": cov,
-            "thin_data": bool(thin) or saving is None,
+            "thin_data": bool(thin) or comparison is None,
             "thin_reasons": reasons,
-            "arms": _arm_summary(cost_rows, h) if saving else None,
+            "arms": _arm_summary(comparison, h) if comparison else None,
             "checks": {
                 "total": len(verdicts),
                 "compact": sum(counts[k] for k in ("compacted", "would compact")),
                 "would_compact": counts["would compact"],
                 "keep": counts["kept"],
-                "cost_usd": round(saving[3], 2) if saving else None,
+                "cost_usd": round(comparison.check_usd, 2) if comparison else None,
                 "mid_turn_samples": sum(len(s.samples) for s in S),
             },
             "shortfalls": {
@@ -4456,16 +4446,8 @@ def main():
         [r for r in rows if r.s.mode == "on"] if cov["lifecycle_logged"] else rows
     )
     compacted = [r.s for r in cost_rows if (r.s.made == "sparkjoy").any()]
-    priced = [r for r in cost_rows if r.ran.usd is not None]
-    # As they ran, at the full window (and at the default on Claude Code), and the checks, summed
-    # over the sessions with a price.
-    saving = (
-        (
-            sum(r.ran.usd for r in priced),
-            sum(r.full.usd for r in priced),
-            sum(r.default.usd for r in priced) if h.has_default else None,
-            sum(r.checks for r in priced),
-        )
+    comparison = (
+        Comparison(cost_rows, h=h)
         if replays and any(fit.session_prices(s) is not None for s in compacted)
         else None
     )
@@ -4487,17 +4469,14 @@ def main():
         and r.ran.usd is not None
         and r.ran.usd > r.full.usd
     ]
-    x = arms(cost_rows, h=h) if saving else None
     thin = thin_reasons(cov)
     headline = lead(
         found,
-        [r.s for r in cost_rows] if saving and not thin else S,
+        [r.s for r in cost_rows] if comparison and not thin else S,
         verdicts,
-        saving,
+        comparison,
         unpriced,
         source_dir,
-        len(priced),
-        x,
         h,
         window,
         default_c,
@@ -4506,7 +4485,7 @@ def main():
     )
 
     sections_map, data = {}, {}
-    if saving:
+    if comparison:
         cost_verdicts = (
             [(s, v) for s, v in verdicts if s.mode == "on"]
             if cov["lifecycle_logged"]
@@ -4517,22 +4496,19 @@ def main():
             if cov["lifecycle_logged"]
             else missed
         )
-        sections_map["glance"] = glance(
-            [r.s for r in cost_rows], cost_rows, cost_misses, cost_verdicts, saving, h
-        )
+        sections_map["glance"] = glance(comparison, cost_misses, cost_verdicts, h)
         sections_map["cost"] = cost_section(
-            cost_rows,
+            comparison,
             since,
             until,
             h,
-            check_usd=saving[3],
             worse=worse,
             excluded_sessions=len(rows) - len(cost_rows),
         )
     if verdicts or any(s.compactions for s in S):
         comp_sessions, comp_verdicts = (
             ([r.s for r in cost_rows], cost_verdicts)
-            if saving
+            if comparison
             and not thin
             and len(cost_rows) < len(rows)
             and cov["classify"] == 0
@@ -4559,7 +4535,7 @@ def main():
         sections_map["figures"] = figures_section(S, p, c, fitted, saved, kept, h)
     if rows:
         # The list compares costs only where the page does.
-        compare = bool(saving and not thin)
+        compare = bool(comparison and not thin)
         listing, data = sessions_list(
             rows,
             replays,
@@ -4693,7 +4669,6 @@ def main():
         summary_data = build_summary(
             S,
             rows,
-            cost_rows,
             since,
             until,
             cov,
@@ -4702,7 +4677,7 @@ def main():
             missed,
             unasked,
             worse,
-            saving,
+            comparison,
             p,
             c,
             fitted,
