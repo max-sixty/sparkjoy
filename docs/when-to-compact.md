@@ -128,7 +128,7 @@ Everything so far comes from a simplified model of steady context growth. To see
   <img alt="Context per request over the first 1,169 of one session's 3,506 requests, in two panels that share the bold pink line with sparkjoy. Dots on it mark the 34 times sparkjoy checked whether to compact; 24 times the session kept going, 16 of them in a row as it grew from 445k to 700k, and 10 times it compacted, at sizes from 206k to 713k. Top, a pale blue replay at the 400k default compacts each time the context reaches about 367k, 9 times. Bottom, a pale orange replay at the full 1M window climbs to about 967k, the end of the context window, and compacts there twice. Solid dots mark sparkjoy compactions and hollow dots mark replayed compactions." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/session-light/f11fad0683dd.svg">
 </picture>
 
-In that stretch, sparkjoy let context grow to 700k across 16 consecutive checks while the work still needed it, then compacted at idle pauses and when tasks finished, as low as 206k. Over the full session, the 400k default would have compacted mid-turn 24 times, while sparkjoy only compacts on turn-ends.
+In that stretch, sparkjoy let context grow to 700k across 16 consecutive checks while the work still needed it, then compacted at idle pauses and when tasks finished, as low as 206k. Over the full session, the 400k default would have compacted mid-turn 24 times, while sparkjoy never compacted mid-turn.
 
 Across all 234 sessions from those two weeks, the replay compares the same three approaches, pricing each session at its own model's list rates.
 
