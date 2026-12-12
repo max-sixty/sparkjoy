@@ -102,7 +102,7 @@ import {
   verdictLine,
   WINDOW,
 } from './decision'
-import { drawStatus, how, OPTIONS, statusText, WORDS } from './status'
+import { drawStatus, how, inactive, OPTIONS, statusText, WORDS } from './status'
 import {
   cachedPluginOf,
   type Installation,
@@ -357,7 +357,7 @@ export const register: Register = (on, options) => {
       const { value = [] } = await $.state.get(STATUSES)
       const shown = value.filter(one => e.props.text.endsWith(one.text))
       const current = shown.at(-1)?.status
-      return current === undefined ? next(e) : drawStatus($.ui.resolve(e), e, current)
+      return current === undefined ? next(e) : drawStatus($.ui.resolve(e), current)
     },
   )
 
@@ -1409,6 +1409,9 @@ async function readStatus($: EngineInterface, settings: Settings, watch: Watch) 
   const pending = watch.idle
   const isDue =
     pending !== undefined && pending.due > now && (await isUntouched($, watch, pending))
+  // Where the session compacts, short of which each question starts if it comes
+  // at all; where the session's window is under 1M, the end of a 1M one.
+  const end = window < WINDOW ? WINDOW : (threshold ?? window)
   return {
     settings,
     isInteractive: watch.isInteractive,
@@ -1417,15 +1420,9 @@ async function readStatus($: EngineInterface, settings: Settings, watch: Watch) 
       () => figures,
       settings.compact_bias,
       Math.max(window, WINDOW),
+      end,
     ),
-    // Where the session's window is under 1M, where it would ask in one.
-    idleFrom: hasIdle
-      ? idleStart(
-          figures,
-          settings.compact_bias,
-          window < WINDOW ? WINDOW : (threshold ?? window),
-        )
-      : undefined,
+    idleFrom: hasIdle ? idleStart(figures, settings.compact_bias, end) : undefined,
     figures,
     fitted: fit,
     fitAgoMs: savedAt === undefined ? undefined : now - savedAt,
@@ -1490,8 +1487,8 @@ async function lastVerdict($: EngineInterface, now: number): Promise<Last | unde
 const WELCOMED = 'welcomed'
 
 // Says once what sparkjoy does and when it first acts, since its first verdict
-// can be hours of work away, or never come where the session's window is under
-// 1M, and a user who sees nothing happen takes it for broken.
+// can be hours of work away, or never come (`inactive`), and a user who sees
+// nothing happen takes it for broken.
 async function welcome($: EngineInterface, settings: Settings, watch: Watch) {
   try {
     if (settings.mode === 'off' || (await $.store.get(WELCOMED)) !== undefined) return
@@ -1501,9 +1498,10 @@ async function welcome($: EngineInterface, settings: Settings, watch: Watch) {
       settings.mode === 'on'
         ? 'and compacts when the model says to'
         : 'and shows each verdict without compacting'
+    const why = inactive(status)
     $.ui.log(
-      status.window < WINDOW
-        ? `sparkjoy is installed, but inactive here: this session's context window is ${thousands(status.window)}, and sparkjoy acts only in sessions with a 1M window. ${how}`
+      why !== undefined
+        ? `sparkjoy is installed, but inactive here: it ${why}. ${how}`
         : `sparkjoy is ${MODES[settings.mode].state}. It asks the model whether to compact ${startsClause(status)}, ${does}. ${how}`,
     )
     await $.store.set(WELCOMED, true)

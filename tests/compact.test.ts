@@ -2015,7 +2015,7 @@ test('the first session on a machine, on a 200k window, says sparkjoy is inactiv
   await clock.settle()
 
   expect(logs).toEqual([
-    "sparkjoy is installed, but inactive here: this session's context window is 200k, and sparkjoy acts only in sessions with a 1M window. /sparkjoy shows where a session stands.",
+    "sparkjoy is installed, but inactive here: it needs a 1M context window, and this session's is 200k. /sparkjoy shows where a session stands.",
   ])
 })
 
@@ -2624,10 +2624,47 @@ test('/sparkjoy says when the session’s window leaves it nothing to ask', asyn
   const { text } = await type($, 'sparkjoy')
 
   expect(text?.split('\n')[0]).toBe(
-    "On, but inactive here: this session's context window is 200k, and sparkjoy acts only in sessions with a 1M window. Where active, it checks whether to compact at turn ends from 259k and in idle sessions from 164k, the sizes where compacting can first be worthwhile.",
+    "On, but inactive here: sparkjoy needs a 1M context window, and this session's is 200k. Where active, it checks whether to compact at turn ends from 259k and in idle sessions from 164k, the sizes where compacting can first be worthwhile.",
   )
   expect(text?.split('\n')[1]).toBe('Its checks carry no instructions of yours.')
+  const ui = await row($, 'terminal', text!)
+  expect((await ui.findAll({ type: 'Text' })).map(found => found.text)).toContain(
+    "sparkjoy inactive · needs a 1M context window, and this session's is 200k",
+  )
+  await ui.unmount()
 })
+
+test('/sparkjoy says when the session compacts below every size sparkjoy checks from', async ($, on) => {
+  const { begin, type } = engine(on, {
+    tokens: 100_000,
+    autoWindow: 150_000,
+    autoSource: 'settings',
+  })
+  await begin($)
+
+  const { text } = await type($, 'sparkjoy')
+
+  expect(text).toStartWith(
+    "On, but inactive here: sparkjoy has no check due before this session compacts at 117k, the end of Claude Code's 150k auto-compact window.\n",
+  )
+})
+
+test(
+  '/sparkjoy’s row shows the settings the user changed',
+  { options: { compact_bias: 2, instructions: INSTRUCTIONS } },
+  async ($, on) => {
+    const { begin, type } = engine(on)
+    await begin($)
+
+    const { text } = await type($, 'sparkjoy')
+
+    const ui = await row($, 'terminal', text!)
+    expect(await ui.find({ type: 'Text', text: /^Your settings/ })).toMatchObject({
+      text: 'Your settings: bias toward compacting 2 · instructions “Keep the context while a pull request awaits review, and…”',
+    })
+    await ui.unmount()
+  },
+)
 
 test(
   '/sparkjoy says sparkjoy is classifying',
@@ -2734,6 +2771,15 @@ const row = ($: Engine, surface: 'terminal' | 'desktop', text: string) =>
     },
   })
 
+// The sizes a row lists, each with what comes at it, the session's after its
+// arrow.
+const sizesOf = (drawn: string[]) =>
+  drawn.flatMap((text, i) =>
+    /^(from )?\d+k$/.test(text)
+      ? [`${drawn[i - 1] === '→' ? '→ ' : ''}${text}: ${drawn[i + 1]}`]
+      : [],
+  )
+
 test('/sparkjoy says what sparkjoy last decided and when it asks the idle session, and draws it', async ($, on) => {
   const { begin, clock, turn, type } = engine(on, { verdict: KEEP_BETA })
   await begin($)
@@ -2750,32 +2796,18 @@ test('/sparkjoy says what sparkjoy last decided and when it asks the idle sessio
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await row($, surface, text!)
     const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)
-    expect(drawn).toContain('● sparkjoy on')
-    expect(drawn).toContain(' 500k of 1M')
-    expect(drawn).toContain('Kept at 500k tokens · 5 min ago')
-    expect(drawn).toContain('mid-debug · value of context 0.9 > 0.64 threshold')
-    // The reason, on a line of its own in italics, followed by the dimmed comparison.
-    expect(await ui.find({ type: 'Text', text: /^mid-debug$/ })).toMatchObject({
-      props: { italic: true },
-      text: 'mid-debug',
-    })
-    expect(
-      await ui.find({
-        type: 'Text',
-        text: /^ · value of context 0\.9 > 0\.64 threshold$/,
-      }),
-    ).toMatchObject({
-      props: { dimColor: true },
-      text: ' · value of context 0.9 > 0.64 threshold',
-    })
-    expect(drawn).toContain('┃ turn-end check at the next turn end')
-    expect(drawn).toContain('┃ idle check in 50 min if the session stays idle')
-    expect(drawn).toContain('┃ compaction at 967k, the end of the context window')
+    expect(drawn).toContain('sparkjoy on · checks whether to compact')
+    // The session stands among the sizes sparkjoy does more from.
+    expect(sizesOf(drawn)).toEqual([
+      'from 164k: if the session stays idle another 50 min',
+      'from 259k: whenever a turn ends',
+      '→ 500k: this session now',
+      '967k: compacts anyway, at the end of its 1M context window',
+    ])
+    expect(drawn).toContain('Latest check · Kept at 500k tokens · 5 min ago')
+    expect(drawn).toContain('mid-debug')
     expect(drawn).toContain(
-      '/config sets the bias toward compacting, the mid-turn samples and the instructions',
-    )
-    expect(drawn).toContain(
-      'mid-turn samples 1 (per 1M tokens a turn grows, the default)',
+      'Run /sparkjoy report to fit these checks to your own sessions.',
     )
     await ui.unmount()
   }
@@ -2803,9 +2835,9 @@ test('/sparkjoy says a compaction sparkjoy made, what it cost, and no idle quest
   const ui = await row($, 'terminal', text!)
   const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)
   expect(drawn).toContain(
-    'Compacted at 500k tokens · just now · about $1.05, counting the cache write after it',
+    'Latest check · Compacted at 500k tokens · just now · cost about $1.05',
   )
-  expect(drawn).toContain('the PR merged · value of context 0.1 < 0.64 threshold')
+  expect(drawn).toContain('the PR merged')
   await ui.unmount()
 })
 
@@ -2835,15 +2867,9 @@ test('/sparkjoy states what the report measured and when, leaving out what it co
   expect(text?.split('\n').at(-2)).toBe(
     'Its cost model takes figures /sparkjoy report fitted to your sessions 2 h ago: compactions output 8k; compactions leave 120k, 20k of it system prompt and tools; requests output 500 and read 3 uncached; cache expiries add 24% to the context’s cost.',
   )
+  // The row leaves them to the text, and no longer calls its sizes defaults.
   const ui = await row($, 'terminal', text!)
-  const drawn = await ui.findAll({ type: 'Text' })
-  const texts = drawn.map(found => found.text)
-  expect(texts).toContain('fitted')
-  expect(texts).toContain('compactions leave 120k, 20k of it system prompt and tools')
-  expect(texts).toContain('by /sparkjoy report, 2 h ago')
-  expect(drawn.find(found => found.text === '120k')?.props).toMatchObject({
-    bold: true,
-  })
+  expect(await ui.find({ type: 'Text', text: /compactions|report/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -2857,17 +2883,19 @@ test('/sparkjoy promises no question that comes only past where the session comp
 
   const { text } = await type($, 'sparkjoy')
 
-  expect(text?.split('\n').slice(1, 4)).toEqual([
+  expect(text?.split('\n').slice(0, 4)).toEqual([
+    'On. It checks whether to compact only in idle sessions, from 164k, where compacting can first be worthwhile.',
     "This session holds about 200k tokens and compacts at 247k, the end of Claude Code's 280k auto-compact window.",
     'sparkjoy has run no checks in this session yet.',
     'Next, sparkjoy runs its idle check from 164k, once the session sits idle after a turn.',
   ])
   const ui = await row($, 'terminal', text!)
   const drawn = (await ui.findAll({ type: 'Text' })).map(found => found.text)
-  expect(drawn).toContain('no turn-end check')
-  expect(drawn).toContain(
-    "┃ compaction at 247k, the end of Claude Code's 280k auto-compact window",
-  )
+  expect(sizesOf(drawn)).toEqual([
+    'from 164k: if the session sits idle',
+    '→ 200k: this session now',
+    "247k: compacts anyway, at the end of Claude Code's 280k auto-compact window",
+  ])
   await ui.unmount()
 })
 
@@ -2993,7 +3021,7 @@ test('/sparkjoy says sparkjoy is inactive where nobody is at a prompt', async ($
   const { text } = await type($, 'sparkjoy')
 
   expect(text?.split('\n')[0]).toStartWith(
-    "On, but inactive here: sparkjoy acts only where Claude Code runs in a terminal or the desktop app, not in the VS Code extension's panel, claude -p or the Agent SDK. Where active,",
+    'On, but inactive here: sparkjoy runs only in a terminal or the desktop app. Where active,',
   )
 })
 

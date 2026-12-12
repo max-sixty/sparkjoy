@@ -353,7 +353,7 @@ schema ablations.
 /sparkjoy on         let the model decide when to compact (default)
 /sparkjoy classify   check and show verdicts without compacting
 /sparkjoy off        disable sparkjoy checks
-/sparkjoy            show settings, current context vs. thresholds, latest verdict, compaction cost, and fitted figures
+/sparkjoy            show current context vs. thresholds, latest verdict, compaction cost, and changed settings
 ```
 
 | Setting               | Default | What it controls                                                                                                                                                                                                                                                                    |
