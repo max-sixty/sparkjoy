@@ -1299,7 +1299,7 @@ def test_puts_what_each_sessions_subagents_cost_beside_it(tmp_path):
     assert '<span class="num">$10</span></summary>' in bundle["sections"]["sessions"]
 
 
-def test_adds_subagents_only_of_the_sessions_whose_cost_it_adds(tmp_path):
+def test_counts_unpriced_sessions_but_excludes_their_subagent_costs(tmp_path):
     """A session on a model with no price here is left out of the Cost row, so its subagents,
     priced though their model is, stay out of the With subagents row built on it."""
     usage = {
@@ -1318,19 +1318,20 @@ def test_adds_subagents_only_of_the_sessions_whose_cost_it_adds(tmp_path):
     )
     agent.parent.mkdir(parents=True)
     agent.write_text(json.dumps(block) + "\n")
-    unpriced = [
-        prompt("10:00:00Z", "hello"),
-        request("10:00:10Z", 290_000, 10_000, model="claude-unpriced-9"),
-        prompt("10:01:00Z", "and again"),
-        request("10:01:10Z", 300_000, 10_000, model="claude-unpriced-9"),
-    ]
+    unpriced = session_with_compactions()
+    for entry in unpriced:
+        if entry["type"] == "assistant":
+            entry["message"]["model"] = "claude-unpriced-9"
     _, facts, _, bundle = draft(tmp_path, session_with_compactions(), others=[unpriced])
     cost = bundle["sections"]["cost"]
     assert "With subagents" not in cost
     assert facts["arms"]["subagents_usd"] == 0
-    # The table describes both sessions. The draft's arm totals cover the priced one.
-    assert "The same 8 requests" in cost
-    assert facts["arms"]["ran"]["requests"] == 6
+    assert facts["arms"]["priced_sessions"] == 1
+    ran = facts["arms"]["ran"]
+    assert ran["requests"] == 12
+    assert ran["compactions"] == 6
+    assert "The same 12 requests" in cost
+    assert '6<span class="hint">one every 2 requests' in cost
 
 
 def test_a_first_run_says_sparkjoy_has_not_checked_and_where_it_starts(tmp_path):
