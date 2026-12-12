@@ -2425,8 +2425,8 @@ for (const [name, usage] of [
     { ...USAGE, cache_creation_input_tokens: 3_000, model: HOUR.model },
   ],
 ] as const) {
-  test(`an idle session whose turn ${name} is left as it is`, async ($, on) => {
-    const { begin, clock, forks, turn } = engine(on, { tokens: 200_000, usage })
+  test(`an idle session whose turn ${name} is left as it is, and /sparkjoy says so`, async ($, on) => {
+    const { begin, clock, forks, turn, type } = engine(on, { tokens: 200_000, usage })
     await begin($)
 
     await turn($, 't1')
@@ -2434,6 +2434,9 @@ for (const [name, usage] of [
     await clock.settle()
 
     expect(forks).toEqual([])
+    const { text } = await type($, 'sparkjoy')
+    expect(text).toContain('at turn ends from 259k')
+    expect(text).not.toContain('idle')
   })
 }
 

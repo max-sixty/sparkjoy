@@ -298,6 +298,9 @@ type Watch = {
   // it, which the next one's growth counts from (`sample`); undefined where
   // it had no measure, as after a compaction or a /clear.
   size?: number
+  // Whether the latest turn's cache writes all had one lifetime, which an
+  // idle question needs (`afterTurn`); undefined before the first turn ends.
+  hasLifetime?: boolean
 }
 
 // An idle question: the count of changes and the context's size at the turn
@@ -709,6 +712,25 @@ async function afterTurn(
   const isCurrent = () => watch.changes === changes
   const say = (text: string) =>
     $.ui.log(text, isCurrent() ? undefined : { to: 'debug' })
+  // An idle session is asked after a turn whose cache writes all had one
+  // lifetime, an hour or five minutes, once it has sat idle for the wait
+  // IDLE_MS sets for that lifetime. Claude Code caches for an hour on a
+  // subscription, and on an API key or Bedrock where the user opts in;
+  // otherwise, under usage credits and behind gateways, it caches for five
+  // minutes. A turn that wrote nothing to the cache, wrote for both
+  // lifetimes, or whose provider or Claude Code release (before 2.1.326)
+  // names no lifetime, leaves the session alone, and /sparkjoy stops saying
+  // an idle session is asked (`readStatus`). The wait starts at the turn's
+  // end, whatever the judge does meanwhile.
+  const hour = turn.usage?.ephemeral_1h_input_tokens ?? 0
+  const fiveMinutes = turn.usage?.ephemeral_5m_input_tokens ?? 0
+  const wait =
+    hour > 0 && fiveMinutes === 0
+      ? IDLE_MS['1h']
+      : fiveMinutes > 0 && hour === 0
+        ? IDLE_MS['5m']
+        : undefined
+  watch.hasLifetime = wait !== undefined
   try {
     const { context } = await $.session.usage()
     const tokens = context.tokens
@@ -739,24 +761,6 @@ async function afterTurn(
     if (context.window < WINDOW) return skip('window')
     if (!isCurrent()) return skip('moved on')
 
-    // An idle session is asked after a turn whose cache writes all had one
-    // lifetime, an hour or five minutes, once it has sat idle for the wait
-    // IDLE_MS sets for that lifetime. Claude Code caches for an hour on a
-    // subscription, and on an API key or Bedrock where the user opts in;
-    // otherwise, under usage credits and behind gateways, it caches for five
-    // minutes. A turn that wrote nothing to the cache, wrote for both
-    // lifetimes, or whose provider or Claude Code release (before 2.1.326)
-    // names no lifetime, leaves the session alone. The wait starts at the
-    // turn's end, whatever the judge does meanwhile.
-    const usage = turn.usage
-    const hour = usage?.ephemeral_1h_input_tokens ?? 0
-    const fiveMinutes = usage?.ephemeral_5m_input_tokens ?? 0
-    const wait =
-      hour > 0 && fiveMinutes === 0
-        ? IDLE_MS['1h']
-        : fiveMinutes > 0 && hour === 0
-          ? IDLE_MS['5m']
-          : undefined
     if (idleFrom !== undefined && tokens >= idleFrom && wait !== undefined) {
       facts.idle_wait_minutes = wait / 60_000
       // The wait counts from the turn's end, QUIET_MS before now.
@@ -1405,7 +1409,11 @@ async function readStatus($: EngineInterface, settings: Settings, watch: Watch) 
   // The first Claude Code release whose turns say how long their cache lasts,
   // which sets the idle question's wait (`afterTurn`).
   const { version } = await $.session.version()
-  const hasIdle = version.localeCompare('2.1.326', 'en', { numeric: true }) >= 0
+  // An idle question also needs the latest turn's cache writes to have had one
+  // lifetime, which a session's first turn may yet show.
+  const hasIdle =
+    version.localeCompare('2.1.326', 'en', { numeric: true }) >= 0 &&
+    watch.hasLifetime !== false
   const pending = watch.idle
   const isDue =
     pending !== undefined && pending.due > now && (await isUntouched($, watch, pending))
