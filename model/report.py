@@ -4679,7 +4679,7 @@ def main():
         if a.figures_copy:
             prefix = (
                 f"Saved figures fitted to these sessions to {a.figures_copy}, which Pi's checks "
-                "don't read. As figures.json in sparkjoy's data folder, they would start checks"
+                "don't read. Copied to sparkjoy's data folder as figures.json, they would start checks"
             )
         elif h.name == "durable":
             prefix = (
@@ -4702,12 +4702,12 @@ def main():
         summary_lines.append(
             (
                 f"Saved the figures fitted to these sessions to {a.figures_copy}, which Pi's "
-                "checks don't read. It leaves out those "
+                "checks don't read. The file has no figures for what these sessions couldn't "
+                "measure: "
                 if a.figures_copy
                 else "Saved the figures fitted to these sessions; sparkjoy keeps its defaults "
-                "for those "
+                "for those they couldn't measure: "
             )
-            + "they couldn't measure: "
             + "; ".join(unmeasured)
             + "."
         )

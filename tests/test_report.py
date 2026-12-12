@@ -3384,7 +3384,7 @@ def test_pi_report_two_arms_misses_bias_and_figures(tmp_path):
     assert "Saved: from the next turn end" not in page
     assert f"Saved figures fitted to these sessions to {copy}" in text
     assert (
-        "which Pi's checks don't read. As figures.json in sparkjoy's data folder"
+        "which Pi's checks don't read. Copied to sparkjoy's data folder as figures.json"
         in text
     )
     assert f"Saved to {copy}, which Pi's checks don't read" in page
