@@ -402,7 +402,8 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 - **Managed accounts.** On Team/Enterprise accounts and some machines with
   managed settings, Claude Code prevents plugins from suppressing its built-in
   idle compaction, so Claude Code's idle compaction still runs even when the
-  model decides to keep the context.
+  model decides to keep the context. To stop it, turn off **Idle compaction** in
+  `/config`.
 - **Local logs.** sparkjoy writes session logs inside Claude Code's plugin data
   folder (see [Data and network access](#data-and-network-access)) and does not
   prune old files.
