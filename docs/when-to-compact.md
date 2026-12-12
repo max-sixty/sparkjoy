@@ -11,8 +11,8 @@ So I set out to see whether this could be automated. The outcome of this is a sm
 TL;DR:
 
 - **Compaction is cheap, about \$1 at any context size**, iff the context is still in the cache; compaction is cheaper than other approaches like stripping tool calls.
-- **400k is a good threshold if we have to pick a fixed one**, balancing this compaction cost, reading a larger context, and how much more work that context gets done.
-- **But a fixed threshold can't adapt to how much context the work needs.** Depending on the task, the threshold that gets the highest efficiency ranges from well below 400k to the full 1M window.
+- **400k is a good threshold if we have to pick a fixed one**, balancing this compaction cost, reading a larger context, and how much more work gets done with that context.
+- **But a fixed threshold can't adapt to how much context the work needs.** Depending on the task, the most efficient threshold ranges from well below 400k to the full 1M window.
 - **Forking a cached conversation for a single request is _very_ cheap**, a few cents.
 - **The model can reliably answer whether to compact in a single forked check.** In [evals](#testing-the-models-judgment), its verdict matched the label in 84% of runs.
 - **Letting the model decide beats both fixed windows in practice.** In a [two-week replay](#replaying-two-weeks-of-sessions), sparkjoy is 15% more efficient than the 400k default and 18% more efficient than the full 1M window, at a third less cost than 1M.
@@ -52,14 +52,14 @@ The same 40× cache write-to-read ratio makes other ways of reducing context exp
 
 So far we only minimized cost per request, treating every request as equally effective. But requests with more context are generally more effective! Once compaction drops useful history, later requests re-read files, repeat dead ends, or miss earlier constraints.
 
-A power law can model how effectiveness scales with context. Each doubling of context multiplies how much a request gets done by the same factor, $`2^\beta`$. The base case is $`\beta = 0.5`$, where 4× the context gets 2× as much done. In comparison, extra context adds nothing at $`\beta = 0`$, effectiveness scales linearly at $`\beta = 1`$, and values above 1 reflect work where losing context risks rework or mistakes.
+A power law can model how effectiveness scales with context. Each doubling of context multiplies how much a request gets done by the same factor, $`2^\beta`$. The base case is $`\beta = 0.5`$, where a request with 4× the context gets 2× as much done. In comparison, extra context adds nothing at $`\beta = 0`$, effectiveness scales linearly at $`\beta = 1`$, and values above 1 reflect work where losing context risks rework or mistakes.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-effectiveness-dark/efd5e0b70db1.svg">
   <img alt="Request effectiveness relative to 1M context against context size, for β of 0 (extra context adds nothing), 0.25, 0.5 (base case, drawn thicker), and 1 (scales linearly) on one blue ramp. β = 0 jumps to 100% at the left edge and stays flat; the others rise from 0 to 100% at 1M, β = 1 in a straight line. Doubling context multiplies effectiveness by 2^β." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-effectiveness-light/51c6162f5f7a.svg">
 </picture>
 
-Newer models hold up much better at long context than older ones; the previously common case of "context corruption" would appear as $`\beta < 0`$, where it's better to compact even earlier, or just `/clear` if none of it is worth keeping.
+Newer models degrade much less at long context than older ones; the previously common case of "context corruption" would appear as $`\beta < 0`$, where it's better to compact even earlier, or just `/clear` if none of it is worth keeping.
 
 The top panel below compares cycle-average cost and effectiveness, and the bottom panel plots their ratio, cost per unit of effectiveness, indexed to 100% at the full window. Lower means higher efficiency (i.e. more work done per dollar). The lowest point on each curve is its most efficient threshold.
 
@@ -97,7 +97,7 @@ See [README.md](../README.md#the-prompt) for the full prompt.
 
 ## Accounting for cache expiry
 
-So far, the compaction itself has been warm. Once a session sits idle past an hour, the cache expires, and the next request has to rewrite the conversation back into the cache. With that cold write on top of summarizing and reloading, a 500k compaction rises from about \$1 warm to \$4.69 cold, and a full-window compaction exceeds \$8.
+So far, the compaction itself has been warm. Once a session has been idle for more than an hour, the cache expires, and the next request has to rewrite the conversation back into the cache. With that cold write on top of summarizing and reloading, a 500k compaction costs \$4.69 cold instead of about \$1 warm, and a full-window compaction exceeds \$8.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-lapse-dark/d91bfb905699.svg">
@@ -110,7 +110,7 @@ Checking at 55 minutes, just before the cache expires, reads from the cache and 
 - 57% resumed after the refreshed cache expired, where keeping forced a cold write.
 - 7% never resumed.
 
-The top panel below compares keeping against compacting. The green line is the expected cold-write cost of keeping: 57% of the cost to rewrite the conversation. Each blue curve is the dollar value compacting gives up at a given $`\beta`$: the benefit of continuing the current cycle if the session resumes, plus the summary wasted in the 7% that never resume. Where a blue curve is below the green line, compacting costs less than keeping.
+The top panel below compares keeping against compacting. The green line is the expected cold-write cost of keeping: 57% of the cost to rewrite the conversation. Each blue curve is the dollar value lost by compacting at a given $`\beta`$: the benefit of continuing the current cycle if the session resumes, plus the summary wasted in the 7% that never resume. Where a blue curve is below the green line, compacting costs less than keeping.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-idle-dark/5d79ec447c3e.svg">
@@ -121,7 +121,7 @@ Because of that cold-write risk, the threshold is much lower for an idle session
 
 ## Replaying two weeks of sessions
 
-Everything so far comes from a simplified model of steady context growth. To see how sparkjoy holds up in practice, I replayed two weeks of my sessions, where turns vary in length, long tool loops run past thresholds, caches invalidate, and sessions end early. For example, below is one session from the earlier transcripts I fitted the model to, showing sparkjoy's verdicts beside replays of the same requests under Claude Code's 400k default and the full 1M window.
+Everything so far comes from a simplified model of steady context growth. To see how well sparkjoy works in practice, I replayed two weeks of my sessions, where turns vary in length, long tool loops run past thresholds, caches invalidate, and sessions end early. For example, below is one session from the earlier transcripts I fitted the model to, showing sparkjoy's verdicts beside replays of the same requests under Claude Code's 400k default and the full 1M window.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/session-dark/380685d94b13.svg">
@@ -151,12 +151,12 @@ The replay holds logged requests fixed rather than running A/B tasks, so it calc
 
 ## Testing the model's judgment
 
-To test verdicts directly, I built an [eval suite](../evals/README.md#cases) of 38 turn-end and idle cases, mostly drawn from my open-source sessions and labeled from what came next. The shipped prompt matched 84% of runs (80% at turn ends and 92% when idle).
+To test verdicts directly, I built an [eval suite](../evals/README.md#cases) of 38 turn-end and idle cases, mostly drawn from my open-source sessions and labeled from what came next. With the shipped prompt, the verdict matched the label in 84% of runs (80% at turn ends and 92% when idle).
 
 <details>
 <summary>A couple of things I learned from the evals</summary>
 
-- **We can give it sovereignty over the decision, while nudging it with a threshold.** Telling the model the context size (300–900k) [barely shifted verdicts](../evals/README.md#size), so sparkjoy computes the threshold in code. Asking it to estimate $`\beta`$ alongside that threshold gives it a number to compare against, while leaving it the final call for factors the number might not consider.
+- **We can leave the decision to it, while nudging it with a threshold.** Telling the model the context size (300–900k) [barely shifted verdicts](../evals/README.md#size), so sparkjoy computes the threshold in code. Asking it to estimate $`\beta`$ alongside that threshold gives it a number to compare against, while leaving it the final call for factors the number might leave out.
 - **Asking it what comes next helps the model attend to that.** The hook acts only on the final verdict, but the prompt asks the model for a few words on what likely comes next before deciding, so it looks ahead instead of only reacting to the turn that just ended. On four mid-task cases with an earlier prompt, [asking for two such fields before the verdict](../evals/README.md#fields-the-hook-doesnt-act-on) raised accuracy from 19% (3/16) to 81% (13/16).
 
 These results are from tuning on this suite rather than a held-out benchmark; the [eval write-up](../evals/README.md#results) has the full results, size sweeps, and prompt findings.
