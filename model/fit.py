@@ -349,7 +349,7 @@ def save_figures(sections):
         lambda m: "[" + ", ".join(v.strip() for v in m[1].split(",")) + "]",
         text,
     )
-    DOC_FIGURES.write_text(text + "\n")
+    DOC_FIGURES.write_text(text + "\n", encoding="utf-8")
 
 
 def projects_arg(ap):
@@ -541,7 +541,7 @@ def subagents(path, since, until):
         if f.stat().st_mtime < since.timestamp():
             continue
         last = {}  # each request's usage, which grows block by block, by message id
-        for raw in f.open(errors="replace"):
+        for raw in f.open(encoding="utf-8", errors="replace"):
             if '"usage"' not in raw or '"assistant"' not in raw:
                 continue
             try:
@@ -606,7 +606,7 @@ def transcript(path, since=None, until=None, data=DATA):
     marks, bounds = {"sparkjoy": [], "typed": [], "idle": []}, []
     titles, first, models, said, failed, summaries = {}, None, Counter(), [], {}, []
     resumed = prompted = None
-    for raw in path.open(errors="replace"):
+    for raw in path.open(encoding="utf-8", errors="replace"):
         summary = '"isCompactSummary":true' in raw  # its text may quote a tool result
         # A message that starts a turn. A compaction's summary is a user line too, which Claude Code
         # logs as the compaction ends, but it starts no turn.
@@ -846,7 +846,7 @@ def logged(path, lo, hi="~", *, log_dir):
     found = []
     session_id = path.stem if isinstance(path, Path) else str(path)
     for f in (log_dir / session_id).glob("*.jsonl"):
-        for raw in f.open(errors="replace"):
+        for raw in f.open(encoding="utf-8", errors="replace"):
             try:
                 r = json.loads(raw)
             except json.JSONDecodeError:
@@ -1645,7 +1645,7 @@ PI_SYSTEM_TOKENS = 4_000
 
 @cache
 def _author_defaults():
-    fitted = json.loads(DOC_FIGURES.read_text())["fit"]
+    fitted = json.loads(DOC_FIGURES.read_text(encoding="utf-8"))["fit"]
     values = {name: v["value"] for name, v in fitted["parameters"].items()}
     p = Params(**{f.name: values.get(f.name, 0) for f in fields(Params)})
     c = prices(fitted["prices"]["model"], 60 * fitted["prices"]["cache_minutes"])

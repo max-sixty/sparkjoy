@@ -163,7 +163,7 @@ def read_requests(path, s):
     no base, counts all its messages; any other only those new since its base. Also each system
     prompt's blocks' characters, by shape."""
     lines = []
-    for raw in path.open(errors="replace"):
+    for raw in path.open(encoding="utf-8", errors="replace"):
         try:
             lines.append(json.loads(raw))
         except json.JSONDecodeError:
