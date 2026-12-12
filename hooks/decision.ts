@@ -886,7 +886,7 @@ export function startsClause({ asksFrom, idleFrom }: Starts) {
     return `at turn ends from ${thousands(asksFrom)}, ${where}`
   if (idleFrom !== undefined)
     return `only in idle sessions, from ${thousands(idleFrom)}, ${where}`
-  return "at no point in this session's window"
+  return 'at no size this session reaches'
 }
 
 // Formats `/sparkjoy` status lines shared by Claude Code and Pi: where each
