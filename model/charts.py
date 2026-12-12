@@ -48,10 +48,8 @@ plt.rcParams.update(
     }
 )
 
-# "page" is GitHub's background in each theme. Text in "fit" names what is measured in my
-# sessions; its marks stay neutral, so the colour says where a number comes from without drawing the
-# eye. "cost" colours what the charts count in dollars and the work-per-dollar efficiency cue. "beta" is
-# an ordinal ramp from faint to strong against the page for β, an assumption: the dataviz reference
+# "page" is GitHub's background in each theme. "cost" colours what the charts count in dollars and the
+# work-per-dollar efficiency cue. "beta" is an ordinal ramp from faint to strong against the page for β, an assumption: the dataviz reference
 # palette's blue, validated as an ordinal ramp against its page (validate_palette.js --ordinal). "parts" are the steps, faint to strong, that
 # `parts` takes from the page toward "cost" to colour a cost's parts. "lapse" colours the part a lapse of the
 # cache adds, the cache write of the context, apart from the parts that are there anyway; it uses a muted
@@ -66,7 +64,6 @@ THEMES = {
         "muted": "#52514e",
         "grid": "#e4e3df",
         "page": "#ffffff",
-        "fit": "#a3500c",
         "cost": "#1baf7a",
         "beta": ("#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"),
         "parts": (0.14, 0.22, 0.56),
@@ -81,7 +78,6 @@ THEMES = {
         "muted": "#c3c2b7",
         "grid": "#3a3936",
         "page": "#0d1117",
-        "fit": "#e39457",
         "cost": "#199e70",
         "beta": ("#256abf", "#3987e5", "#6da7ec", "#9ec5f4", "#cde2fb"),
         "parts": (0.18, 0.30, 0.68),
@@ -165,7 +161,7 @@ def axis_name(ax, text, t):
     )
 
 
-def header_note(ax, text, t, color=None):
+def header_note(ax, text, t):
     """Put a muted right-aligned note on the same baseline as `axis_name` so a scrolling reader
     sees the chart's scope or caveat without needing the surrounding text."""
     ax.text(
@@ -176,7 +172,7 @@ def header_note(ax, text, t, color=None):
         ha="right",
         va="bottom",
         fontsize=9,
-        color=color or t["muted"],
+        color=t["muted"],
     )
 
 
@@ -423,19 +419,17 @@ def written(p, parts):
 
 
 def compaction_parts(x, p, c, parts):
-    """F(x) = x + F0 by part, in reads, as (name, values, fitted, colour): the parts that don't grow with
-    the context first, so they stack at the bottom. A part is fitted when it comes from what the sessions
-    measured (output, growth, lapses, K, P, N); the cache read of the context is the context itself. The
-    colour is a step of the parts ramp, output 0, cache writes 1, the cache read of the context 2, or the
+    """F(x) = x + F0 by part, in reads, as (name, values, colour): the parts that don't grow with
+    the context first, so they stack at the bottom. The colour is a step of the parts ramp, output 0, cache writes 1, the cache read of the context 2, or the
     name of a theme colour, "lapse" for the cache write a lapse adds."""
     w1 = c.write - 1
     return [
-        ("output of the compaction request", np.full_like(x, c.output * p.N), True, 0),
+        ("output of the compaction request", np.full_like(x, c.output * p.N), 0),
         *[
-            (f"cache write of {what}", np.full_like(x, w1 * tokens), True, 1)
+            (f"cache write of {what}", np.full_like(x, w1 * tokens), 1)
             for what, tokens in written(p, parts)
         ],
-        ("cache read of the context", x, False, 2),
+        ("cache read of the context", x, 2),
     ]
 
 
@@ -528,7 +522,7 @@ def bands(ax, x, stack, cap, step, t, c, *, inband_writes=False):
     ramp = parts(t)
     base = np.zeros_like(x)
     bounds = []
-    for label, v, fitted, k in stack:
+    for label, v, k in stack:
         vd = v * c.read
         ax.fill_between(
             x,
@@ -540,7 +534,7 @@ def bands(ax, x, stack, cap, step, t, c, *, inband_writes=False):
             label=label,
         )
         bounds.append(
-            (label, float(base[-1]), float(base[-1] + vd[-1]), float(vd[-1]), fitted, k)
+            (label, float(base[-1]), float(base[-1] + vd[-1]), float(vd[-1]), k)
         )
         if inband_writes and k == 1:
             short = label.removeprefix("cache write of ").removeprefix("the ")
@@ -558,9 +552,9 @@ def bands(ax, x, stack, cap, step, t, c, *, inband_writes=False):
 
     # Build the right-margin phase items, collapsing all `k == 1` cache-write bands into one bracket.
     items = []
-    write_group = [b for b in bounds if b[5] == 1]
+    write_group = [b for b in bounds if b[4] == 1]
     write_added = False
-    for label, y0, y1, vd, fitted, k in bounds:
+    for label, y0, y1, vd, k in bounds:
         if k == 1:
             if write_added:
                 continue
@@ -573,17 +567,15 @@ def bands(ax, x, stack, cap, step, t, c, *, inband_writes=False):
                 if inband_writes
                 else f"post-compaction cache write (${total_w:.2f})"
             )
-            items.append((text, (lo + hi) / 2, True, (lo, hi)))
+            items.append((text, (lo + hi) / 2, (lo, hi)))
         elif k == 0:
-            items.append(
-                (f"compaction output (${vd:.2f})", (y0 + y1) / 2, fitted, None)
-            )
+            items.append((f"compaction output (${vd:.2f})", (y0 + y1) / 2, None))
         elif k == 2:
-            items.append(("pre-compaction cache read", (y0 + y1) / 2, fitted, None))
+            items.append(("pre-compaction cache read", (y0 + y1) / 2, None))
         else:
-            items.append((label, (y0 + y1) / 2, fitted, None))
+            items.append((label, (y0 + y1) / 2, None))
 
-    ys = [mid for _, mid, _, _ in items]
+    ys = [mid for _, mid, _ in items]
     gap = 0.1 * cap
     for i in range(1, len(ys)):
         ys[i] = max(ys[i], ys[i - 1] + gap)
@@ -592,14 +584,13 @@ def bands(ax, x, stack, cap, step, t, c, *, inband_writes=False):
         ys[i] = min(ys[i], ys[i + 1] - gap)
 
     bx0, bx1 = fit.AUTO + 14_000, fit.AUTO + 28_000
-    for (text, mid_y, fitted, span), y in zip(items, ys, strict=True):
-        color = t["fit"] if fitted else t["ink"]
+    for (text, mid_y, span), y in zip(items, ys, strict=True):
         if span is not None:
             pad = min(0.012 * cap, 0.08 * (span[1] - span[0]))
             ax.plot(
                 [bx0, bx1, bx1, bx0],
                 [span[0] + pad, span[0] + pad, span[1] - pad, span[1] - pad],
-                color=color,
+                color=t["ink"],
                 lw=1.1,
                 clip_on=False,
             )
@@ -621,7 +612,7 @@ def bands(ax, x, stack, cap, step, t, c, *, inband_writes=False):
             va="center",
             ha="left",
             fontsize=9,
-            color=color,
+            color=t["ink"],
             linespacing=1.22,
             parse_math=False,
             clip_on=False,
@@ -634,19 +625,18 @@ def bands(ax, x, stack, cap, step, t, c, *, inband_writes=False):
 
 def inputs(out, p, c, parts):
     """What a compaction costs by part while the cache holds the context, against the context x.
-    Parts that come from the sessions' fitted parameters are named in the fit colour. Returns each
-    part's cost in dollars, and the total, at K and 700k."""
+    Returns each part's cost in dollars, and the total, at K and 700k."""
     _, _, F0 = fit.terms(p, c)
     # Every part is linear in x, so the ends draw the same bands as any finer grid; K and 700k are
     # where the figures below are read.
     x = np.unique([1_000, p.K, 700_000, fit.AUTO])
     compaction = compaction_parts(x, p, c, parts)
-    assert np.allclose(sum(v for _, v, _, _ in compaction), x + F0)
+    assert np.allclose(sum(v for _, v, _ in compaction), x + F0)
     figures = {
         "compaction_usd": {
             at: {
-                **{k: val[j] * c.read for k, val, _, _ in compaction},
-                "total": sum(val[j] for _, val, _, _ in compaction) * c.read,
+                **{k: val[j] * c.read for k, val, _ in compaction},
+                "total": sum(val[j] for _, val, _ in compaction) * c.read,
             }
             for at, j in (
                 ("K", np.abs(x - p.K).argmin()),
@@ -670,12 +660,6 @@ def inputs(out, p, c, parts):
             ax,
             "Cost per compaction with the cache warm ($, Opus 5.5, 1-hour cache)",
             t,
-        )
-        header_note(
-            ax,
-            "parts named in orange are fitted to my sessions",
-            t,
-            color=t["fit"],
         )
         save(fig, out / f"model-inputs-{theme}.svg")
     return figures
@@ -767,12 +751,12 @@ def lapse(out, p, c, parts):
     lapse_write = (c.write - 1) * np.maximum(x - p.P, 0)
     stack = [
         *held[:-1],
-        ("cold write of expired context", lapse_write, True, "lapse"),
+        ("cold write of expired context", lapse_write, "lapse"),
         held[-1],
     ]
     _, _, F0 = fit.terms(p, c)
     after = x > p.P
-    total = sum(v for _, v, _, _ in stack)
+    total = sum(v for _, v, _ in stack)
     assert np.allclose(total[after], (p.P + c.write * (x - p.P) + F0)[after])
     figures = {}
     for v in marks:
@@ -795,12 +779,6 @@ def lapse(out, p, c, parts):
             ax,
             "Cost per compaction after the cache expires ($, Opus 5.5, 1-hour cache)",
             t,
-        )
-        header_note(
-            ax,
-            "parts named in orange are fitted to my sessions",
-            t,
-            color=t["fit"],
         )
         save(fig, out / f"model-lapse-{theme}.svg")
     return figures
@@ -1568,8 +1546,7 @@ def sensitivity(out, p, c, boot):
         )
         for y, f in enumerate(order):
             lo, hi, ends = rows[f]
-            # Measured parameters' names in the fit colour; β's in ink, since it is assumed. The line at the
-            # measured point is a tint light enough to pass behind a name.
+            # The line at the measured point is a tint light enough to pass behind a name.
             ax.text(
                 0,
                 y + 0.24,
@@ -1578,7 +1555,7 @@ def sensitivity(out, p, c, boot):
                 ha="left",
                 va="bottom",
                 fontsize=9,
-                color=t["fit"] if f in fit.MEASURED else t["ink"],
+                color=t["ink"],
                 zorder=4,
             )
             # A thin line from halved to doubled, thick across the interval.
@@ -1683,8 +1660,7 @@ def sensitivity(out, p, c, boot):
 
 def thresholds(out, cost, effectiveness, BT, BX, p, c):
     """The most efficient threshold against β: the steady-state model and the turn-end replay, with 90%
-    bands, and a line where sparkjoy starts asking at a turn end. The replay's legend entry takes the
-    fit colour, since it is measured in the sessions."""
+    bands, and a line where sparkjoy starts asking at a turn end."""
     bs = np.array(fit.CHART_BETAS)
     X = [fit.steady(p, c, b) for b in bs]
     start = min(fit.asks_from(p, c), fit.AUTO)
@@ -1768,14 +1744,13 @@ def thresholds(out, cost, effectiveness, BT, BX, p, c):
             fontsize=10,
         )
         axis_name(ax, "Most efficient threshold (tokens)", t)
-        legend = ax.legend(
+        ax.legend(
             frameon=False,
             fontsize=9,
             labelcolor=t["ink"],
             loc="upper left",
             bbox_to_anchor=(0, 0.88),
         )
-        legend.get_texts()[1].set_color(t["fit"])
         save(fig, out / f"model-threshold-{theme}.svg")
 
 
