@@ -2,7 +2,7 @@
 
 _December 10, 2026_
 
-Typing `/compact` into Claude Code is a bit like recycling plastic: it feels virtuous, and I mostly just hope it's doing some good. Should I do it when my immediate task is done? Once I see `60%` in my statusline? Once I sense that the context might be corrupted?
+Typing `/compact` into Claude Code is a bit like recycling plastic: it feels virtuous, though the details seem murky. Should I do it when my immediate task is done? Once I see `60%` in my statusline? Once I sense that the context might be corrupted?
 
 And then last week, Claude Code [cut its default auto-compact window from 1M to 400k](https://x.com/lydiahallie/status/2127937350835806672); has the correct number now been revealed?
 
@@ -16,7 +16,7 @@ TL;DR:
 - **But a fixed threshold can't adapt to how much context the work needs.** Depending on the task, the threshold that gets the highest efficiency ranges from well below 400k to the full 1M window.
 - **A warm compaction is cheap, about \$1 at any context size.** Compacting after the cache expires is expensive: at the full window it costs ~\$8, so idle sessions are worth compacting at much smaller sizes while the cache is still warm.
 - **Forking a cached conversation for a single request is _very_ cheap**, a few cents.
-- **The model can reliably answer whether to compact in a single forked check.** In [evals](#testing-the-models-judgment), it matched the labeled verdict in 84% of runs.
+- **The model can reliably answer whether to compact in a single forked check.** In [evals](#testing-the-models-judgment), its verdict matched the label in 84% of runs.
 - **Letting the model decide beats both fixed windows in practice.** In a [two-week replay](#replaying-two-weeks-of-sessions), sparkjoy is 15% more efficient than the 400k default and 18% more efficient than the full 1M window, at a third less cost than 1M.
 - **So choosing when to compact can be delegated to the model** (with sparkjoy!), and we can attend to the joyful parts of our work.
 
