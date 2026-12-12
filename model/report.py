@@ -3650,11 +3650,11 @@ def beta_text(b, fmt=".2f"):
 
 def beta_comparison(beta, threshold):
     """Compare a verdict's β with its threshold in the words of its line in the transcript
-    (`betaComparison` in hooks/decision.ts): 'value of context 1.5 > 0.37 threshold'."""
+    (`betaComparison` in hooks/decision.ts): 'value of context 1.50 > 0.37 threshold'."""
     if beta is None or threshold is None:
         return ""
     sign = "<" if beta < threshold else ">" if beta > threshold else "="
-    return f"value of context {beta_text(beta, 'g')} {sign} {beta_text(threshold, 'g')} threshold"
+    return f"value of context {beta_text(beta)} {sign} {beta_text(threshold)} threshold"
 
 
 # Dot order inside each stacked column of `beta_chart`: compactions on the bottom, keeps above,
