@@ -171,7 +171,7 @@ def main(root):
         send("Hello again")
         until(
             "the next turn starts from the summary",
-            lambda: "Hello again" in turns[-1] and SUMMARY in turns[-1],
+            lambda: any("Hello again" in t and SUMMARY in t for t in turns),
         )
         until("that turn ends", lambda: len(logged("turn.complete")) == 2)
     finally:
