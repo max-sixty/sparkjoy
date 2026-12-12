@@ -3373,6 +3373,22 @@ def test_pi_report_two_arms_misses_bias_and_figures(tmp_path):
     assert not ({"INPUT", "WRITE", "OUTPUT", "PRICE"} & saved_figs.keys())
     assert "Prices are left out of the saved file" in page
 
+    # sparkjoy/report's generateReport saves to a caller's file by copying what this run saves,
+    # and Pi's checks never read that file, so neither text may say they now use the figures.
+    copy = tmp_path / "elsewhere" / "pi-figures.json"
+    summary, page = run_harness_report(
+        tmp_path, "pi", sessions, "--figures", "--figures-copy", copy, data_dir=data
+    )
+    text = "\n".join(summary)
+    assert "sparkjoy now checks" not in text
+    assert "Saved: from the next turn end" not in page
+    assert f"Saved figures fitted to these sessions to {copy}" in text
+    assert (
+        "which Pi's checks don't read. As figures.json in sparkjoy's data folder"
+        in text
+    )
+    assert f"Saved to {copy}, which Pi's checks don't read" in page
+
 
 def test_pi_report_200k_implicit_cache_and_fork_dedup(tmp_path):
     """Pi sessions with a 200k window and implicit caching (`cacheWrite: 0`) are included,

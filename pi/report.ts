@@ -443,6 +443,11 @@ export async function generateReport(options: ReportOptions): Promise<ReportResu
       ...(sourceDir ? ['--projects', sourceDir] : []),
       ...(dataDir ? ['--data', dataDir] : []),
       ...(options.figures ? ['--figures'] : []),
+      // Pi's checks read only its data directory's figures.json, so the report
+      // names the caller's file rather than saying checks now use the figures.
+      ...(options.harness === 'pi' && typeof options.figures === 'string'
+        ? ['--figures-copy', options.figures]
+        : []),
       ...(options.extraArgs ?? []),
     ]
     const result = await new Promise<ReportResult>((resolve, reject) => {

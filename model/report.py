@@ -3188,7 +3188,7 @@ def problems_section(S, verdicts, missed, unasked, floor, h=CLAUDE):
     )
 
 
-def figures_section(S, p, c, fitted, saved, kept_reason, h=CLAUDE):
+def figures_section(S, p, c, fitted, saved, kept_reason, h=CLAUDE, copy=None):
     """The figures fitted to these sessions beside sparkjoy's defaults, and whether they were
     saved for the question to use."""
     window = fitted.get("window", fit.WINDOW)
@@ -3370,6 +3370,11 @@ def figures_section(S, p, c, fitted, saved, kept_reason, h=CLAUDE):
             "Saved: pass these figures to "
             "<code>createSparkjoyDurableExtension({ figures })</code> so checks use them in "
             f"place of the defaults{unused_clause}"
+        )
+    elif saved and copy:
+        status = (
+            f"Saved to {esc(str(copy))}, which Pi's checks don't read: they keep using "
+            "figures.json in sparkjoy's data folder."
         )
     elif saved:
         status = (
@@ -4327,6 +4332,13 @@ def main():
         help="also save the figures sparkjoy's checks use, fitted to these sessions, to "
         "figures.json in sparkjoy's data folder",
     )
+    ap.add_argument(
+        "--figures-copy",
+        type=Path,
+        metavar="FILE",
+        help="with --harness pi, the file the caller copies the saved figures to, which Pi's "
+        "checks don't read; the report names it instead of saying checks use the figures",
+    )
     mode_group = ap.add_mutually_exclusive_group()
     mode_group.add_argument(
         "--draft",
@@ -4380,6 +4392,8 @@ def main():
     data_dir = a.data[0] if a.data else h.default_data()
     if a.figures and data_dir is None:
         ap.error(f"--harness {h.name} saves figures only to the folder --data names")
+    if a.figures_copy and (h.name != "pi" or not a.figures):
+        ap.error("--figures-copy needs --harness pi and --figures")
     figures_path = data_dir / "figures.json" if a.figures else None
 
     since, until = fit.parse_window(a)
@@ -4556,7 +4570,9 @@ def main():
     # A window with nothing to fit them to has no figures section: what the report kept or saved
     # is in its summary.
     if fitted:
-        sections_map["figures"] = figures_section(S, p, c, fitted, saved, kept, h)
+        sections_map["figures"] = figures_section(
+            S, p, c, fitted, saved, kept, h, a.figures_copy
+        )
     if rows:
         # The list compares costs only where the page does.
         compare = bool(saving and not thin)
@@ -4660,7 +4676,12 @@ def main():
         turn, idle = fitted["starts"]
         def_turn = fit.default_start(h.name, window, default_c)
         def_idle = fit.default_idle_start(h.name, window, default_c)
-        if h.name == "durable":
+        if a.figures_copy:
+            prefix = (
+                f"Saved figures fitted to these sessions to {a.figures_copy}, which Pi's checks "
+                "don't read. As figures.json in sparkjoy's data folder, they would start checks"
+            )
+        elif h.name == "durable":
             prefix = (
                 "Saved figures fitted to these sessions. "
                 "Passed to createSparkjoyDurableExtension, they start checks"
@@ -4679,8 +4700,16 @@ def main():
             if name not in saved and (h.name == "claude" or name not in PRICE_KEYS)
         ]
         summary_lines.append(
-            "Saved the figures fitted to these sessions; sparkjoy keeps its defaults for those "
-            "they couldn't measure: " + "; ".join(unmeasured) + "."
+            (
+                f"Saved the figures fitted to these sessions to {a.figures_copy}, which Pi's "
+                "checks don't read. It leaves out those "
+                if a.figures_copy
+                else "Saved the figures fitted to these sessions; sparkjoy keeps its defaults "
+                "for those "
+            )
+            + "they couldn't measure: "
+            + "; ".join(unmeasured)
+            + "."
         )
     elif figures_path:
         summary_lines.append(f"sparkjoy keeps the figures it has: {kept}")
@@ -4708,7 +4737,7 @@ def main():
             fitted,
             saved,
             kept,
-            figures_path,
+            a.figures_copy or figures_path,
             h,
             window,
             default_c,
