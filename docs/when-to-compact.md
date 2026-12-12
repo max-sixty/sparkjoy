@@ -167,15 +167,15 @@ These results are from tuning on this suite rather than a held-out benchmark; th
 
 If you manage compaction yourself with `/compact` or `/clear`, three rules cover most of the model:
 
-- **While you're working, avoid `/compact` below ~150–260k.** Below that threshold, closer to 150k with few instructions and skills or 260k with many, compacting costs more than keeping the context. If stale history is getting in the way, use `/clear`.
-- **Compact between tasks, not mid-task.** Raise Claude Code's auto-compact window with `/autocompact` so the 400k default does not interrupt an active problem, then run `/compact` (or `/clear` on a new topic) once the task finishes.
-- **Compact before a break that will outlast the cache.** Claude Code handles this on the 1-hour cache past 200k, except in [`claude agents` sessions](https://github.com/anthropics/claude-code/issues/103866). Otherwise, when stepping away for longer than the cache lasts and resuming later, compact above ~150k for average work and ~430k for context-heavy work, unless a summary would drop exact details or constraints you still need. The 185k and 655k thresholds above are for uncertain pauses.
+- **While you're working, avoid `/compact` below ~150–260k.** Below that threshold, closer to 150k with few instructions & skills or 260k with many, compacting costs more than keeping the context. If stale history is getting in the way, use `/clear`.
+- **Compact between tasks, not mid-task.** For long difficult work, consider raising Claude Code's auto-compact window with `/autocompact` so the 400k default doesn't interrupt, then run `/compact` (or `/clear` on a new topic) once the task finishes.
+- **Compact before a break that will outlast the cache.** Claude Code handles this on the 1-hour cache past 200k, but _not_ in [`claude agents` sessions](https://github.com/anthropics/claude-code/issues/103866). So when stepping away for longer than the cache lasts and resuming later, compact above ~150k for average work and ~430k for context-heavy work. (note the 185k and 655k thresholds above are fitted on the likelihood of returning)
 
 ## Install sparkjoy
 
-From all this work comes [sparkjoy](https://github.com/max-sixty/sparkjoy)! As above, sparkjoy lets the model decide when to compact, by asking at turn ends & before the cache expires, making your harness ~15% more efficient.
+From this work comes [sparkjoy](https://github.com/max-sixty/sparkjoy)! As above, sparkjoy lets the model decide when to compact, by asking at turn ends & before the cache expires, making Claude Code ~15% more efficient.
 
-Install into Claude Code (at the prompt or in a terminal):
+Install into Claude Code, at the prompt or in a terminal respectively:
 
 ```text
 /plugin install sparkjoy --marketplace max-sixty/sparkjoy
