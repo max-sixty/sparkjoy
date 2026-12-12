@@ -66,3 +66,15 @@ jobs:
       - run: npm install --global @anthropic-ai/claude-code@latest
       - run: claude --version && claude plugin validate . && claude plugin test
       - run: uvx pytest tests/test_report.py tests/test_bug.py
+
+  # A whole session in Claude Code's latest release, with sparkjoy installed
+  # from GitHub, which can't install a fork's pull request.
+  session:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: sudo apt-get update && sudo apt-get install --yes tmux
+      - run: npm install --global @anthropic-ai/claude-code@latest
+      - run: claude --version && python3 tests/session.py "$GITHUB_REF_NAME"
