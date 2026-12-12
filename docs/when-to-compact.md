@@ -10,13 +10,13 @@ So I set out to see whether this could be automated. The outcome of this is a sm
 
 TL;DR:
 
-- **Compaction is cheap, about \$1 at any context size**, iff the context is still in the cache; compaction is cheaper than other approaches like stripping tool calls
+- **Compaction is cheap, about \$1 at any context size**, iff the context is still in the cache; compaction is cheaper than other approaches like stripping tool calls.
 - **400k is a good threshold if we have to pick a fixed one**, balancing this compaction cost, reading a larger context, and how much more work that context gets done.
 - **But a fixed threshold can't adapt to how much context the work needs.** Depending on the task, the threshold that gets the highest efficiency ranges from well below 400k to the full 1M window.
 - **Forking a cached conversation for a single request is _very_ cheap**, a few cents.
 - **The model can reliably answer whether to compact in a single forked check.** In [evals](#testing-the-models-judgment), its verdict matched the label in 84% of runs.
 - **Letting the model decide beats both fixed windows in practice.** In a [two-week replay](#replaying-two-weeks-of-sessions), sparkjoy is 15% more efficient than the 400k default and 18% more efficient than the full 1M window, at a third less cost than 1M.
--  **Compacting after the cache expires is expensive**: at the full window it costs ~\$8, so idle sessions are worth compacting at much smaller sizes while the cache is still warm.
+- **Compacting after the cache expires is expensive**: at the full window it costs ~\$8, so idle sessions are worth compacting at much smaller sizes while the cache is still warm.
 - **So choosing when to compact can be delegated to the model (with [sparkjoy](https://github.com/max-sixty/sparkjoy)!)** and, like the model discarding what no longer brings it joy, we can discard this mundane task and focus on what brings us joy.
 
 ## Minimizing cost per request
@@ -44,7 +44,7 @@ Plotting average cost across every threshold:
   <img alt="Cost per request in dollars against the compaction threshold in tokens, counting cost per request only (Opus 5.5, 1-hour cache). A vertical line marks 139k, the context after a compaction. The average cost, a request's cost with its share of the compaction included, falls steeply from just above 139k to its minimum at 259k ($0.084 per request), then rises slowly to the full window at 967k ($0.151 per request), where a hollow dot marks it. The marginal cost, a straight grey line from 139k, rises through the minimum, where a filled dot marks the crossing." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-average-light/145b0f6a06f2.svg">
 </picture>
 
-Average cost reaches its minimum of \$0.084 per request at 259k tokens, the cost floor. With fewer instructions and skills, leaving 70k tokens after compaction instead of 140k, the floor drops to 150k.
+Average cost reaches its minimum of \$0.084 per request at 259k tokens. With fewer instructions and skills, leaving 70k tokens after compaction instead of 140k, the floor drops to 150k.
 
 The same 40× cache write-to-read ratio makes other ways of reducing context expensive, such as pruning old tool outputs. Prompt caching reuses only the prefix before an edit, so removing an earlier tool result or message forces the next request to rewrite everything after it. Once more than ~130k tokens follow the edit, rewriting them costs about \$1, as much as a warm compaction while freeing far less context for a small deletion.
 
@@ -72,7 +72,7 @@ At the $`\beta = 0.5`$ base case, efficiency peaks at 380k tokens, close to the 
 
 ## Deciding turn by turn
 
-So far we've assumed context matters equally throughout a session, giving one fixed threshold. But tasks and stages of a session get very different value from extra context. Halfway through debugging a failure or iterating on a design, losing exact tool output and earlier attempts is costly, and the most efficient threshold reaches the full window. Once a PR merges and a new task starts, old history adds little, and that threshold drops to the cost floor.
+So far we've assumed context matters equally throughout a session, giving one fixed threshold. But tasks and stages of a session get very different value from extra context. Halfway through debugging a failure or iterating on a design, losing exact tool output and earlier attempts is costly, and the most efficient threshold reaches the full window. Once a PR merges and a new task starts, old history adds little, and that threshold drops to 259k.
 
 An alternative to a fixed threshold is asking the session's own model whether it still needs the context. That is what sparkjoy does! Because the conversation is already cached at each turn end, forking it for a short check costs about \$0.07. The check runs after the reply without blocking the next prompt unless the model decides to compact.
 
@@ -83,7 +83,7 @@ The previous chart's minima map each $`\beta`$ to its most efficient threshold. 
   <img alt="Two stacked panels against context size from 0 to 967k showing how the turn-end β threshold joins the minima of the cost-per-effectiveness curves. Top, ratio of average cost to average effectiveness relative to the full window for β of 0, 0.25, 0.5 (base case) and 1 on one blue ramp, with a green MORE EFFICIENT badge and downward arrow in the lower right, dots at their minima (259k for β = 0, 295k for 0.25, 380k for 0.5), and dotted drop lines descending into the panel below. Bottom, the turn-end β threshold (compact when the task's β is below this): from 259k the curve passes through those same minima (0 at 259k, 0.25 at 295k, 0.50 at 380k), 0.64 at 500k, and flattens toward 0.81 at 967k, the end of the context window. Shaded region below the curve is labeled COMPACT; the region above is labeled KEEP CONTEXT." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-beta-threshold-light/43c3b40c7485.svg">
 </picture>
 
-Once context passes the cost floor at a turn end, sparkjoy forks the conversation, gives the model the context size and the threshold from this curve, asks it to estimate $`\beta`$ and decide, and follows its verdict. Each verdict prints as a single dim line in the transcript:
+Once context passes 259k at a turn end, sparkjoy forks the conversation, gives the model the context size and the threshold from this curve, asks it to estimate $`\beta`$ and decide, and follows its verdict. Each verdict prints as a single dim line in the transcript:
 
 ```text
 sparkjoy: Kept at 362k tokens · The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet · value of context 1.20 > 0.47 threshold
