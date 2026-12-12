@@ -225,7 +225,7 @@ export type Ask = {
 // missed cache (`missing`), if any, then after a middle dot the reason, and
 // after another the β its answer gave compared with the threshold there
 // (`betaComparison`):
-// "Kept at 500k tokens · the fix is half done · value of context 0.9 > 0.64 threshold".
+// "Kept at 500k tokens · the fix is half done · value of context 0.90 > 0.64 threshold".
 // model/fit.py's VERDICT parses all but the comparison, which the log records.
 export function verdictLine(
   kind: string,
@@ -239,14 +239,14 @@ export function verdictLine(
 }
 
 // How a verdict's numeric β compares with the threshold the question stated:
-// "value of context 1.5 > 0.37 threshold", with "<" or "=" where that holds. ""
+// "value of context 1.50 > 0.37 threshold", with "<" or "=" where that holds. ""
 // for any other verdict. The line names β in words, as its reader may know
 // nothing of the cost model. model/report.py's `beta_comparison` says the same.
 export function betaComparison(beta: unknown, threshold: number | undefined) {
   if (typeof beta !== 'number' || !Number.isFinite(beta) || threshold === undefined)
     return ''
   const sign = beta < threshold ? '<' : beta > threshold ? '>' : '='
-  return `value of context ${beta} ${sign} ${threshold} threshold`
+  return `value of context ${beta.toFixed(2)} ${sign} ${threshold.toFixed(2)} threshold`
 }
 
 export type CacheUsage = {

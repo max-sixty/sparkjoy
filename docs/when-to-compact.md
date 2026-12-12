@@ -87,11 +87,11 @@ The previous chart's minima map each $`\beta`$ to its most efficient threshold. 
 Once context passes the cost floor at a turn end, sparkjoy forks the conversation, gives the model the context size and the threshold from this curve, asks it to estimate $`\beta`$ and decide, and follows its verdict. Each verdict prints as a single dim line in the transcript:
 
 ```text
-sparkjoy: Kept at 362k tokens · The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet · value of context 1.2 > 0.47 threshold
+sparkjoy: Kept at 362k tokens · The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet · value of context 1.20 > 0.47 threshold
 ```
 
 ```text
-sparkjoy: Compacting at 404k tokens · Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read · value of context 0.1 < 0.54 threshold
+sparkjoy: Compacting at 404k tokens · Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read · value of context 0.10 < 0.54 threshold
 ```
 
 See [README.md](../README.md#the-prompt) for the full prompt.

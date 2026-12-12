@@ -738,7 +738,7 @@ def test_replays_penalize_mid_turn_compactions(tmp_path):
         request("10:00:10Z", 290_000, 10_000),
         line(
             "10:00:20Z",
-            "sparkjoy: Compacting at 300k tokens · done · value of context 0.2 < 0.30 threshold",
+            "sparkjoy: Compacting at 300k tokens · done · value of context 0.20 < 0.30 threshold",
         ),
         compact_summary("10:00:30Z"),
         prompt("10:01:00Z", "deep task"),
@@ -748,7 +748,7 @@ def test_replays_penalize_mid_turn_compactions(tmp_path):
         request("10:01:40Z", 500_000, 50_000),
         line(
             "10:01:50Z",
-            "sparkjoy: Kept at 550k tokens · active · value of context 1.4 > 0.64 threshold",
+            "sparkjoy: Kept at 550k tokens · active · value of context 1.40 > 0.64 threshold",
         ),
         prompt("10:02:00Z", "finish"),
         request("10:02:10Z", 550_000, 100_000),
@@ -2206,7 +2206,7 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
             request("11:00:10Z", 290_000, 10_000),
             line(
                 "11:00:59Z",
-                "sparkjoy: Kept at 300k tokens · the fix is half done · value of context 0.4 > 0.17 threshold",
+                "sparkjoy: Kept at 300k tokens · the fix is half done · value of context 0.40 > 0.17 threshold",
             ),
             prompt("12:00:00Z", "and on"),
             request("12:00:10Z", 290_000, 10_000),
@@ -2214,9 +2214,9 @@ def test_a_verdict_whose_record_was_never_written_keeps_its_line(tmp_path):
         ],
     )
     assert summary[-1] == "4 checks: 4 to keep; 0 compactions by sparkjoy."
-    assert "the fix is half done · value of context 0.4 &gt; 0.17 threshold" in page
+    assert "the fix is half done · value of context 0.40 &gt; 0.17 threshold" in page
     assert (
-        'as recorded idle <span class="small">· value of context 3 &gt; 0.77 threshold</span>'
+        'as recorded idle <span class="small">· value of context 3.00 &gt; 0.77 threshold</span>'
         in page
     )
     assert "as recorded first" in page and "as recorded last" in page
@@ -3195,7 +3195,7 @@ def test_pi_report_two_arms_misses_bias_and_figures(tmp_path):
                 "customType": "sparkjoy",
                 "timestamp": f"{DAY}10:00:20.000Z",
                 "data": {
-                    "text": "Kept at 300k tokens · still editing · value of context 1.2 > 0.45 threshold"
+                    "text": "Kept at 300k tokens · still editing · value of context 1.20 > 0.45 threshold"
                 },
             },
             pi_user("10:01:00.000Z", "finish it", "u2"),
@@ -3210,7 +3210,7 @@ def test_pi_report_two_arms_misses_bias_and_figures(tmp_path):
                 "customType": "sparkjoy",
                 "timestamp": f"{DAY}10:01:20.000Z",
                 "data": {
-                    "text": "Compacting at 450k tokens · done · value of context 0.1 < 0.55 threshold"
+                    "text": "Compacting at 450k tokens · done · value of context 0.10 < 0.55 threshold"
                 },
             },
             pi_compaction("10:01:25.000Z", 450_000, out_tokens=4200, entry_id="c-sj"),
@@ -4141,17 +4141,17 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
             request("10:00:10Z", 290_000, 10_000),
             line(
                 "10:00:20Z",
-                "sparkjoy: Would compact at 300k tokens · done · value of context 0.1 < 0.30 threshold",
+                "sparkjoy: Would compact at 300k tokens · done · value of context 0.10 < 0.30 threshold",
             ),
             prompt("10:01:00Z", "next"),
             request("10:01:10Z", 300_000, 80_000),
             line(
                 "10:01:20Z",
-                "sparkjoy: Would compact at 380k tokens · done · value of context 0.1 < 0.30 threshold",
+                "sparkjoy: Would compact at 380k tokens · done · value of context 0.10 < 0.30 threshold",
             ),
             line(
                 "10:01:30Z",
-                "sparkjoy: Kept at 380k tokens · still going · value of context 0.8 > 0.30 threshold",
+                "sparkjoy: Kept at 380k tokens · still going · value of context 0.80 > 0.30 threshold",
             ),
             boundary("10:02:00Z", "auto", 380_000),
             compact_summary("10:02:00Z"),
