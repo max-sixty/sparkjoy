@@ -4058,27 +4058,21 @@ def render_markdown(md_text, bundle):
     )
 
 
-def _arm_summary(comparison, h=CLAUDE):
-    # The draft's arm totals use only priced sessions and their mid-turn samples.
-    priced = comparison.priced
-    if len(priced) != len(comparison.rows):
-        comparison = Comparison(priced, h=h)
-    a = comparison.arms
-    e = comparison.efficiency
+def _arm_summary(comparison):
     subs = comparison.subagents
     out = {
-        "priced_sessions": len(priced),
+        "priced_sessions": len(comparison.priced),
         "subagents_usd": round(sum(subs), 2) if subs else None,
     }
-    for key in h.arms:
-        work, eff = e[key]
+    for key, arm in comparison.arms.items():
+        work, eff = comparison.efficiency[key]
         out[key] = {
-            "usd": round(a[key].usd, 2),
+            "usd": round(arm.usd, 2),
             "work_pct": round(work, 1),
             "efficiency_pct": round(eff, 1),
-            "mid_turn": a[key].mid_turn,
-            "compactions": a[key].compactions,
-            "requests": a[key].requests,
+            "mid_turn": arm.mid_turn,
+            "compactions": arm.compactions,
+            "requests": arm.requests,
         }
     return out
 
@@ -4231,7 +4225,7 @@ def build_summary(
             "coverage": cov,
             "thin_data": bool(thin) or comparison is None,
             "thin_reasons": reasons,
-            "arms": _arm_summary(comparison, h) if comparison else None,
+            "arms": _arm_summary(comparison) if comparison else None,
             "checks": {
                 "total": len(verdicts),
                 "compact": sum(counts[k] for k in ("compacted", "would compact")),
