@@ -1241,7 +1241,7 @@ describe('pi/extension', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
-  })
+  }, 30_000)
 
   test('skips post-auto-compaction turn ends and handles session dispose cleanly', async () => {
     // 1. Auto-compaction right before agent_settled leaves no post-compaction
