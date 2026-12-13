@@ -43,11 +43,14 @@ body {
 }
 
 header,
-main,
-footer {
+main {
   max-width: 42rem;
   margin: 0 auto;
   padding: 0 1rem;
+}
+
+main {
+  padding-bottom: 5rem;
 }
 
 header {
@@ -72,13 +75,6 @@ header .home img {
   display: block;
   height: 1.375rem;
   width: auto;
-}
-
-footer {
-  margin-top: 4rem;
-  padding-bottom: 3rem;
-  font-size: 1rem;
-  color: var(--muted);
 }
 
 a {
