@@ -135,8 +135,8 @@ await generateReport({
 - **Prints each verdict** in the transcript as a dim line with its reason:
 
   ```
-  sparkjoy: Kept at 362k tokens · The README move is half done: unpushed files, a helper still running, and a page rebuild that hasn't been run yet · value of context 1.20 > 0.47 threshold
-  sparkjoy: Compacting at 404k tokens · Move is finished and pushed; file paths, commands and conventions fit in a summary, and files can be re-read · value of context 0.10 < 0.54 threshold
+  sparkjoy: Kept at 592k tokens · A few requests remain, and the write-up needs the rejected designs, measurements and reviewer trade-offs that are only partly written down · value of context 0.90 > 0.69 threshold
+  sparkjoy: Compacting at 294k tokens · The work is committed and its reasons are in the PR description and last reply; what's left is reporting CI or starting a small new PR. · value of context 0.15 < 0.21 threshold
   ```
 
   Each line ends with the value of context (`β`), the model's estimate of how
