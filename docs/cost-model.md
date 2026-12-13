@@ -376,23 +376,24 @@ before the 1-hour cache expires, so baselines are reported for both.
 
 ### Last 14 days
 
-The headline comparison replays my 234 sessions from November 22 to
-December 6, 2026 (125,891 requests across 207 `claude agents` and 27 terminal
+The headline comparison replays my 236 sessions from November 22 to
+December 6, 2026 (125,939 requests across 207 `claude agents` and 29 terminal
 sessions; 1,834 verdicts, 1,007 sparkjoy compactions) as they ran, using the
 same replay as `/sparkjoy report` and pricing each session at its own model's
-list prices. Each turn after a verdict that recorded $`\beta`$ (125 turns in
-this window, since logging $`\beta`$ started on December 4; most verdicts in
-this window also ran before the current prompt landed) uses that $`\beta`$;
-every other turn uses the base case $`\beta = 0.5`$.
+list prices. Each turn after a verdict to keep or compact uses that verdict's
+$`\beta`$. Logging $`\beta`$ started on December 4, so 125 turns in this window
+have a logged $`\beta`$, and the rest take one drawn from the $`\beta`$ that
+December 4–13 verdicts with the same answer logged (median `0.80` to keep, `0.20`
+to compact). Every other turn uses the base case $`\beta = 0.5`$.
 
 Mid-turn compactions are priced the same way for every policy (sparkjoy, 400k
 default, and full 1M window). After a mid-turn compaction from context
 $`x_{\text{pre}}`$, each remaining request in that turn at context
 $`x < x_{\text{pre}}`$ does $`(x / x_{\text{pre}})^{b}`$ of what a request at
 $`x_{\text{pre}}`$ would have done, averaged over the $`\beta`$ recorded in
-each of the 11 mid-turn checks logged without acting in this window (median
-`1.50`, mean `1.43`) as $`b`$, and never more than it would do at the turn's own
-$`\beta`$;
+each of the 222 mid-turn checks logged without acting from December 4 to 13
+(median `1.30`, mean `1.25`) as $`b`$, and never more than it would do at the
+turn's own $`\beta`$;
 once context grows past $`x_{\text{pre}}`$, requests return to $`\eta(x)`$.
 `/sparkjoy report` averages over your own logged mid-turn samples once at least
 5 are logged, falling back to `1.5`.
@@ -404,26 +405,25 @@ Cost and work below are relative to the full 1M window:
 
 | Metric                                               | With sparkjoy  | 400k default   | Full 1M window  |
 | ---------------------------------------------------- | -------------- | -------------- | --------------- |
-| Requests per compaction                              | 122            | 157            | 732             |
+| Requests per compaction                              | 122            | 157            | 728             |
 | Mid-turn compactions                                 | 18             | 750            | 143             |
 | Mean context, turns after the model chose to keep it | 363k           | 259k           | 525k            |
 | Mean context, turns after the model chose to compact | 224k           | 254k           | 560k            |
-| Cost                                                 | \$12,534 (67%) | \$12,077 (64%) | \$18,775 (100%) |
+| Cost                                                 | \$12,542 (67%) | \$12,084 (64%) | \$18,782 (100%) |
 | Cost of checks (included)                            | \$132          | —              | —               |
-| Work done                                            | 79%            | 66%            | 100%            |
-| Efficiency                                           | 118%           | 102%           | 100%            |
+| Work done                                            | 84%            | 70%            | 100%            |
+| Efficiency                                           | 125%           | 108%           | 100%            |
 
-As the sessions ran, sparkjoy was 15% more efficient than the 400k default and
-18% more efficient than the full 1M window, with 13% of requests above 400k
-(versus 0% at the 400k default). Without the mid-turn penalty, sparkjoy and the
-400k default are within 0.3% of each other, and sparkjoy stays 11% ahead of the
-full 1M window. Under the 400k default, 94%
-(750/801) of compactions happen mid-turn (compared with 2%, or 18/1,030, under
+As the sessions ran, sparkjoy was 16% more efficient than the 400k default and
+25% more efficient than the full 1M window, with 13% of requests above 400k
+(versus 0% at the 400k default). Without the mid-turn penalty, sparkjoy is 2% more
+efficient than the 400k default and 19% more efficient than the full 1M window. Under the 400k default, 94%
+(750/802) of compactions happen mid-turn (compared with 2%, or 18/1,030, under
 sparkjoy), and including subagents, which plugins
 cannot manage, dilutes the cost savings against 1M from 33% to 16%. Replaying
-all 234 sessions as interactive
+all 236 sessions as interactive
 terminal sessions, where Claude Code's idle compaction also runs on both
-baselines, narrows the gain to 10% over the 400k default and 5% over the full 1M
+baselines, narrows the gain to 11% over the 400k default and 10% over the full 1M
 window.
 
 <details>
@@ -432,20 +432,20 @@ window.
 | Metric               | With sparkjoy  | 400k default   | Full 1M window  |
 | -------------------- | -------------- | -------------- | --------------- |
 | Mid-turn compactions | 18             | 655            | 71              |
-| Cost                 | \$12,534 (78%) | \$11,652 (73%) | \$15,983 (100%) |
-| Work done            | 82%            | 69%            | 100%            |
-| Efficiency           | 105%           | 95%            | 100%            |
+| Cost                 | \$12,542 (78%) | \$11,659 (73%) | \$15,990 (100%) |
+| Work done            | 86%            | 72%            | 100%            |
+| Efficiency           | 110%           | 99%            | 100%            |
 
 </details>
 
 <details>
 <summary>Limits and unmeasured inputs</summary>
 
-| Model input                             | Status in measured sessions                                                                                                                                                                                   |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| How widely $`\beta`$ varies across work | Estimated by verdicts that recorded $`\beta`$ (125 turns in the 14-day window), not measured by A/B outcome. Continuing the same task once from a compaction and once from the full context would measure it. |
-| Extra loss of a mid-turn compaction     | Estimated by averaging modeled work across logged mid-turn samples (11 samples in the 14-day window), not measured by A/B outcome. Priced identically across all arms in every replay.                        |
-| Accuracy of checks                      | Dev-set offline evals matched 80% (40/50) of turn-end runs and 92% (24/26) of idle runs (58% on mid-task keep runs); not measured by live A/B outcomes.                                                       |
+| Model input                             | Status in measured sessions                                                                                                                                                                                                                          |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| How widely $`\beta`$ varies across work | Estimated by verdicts that recorded $`\beta`$ (125 turns in the 14-day window, the rest filled in from December 4–13), not measured by A/B outcome. Continuing the same task once from a compaction and once from the full context would measure it. |
+| Extra loss of a mid-turn compaction     | Estimated by averaging modeled work across logged mid-turn samples (222 samples from December 4–13), not measured by A/B outcome. Priced identically across all arms in every replay.                                                                |
+| Accuracy of checks                      | Dev-set offline evals matched 80% (40/50) of turn-end runs and 92% (24/26) of idle runs (58% on mid-task keep runs); not measured by live A/B outcomes.                                                                                              |
 
 </details>
 
@@ -652,7 +652,7 @@ as sessions change, so sparkjoy checks at every turn end past $`X^*(0)`$.
     [`idleCompaction`](https://code.claude.com/docs/en/settings-reference#idlecompaction)
     is enabled, the default). It [does not
     run](https://github.com/anthropics/claude-code/issues/103866) in
-    `claude agents` sessions, where 207 of my 234
+    `claude agents` sessions, where 207 of my 236
     sessions in the 14-day window (and 144 of 163 in the parameter fit) ran. Because sparkjoy replaces idle compaction with its own idle
     check, enabling idle compaction in replay changes only the baselines without
     sparkjoy.

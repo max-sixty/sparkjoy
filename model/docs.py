@@ -22,7 +22,9 @@ section:
             default; compacting mid-turn against at turn ends; the model of an idle session; and
             each model's prices
   report    the 14-day actual-run report (REPORT_SINCE to REPORT_UNTIL), computed with report.py's
-            exact pipeline, supplying the README's headline work-per-dollar figures and work.svg
+            pipeline, supplying the README's headline work-per-dollar figures and work.svg. Most of
+            its verdicts ran before sparkjoy logged β, so it takes β for those turns, and its
+            mid-turn samples, from the verdicts of BETA_SINCE to BETA_UNTIL (`fill_betas`)
   context   what fills the context after a compaction (context.py)
   charts    the figures the cost model quotes from its charts (charts.py)
   replay    the figures the README quotes from its session chart (replay_charts.py)
@@ -56,6 +58,11 @@ from fit import (
 SINCE, UNTIL = "2026-11-18T00:00Z", "2026-11-23T00:00Z"
 # Fixed 14-day actual-run window for the README headline and work.svg.
 REPORT_SINCE, REPORT_UNTIL = "2026-11-22T21:30Z", "2026-12-06T21:30Z"
+# Days in which nearly every verdict logged β, from which the report window takes β for the turns
+# its verdicts judged without logging one, and its mid-turn samples.
+BETA_SINCE, BETA_UNTIL = "2026-12-04T00:00Z", "2026-12-13T21:00Z"
+# The answers that judge the turn after them (`fit.judged`).
+ANSWERS = ("kept", "compacted", "would compact")
 # A prefix of the id of the session the README's session chart shows.
 SESSION = "00e0c1c4"
 
@@ -468,21 +475,78 @@ def mid_turn(S, p, c, ttl, cost, effectiveness):
     return out
 
 
+def sessions_between(projects, since, until):
+    """The sessions `/sparkjoy report` would read from `since` to `until`, with their parameters."""
+    found = fit.load(
+        projects, *(datetime.fromisoformat(t).astimezone(UTC) for t in (since, until))
+    )
+    return report.prepare(found)[:2]
+
+
+def fill_betas(S, source):
+    """Give each verdict in `S` that answered keep or compact without logging β one drawn from the
+    β that `source`'s turn-end verdicts with the same answer logged, so that `fit.judged_betas`
+    scores the turn after it at a β like the model's rather than BASE. Returns how many it filled
+    and each answer's pool."""
+    pools = {
+        kept: np.array(
+            [
+                v.beta
+                for s in source
+                for v in s.verdicts
+                if v.beta is not None
+                and not v.idle
+                and v.kind in ANSWERS
+                and (v.kind == "kept") == kept
+            ]
+        )
+        for kept in (True, False)
+    }
+    rng = np.random.default_rng(0)
+    filled = 0
+    for s in S:
+        for v in s.verdicts:
+            if v.beta is None and v.kind in ANSWERS:
+                v.beta = float(rng.choice(pools[v.kind == "kept"]))
+                filled += 1
+    return {
+        "since": BETA_SINCE,
+        "until": BETA_UNTIL,
+        "filled_verdicts": filled,
+        **{
+            answer: {
+                "verdicts": len(pools[kept]),
+                "median": float(np.median(pools[kept])),
+                "mean": float(pools[kept].mean()),
+            }
+            for answer, kept in (("keep", True), ("compact", False))
+        },
+    }
+
+
 def recent_report(projects):
     """The 14-day report (`REPORT_SINCE` to `REPORT_UNTIL`) that supplies the README's headline
     work-per-dollar figures and `work.svg`, calling `/sparkjoy report`'s pipeline (`report.prepare`,
-    `report.replayed`, `report.Comparison`)."""
-    since, until = (
-        datetime.fromisoformat(t).astimezone(UTC) for t in (REPORT_SINCE, REPORT_UNTIL)
+    `report.replayed`, `report.Comparison`) on the window with β filled in (`fill_betas`) and
+    mid-turn compactions priced by the mid-turn samples of BETA_SINCE to BETA_UNTIL."""
+    S, p = sessions_between(projects, REPORT_SINCE, REPORT_UNTIL)
+    source, _ = sessions_between(projects, BETA_SINCE, BETA_UNTIL)
+    judged_beta_turns = len(
+        {
+            id(v)
+            for s in S
+            for v in fit.judged(s)
+            if v is not None and v.beta is not None
+        }
     )
-    found = fit.load(projects, since, until)
-    S, p, _, _, _ = report.prepare(found)
+    filled = fill_betas(S, source)
+    mid_betas = tuple(float(v.beta) for _, v in report.mid_turn_samples(source))
 
     def summarize(opened):
         replays, rows = report.replayed(S, p, opened=opened)
         if not replays:
             raise RuntimeError("14-day report window lacks compactions to replay")
-        comparison = report.Comparison(rows)
+        comparison = report.Comparison(rows, mid_betas)
         a, priced = comparison.arms, comparison.priced
         e = comparison.efficiency
         mapping = (
@@ -535,21 +599,12 @@ def recent_report(projects):
 
     comparison, as_ran = summarize(None)
     _, open_ = summarize(True)
-    # Without the mid-turn penalty (each request at its turn's β alone), backing the README caveat.
+    # Without the mid-turn penalty (each request at its turn's β alone), as docs/cost-model.md quotes.
     plain = report.Comparison(comparison.rows, ()).efficiency
-    mid_betas, mid_samples = comparison.mid_betas, comparison.mid_samples
-    judged_beta_turns = len(
-        {
-            id(v)
-            for s in S
-            for v in fit.judged(s)
-            if v is not None and v.beta is not None
-        }
-    )
     return {
         "window": {
-            "since": f"{since:%Y-%m-%dT%H:%M}Z",
-            "until": f"{until:%Y-%m-%dT%H:%M}Z",
+            "since": REPORT_SINCE,
+            "until": REPORT_UNTIL,
             "sessions": len(S),
             "background_sessions": sum(s.background for s in S),
             "requests": sum(len(s.size) for s in S),
@@ -559,10 +614,11 @@ def recent_report(projects):
             by == "sparkjoy" for s in S for _, by, _ in s.compactions
         ),
         "judged_beta_turns": judged_beta_turns,
+        "filled_beta": filled,
         "mid_turn_betas": list(mid_betas),
         "mid_beta_median": float(np.median(mid_betas)),
         "mid_beta_mean": float(np.mean(mid_betas)),
-        "mid_turn_samples": mid_samples,
+        "mid_turn_samples": len(mid_betas),
         "without_mid_turn_penalty": {
             arm: plain["ran"][1] / plain[key][1] - 1
             for arm, key in (("default", "default"), ("full_window", "full"))
