@@ -174,7 +174,7 @@ While building sparkjoy and its [cost model](docs/cost-model.md), I found some
 things about compaction costs[^prices] surprisingly interesting (!):
 
 - **Warm compaction is cheap (\~\$1); cold compaction is expensive (\~\$8).**
-  Even at a full 967k context, compacting while the cache is warm costs \$1.14.
+  Even at a full 1M context, compacting while the cache is warm costs \$1.14.
   Once the cache expires, the same compaction jumps to \$8.42.
 - **Most of a compaction's cost is reloading context, not writing the summary.**
   The next request's cache write of reloaded instructions, skills,
@@ -390,9 +390,9 @@ These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 - **Auto-compact window override.** Where Claude Code's 400k auto-compact window
   is active, sparkjoy sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to 1M in Claude
   Code's process environment, without changing any settings file. The main
-  conversation and subagents on the same model then compact at ~967k, and
+  conversation and subagents on the same model then compact at ~1M, and
   `/context` and a status line show percentages of 1M. sparkjoy can't check
-  subagents, so a long subagent now runs to ~967k before compacting; the replay
+  subagents, so a long subagent now runs to ~1M before compacting; the replay
   counts each subagent at what it cost as it ran. Child processes inherit the
   variable: a nested Claude Code session with sparkjoy resets its own window,
   and a nested `claude -p` without sparkjoy keeps 1M. A window set with
@@ -476,7 +476,7 @@ compact there yet. It stays inactive in the VS Code extension's chat panel,
 <summary>Does sparkjoy work in subagents?</summary>
 
 No. sparkjoy only manages compaction in the main conversation; subagents keep
-Claude Code's built-in compaction (at ~967k on a 1M model while sparkjoy is on).
+Claude Code's built-in compaction (at the full window on a 1M model while sparkjoy is on).
 Claude Code's plugin APIs for reading usage, forking a conversation, and
 triggering compaction currently target only the main conversation. Until subagents
 are exposed, you can set `autoCompactWindow` in a custom subagent
