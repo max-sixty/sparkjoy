@@ -382,9 +382,11 @@ sessions; 1,834 verdicts, 1,007 sparkjoy compactions) as they ran, using the
 same replay as `/sparkjoy report` and pricing each session at its own model's
 list prices. Each turn after a verdict to keep or compact uses that verdict's
 $`\beta`$. Logging $`\beta`$ started on December 4, so 125 turns in this window
-have a logged $`\beta`$, and the rest take one drawn from the $`\beta`$ that
-December 4–13 verdicts with the same answer logged (median `0.80` to keep, `0.20`
-to compact). Every other turn uses the base case $`\beta = 0.5`$.
+have a logged $`\beta`$. The rest, whose verdicts mostly ran before the current
+prompt landed, take one drawn from the $`\beta`$ that December 4–13 verdicts with
+the same answer logged (median `0.80` to keep, `0.20` to compact), as though the
+earlier prompts' answers carried the same $`\beta`$. Every other turn uses the
+base case $`\beta = 0.5`$.
 
 Mid-turn compactions are priced the same way for every policy (sparkjoy, 400k
 default, and full 1M window). After a mid-turn compaction from context
