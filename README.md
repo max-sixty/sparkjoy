@@ -176,7 +176,7 @@ things about compaction costs[^prices] surprisingly interesting (!):
 - **Warm compaction is cheap (\~\$1); cold compaction is expensive (\~\$8).**
   Even at a full 1M context, compacting while the cache is warm costs \$1.14.
   Once the cache expires, the same compaction jumps to \$8.42.
-- **Most of a compaction's cost is reloading context, not writing the summary.**
+- **Most of a compaction's cost is reloading context, not generating the summary.**
   The next request's cache write of reloaded instructions, skills,
   memory, files, and the summary accounts for ~\$0.82, while generating the
   summary costs ~\$0.13.
@@ -690,7 +690,7 @@ fixed per-request cost covering output, uncached input, and writing the $`g`$
 new tokens, while $`h`$ blends normal cached reads, 1 cached read per token, with
 occasional cache-lapse rewrites at $`w`$ per token outside the shared
 $`P`$-token system prompt and tools. A warm compaction at $`X`$ reads $`X`$
-tokens and writes $`N`$ output tokens at $`o`$ cached reads each; the next
+tokens and generates $`N`$ output tokens at $`o`$ cached reads each; the next
 request then writes the rebuilt $`K - P`$ tokens to the cache, paying $`w - 1`$
 cached reads per token above a normal read:
 
@@ -1111,7 +1111,7 @@ than a 10k-token span:
 | $`g`$, context growth per request                          | 1,627                       | Measured (1,585–1,667): mean growth per request, excluding the first few requests after compaction (already counted in $`K`$).                                                                                                                                                                                                       |
 | $`P`$, system prompt and tools                             | 33.5k                       | Measured (33.3k–33.5k).                                                                                                                                                                                                                                                                                                              |
 | $`h`$, average per-request cost per token                  | 1.11                        | Measured (1.09–1.12): cached reads blended with cache-lapse rewrites (excluding lapses on the first request after compaction). Most lapses happened within 1 hour, indicating cache invalidation rather than expiry.                                                                                                                 |
-| $`N`$, output of the compaction request                    | 6.4k                        | Measured (6.3k–6.6k): median 11.9k-character summaries at 0.54 output tokens per character of summary, more than text's ~0.4 per character, because the request first writes an analysis that Claude Code drops. Across 13 rebuilt eval compactions, the ratio's 90% interval was 0.49–0.59 ($`N`$ = 5.8k–7.0k); none used thinking. |
+| $`N`$, output of the compaction request                    | 6.4k                        | Measured (6.3k–6.6k): median 11.9k-character summaries at 0.54 output tokens per character of summary, more than text's ~0.4 per character, because the request first generates an analysis that Claude Code drops. Across 13 rebuilt eval compactions, the ratio's 90% interval was 0.49–0.59 ($`N`$ = 5.8k–7.0k); none used thinking. |
 | $`w`$, cache-write price                                   | 40 cached reads             | List price for 1-hour cache (25 cached reads for 5-minute cache).                                                                                                                                                                                                                                                                    |
 | $`o`$, output-token price                                  | 100 cached reads            | List price.                                                                                                                                                                                                                                                                                                                          |
 | $`\beta`$, context-effectiveness exponent                  | 0.5                         | Assumed base case (250k is half as effective as 1M).                                                                                                                                                                                                                                                                                 |
