@@ -608,19 +608,15 @@ context against the cost of compacting it, fitted to my sessions.
 <summary>The cost model</summary>
 
 This model weighs the cost of keeping a growing context against the cost of
-compacting it, and derives sparkjoy's turn-end and idle thresholds. The figures
-below compare sparkjoy with Claude Code's 400k default (introduced in [Claude
-Code 2.1.334](https://github.com/anthropics/claude-code/releases/tag/v2.1.334)
-on December 1, 2026, shown as Auto-compact window in `/config`, auto-compacting
-at 367k) and the full 1M window (auto-compacting at 967k, the default until
-December 2026). For a shorter walkthrough and rules of thumb for compacting by
-hand, read [When should Claude Code compact?](docs/when-to-compact.md).
+compacting it, and derives sparkjoy's turn-end and idle thresholds. For a
+shorter walkthrough and rules of thumb for compacting by hand, read [When should
+Claude Code compact?](docs/when-to-compact.md).
 
 Concrete figures use Opus 5.5 1-hour cache list prices and parameters fitted to
 my 163 sessions from November 18 to 22, 2026[^sessions], except the 14-day
 replay under [My sessions](docs/cost-model.md#my-sessions), which prices each session at its own
 model's list prices. Relative figures compare against the full 1M window unless
-they name the 400k default.
+they name Claude Code's 400k default.
 
 The model builds in steps, adding one piece at a time:
 
@@ -706,7 +702,7 @@ $`\displaystyle F(X) = F_0 + X, \qquad F_0 = o\,N + (w - 1)(K - P)`$
 </picture>
 
 A warm compaction costs about \$1 at most sizes[^parts], rising to \$1.14 at
-967k. Its fixed part, $`F_0 = 4.75\text{M}`$ cached reads, is \$0.13 to generate the
+967k, where the full 1M window compacts. Its fixed part, $`F_0 = 4.75\text{M}`$ cached reads, is \$0.13 to generate the
 summary and \$0.82 for the next request's cache write of reloaded skills,
 instructions, memory, files, and the summary. At larger contexts, the lower read cost
 offsets that compaction cost in fewer requests: 9 at 700k, 18 at 400k, and 73 at
