@@ -33,7 +33,6 @@ body {
     400 1.1875rem/1.65 'Source Serif 4',
     Georgia,
     serif;
-  font-optical-sizing: auto;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -99,8 +98,7 @@ a:hover {
 
 h1,
 h2,
-h3,
-h4 {
+h3 {
   font-family: Nunito, ui-rounded, system-ui, sans-serif;
   font-weight: 800;
   line-height: 1.2;
@@ -121,11 +119,6 @@ h2 {
 h3 {
   margin: 2rem 0 0.5rem;
   font-size: 1.2rem;
-}
-
-h4 {
-  margin: 1.5rem 0 0.5rem;
-  font-size: 1.05rem;
 }
 
 /* The date line under the title. */

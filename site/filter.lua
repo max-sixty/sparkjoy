@@ -1,26 +1,14 @@
 -- Adapts the docs, written for GitHub, to the site.
 
 -- Points each relative link where it leads from the site: a doc the site renders to its page
--- there, and any other file in the repository to its page on GitHub. Paths are relative to
--- docs/, as on GitHub.
+-- there, and any other file in the repository to its page on GitHub. Browsers resolve the `../`
+-- in the GitHub URLs.
 local repo = "https://github.com/max-sixty/sparkjoy"
 local pages = {
-  ["docs/when-to-compact.md"] = "./",
-  ["docs/cost-model.md"] = "cost-model.html",
+  ["when-to-compact.md"] = "./",
+  ["cost-model.md"] = "cost-model.html",
+  ["../README.md"] = repo,
 }
-
--- "../evals/README.md" from docs/ -> "evals/README.md"
-local function from_root(path)
-  local parts = {}
-  for part in ("docs/" .. path):gmatch("[^/]+") do
-    if part == ".." then
-      table.remove(parts)
-    elseif part ~= "." then
-      table.insert(parts, part)
-    end
-  end
-  return table.concat(parts, "/")
-end
 
 function Link(link)
   local target = link.target
@@ -28,32 +16,19 @@ function Link(link)
     return nil
   end
   local path, fragment = target:match("^([^#]*)(.*)$")
-  local file = from_root(path)
-  if pages[file] then
-    link.target = pages[file] .. fragment
-  elseif file == "README.md" then
-    link.target = repo .. fragment
-  else
-    link.target = repo .. "/blob/main/" .. file .. fragment
-  end
+  link.target = (pages[path] or repo .. "/blob/main/docs/" .. path) .. fragment
   return link
 end
 
--- Keeps inline maths on one line with the punctuation right after it, since KaTeX's output
--- otherwise lets a line start with the comma that follows a formula.
+-- Keeps inline maths on one line with the word right after it when that word starts with
+-- punctuation, since KaTeX's output otherwise lets a line start with the comma that follows a
+-- formula.
 function Inlines(inlines)
   for i = #inlines - 1, 1, -1 do
     local formula, after = inlines[i], inlines[i + 1]
-    if formula.t == "Math" and after.t == "Str" then
-      local punctuation, rest = after.text:match("^(%p+)(.*)$")
-      if punctuation then
-        inlines[i] = pandoc.Span({ formula, pandoc.Str(punctuation) }, { class = "nowrap" })
-        if rest == "" then
-          inlines:remove(i + 1)
-        else
-          inlines[i + 1] = pandoc.Str(rest)
-        end
-      end
+    if formula.t == "Math" and after.t == "Str" and after.text:match("^%p") then
+      inlines[i] = pandoc.Span({ formula, after }, { class = "nowrap" })
+      inlines:remove(i + 1)
     end
   end
   return inlines

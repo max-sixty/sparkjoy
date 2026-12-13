@@ -13,7 +13,7 @@ mkdir -p "$out"
 
 # page <doc> <output> <description>
 page() {
-  pandoc "$1" --from gfm --to html5 --standalone --syntax-highlighting none \
+  pandoc "$1" --from gfm --syntax-highlighting none \
     --math-method katex:https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/ \
     --template site/template.html --lua-filter site/filter.lua \
     --metadata pagetitle="$(sed -n '1s/^# //p' "$1")" \
