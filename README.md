@@ -200,7 +200,7 @@ things about compaction costs[^prices] surprisingly interesting (!):
 ## Efficiency
 
 Replaying two weeks of my sessions compares how sparkjoy ran live against Claude
-Code's 400k default and the full 1M window, measuring efficiency as work done
+Code's 400k default and the full 1M window, estimating efficiency as work done
 per dollar under the [cost model](docs/cost-model.md#my-sessions):
 
 <picture>
@@ -847,7 +847,7 @@ Three figures beyond the steady-state parameters set the shape of those sessions
 widely turn length varies (standard deviation over mean, 1.67 in my sessions), mean
 session length (413 requests), and `stretch`, the mean gap in turns between independent
 redraws of $`\beta`$ (3.1 by default, from the lag-1 correlation of 0.68 measured across
-343 consecutive turn-end verdicts the conversation waited for from December 4 to 10).
+343 consecutive turn-end verdicts the conversation waited for, December 4 to 10).
 Independent redraws keep the marginal $`\beta`$ distribution exact and give lag-1
 correlation $`1 - 1 / \text{stretch}`$.
 
@@ -989,7 +989,7 @@ default, and full 1M window). After a mid-turn compaction from context
 $`x_{\text{pre}}`$, each remaining request in that turn at context
 $`x < x_{\text{pre}}`$ does $`(x / x_{\text{pre}})^{b}`$ of what a request at
 $`x_{\text{pre}}`$ would have done, averaged over the window's mid-turn samples
-(using each sample's recorded $`\beta`$ as $`b`$), and capped at what it would
+(checks logged without acting, using each sample's recorded $`\beta`$ as $`b`$), and capped at what it would
 do at the turn's own $`\beta`$. Once context grows past $`x_{\text{pre}}`$,
 requests return to $`\eta(x)`$. With fewer than 5 mid-turn samples logged,
 $`b = 1.5`$.
