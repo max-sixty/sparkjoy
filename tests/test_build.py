@@ -29,16 +29,7 @@ def test_empty_terms_stops(tmp_path):
         "import pathlib, sys; sys.path.insert(0, 'evals'); import build; "
         "build.TERMS = pathlib.Path(sys.argv[1]); build.private_spans('some text')"
     )
-    run = subprocess.run(
-        [
-            *("uv", "run", "--no-project", "--with-requirements", "evals/build.py"),
-            *("python", "-c", code, str(terms)),
-        ],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        env=isolated(tmp_path),
-    )
+    run = build_python(tmp_path, code, terms, check=False)
     assert run.returncode != 0
     assert "lists no terms" in run.stderr
 
@@ -61,17 +52,7 @@ def test_a_line_of_claude_codes_source_goes_whole_and_a_private_term_its_sentenc
         "build.TERMS = pathlib.Path(sys.argv[1]); removed = []; "
         "print(json.dumps([build.scrub_text(sys.argv[2], removed), removed]))"
     )
-    run = subprocess.run(
-        [
-            *("uv", "run", "--no-project", "--with-requirements", "evals/build.py"),
-            *("python", "-c", code, str(terms), text),
-        ],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        env=isolated(tmp_path),
-        check=True,
-    )
+    run = build_python(tmp_path, code, terms, text)
     assert json.loads(run.stdout) == [
         "grep output:\n\nThey liked it.",
         [f"{grep}\n", "We met Acme Corp. "],
@@ -157,15 +138,21 @@ assert got["messages"][2]["content"] == u2_str
 assert build.image_hashes(scrubbed) == {keep_h}
 print("OK")
 """
-    run = subprocess.run(
+    run = build_python(tmp_path, code, terms)
+    assert run.stdout.strip() == "OK"
+
+
+def build_python(tmp_path, code, *args, check=True):
+    """Runs `code` in Python with evals/build.py's dependencies, from the repo root, passing
+    `args` as its arguments."""
+    return subprocess.run(
         [
             *("uv", "run", "--no-project", "--with-requirements", "evals/build.py"),
-            *("python", "-c", code, str(terms)),
+            *("python", "-c", code, *map(str, args)),
         ],
         cwd=ROOT,
         capture_output=True,
         text=True,
         env=isolated(tmp_path),
-        check=True,
+        check=check,
     )
-    assert run.stdout.strip() == "OK"
