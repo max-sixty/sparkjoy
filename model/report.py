@@ -152,12 +152,36 @@ def mid_turn_betas(rows):
     return (fit.MID_BETA,), len(betas)
 
 
-def priced_work(r, mid_beta, h=CLAUDE):
+def drawn_betas(S):
+    """A β for each verdict in `S` that answered keep or compact without giving one, as those
+    asked before sparkjoy's check asked for β did: drawn from the β that the turn-end verdicts in
+    `S` with the same answer gave, so the turn after it counts at a β like the model's rather
+    than at `fit.BASE` (`fit.judged_betas`). By the verdict's `id`; none where no turn-end verdict
+    in `S` with the same answer gave β."""
+    verdicts = [
+        v
+        for s in S
+        for v in s.verdicts
+        if v.kind in ("kept", "compacted", "would compact")
+    ]
+    pools = {True: [], False: []}  # by whether the verdict kept the context
+    for v in verdicts:
+        if v.beta is not None and not v.idle:
+            pools[v.kind == "kept"].append(v.beta)
+    rng = np.random.default_rng(0)
+    return {
+        id(v): float(rng.choice(pools[v.kind == "kept"]))
+        for v in verdicts
+        if v.beta is None and pools[v.kind == "kept"]
+    }
+
+
+def priced_work(r, mid_beta, drawn, h=CLAUDE):
     """A session's requests in each of `h.arms`, as `Comparison` counts them: each request's work at
-    its turn's β (fit.judged_betas, fit.request_work, pricing mid-turn compactions across `mid_beta`),
-    and the price of that work (fit.work_price). Over the requests that carry context in every arm;
-    returns which those are too."""
-    beta = fit.judged_betas(r.s)
+    its turn's β (fit.judged_betas with `drawn`, fit.request_work, pricing mid-turn compactions
+    across `mid_beta`), and the price of that work (fit.work_price). Over the requests that carry
+    context in every arm; returns which those are too."""
+    beta = fit.judged_betas(r.s, drawn)
     c = fit.session_prices(r.s)
     runs = {name: getattr(r, name) for name in h.arms}
     ok = np.all([run.trace > 0 for run in runs.values()], axis=0)
@@ -181,7 +205,8 @@ class Comparison:
         self.mid_betas, self.mid_samples = mid_turn_betas(rows)
         if mid_beta is not None:
             self.mid_betas = mid_beta
-        parts = [priced_work(r, self.mid_betas, h) for r in self.priced]
+        self.drawn = drawn_betas(r.s for r in rows)
+        parts = [priced_work(r, self.mid_betas, self.drawn, h) for r in self.priced]
         self.masks = [ok for ok, _, _ in parts]
         self.work = {
             name: np.concatenate([w[name] for _, w, _ in parts]) for name in h.arms
@@ -592,6 +617,15 @@ def replayed(S, p, *, opened=None, subagents=None, h=CLAUDE, window=None):
             default = unreplayed(s) if h.has_default else None
         rows.append(Row(s, checks, ran, full, default, sub, logged_usd(s)))
     return replays, rows
+
+
+def compared(rows):
+    """The rows the cost comparison counts: on harnesses that log session lifecycle (Claude Code),
+    only sessions where sparkjoy was on, so off, classify, and pre-install sessions never dilute
+    the arms."""
+    if any(r.s.lifecycle_logged for r in rows):
+        return [r for r in rows if r.s.mode == "on"]
+    return rows
 
 
 def thresholds(S, p, model, ttl, c=None, h=CLAUDE, window=fit.WINDOW):
@@ -2518,7 +2552,14 @@ def cost_section(
         + ("the full window's" if h.has_default else "running without sparkjoy")
         + ". A request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what it would with "
         "1M. A turn after a check that gave β counts at that β, as if the model's estimates were "
-        f"right; every other turn counts at {fit.BASE:g}. After a compaction in the middle of a "
+        "right"
+        + (
+            f"; a turn after one of the {plural(len(comparison.drawn), 'check')} that gave no β "
+            "counts at one drawn from the checks with the same answer that gave one"
+            if comparison.drawn
+            else ""
+        )
+        + f"; every other turn counts at {fit.BASE:g}. After a compaction in the middle of a "
         f"turn, the rest of that turn, until its context grows back to the size before the "
         f"compaction, counts at {mid_beta}, so it does less than it would have at that size."
         f"{mid_note} A compaction's summary and the cache write "
@@ -4434,11 +4475,7 @@ def main():
         else replace(p, K=default_p.K, P=default_p.P, E=0.0, N=default_p.N)
     )
     replays, rows = replayed(S, replay_p, subagents=sub_usd, h=h, window=window)
-    # On harnesses that log session lifecycle (Claude Code), compare costs only over sessions
-    # where sparkjoy was on so off, classify, and pre-install sessions never dilute the arms.
-    cost_rows = (
-        [r for r in rows if r.s.mode == "on"] if cov["lifecycle_logged"] else rows
-    )
+    cost_rows = compared(rows)
     compacted = [r.s for r in cost_rows if (r.s.made == "sparkjoy").any()]
     comparison = (
         Comparison(cost_rows, h=h)

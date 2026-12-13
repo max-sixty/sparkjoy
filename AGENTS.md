@@ -26,6 +26,8 @@ a rare setting behaves. They belong in a collapsed section, or not in the docume
 at all. Avoid the habits that mark prose as AI-written, such as answering a
 question no reader has asked, piling qualifications into a sentence, "not X but Y"
 contrasts, groups of three, and a punchy closing line.
+Keep a paragraph to the figure or two its point rests on, and leave the rest to
+tables and charts.
 
 Write the project name in all lowercase (`sparkjoy`), including at the start of
 a sentence. Call the judge behind sparkjoy checks "the model" rather than bare

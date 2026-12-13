@@ -668,7 +668,8 @@ def test_breaks_the_difference_from_the_400k_default_down_by_turn(tmp_path):
 
 def test_counts_each_turn_at_the_beta_its_verdict_gave(tmp_path):
     """A turn after a verdict that gave β counts at that β; a turn with no verdict, or after a
-    verdict without β, counts at BASE (0.5)."""
+    verdict without β, counts at BASE (0.5). The report draws a β for a verdict without one from
+    those with the same answer that gave one, here the only keep's 1.1."""
     log(
         tmp_path,
         [
@@ -714,6 +715,9 @@ def test_counts_each_turn_at_the_beta_its_verdict_gave(tmp_path):
         0.2,
         0.5,
     ]
+    assert loaded(
+        tmp_path, "fit.judged_betas(S[0], report.drawn_betas(S)).tolist()"
+    ) == [0.5, 1.1, 1.1, 0.2, 1.1]
 
 
 def test_adds_up_requests_by_the_price_of_their_work_whatever_its_unit(tmp_path):
