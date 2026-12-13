@@ -39,8 +39,9 @@ before it is committed, or an older checkout's `register.ts`.
 
 Credentials come from `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` when set,
 or else from the local Claude Code login's access token (never its refresh
-token): the macOS keychain item `Claude Code-credentials`, or
-`~/.claude/.credentials.json`.
+token): the macOS keychain item `Claude Code-credentials` (named with a hash
+of `CLAUDE_CONFIG_DIR` when that is set), or `.credentials.json` in Claude
+Code's configuration folder (`CLAUDE_CONFIG_DIR`, or else `~/.claude`).
 """
 
 import argparse
@@ -53,6 +54,7 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -73,6 +75,16 @@ DENIED = "A model fork cannot use tools"
 MAX_REQUESTS = 5
 
 
+def keychain_item() -> str:
+    """The macOS keychain item that holds Claude Code's login. Claude Code names the item
+    for a CLAUDE_CONFIG_DIR with the first eight hex digits of that folder's SHA-256."""
+    folder = os.environ.get("CLAUDE_CONFIG_DIR")
+    if not folder:
+        return "Claude Code-credentials"
+    digest = hashlib.sha256(unicodedata.normalize("NFC", folder).encode()).hexdigest()
+    return f"Claude Code-credentials-{digest[:8]}"
+
+
 def credential() -> dict[str, str]:
     """The headers a request authenticates with."""
     if os.environ.get("ANTHROPIC_API_KEY"):
@@ -85,7 +97,7 @@ def credential() -> dict[str, str]:
                     "security",
                     "find-generic-password",
                     "-s",
-                    "Claude Code-credentials",
+                    keychain_item(),
                     "-a",
                     os.environ.get("USER") or getpass.getuser(),
                     "-w",
@@ -95,7 +107,7 @@ def credential() -> dict[str, str]:
             )
             blob = found.stdout if found.returncode == 0 else None
         else:
-            path = Path.home() / ".claude/.credentials.json"
+            path = fit.CONFIG / ".credentials.json"
             blob = path.read_text() if path.is_file() else None
         token = (
             (json.loads(blob).get("claudeAiOauth") or {}).get("accessToken")
