@@ -953,130 +953,117 @@
       "since": "2026-11-22T21:30Z",
       "until": "2026-12-06T21:30Z",
       "sessions": 236,
+      "sparkjoy_on": 210,
       "background_sessions": 207,
       "requests": 125939
     },
     "verdicts": 1834,
     "sparkjoy_compactions": 1007,
     "judged_beta_turns": 125,
-    "filled_beta": {
-      "since": "2026-12-04T00:00Z",
-      "until": "2026-12-13T21:00Z",
-      "filled_verdicts": 1597,
-      "keep": {
-        "verdicts": 622,
-        "median": 0.8,
-        "mean": 0.8876527331189711
-      },
-      "compact": {
-        "verdicts": 294,
-        "median": 0.2,
-        "mean": 0.2285714285714286
-      }
-    },
-    "mid_turn_betas": [1.5, 1.2, 1.0, 1.5, 1.5, 1.2, 1.5, 1.5, 2.0, 1.5, 1.5, 1.8, 1.6, 1.8, 2.0, 2.0, 1.5, 1.5, 1.8, 1.6, 2.0, 1.8, 1.8, 2.0, 1.8, 2.0, 2.2, 2.0, 1.5, 1.3, 0.8, 0.6, 0.6, 1.8, 1.8, 1.6, 2.0, 2.0, 1.5, 0.3, 2.0, 1.2, 0.3, 0.35, 0.8, 1.0, 0.45, 0.9, 1.2, 1.2, 0.6, 0.5, 0.9, 1.3, 1.4, 1.6, 1.6, 1.3, 1.3, 0.8, 0.5, 0.9, 1.2, 1.8, 1.5, 1.6, 1.6, 1.3, 1.5, 1.2, 1.5, 1.5, 1.4, 1.5, 1.5, 1.5, 0.5, 1.2, 0.9, 1.3, 1.3, 1.2, 1.5, 1.5, 1.5, 0.6, 0.6, 1.3, 1.5, 0.4, 0.8, 1.1, 0.35, 1.0, 1.5, 0.6, 1.8, 1.8, 1.5, 2.0, 1.5, 1.5, 0.8, 1.0, 1.1, 0.9, 1.5, 1.5, 1.5, 1.3, 1.5, 1.5, 1.0, 0.2, 0.1, 0.8, 0.9, 0.5, 0.2, 1.2, 1.2, 0.8, 0.6, 1.3, 0.8, 1.5, 1.2, 0.6, 0.6, 0.3, 1.0, 1.2, 0.1, 1.5, 1.8, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.8, 1.6, 1.5, 1.5, 1.2, 0.8, 0.4, 1.1, 1.5, 1.6, 1.8, 1.6, 1.2, 1.5, 1.5, 1.5, 1.0, 0.8, 1.3, 1.2, 1.3, 1.3, 1.8, 1.6, 1.5, 1.2, 0.2, 0.3, 0.3, 0.3, 0.3, 0.1, 0.2, -0.2, -0.2, 1.2, 1.2, 1.5, 1.5, 1.3, 1.3, 1.1, 0.55, 0.6, 1.0, 1.0, 0.5, 1.0, 1.8, 1.2, 1.6, 1.8, 1.5, 1.5, 1.2, 1.5, 1.8, 1.1, 1.2, 2.2, 2.0, 1.8, 2.0, 1.4, 1.3, 1.3, 1.2, 1.2, 1.5, 2.0, 1.5, 1.3, 1.5, 0.9, 1.6, 1.5, 1.3, 1.8, 1.2, 1.2],
-    "mid_beta_median": 1.3,
-    "mid_beta_mean": 1.247297297297297,
-    "mid_turn_samples": 222,
+    "drawn_beta_verdicts": 1597,
+    "mid_turn_betas": [0.8, 1.5, 0.3, 1.2, 1.5, 1.2, 1.2, 2.2, 2.0, 1.8, 2.0],
+    "mid_beta_median": 1.5,
+    "mid_beta_mean": 1.4272727272727275,
+    "mid_turn_samples": 11,
     "without_mid_turn_penalty": {
-      "default": 0.021496130696474713,
-      "full_window": 0.18799999999999994
+      "default": 0.015665796344647598,
+      "full_window": 0.16700000000000004
     },
     "as_ran": {
       "checks_usd": 132.38916419999998,
-      "checks_share": 0.01055589237009613,
+      "checks_share": 0.010634602048092613,
       "arms": {
         "full_window": {
-          "usd": 18782.0381617842,
+          "usd": 18690.13289894086,
           "cost": 1.0,
           "work": 1.0,
           "work_per_dollar": 1.0,
           "mid_turn_compactions": 143,
-          "requests_per_compaction": 727.971098265896,
+          "requests_per_compaction": 738.4023668639053,
           "mean_context_after_keep": 524851.7355478982,
           "mean_context_after_compact": 559569.0664165146,
-          "share_from_400k": 0.5879830711693756
+          "share_from_400k": 0.5933969068034297
         },
         "default": {
-          "usd": 12083.75072995731,
-          "cost": 0.6433819614524545,
-          "work": 0.696,
-          "work_per_dollar": 1.082,
+          "usd": 11991.84546711397,
+          "cost": 0.6416265382557518,
+          "work": 0.6779999999999999,
+          "work_per_dollar": 1.057,
           "mid_turn_compactions": 750,
-          "requests_per_compaction": 157.03117206982543,
+          "requests_per_compaction": 156.37844611528823,
           "mean_context_after_keep": 258755.4772577811,
           "mean_context_after_compact": 253617.1015580004,
-          "share_from_400k": 2.3821056225633044e-05
+          "share_from_400k": 2.404038785159067e-05
         },
         "sparkjoy": {
-          "usd": 12541.731154349989,
-          "cost": 0.667767010967948,
-          "work": 0.835,
-          "work_per_dollar": 1.25,
+          "usd": 12448.906277949993,
+          "cost": 0.6660781166399143,
+          "work": 0.831,
+          "work_per_dollar": 1.248,
           "mid_turn_compactions": 18,
-          "requests_per_compaction": 122.27087378640776,
+          "requests_per_compaction": 121.39105058365759,
           "mean_context_after_keep": 362876.4798560316,
           "mean_context_after_compact": 223694.0100167794,
-          "share_from_400k": 0.1326356410643248
+          "share_from_400k": 0.13385687955765688
         }
       },
       "sparkjoy_vs": {
         "default": {
-          "cost_change": 0.037901357166501226,
-          "work_per_dollar": 0.155268022181146
+          "cost_change": 0.038108739159439686,
+          "work_per_dollar": 0.18070009460737935
         },
         "full_window": {
-          "cost_change": -0.332232989032052,
-          "work_per_dollar": 0.25
+          "cost_change": -0.33392188336008566,
+          "work_per_dollar": 0.248
         }
       }
     },
     "open": {
       "checks_usd": 132.38916419999998,
-      "checks_share": 0.01055589237009613,
+      "checks_share": 0.010634602048092613,
       "arms": {
         "full_window": {
-          "usd": 15989.664876174887,
+          "usd": 15897.782399738275,
           "cost": 1.0,
           "work": 1.0,
           "work_per_dollar": 1.0,
           "mid_turn_compactions": 71,
-          "requests_per_compaction": 334.0557029177719,
+          "requests_per_compaction": 337.27027027027026,
           "mean_context_after_keep": 486631.7459769173,
           "mean_context_after_compact": 455445.86992573185,
-          "share_from_400k": 0.47184748171733937
+          "share_from_400k": 0.47619200256430805
         },
         "default": {
-          "usd": 11658.905295516712,
-          "cost": 0.7291432145090682,
-          "work": 0.7240000000000001,
-          "work_per_dollar": 0.993,
+          "usd": 11567.022819080103,
+          "cost": 0.727575795697572,
+          "work": 0.706,
+          "work_per_dollar": 0.97,
           "mid_turn_compactions": 655,
-          "requests_per_compaction": 136.44528710725893,
+          "requests_per_compaction": 136.23362445414847,
           "mean_context_after_keep": 254635.5465255101,
           "mean_context_after_compact": 246042.13837418286,
-          "share_from_400k": 2.3821056225633044e-05
+          "share_from_400k": 2.404038785159067e-05
         },
         "sparkjoy": {
-          "usd": 12541.731154349989,
-          "cost": 0.7843652282676673,
-          "work": 0.861,
-          "work_per_dollar": 1.0979999999999999,
+          "usd": 12448.906277949993,
+          "cost": 0.7830544722606617,
+          "work": 0.855,
+          "work_per_dollar": 1.092,
           "mid_turn_compactions": 18,
-          "requests_per_compaction": 122.27087378640776,
+          "requests_per_compaction": 121.39105058365759,
           "mean_context_after_keep": 362876.4798560316,
           "mean_context_after_compact": 223694.0100167794,
-          "share_from_400k": 0.1326356410643248
+          "share_from_400k": 0.13385687955765688
         }
       },
       "sparkjoy_vs": {
         "default": {
-          "cost_change": 0.07573548331760871,
-          "work_per_dollar": 0.10574018126888207
+          "cost_change": 0.07625140485864956,
+          "work_per_dollar": 0.12577319587628866
         },
         "full_window": {
-          "cost_change": -0.2156347717323327,
-          "work_per_dollar": 0.09799999999999986
+          "cost_change": -0.21694552773933828,
+          "work_per_dollar": 0.09200000000000008
         }
       }
     }

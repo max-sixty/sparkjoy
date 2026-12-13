@@ -15,7 +15,7 @@ TL;DR:
 - **A fixed threshold can't adapt to how much context the work needs**: depending on the task, the most efficient threshold ranges from well below 400k to the full 1M window.
 - **Forking a cached conversation for one check is _very_ cheap**, just a few cents.
 - **The model can judge whether to compact in a single forked check.** In [evals](#the-models-judgment), its verdict matched the hindsight label in 84% of runs.
-- **Letting the model decide beats both fixed windows.** In a [two-week replay](#two-weeks-of-real-sessions), sparkjoy is 16% more efficient than the 400k default and 25% more efficient than the full 1M window, at a third less cost than 1M.
+- **Letting the model decide beats both fixed windows.** In a [two-week replay](#two-weeks-of-real-sessions), sparkjoy is 18% more efficient than the 400k default and 25% more efficient than the full 1M window, at a third less cost than 1M.
 - **Compacting after the cache expires is expensive**: at the full window it costs ~\$8, so idle sessions are worth compacting much earlier while the cache is still warm.
 - **So we can delegate when to compact to the model (with [sparkjoy](https://github.com/max-sixty/sparkjoy)!)** and, like it discarding context that has outlived its purpose, discard a mundane chore to focus on what brings us joy.
 
@@ -134,23 +134,23 @@ For example, here is one session from the five-day set of transcripts I used to 
 
 In that stretch, sparkjoy let context grow to 700k across 16 consecutive checks while the work still needed it, then compacted during idle pauses and once tasks finished, as low as 206k. Over the full session, the 400k default would have compacted mid-turn 24 times, while sparkjoy never compacted mid-turn.
 
-Across all 236 sessions from those two weeks, the replay compares the three approaches, pricing each session at its own model's list rates:
+Across the 210 sessions from those two weeks where sparkjoy was on, the replay compares the three approaches, pricing each session at its own model's list rates:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/replay-summary-dark/0924406b5fdf.svg">
-  <img alt="Three-panel horizontal comparison of sparkjoy, 400k default, and Full 1M window across 236 replayed sessions over two weeks. Efficiency relative to Full 1M window: sparkjoy 125% (+16% vs. 400k), 400k default 108%, Full 1M window 100%. Two-week cost: sparkjoy $12,542 (67%, including $132 or 1.1% for checks), 400k default $12,084 (64%), Full 1M window $18,782 (100%). Mid-turn compactions: sparkjoy 18, 400k default 750, Full 1M window 143." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/replay-summary-light/6653b1f9b9b2.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/replay-summary-dark/bb28af47ee33.svg">
+  <img alt="Three-panel horizontal comparison of sparkjoy, 400k default, and Full 1M window across the 210 replayed sessions over two weeks where sparkjoy was on. Efficiency relative to Full 1M window: sparkjoy 125% (+18% vs. 400k), 400k default 106%, Full 1M window 100%. Two-week cost: sparkjoy $12,449 (67%, including $132 or 1.1% for checks), 400k default $11,992 (64%), Full 1M window $18,690 (100%). Mid-turn compactions: sparkjoy 18, 400k default 750, Full 1M window 143." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/replay-summary-light/998ca3936a24.svg">
 </picture>
 
-**sparkjoy comes out well ahead of both fixed windows: 16% more efficient than the 400k default and 25% more efficient than the full 1M window.**
+**sparkjoy comes out well ahead of both fixed windows.**
 
 - **Roughly the same cost as the 400k default, with almost no mid-turn compactions.** Active work can still grow past that limit when needed, yet only 2% of sparkjoy's compactions happen mid-turn, down from 94% under the default. Avoiding those mid-turn compactions accounts for most of the efficiency gain.
-- **A third cheaper than the full 1M window** in the main conversation. Compacting finished work and idle sessions early avoids re-reading stale context, saving 33%. Counting subagents, which Claude Code plugins cannot manage, brings that saving to 16%.
+- **A third cheaper than the full 1M window** in the main conversation. Compacting finished work and idle sessions early avoids re-reading stale context. Counting subagents, which Claude Code plugins cannot manage, brings that saving to 16%.
 
 Plotting work done against cost shows where each approach lands:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/91f3b1fbd77f.svg">
-  <img alt="Work done against cost across 236 sessions as they ran, each as a share of the full window's on a square 50% to 100% grid. The full 1M window sits at 100% of both, on the 1:1 diagonal of equal efficiency, with a green MORE EFFICIENT badge and arrow pointing up and left. The 400k default sits above the diagonal at 64% cost and 70% work done, and sparkjoy sits higher above it at 67% cost and 84% work done, labeled +16% efficiency vs. 400k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/76d465841f7c.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/2190badb0011.svg">
+  <img alt="Work done against cost across the 210 sessions where sparkjoy was on, as they ran, each as a share of the full window's on a square 50% to 100% grid. The full 1M window sits at 100% of both, on the 1:1 diagonal of equal efficiency, with a green MORE EFFICIENT badge and arrow pointing up and left. The 400k default sits above the diagonal at 64% cost and 68% work done, and sparkjoy sits higher above it at 67% cost and 83% work done, labeled +18% efficiency vs. 400k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/ebef5417bfb8.svg">
 </picture>
 
 Because this is a replay of fixed requests rather than an A/B test, work done is estimated by the cost model. See [My sessions](cost-model.md#my-sessions) for how work done and mid-turn compactions are priced, replay variants, and limits, and the [cost model](cost-model.md) for full derivations and [prior work](cost-model.md#questions-about-the-model).

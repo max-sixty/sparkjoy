@@ -98,7 +98,8 @@ every compaction that wasn't sparkjoy's stays where it ran. Without sparkjoy's,
 the replay compacts each session two ways: at about 967k, the end of the full 1M
 window, and after any request from about 367k, Claude Code's 400k default. Work
 done is the cost model's estimate of what the requests got done at each turn's β
-(0.5 where no verdict gave one), which depends only on how much context each
+(for a check that gave none, one drawn from the checks with the same answer; 0.5
+in turns no check judged), which depends only on how much context each
 request kept; the counts of mid-turn compactions in each column come from the
 replay itself, not from the cost model.
 On a subscription the same tokens count against usage limits rather than a bill.

@@ -64,7 +64,8 @@ NEW_MESSAGE = 4_000
 # β, the exponent of a request's effectiveness at context x, (x / WINDOW)^β: each doubling of the
 # context makes a request 2^β times as effective, and at 0 every request is equally effective. No
 # session measures it, so the cost model takes this base case (where a request at 250k gets half as
-# much done as one at 1M), and the replays use it for turns with no logged β; sensitivity to β is
+# much done as one at 1M), and the replays use it where they have no β to judge a turn by
+# (`judged_betas`); sensitivity to β is
 # reported beside the measured parameters'. The threshold chart draws the most efficient threshold
 # at each of CHART_BETAS.
 BASE = 0.5
@@ -2150,11 +2151,21 @@ def judged(s):
     return out
 
 
-def judged_betas(s):
-    """Each request's β, for the work it does: in a turn a verdict gave β for (`judged`), that β;
-    BASE in every other turn, counting each verdict as right about the work ahead."""
+def judged_betas(s, drawn=None):
+    """Each request's β, for the work it does: in a turn a verdict judged (`judged`), the β that
+    verdict gave, or for a verdict that gave none, its β in `drawn` (by the verdict's `id`, as
+    `report.drawn_betas` draws them); BASE in every other turn, counting each verdict as right
+    about the work ahead."""
+    drawn = drawn or {}
     return np.array(
-        [BASE if v is None or v.beta is None else v.beta for v in judged(s)]
+        [
+            BASE
+            if v is None
+            else v.beta
+            if v.beta is not None
+            else drawn.get(id(v), BASE)
+            for v in judged(s)
+        ]
     )
 
 
