@@ -28,7 +28,7 @@ Let's start with a really simple model: suppose extra context doesn't make reque
   <img alt="A compaction's cost by part with the cache warm, against context size from 0 to 967k, in dollars (Opus 5.5, 1-hour cache), about $1 at any context: the compaction request's output, $0.13; the cache write of the context after it, $0.82, in three bands by source, the summary and the rest of the context $0.17, files re-attached or read again $0.12, and skills, instructions and memory $0.52; and the cache read of the context, the only part that grows; $1.09 in all at 700k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/model-inputs-light/ec693bd75db9.svg">
 </picture>
 
-Most of that \$1 is the cache write afterwards: about 140k tokens remain, and all but the ~35k of system prompt and tool definitions, which stay cached, are written again at 40× the read price. Only reading the old context grows with its size, and even at the full 1M window that adds just \$0.19.
+Most of that \$1 is the cache write afterwards: about 140k tokens remain, and all but the ~35k of system prompt and tool definitions, which stay cached, are written again at 40× the read price. Only reading the old context grows with its size, and even at the full 1M window that adds just \$0.20.
 
 Waiting for the full window means compacting rarely, but every request, one per batch of tool calls, re-reads a huge context. Like Goldilocks, here are three thresholds: too low, just right, and too high:
 
