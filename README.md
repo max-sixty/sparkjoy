@@ -338,8 +338,8 @@ Reply with only one JSON object matching this schema:
 
 </details>
 
-The prompt is evaluated against real-session cases, matching the hindsight
-label in 84% of runs. See
+The prompt is evaluated against cases drawn mostly from real sessions, matching
+the hindsight label in 84% of runs. See
 [evals/README.md](evals/README.md) for the case list, prompt comparisons, and
 schema ablations.
 
@@ -971,9 +971,9 @@ The headline comparison replays my sessions from November 22 to December 6,
 sessions: the 210 where sparkjoy was on. It prices each session at its own
 model's list prices. Each turn after a verdict to keep or compact uses that
 verdict's $`\beta`$. Most verdicts in this window ran before sparkjoy logged
-$`\beta`$, and each of those takes one drawn from the $`\beta`$ that the
-window's verdicts with the same answer logged, as though the earlier prompts'
-answers carried the same $`\beta`$. Every other turn uses the base case
+$`\beta`$, and each of those takes a $`\beta`$ drawn from the window's turn-end
+verdicts with the same answer, as though the earlier prompts' answers carried
+the same $`\beta`$. Every other turn uses the base case
 $`\beta = 0.5`$.
 
 Mid-turn compactions are priced the same way for every policy (sparkjoy, 400k

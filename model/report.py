@@ -153,10 +153,10 @@ def mid_turn_betas(rows):
 
 
 def drawn_betas(S):
-    """A β for each verdict in `S` that answered keep or compact without giving one, as those
-    asked before sparkjoy's check asked for β did: drawn from the β that the turn-end verdicts in
-    `S` with the same answer gave, so the turn after it counts at a β like the model's rather
-    than at `fit.BASE` (`fit.judged_betas`). By the verdict's `id`; none where no turn-end verdict
+    """A β for each verdict in `S` that answered keep or compact without giving one (those from
+    before sparkjoy's check asked for β), drawn from the β that the turn-end verdicts in `S` with
+    the same answer gave, so the turn after it counts at a β like the model's rather than at
+    `fit.BASE` (`fit.judged_betas`). By the verdict's `id`; none where no turn-end verdict
     in `S` with the same answer gave β."""
     verdicts = [
         v
@@ -2552,14 +2552,14 @@ def cost_section(
         + ("the full window's" if h.has_default else "running without sparkjoy")
         + ". A request with context x does (x&nbsp;/&nbsp;1M)<sup>β</sup> of what it would with "
         "1M. A turn after a check that gave β counts at that β, as if the model's estimates were "
-        "right"
+        "right."
         + (
-            f"; a turn after one of the {plural(len(comparison.drawn), 'check')} that gave no β "
-            "counts at one drawn from the checks with the same answer that gave one"
+            f" A turn after a check that gave no β ({len(comparison.drawn):,} of them) counts at a "
+            "β drawn from the turn-end checks with the same answer."
             if comparison.drawn
             else ""
         )
-        + f"; every other turn counts at {fit.BASE:g}. After a compaction in the middle of a "
+        + f" Every other turn counts at {fit.BASE:g}. After a compaction in the middle of a "
         f"turn, the rest of that turn, until its context grows back to the size before the "
         f"compaction, counts at {mid_beta}, so it does less than it would have at that size."
         f"{mid_note} A compaction's summary and the cache write "

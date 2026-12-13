@@ -64,7 +64,8 @@ NEW_MESSAGE = 4_000
 # β, the exponent of a request's effectiveness at context x, (x / WINDOW)^β: each doubling of the
 # context makes a request 2^β times as effective, and at 0 every request is equally effective. No
 # session measures it, so the cost model takes this base case (where a request at 250k gets half as
-# much done as one at 1M), and the replays use it for turns with no logged β; sensitivity to β is
+# much done as one at 1M), and the replays use it where they have no β to judge a turn by
+# (`judged_betas`); sensitivity to β is
 # reported beside the measured parameters'. The threshold chart draws the most efficient threshold
 # at each of CHART_BETAS.
 BASE = 0.5

@@ -141,10 +141,10 @@ Across the 210 sessions from those two weeks where sparkjoy was on, the replay c
   <img alt="Three-panel horizontal comparison of sparkjoy, 400k default, and Full 1M window across the 210 replayed sessions over two weeks where sparkjoy was on. Efficiency relative to Full 1M window: sparkjoy 125% (+18% vs. 400k), 400k default 106%, Full 1M window 100%. Two-week cost: sparkjoy $12,449 (67%, including $132 or 1.1% for checks), 400k default $11,992 (64%), Full 1M window $18,690 (100%). Mid-turn compactions: sparkjoy 18, 400k default 750, Full 1M window 143." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/replay-summary-light/998ca3936a24.svg">
 </picture>
 
-**sparkjoy comes out well ahead of both fixed windows: 18% more efficient than the 400k default and 25% more efficient than the full 1M window.**
+**sparkjoy comes out well ahead of both fixed windows.**
 
 - **Roughly the same cost as the 400k default, with almost no mid-turn compactions.** Active work can still grow past that limit when needed, yet only 2% of sparkjoy's compactions happen mid-turn, down from 94% under the default. Avoiding those mid-turn compactions accounts for most of the efficiency gain.
-- **A third cheaper than the full 1M window** in the main conversation. Compacting finished work and idle sessions early avoids re-reading stale context, saving 33%. Counting subagents, which Claude Code plugins cannot manage, brings that saving to 16%.
+- **A third cheaper than the full 1M window** in the main conversation. Compacting finished work and idle sessions early avoids re-reading stale context. Counting subagents, which Claude Code plugins cannot manage, brings that saving to 16%.
 
 Plotting work done against cost shows where each approach lands:
 
