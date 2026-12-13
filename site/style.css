@@ -1,0 +1,257 @@
+/* The page follows the system theme, as the charts' <picture> elements do, and uses GitHub's
+   backgrounds, which the dark charts' label knockouts are drawn in. */
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1f2328;
+  --muted: #59636e;
+  --accent: #bf397a;
+  --rule: #d1d9e0;
+  --code-bg: #f6f8fa;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117;
+    --fg: #e6edf3;
+    --muted: #9198a1;
+    --accent: #ec79b0;
+    --rule: #3d444d;
+    --code-bg: #151b23;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    400 1.1875rem/1.65 'Source Serif 4',
+    Georgia,
+    serif;
+  font-optical-sizing: auto;
+  -webkit-text-size-adjust: 100%;
+}
+
+@media (max-width: 30rem) {
+  body {
+    font-size: 1.0625rem;
+  }
+}
+
+header,
+main,
+footer {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 0 1rem;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 1.5rem;
+  padding-bottom: 1.5rem;
+  font-size: 1rem;
+}
+
+header a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+header a:hover {
+  color: var(--fg);
+}
+
+header .home img {
+  display: block;
+  height: 1.375rem;
+  width: auto;
+}
+
+footer {
+  margin-top: 4rem;
+  padding-bottom: 3rem;
+  font-size: 1rem;
+  color: var(--muted);
+}
+
+a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.15em;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: Nunito, ui-rounded, system-ui, sans-serif;
+  font-weight: 800;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+h1 {
+  margin: 2rem 0 0.25rem;
+  font-size: clamp(2rem, 6vw, 2.75rem);
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  margin: 2.75rem 0 0.75rem;
+  font-size: 1.5rem;
+}
+
+h3 {
+  margin: 2rem 0 0.5rem;
+  font-size: 1.2rem;
+}
+
+h4 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.05rem;
+}
+
+/* The date line under the title. */
+h1 + p:has(> em:only-child) {
+  margin-top: 0;
+  color: var(--muted);
+}
+
+p,
+ul,
+ol,
+pre,
+table,
+details,
+blockquote {
+  margin: 0 0 1.1rem;
+}
+
+li + li {
+  margin-top: 0.4rem;
+}
+
+strong {
+  font-weight: 600;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+main picture {
+  display: block;
+  margin: 1.75rem 0;
+}
+
+main picture img {
+  display: block;
+  margin: 0 auto;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82em;
+  background: var(--code-bg);
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+}
+
+pre {
+  background: var(--code-bg);
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  overflow-x: auto;
+  line-height: 1.45;
+}
+
+pre code {
+  padding: 0;
+  background: none;
+  white-space: pre;
+}
+
+blockquote {
+  margin-left: 0;
+  padding-left: 1rem;
+  border-left: 3px solid var(--rule);
+  color: var(--muted);
+}
+
+hr {
+  margin: 2.5rem 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+details {
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+
+details[open] {
+  padding-bottom: 0.25rem;
+}
+
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+details[open] > summary {
+  margin-bottom: 0.75rem;
+}
+
+table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+th,
+td {
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.katex {
+  font-size: 1.05em;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.footnotes {
+  font-size: 0.95rem;
+  color: var(--muted);
+}
