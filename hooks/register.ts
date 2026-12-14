@@ -23,8 +23,9 @@
 // hooks/decision.ts). The fork goes out before the turn's next request, so it
 // repeats the sampled one and reads it from the cache, and the turn doesn't
 // wait for its answer, which goes to the log alone. The mod acts on none. It
-// samples a turn end below where one is asked the same way, by chance
-// (`turnEndChance`), asking the turn end's own question.
+// samples a turn end below where one is asked by the same rule, with a chance
+// that grows with the tokens the turn added, asking the turn end's own
+// question.
 //
 // While on, the mod sets Claude Code's auto-compact window to the model's whole
 // window where an account or experiment shrank it, as 2.1.334's 400k window for
@@ -101,7 +102,6 @@ import {
   startsClause,
   thousands,
   turnEnd,
-  turnEndChance,
   verdictLine,
   WINDOW,
 } from './decision'
@@ -302,6 +302,10 @@ type Watch = {
   // it, which the next one's growth counts from (`sample`); undefined where
   // it had no measure, as after a compaction or a /clear.
   size?: number
+  // The tokens the context grew by over the main loop's running turn, from the
+  // request that ended the turn before to the request before the latest
+  // (`sample`), which a sample at the turn's end counts from (`afterTurn`).
+  grown: number
   // Whether the latest turn's cache writes all had one lifetime, which an
   // idle question needs (`afterTurn`); undefined before the first turn ends.
   hasLifetime?: boolean
@@ -318,6 +322,7 @@ export const register: Register = (on, options) => {
     isTerminal: false,
     isActive: false,
     changes: 0,
+    grown: 0,
   }
   // Whether the mod sets the auto-compact window (`setWindow`): while on, with
   // a person at the prompt.
@@ -786,10 +791,13 @@ async function afterTurn(
     if (skipped !== undefined) {
       skip(skipped)
       // Below where a turn end is asked, sometimes asked anyway, only to log
-      // the answer (`turnEndChance`).
-      const chance = turnEndChance(settings.samples_per_million)
+      // the answer, with the chance the tokens the turn added give
+      // (`sampleChance`): those its requests before the last added, and the
+      // last's own.
+      const grew = watch.grown + Math.max(0, tokens - (watch.size ?? tokens))
+      const chance = sampleChance(grew, settings.samples_per_million)
       if (skipped === 'threshold 0' && Math.random() < chance) {
-        const sampled = { turn_end: true, turn_id: turn.turnId, chance }
+        const sampled = { turn_end: true, turn_id: turn.turnId, grew, chance }
         void runSample($, settings, ask, prompt, sampled, stamp($))
       }
       return
@@ -947,6 +955,9 @@ async function sample(
   const grew =
     tokens === undefined || watch.size === undefined ? 0 : tokens - watch.size
   watch.size = tokens
+  // Before a turn's first request, the latest request ended the turn before,
+  // which counted its own growth.
+  watch.grown = step.index === 0 ? 0 : watch.grown + Math.max(0, grew)
   const chance = sampleChance(grew, settings.samples_per_million)
   if (tokens === undefined || step.index === 0 || window < WINDOW) return
   if (!(Math.random() < chance)) return

@@ -92,10 +92,9 @@ export type Mode = 'on' | 'classify' | 'off'
 export type Settings = {
   mode: Mode
   compact_bias: number
-  // How many times the Claude Code mod samples a turn for each 1M tokens the
-  // context grows inside it (`sampleChance`). It scales the chance of
-  // sampling a turn end below where one is asked the same way
-  // (`turnEndChance`). Pi samples nothing.
+  // How many times the Claude Code mod samples for each 1M tokens the context
+  // grows, inside a turn and at turn ends below where one is asked
+  // (`sampleChance`). Pi samples nothing.
   samples_per_million: number
   instructions: string
 }
@@ -168,34 +167,24 @@ export const QUIET_MS = 2_000
 // Inside a turn, where the Claude Code mod can't compact, it samples instead:
 // it asks the turn-end question about a request the turn goes on from, with a
 // chance of `perMillion` in 1M for each token the context gained since the
-// request before, and logs the answer without acting on it. So a session is
-// asked about `perMillion` times for each 1M tokens it grows inside turns, at
-// any context size; the chance is 0 where the context shrank, as after a
-// compaction. In my sessions of 29 Nov to 13 Dec 2026, 144M tokens grew inside
-// turns, two thirds of them below where a turn end is asked, which makes about
-// 10 samples a day at the default of 1, for about $0.50 a day of cache reads.
-// The answers give the model's estimate of β inside turns, which no turn-end
-// question sees, and how often it would compact there. Weighing each answer by
-// one over its chance (each `sample` record keeps it) estimates these per
-// request, over the requests that grew the context at all.
+// request before, and logs the answer without acting on it. At a turn end
+// below where one is asked, where the β threshold is 0 (`turnEnd`), it asks
+// the turn end's own question with a chance of `perMillion` in 1M for each
+// token the turn added, and logs that answer too. So a session is sampled
+// about `perMillion` times for each 1M tokens it grows inside turns, at any
+// context size, and as often for each 1M tokens added by turns that end below
+// where one is asked; the chance is 0 where the context shrank, as after a
+// compaction. The mid-turn answers give the model's estimate of β inside
+// turns, which no turn-end question sees, and how often it would compact
+// there. The turn-end answers give its β at the turn ends no check sees, which
+// model/report.py's line for turns no check judged rests on (`beta_lines`).
+// Weighing each answer by one over its chance (each `sample` record keeps it)
+// estimates these per request, or per turn end, over those that grew the
+// context at all. In my sessions of 4 to 13 Dec 2026, the default of 1 makes
+// about 10 mid-turn samples and 4 turn-end samples a day, which add about
+// 0.1% to what the sessions cost.
 export function sampleChance(grew: number, perMillion: number) {
   return Math.min(1, (Math.max(0, grew) * perMillion) / 1_000_000)
-}
-
-// At a turn end below where a turn end is asked, where the β threshold is 0
-// (`turnEnd`), the Claude Code mod samples too: it asks the turn-end question
-// there with this chance at the default of 1 sample per 1M tokens, scaled by
-// the user's `samples_per_million` as `sampleChance` is, and logs the answer
-// without acting on it. The answers give the model's β at the turn ends no
-// check sees, which model/report.py's line for turns no check judged rests on
-// (`beta_lines`). In my sessions of 4 to 13 Dec 2026, about 3,300 turns every
-// two weeks ended below where a turn end is asked, and a check there reads
-// about $0.04 from the cache. Sampling one in five costs about $27 every two
-// weeks, and logs about 190 β from below 169k, where the line had none.
-export const TURN_END_SAMPLE = 0.2
-
-export function turnEndChance(perMillion: number) {
-  return Math.min(1, TURN_END_SAMPLE * Math.max(0, perMillion))
 }
 
 // A wait that ends later than this after it was due slept with the machine,

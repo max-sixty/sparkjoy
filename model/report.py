@@ -186,6 +186,16 @@ def beta_lines(log_dir, prior, until="~"):
     on."""
     records = fit.every_logged(log_dir, until)
     checks = logged_checks(records, sampled=True)
+    # A sample at a turn end was asked with a chance that grows with the tokens its turn added
+    # (`sampleChance` in hooks/decision.ts), so it counts as one over that chance, scaled so that
+    # the samples together count as many as they are. Drawn the same way from my checks of December
+    # 4 to 13, a line counting each once fell from a slope of 0.45 per doubling to 0.27 at 10
+    # samples per 1M tokens and to -0.09 at 1, while one weighted so averaged 0.46 to 0.48.
+    sampled = np.array([bool(v.chance) for v in checks], bool)
+    counts = np.ones(len(checks))
+    if sampled.any():
+        odds = np.array([1 / v.chance for v in checks if v.chance])
+        counts[sampled] = odds * len(odds) / odds.sum()
     samples = [
         v
         for v in (fit.logged_verdict(r) for r in records if fit.is_sample(r))
@@ -201,6 +211,7 @@ def beta_lines(log_dir, prior, until="~"):
             [v.tokens for v in checks],
             prior=prior.get("turn"),
             weight=BETA_PRIOR,
+            weights=counts,
         ),
         # A constant: on my samples of December 4 to 13, a slope on the log of the context wasn't
         # significant (95% interval -0.50 to +0.16 per doubling, bootstrapped by session) and
