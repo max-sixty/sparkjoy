@@ -402,7 +402,7 @@ $`x_{\text{pre}}`$ would have done, capped at what it would do at the turn's own
 $`\beta`$. Here $`b`$ is the mean $`\beta`$ of mid-turn samples (checks logged
 without acting), which show no significant trend with context. Once context grows past
 $`x_{\text{pre}}`$, requests return to $`\eta(x)`$. The line and the mean each start
-from a fit to my sessions from December 4 to 13, which counts as 5 more observations, as
+from a fit to my sessions from December 4 to 13, which counts as 100 more observations, as
 `/sparkjoy report` does for every user.
 
 Work at different values of $`\beta`$ isn't on one scale, so the replay compares
