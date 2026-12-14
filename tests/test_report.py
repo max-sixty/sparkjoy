@@ -1099,6 +1099,61 @@ def test_a_sample_at_a_turn_end_gives_its_turn_a_beta_and_the_turn_line_a_check(
     ) == [[], [], [200_000], 0, [0.3, 0.7, 0.3], {"turn": 1, "mid_turn": 0}]
 
 
+def test_the_turn_line_counts_a_turn_end_sample_as_one_over_its_chance(tmp_path):
+    """sparkjoy samples a turn end with a chance that grows with the tokens its turn added, so the
+    turn line counts each sample as one over that chance: two samples at 200k, asked with chances
+    of 0.5 and 0.1, count as 1/3 and 5/3, and the line there is 0.7 rather than their mean, 0.5."""
+    usage = {
+        "input_tokens": 2,
+        "cache_read_input_tokens": 200_000,
+        "cache_creation_input_tokens": 0,
+        "output_tokens": 90,
+    }
+    log(
+        tmp_path,
+        [
+            logged(
+                t,
+                event="sample",
+                kind="Kept",
+                reason="the fix is half done",
+                tokens=200_000,
+                usage=usage,
+                missed=False,
+                turn_end=True,
+                turn_id=turn,
+                chance=chance,
+                answer={
+                    "beta": beta,
+                    "compact": False,
+                    "reason": "the fix is half done",
+                },
+            )
+            for t, turn, chance, beta in (
+                ("10:00:20", "t1", 0.5, 0.2),
+                ("10:01:20", "t2", 0.1, 0.8),
+            )
+        ],
+    )
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "fix the parser"),
+            request("10:00:10Z", 190_000, 10_000),
+            prompt("10:01:00Z", "go on"),
+            request("10:01:10Z", 200_000, 10_000),
+        ],
+    )
+    log_dir = f"fit.Path({str(tmp_path / 'plugin-data' / 'log')!r})"
+    assert (
+        loaded(
+            tmp_path,
+            f"round(float(report.beta_lines({log_dir}, None)[0]['turn'].at(200_000)), 6)",
+        )
+        == 0.7
+    )
+
+
 def test_keeps_claude_codes_own_compactions_where_they_ran(tmp_path):
     """Claude Code compacted at 370k mid-turn after sparkjoy had compacted, as its 400k default does
     where sparkjoy can't hold it off. The replay as the session ran keeps that compaction where it

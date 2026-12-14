@@ -60,11 +60,11 @@ function samplesLines({ settings, asksFrom }: Status) {
   const { mode, samples_per_million: n } = settings
   if (n === 1) return []
   const below = asksFrom === undefined ? '' : ` below ${thousands(asksFrom)}`
-  const set = `With your samples per 1M tokens at ${n}`
+  const set = `Samples per 1M tokens is set to ${n}`
   return [
     n === 0
-      ? `${set}, it samples nothing.`
-      : `${set}, ${mode === 'off' ? 'when on, it' : 'it'} checks about ${n} times for each 1M tokens the context grows inside a turn, and as often at turn ends${below} for each 1M tokens their turns added, logging each verdict without acting on it.`,
+      ? `${set}, so it samples nothing.`
+      : `${set}. ${mode === 'off' ? 'When on, it' : 'It'} checks about ${n} times for each 1M tokens the context grows, inside a turn and at turn ends${below}, and logs each verdict without acting on it.`,
   ]
 }
 
@@ -259,7 +259,7 @@ export function drawStatus(
   const { compact_bias: bias, samples_per_million: samples, instructions } = settings
   const changed = [
     ...(bias === 0 ? [] : [`bias toward compacting ${bias}`]),
-    ...(samples === 1 ? [] : [`mid-turn samples ${samples}`]),
+    ...(samples === 1 ? [] : [`samples per 1M tokens ${samples}`]),
     ...(instructions ? [`instructions “${excerpt(instructions)}”`] : []),
   ].join(' · ')
   const look = LOOKS[settings.mode]

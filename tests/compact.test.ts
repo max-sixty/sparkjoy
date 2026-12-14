@@ -2727,19 +2727,19 @@ for (const [mode, perMillion, line] of [
   [
     'on',
     10,
-    'With your samples per 1M tokens at 10, it checks about 10 times for each 1M tokens the context grows inside a turn, and as often at turn ends below 259k for each 1M tokens their turns added, logging each verdict without acting on it.',
+    'Samples per 1M tokens is set to 10. It checks about 10 times for each 1M tokens the context grows, inside a turn and at turn ends below 259k, and logs each verdict without acting on it.',
   ],
   [
     'on',
     2,
-    'With your samples per 1M tokens at 2, it checks about 2 times for each 1M tokens the context grows inside a turn, and as often at turn ends below 259k for each 1M tokens their turns added, logging each verdict without acting on it.',
+    'Samples per 1M tokens is set to 2. It checks about 2 times for each 1M tokens the context grows, inside a turn and at turn ends below 259k, and logs each verdict without acting on it.',
   ],
   [
     'off',
     10,
-    'With your samples per 1M tokens at 10, when on, it checks about 10 times for each 1M tokens the context grows inside a turn, and as often at turn ends below 259k for each 1M tokens their turns added, logging each verdict without acting on it.',
+    'Samples per 1M tokens is set to 10. When on, it checks about 10 times for each 1M tokens the context grows, inside a turn and at turn ends below 259k, and logs each verdict without acting on it.',
   ],
-  ['on', 0, 'With your samples per 1M tokens at 0, it samples nothing.'],
+  ['on', 0, 'Samples per 1M tokens is set to 0, so it samples nothing.'],
 ] as const) {
   test(
     `/sparkjoy ${mode} states samples per 1M tokens of ${perMillion} after the instructions`,

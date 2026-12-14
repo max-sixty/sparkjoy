@@ -193,6 +193,8 @@ class Verdict:
     # sparkjoy's log records one.
     beta: float | None = None
     threshold: float | None = None
+    # A sample's chance of being asked (`sampleChance` in hooks/decision.ts), as its record logs it.
+    chance: float | None = None
 
 
 @dataclass
@@ -941,6 +943,7 @@ def logged_verdict(r):
         measured=counts is not None,
         beta=beta if type(beta) in (int, float) else None,
         threshold=threshold if type(threshold) in (int, float) else None,
+        chance=r.get("chance"),
     )
 
 
@@ -1406,15 +1409,16 @@ class Line:
 PRIOR_AT = (250_000, 500_000)
 
 
-def fit_line(beta, x=None, prior=None, weight=0):
+def fit_line(beta, x=None, prior=None, weight=0, weights=None):
     """The least-squares Line of logged β on the log of their contexts `x`, or their mean where `x` is
-    None. `prior`'s line counts as `weight` more observations, split evenly over PRIOR_AT, so that a
-    few logged β move it only a little. Below the smallest context it rests on, its own or `prior`'s,
-    the line holds its value there rather than extrapolate."""
+    None, each β counting as its entry in `weights`, or once. `prior`'s line counts as `weight` more
+    observations, split evenly over PRIOR_AT, so that a few logged β move it only a little. Below the
+    smallest context it rests on, its own or `prior`'s, the line holds its value there rather than
+    extrapolate."""
     beta = np.asarray(beta, float)
     x = None if x is None else np.asarray(x, float)
     lo = [float(x.min())] if x is not None and len(x) else []
-    w = np.ones(len(beta))
+    w = np.ones(len(beta)) if weights is None else np.asarray(weights, float)
     if prior is not None and weight:
         px = np.asarray(PRIOR_AT, float)
         beta = np.append(beta, prior.at(px))
