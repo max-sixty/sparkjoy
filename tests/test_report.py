@@ -1424,12 +1424,18 @@ def test_a_first_run_says_sparkjoy_has_not_checked_and_where_it_starts(tmp_path)
             if not str(e.get("content", "")).startswith(lines)
         ],
     )
-    # No projection of what compacting would have saved: the page compares no costs yet.
+    # No costs as the session ran with sparkjoy, which it never did; a simulation of it instead.
     assert summary == [
         "sparkjoy hasn't checked in this session. It checks from 259k at a turn end, or 164k in a "
-        "session that sits idle. It reached that. Check that the plugin is enabled.",
+        "session that sits idle. It reached that. Check that the plugin is enabled. Simulated in "
+        "the session it didn't run in, sparkjoy would have been just as efficient as at the full "
+        "1M window and just as efficient as at Claude Code's 400k default, by the cost model's "
+        "estimate of work done per dollar.",
     ]
     assert 'id="figures"' not in page and 'id="cost"' not in page
+    assert 'id="simulation"' in page and "With sparkjoy, simulated" in page
+    assert "Here it is replayed as if sparkjoy had been on" in page
+    assert "The model's verdicts in this session are unknown" in page
     # With no check and no fitted figures shown, the compactions say nothing of either.
     assert "Each check here ran under" not in page and "fitted below" not in page
     # The return at 12:30 to 240k wrote the whole context again, with no idle question before it.
@@ -4149,7 +4155,10 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
         "sparkjoy was on in 1 of these 2 sessions and hasn't checked yet. It checks from 259k at a "
         "turn end, or 164k in a session that sits idle. It reached that default start with "
         "sparkjoy on. If it should have checked, `/sparkjoy bug` drafts a report of it. The other "
-        "session reached that while sparkjoy wasn't running."
+        "session reached that while sparkjoy wasn't running. Simulated in the session it didn't "
+        "run in, sparkjoy would have been 1% less efficient than at the full 1M window and 1% "
+        "less efficient than at Claude Code's 400k default, by the cost model's estimate of work "
+        "done per dollar."
     )
 
     # 2. Unloaded install: 0 lifecycle logs -> idle return surfaces and lead notes plugin check.
@@ -4192,10 +4201,17 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
         in tog_md
     )
     assert tog_json["shortfalls"]["unasked_idle_returns"]["count"] == 0
+    # They have a simulation of sparkjoy of their own instead.
     assert (
-        "3 sessions where sparkjoy was not on are left out of the cost comparison."
+        "3 sessions where sparkjoy was not on are left out of the cost comparison and "
+        '<a href="#simulation">simulated with it</a> instead.'
         in tog_bundle["sections"]["cost"]
     )
+    assert (
+        "sparkjoy didn't run in these 3 sessions"
+        in tog_bundle["sections"]["simulation"]
+    )
+    assert tog_json["simulation"]["sessions"] == 3
     assert "All 2 sessions with sparkjoy on" in tog_bundle["sections"]["sessions"]
     assert "· sparkjoy off" in tog_bundle["sections"]["sessions"]
     # The list's own column is as the sessions ran, as in the cost table, and the list says what
@@ -4327,6 +4343,68 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
         "The report compares costs once sparkjoy has compacted in at least 2 sessions."
         in sm_summary[0]
     )
+
+
+def test_simulates_sparkjoys_verdicts_where_it_never_ran(tmp_path):
+    """In a session sparkjoy didn't run in, the simulation compacts at a turn end where sparkjoy
+    would ask and the β drawn for the next turn is below the threshold, drops the verdict where the
+    next request came within VERDICT_SECONDS, and prices the turn a verdict judged at its β."""
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "start"),
+            request("10:00:10Z", 290_000, 10_000),
+            # 5 s after the turn end: its verdict comes too late and is dropped.
+            prompt("10:00:12Z", "more"),
+            request("10:00:15Z", 300_000, 10_000),
+            prompt("10:02:00Z", "next"),
+            request("10:02:10Z", 310_000, 10_000),
+            prompt("10:04:00Z", "last"),
+            request("10:04:10Z", 320_000, 10_000),
+        ],
+    )
+    runs = loaded(
+        tmp_path,
+        """(lambda p, c, np: (lambda k: {
+            str(b): (lambda run: [run[0].compacted.tolist(), run[1].tolist()])(
+                fit.simulated(
+                    S[0], p, c, {"turn": fit.Line(0.5)}, fit.Pool((b,), (1.0,)),
+                    np.random.default_rng(0), k, (k[0][0], k[1][0]),
+                )
+            )
+            for b in (0.0, 3.0)
+        } | {
+            "pool": (lambda q: [q.beta, q.weight])(
+                fit.fit_pool([0.1, 0.2, 0.2], fit.Pool((0.5, 1.0), (3.0, 1.0)), 4)
+            ),
+        })(fit.compacts_from(p, c)))(*fit.defaults(), __import__("numpy"))""",
+    )
+    # The checks' β each count once, and the defaults' as 4 more, shared by their weights.
+    assert runs["pool"] == [[0.1, 0.2, 0.5, 1.0], [1.0, 2.0, 3.0, 1.0]]
+    # β 0 compacts at the first turn end whose verdict stands, at 310k; the context after it is
+    # below where sparkjoy asks, so nothing judges the last turn.
+    compacted, beta = runs["0.0"]
+    assert [x > 0 for x in compacted] == [False, False, True, False]
+    assert round(compacted[2], -3) == 310_000
+    assert beta == [0.5, 0.5, 0.0, 0.5]
+    # β 3 keeps at every turn end, each of which, its verdict standing, judges the turn after it.
+    compacted, beta = runs["3.0"]
+    assert compacted == [0, 0, 0, 0]
+    assert beta == [0.5, 0.5, 3.0, 3.0]
+
+
+def test_simulates_no_session_where_sparkjoy_may_have_run_unlogged(tmp_path):
+    """With no session's lifecycle logged, as on Pi, a session sparkjoy ran in logs nothing until it
+    checks, so beside one it checked in, a session with no sparkjoy line may still be one it ran
+    in: the report simulates neither."""
+    lines = ("sparkjoy: ", "compact-when-done: ")
+    unlogged = [
+        e
+        for e in session_with_compactions()
+        if not str(e.get("content", "")).startswith(lines)
+    ]
+    _, page = full(tmp_path, session_with_compactions(), others=[unlogged])
+    assert 'id="cost"' in page and 'id="simulation"' not in page
 
 
 def test_measure_and_estimate_from_beta_distribution(tmp_path):

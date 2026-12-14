@@ -118,6 +118,9 @@ class Row:
         float | None
     )  # what its subagents cost in dollars, None if any used an unpriced model
     logged: float | None  # what it cost as its log records it (`logged_usd`)
+    # Each request's β, for a session whose `ran` is a simulation (`simulation`); None to take them
+    # from its checks and the β lines (`fit.judged_betas`).
+    beta: np.ndarray | None = None
 
 
 @dataclass
@@ -140,8 +143,36 @@ def mid_turn_samples(S):
 
 # How many logged β sparkjoy's default β lines count as when `beta_lines` blends them with a
 # user's own, so that a new user's lines stay near the defaults through about their first hundred
-# checks.
+# checks. The β a simulation draws from (`check_pool`) blends the same way.
 BETA_PRIOR = 100
+
+
+def logged_checks(records, sampled=False):
+    """The answer of each check in sparkjoy's log `records` (`fit.every_logged`) that logged β, at a
+    turn end or in a session sitting idle, and with `sampled`, of each sample at a turn end below
+    where sparkjoy asks (`fit.is_sample`)."""
+    return [
+        v
+        for v in (
+            fit.logged_verdict(r)
+            for r in records
+            if r["event"] == "verdict" or (sampled and fit.is_sample(r, True))
+        )
+        if v.kind in ("kept", "compacted", "would compact")
+        and v.beta is not None
+        and v.tokens
+    ]
+
+
+def check_pool(log_dir, prior, until="~"):
+    """The Pool (`fit.Pool`) a simulation draws each check's β from (`simulation`): the β of every
+    check in sparkjoy's log at `log_dir` before the ISO time `until` that logged one, in any
+    session, with `prior` counting as BETA_PRIOR more (`fit.fit_pool`); with `prior` None, as
+    docs.py fits sparkjoy's default, the log alone. Samples at turn ends are left out: they come
+    below where sparkjoy asks, where the answers a check gives don't reach. Returns the pool, and
+    how many logged β it rests on."""
+    checks = logged_checks(fit.every_logged(log_dir, until))
+    return fit.fit_pool([v.beta for v in checks], prior, BETA_PRIOR), len(checks)
 
 
 def beta_lines(log_dir, prior, until="~"):
@@ -154,17 +185,7 @@ def beta_lines(log_dir, prior, until="~"):
     defaults, the lines rest on the log alone. Returns the lines, and how many logged β each rests
     on."""
     records = fit.every_logged(log_dir, until)
-    checks = [
-        v
-        for v in (
-            fit.logged_verdict(r)
-            for r in records
-            if r["event"] == "verdict" or fit.is_sample(r, True)
-        )
-        if v.kind in ("kept", "compacted", "would compact")
-        and v.beta is not None
-        and v.tokens
-    ]
+    checks = logged_checks(records, sampled=True)
     samples = [
         v
         for v in (fit.logged_verdict(r) for r in records if fit.is_sample(r))
@@ -201,7 +222,7 @@ def priced_work(r, lines, mid, h=CLAUDE):
     fit.request_work, pricing mid-turn compactions on the Line `mid`, or not at all where it is
     None), and the price of that work (fit.work_price). Over the requests that carry context in
     every arm; returns which those are too."""
-    beta = fit.judged_betas(r.s, lines)
+    beta = fit.judged_betas(r.s, lines) if r.beta is None else r.beta
     c = fit.session_prices(r.s)
     runs = {name: getattr(r, name) for name in h.arms}
     ok = np.all([run.trace > 0 for run in runs.values()], axis=0)
@@ -659,6 +680,79 @@ def compared(rows):
     if any(r.s.lifecycle_logged for r in rows):
         return [r for r in rows if r.s.mode == "on"]
     return rows
+
+
+def unrun(rows):
+    """The rows of the sessions sparkjoy didn't run in. Where the harness logs sessions' lifecycle
+    (Claude Code), those from before it was installed or while it was off. Elsewhere a session
+    sparkjoy ran in logs nothing until it checks, so only where no session shows sparkjoy at all:
+    then every session."""
+    if any(r.s.lifecycle_logged for r in rows):
+        return [r for r in rows if r.s.mode in ("", "off")]
+    return [] if any(r.s.mode for r in rows) else rows
+
+
+# How many times the report simulates the sessions sparkjoy didn't run in (`simulation`). On my
+# sessions of December 4 to 13, one simulation's efficiency against either arm varies by less than
+# a point, so the mean of 20 holds to about a fifth of one.
+SIMULATIONS = 20
+
+
+@dataclass
+class Simulation:
+    """How sparkjoy might have done in the sessions it didn't run in (`simulation`)."""
+
+    rows: list  # the sessions, as Rows of how they ran
+    arms: dict  # each of `h.arms`, an Arm of the means over the simulations, "ran" simulated
+    efficiency: dict  # `efficiency(arms)`
+    draws: int
+    logged: int  # the user's checks that logged β, which the draws rest on beside the defaults
+
+
+def simulation(rows, p, compacts, betas, checks, h=CLAUDE, draws=SIMULATIONS):
+    """How sparkjoy might have done in the sessions of `rows` it didn't run in, before it was
+    installed or while it was off, on a model with a price: each simulated
+    `draws` times (`fit.simulated`), with the replay's figures `p`, compacting where `compacts`
+    (`fit.compacts_from`) says, with each check's β drawn from the pool of `checks` (`check_pool`)
+    and every other turn's from the turn line of `betas` (`beta_lines`), against the arms the rows
+    replay, as `Comparison` compares them. Each arm's cost, work done and compactions are the means
+    over the simulations. None where no such session reached where sparkjoy would have asked
+    (`reached`)."""
+    rows = [r for r in unrun(rows) if r.ran.usd is not None]
+    if not any(reached(r.s, h) for r in rows):
+        return None
+    pool, logged = checks
+    asks = (compacts[0][0], compacts[1][0])
+    rng = np.random.default_rng(0)
+    runs = []
+    for _ in range(draws):
+        drawn = [
+            fit.simulated(
+                r.s, p, fit.session_prices(r.s), betas[0], pool, rng, compacts, asks
+            )
+            for r in rows
+        ]
+        runs.append(
+            Comparison(
+                [
+                    replace(r, ran=run, beta=beta, checks=0.0)
+                    for r, (run, beta) in zip(rows, drawn, strict=True)
+                ],
+                betas,
+                h=h,
+            ).arms
+        )
+    arms = {
+        name: Arm(
+            float(np.mean([a[name].usd for a in runs])),
+            float(np.mean([a[name].work / a["full"].work for a in runs])),
+            runs[0][name].requests,
+            round(np.mean([a[name].compactions for a in runs])),
+            round(np.mean([a[name].mid_turn for a in runs])),
+        )
+        for name in h.arms
+    }
+    return Simulation(rows, arms, efficiency(arms), draws, logged)
 
 
 def thresholds(S, p, model, ttl, c=None, h=CLAUDE, window=fit.WINDOW):
@@ -1265,6 +1359,27 @@ def lead(
             else " None of them has reached that yet."
         )
     return out
+
+
+def simulated_lead(sim, h=CLAUDE):
+    """The headline's sentence on how sparkjoy might have done in the sessions it didn't run in
+    (`simulation`), for a page with no comparison of sessions it ran in."""
+    n = len(sim.rows)
+    e = sim.efficiency
+    per = lambda name: compare(
+        e["ran"][1] / e[name][1], "efficient", equal="just as", bold=True
+    )
+    which = "the session" if n == 1 else f"the {n:,} sessions"
+    against = (
+        f"{per('full')} at the full 1M window and {per('default')} at Claude Code's 400k "
+        "default"
+        if h.has_default
+        else f"{per('full')} running without it"
+    )
+    return (
+        f"Simulated in {which} it didn't run in, sparkjoy would have been {against}, by the "
+        "cost model's estimate of work done per dollar."
+    )
 
 
 # HTML pieces.
@@ -2453,21 +2568,12 @@ def glance(comparison, misses_, verdicts, h=CLAUDE):
     return f'<div class="tiles">{"".join(tiles)}</div>'
 
 
-def cost_section(
-    comparison,
-    since,
-    until,
-    h=CLAUDE,
-    *,
-    worse=(),
-    excluded_sessions=0,
-):
-    """What the sessions cost and got done in each of `h.arms`, side by side, with which way each
-    row is better, their cost per day, and any sessions that cost more with sparkjoy."""
-    rows, a = comparison.rows, comparison.arms
-    check_usd = comparison.check_usd
-    e = comparison.efficiency
-    subs = comparison.subagents
+def arms_table(rows, a, e, labels, h=CLAUDE):
+    """The table that sets the Arms `a` of the sessions `rows` side by side, each under its label in
+    `labels`: their cost, with their subagents', work done and efficiency (`e`), and compactions."""
+    subs = [
+        r.subagents for r in rows if r.ran.usd is not None and r.subagents is not None
+    ]
     sub = sum(subs)
     covers = (
         ""
@@ -2537,8 +2643,32 @@ def cost_section(
         ),
     ]
     head = [""] + [
-        f'<span class="key {name}"></span>{label}' for name, label in h.arms.items()
+        f'<span class="key {name}"></span>{label}' for name, label in labels.items()
     ]
+    return table(
+        head,
+        body,
+        numeric=tuple(range(1, 1 + len(labels))),
+        cls="arms" if h.has_default else "arms two-arms",
+    )
+
+
+def cost_section(
+    comparison,
+    since,
+    until,
+    h=CLAUDE,
+    *,
+    worse=(),
+    excluded_sessions=0,
+    simulated=0,
+):
+    """What the sessions cost and got done in each of `h.arms`, side by side, with which way each
+    row is better, their cost per day, and any sessions that cost more with sparkjoy. `simulated`
+    of the sessions it leaves out have a simulation of their own (`simulation_section`)."""
+    rows, a = comparison.rows, comparison.arms
+    check_usd = comparison.check_usd
+    e = comparison.efficiency
     scope_phrase = (
         f" across the {plural(len(rows), 'session')} where sparkjoy was on"
         if excluded_sessions
@@ -2583,12 +2713,7 @@ def cost_section(
     )
     mid_at = beta_text(comparison.lines["mid_turn"].a)
     out = (
-        table(
-            head,
-            body,
-            numeric=tuple(range(1, 1 + len(h.arms))),
-            cls="arms" if h.has_default else "arms two-arms",
-        )
+        arms_table(rows, a, e, h.arms, h)
         + '<p class="small">Work done is the <a href="'
         + DOC
         + "\">cost model</a>'s estimate of what the requests got done, as a share of "
@@ -2697,9 +2822,56 @@ def cost_section(
     if excluded_sessions:
         out += (
             f'<p class="small">{plural(excluded_sessions, "session")} where sparkjoy was not on '
-            f"{'is' if excluded_sessions == 1 else 'are'} left out of the cost comparison.</p>"
+            f"{'is' if excluded_sessions == 1 else 'are'} left out of the cost comparison"
+            + (
+                ""
+                if not simulated
+                else ' and <a href="#simulation">simulated with it</a> instead'
+                if simulated == excluded_sessions
+                else f', and {simulated:,} of them are <a href="#simulation">simulated with it</a> '
+                "instead"
+            )
+            + ".</p>"
         )
     return section("cost", "Cost and efficiency", note, out)
+
+
+def simulation_section(sim, h=CLAUDE):
+    """How sparkjoy might have done in the sessions it didn't run in (`simulation`), in each of
+    `h.arms`, side by side, and how the simulation works."""
+    a, e, n = sim.arms, sim.efficiency, len(sim.rows)
+    these = "this session" if n == 1 else f"these {n:,} sessions"
+    labels = {**h.arms, "ran": "With sparkjoy, simulated"}
+    against = (
+        "at Claude Code's 400k default, which compacts after any request from "
+        f"{tokens(fit.DEFAULT)}, and at the full 1M window, which compacts at about "
+        f"{tokens(fit.AUTO)}"
+        if h.has_default
+        else f"as they ran, with {h.label} compacting on its own as the context nears its limit"
+    )
+    they = "it" if n == 1 else "they"
+    note = (
+        f"sparkjoy didn't run in {these}: {they} came before it was installed, or while it was "
+        f"off. Here {they} {'is' if n == 1 else 'are'} replayed as if sparkjoy had been on, "
+        f"against the same {a['ran'].requests:,} requests {against}."
+    )
+    source = (
+        f"one of your {plural(sim.logged, 'logged check')} at random, with sparkjoy's defaults, "
+        f"from its author's checks, counting as {BETA_PRIOR} more of them"
+        if sim.logged
+        else "one of sparkjoy's author's logged checks at random"
+    )
+    out = arms_table(sim.rows, a, e, labels, h) + (
+        f'<p class="small">The model\'s verdicts in {these} are unknown, so the replay '
+        f"draws them. At each check sparkjoy would have made, it takes the β of {source}, and "
+        "compacts where that β is below the check's threshold, as the model's verdicts do. Where "
+        f"the next request came within {fit.VERDICT_SECONDS} seconds of a turn's end, it drops "
+        "the verdict, as sparkjoy does once the conversation has moved on. Work done counts each "
+        "turn a verdict judged at its β, and every other turn at the β that a line fitted to the "
+        "same checks gives at the context the turn starts at. Every figure is the mean of "
+        f"{sim.draws} such replays.</p>"
+    )
+    return section("simulation", "Simulated with sparkjoy", note, out)
 
 
 def against_default(comparison):
@@ -4051,6 +4223,7 @@ def work_mix(S, verdicts, h=CLAUDE):
 
 NAV_SECTIONS = (
     ("cost", "Cost"),
+    ("simulation", "Simulated"),
     ("compactions", "Compactions"),
     ("problems", "Fell short"),
     ("mix-of-work", "Mix of work"),
@@ -4142,12 +4315,17 @@ def render_markdown(md_text, bundle):
 
 def _arm_summary(comparison):
     subs = comparison.subagents
-    out = {
+    return {
         "priced_sessions": len(comparison.priced),
         "subagents_usd": round(sum(subs), 2) if subs else None,
+        **_arms_facts(comparison.arms, comparison.efficiency),
     }
-    for key, arm in comparison.arms.items():
-        work, eff = comparison.efficiency[key]
+
+
+def _arms_facts(arms, efficiency_):
+    out = {}
+    for key, arm in arms.items():
+        work, eff = efficiency_[key]
         out[key] = {
             "usd": round(arm.usd, 2),
             "work_pct": round(work, 1),
@@ -4183,6 +4361,7 @@ def build_summary(
     unasked,
     worse,
     comparison,
+    sim,
     p,
     c,
     fitted,
@@ -4308,6 +4487,15 @@ def build_summary(
             "thin_data": bool(thin) or comparison is None,
             "thin_reasons": reasons,
             "arms": _arm_summary(comparison) if comparison else None,
+            # How sparkjoy might have done in the sessions it didn't run in (`simulation`), "ran"
+            # simulated.
+            "simulation": {
+                "sessions": len(sim.rows),
+                "draws": sim.draws,
+                **_arms_facts(sim.arms, sim.efficiency),
+            }
+            if sim
+            else None,
             "checks": {
                 "total": len(verdicts),
                 "compact": sum(counts[k] for k in ("compacted", "would compact")),
@@ -4518,13 +4706,31 @@ def main():
     replays, rows = replayed(S, replay_p, subagents=sub_usd, h=h, window=window)
     cost_rows = compared(rows)
     compacted = [r.s for r in cost_rows if (r.s.made == "sparkjoy").any()]
+    log = data_dir and data_dir / fit.LOG
+    betas = beta_lines(log, fit.default_lines())
     comparison = (
-        Comparison(
-            cost_rows,
-            beta_lines(data_dir and data_dir / fit.LOG, fit.default_lines()),
-            h=h,
-        )
+        Comparison(cost_rows, betas, h=h)
         if replays and any(fit.session_prices(s) is not None for s in compacted)
+        else None
+    )
+    # The figures sparkjoy asks with, as `thresholds` takes them, which say where it compacts.
+    asked_with = (
+        fitted["figures"]
+        if fitted
+        else shrink_figures(p, c, h, window)[0]
+        if p is not None
+        else figures(*fit.defaults(h.name, default_c))
+    )
+    sim = (
+        simulation(
+            rows,
+            replay_p,
+            fit.compacts_from(*fit.priced(asked_with), window),
+            betas,
+            check_pool(log, fit.default_pool()),
+            h,
+        )
+        if replays
         else None
     )
     unpriced = Counter(
@@ -4559,6 +4765,8 @@ def main():
         cov=cov,
         thin=bool(thin),
     )
+    if sim and not (comparison and not thin):
+        headline += " " + simulated_lead(sim, h)
 
     sections_map, data = {}, {}
     if comparison:
@@ -4580,7 +4788,10 @@ def main():
             h,
             worse=worse,
             excluded_sessions=len(rows) - len(cost_rows),
+            simulated=len(sim.rows) if sim else 0,
         )
+    if sim:
+        sections_map["simulation"] = simulation_section(sim, h)
     if verdicts or any(s.compactions for s in S):
         comp_sessions, comp_verdicts = (
             ([r.s for r in cost_rows], cost_verdicts)
@@ -4754,6 +4965,7 @@ def main():
             unasked,
             worse,
             comparison,
+            sim,
             p,
             c,
             fitted,
