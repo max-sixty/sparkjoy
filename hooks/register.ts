@@ -15,14 +15,14 @@
 // the cache lapses again. Each decision shows in the transcript as a
 // dim line the model never reads, so a session that stays large says why.
 //
-// Inside a turn the engine refuses a compaction, so the mod only samples
-// there: a request the turn goes on from, where a turn end would be asked, is
-// asked the same question as one in the middle of a turn, with a chance that
-// grows with the tokens the context gained since the request before, at the
-// user's `samples_per_million` (`sampleChance` in hooks/decision.ts). The fork
-// goes out before the turn's next request, so it repeats the sampled one and
-// reads it from the cache, and the turn doesn't wait for its answer, which
-// goes to the log alone. The mod acts on none.
+// Inside a turn the engine refuses a compaction, so the mod only samples there:
+// a request the turn goes on from, at any context size, including below where a
+// turn end is asked, is asked the turn-end question worded for the middle of a
+// turn, with a chance that grows with the tokens the context gained since the
+// request before, at the user's `samples_per_million` (`sampleChance` in
+// hooks/decision.ts). The fork goes out before the turn's next request, so it
+// repeats the sampled one and reads it from the cache, and the turn doesn't
+// wait for its answer, which goes to the log alone. The mod acts on none.
 //
 // While on, the mod sets Claude Code's auto-compact window to the model's whole
 // window where an account or experiment shrank it, as 2.1.334's 400k window for
@@ -907,14 +907,15 @@ function atTurnEnd(
 // Notes the context the main loop's latest request read, as Claude Code
 // measures it, and samples that request with the chance its growth over the
 // one before gives (`sampleChance`) where the turn went on from it, so where
-// `step`, about to go out, is no turn's first, and where a turn end would be
-// asked with that context on a 1M window. Where reading the context fails, no
-// baseline is noted, so the next request's growth isn't counted from a stale
-// one. The
-// fork, asked before `step` goes out, repeats that request. Its answer comes
-// later, as a record (LOG) of the session and moment it was asked about,
-// whatever followed meanwhile, and shows nowhere in the transcript. A sample
-// compacts nothing, in any mode.
+// `step`, about to go out, is no turn's first, on a 1M window. It samples at
+// any context, including below where a turn end is asked, where the question
+// states a threshold of 0 (`turnEnd`), so the log holds the model's β at every
+// size a turn passes through. Where reading the context fails, no baseline is
+// noted, so the next request's growth isn't counted from a stale one. The fork,
+// asked before `step` goes out, repeats that request. Its answer comes later,
+// as a record (LOG) of the session and moment it was asked about, whatever
+// followed meanwhile, and shows nowhere in the transcript. A sample compacts
+// nothing, in any mode.
 async function sample(
   $: EngineInterface,
   settings: Settings,
@@ -939,7 +940,7 @@ async function sample(
   const facts = { turn_id: step.turnId, step: step.index - 1, grew, chance }
   try {
     const { figures } = await readFitted($)
-    const { skipped, ask, prompt } = atTurnEnd(
+    const { ask, prompt } = atTurnEnd(
       tokens,
       figures,
       settings,
@@ -947,7 +948,6 @@ async function sample(
       undefined,
       true,
     )
-    if (skipped !== undefined) return
     void runSample($, settings, ask, prompt, facts, asked)
   } catch (error) {
     failSample($, facts, asked, error)
