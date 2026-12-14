@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["numpy>=2.1", "matplotlib>=3.9", "scipy>=1.14"]
+# dependencies = ["numpy>=2.1", "matplotlib>=3.9", "scipy>=1.14", "playwright>=1.49"]
 # ///
 """Regenerates the figures and charts the README and docs/cost-model.md quote, from my sessions
 over the cost model's window (SINCE to UNTIL), the 14-day actual-run report window
@@ -30,12 +30,15 @@ section:
   charts    the figures the cost model quotes from its charts (charts.py)
   replay    the figures the README quotes from its session chart (replay_charts.py)
 
-It draws each chart in a light and a dark theme, and publishes them to sparkjoy-assets with
-sparkjoy_assets.py, which points the README's and docs' links at them. Figures keep their units: tokens, dollars under keys ending in `_usd`,
-and shares and savings as fractions; a threshold never reached is null.
+It draws each chart in a light and a dark theme, screenshots the README's sample report in both
+(`sample_report`), and publishes them to sparkjoy-assets with sparkjoy_assets.py, which points the
+README's and docs' links at them. Figures keep their units: tokens, dollars under keys ending in
+`_usd`, and shares and savings as fractions; a threshold never reached is null.
 """
 
 import argparse
+import json
+import subprocess
 import tempfile
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
@@ -62,6 +65,11 @@ REPORT_SINCE, REPORT_UNTIL = "2026-11-22T21:30Z", "2026-12-06T21:30Z"
 # Fixed end of the logged β that sparkjoy's default β lines are fitted to, and that the report's
 # lines rest on: every check and sample logged before it, from 4 December 2026, when sparkjoy's
 # checks started logging β.
+# TODO(2027-01-04): refit once the log holds about 120 samples at turn ends below 169k (3 on 14
+# December; my setting of 10 samples per 1M tokens adds about 60 a week). Move BETA_UNTIL past
+# them, weigh mid-turn samples in `report.beta_lines` by one over their chance as samples at turn
+# ends are, and compare mid-turn β above and below 259k. The maintainer decides whether the
+# README's and the essay's figures move.
 BETA_UNTIL = "2026-12-13T21:00Z"
 # A prefix of the id of the session the README's session chart shows.
 SESSION = "00e0c1c4"
@@ -607,6 +615,56 @@ def recent_report(projects, prior):
     }
 
 
+def sample_report(out):
+    """Screenshot the README's sample report, `/sparkjoy report` over REPORT_SINCE to REPORT_UNTIL,
+    from its top through the cost section, at 960 CSS pixels and twice that in device pixels, to
+    `report-light.png` and `report-dark.png` in `out`. The report reads a copy of sparkjoy's log
+    cut at BETA_UNTIL, so that it fits the β lines `recent_report` does."""
+    from playwright.sync_api import sync_playwright
+
+    log = fit.DATA / fit.LOG
+    with tempfile.TemporaryDirectory() as data:
+        for session in log.iterdir():
+            if records := fit.logged(session.name, "", BETA_UNTIL, log_dir=log):
+                cut = Path(data) / fit.LOG / session.name
+                cut.mkdir(parents=True)
+                (cut / "log.jsonl").write_text(
+                    "".join(json.dumps(r) + "\n" for r in records), encoding="utf-8"
+                )
+        ran = subprocess.run(
+            [
+                *("uv", "run", "--script", report.__file__, "--no-open"),
+                *("--since", REPORT_SINCE, "--until", REPORT_UNTIL, "--data", data),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    page = Path(ran.stdout.splitlines()[-1])
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        for scheme in ("light", "dark"):
+            tab = browser.new_page(
+                viewport={"width": 960, "height": 1200},
+                device_scale_factor=2,
+                color_scheme=scheme,
+            )
+            tab.goto(page.as_uri())
+            note = tab.locator("p.small", has_text="Work done is").first.bounding_box()
+            tab.screenshot(
+                path=out / f"report-{scheme}.png",
+                clip={
+                    "x": 0,
+                    "y": 0,
+                    "width": 960,
+                    "height": note["y"] + note["height"] + 24,
+                },
+                full_page=True,
+            )
+        browser.close()
+    page.unlink()
+
+
 def models(S):
     """The base case's thresholds and savings at each model's prices, on each cache lifetime."""
     out = {}
@@ -695,8 +753,9 @@ def main():
             ),
             "replay": replay_charts.draw(drawn, S, charted, SESSION, recent),
         }
-        for chart in sorted(drawn.glob("*.svg")):
-            sparkjoy_assets.image(chart)
+        sample_report(drawn)
+        for image in sorted(drawn.iterdir()):
+            sparkjoy_assets.image(image)
     fit.save_figures(
         {
             "window": {
