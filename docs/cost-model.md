@@ -263,7 +263,7 @@ Pass one $`\beta`$ per request rather than one per verdict: while the model keep
 context, sparkjoy checks again at every turn end, and those turns are short, so a list of
 verdicts overcounts the work the model chose to keep. Use `fit.judged_betas` for the
 requests in turns a verdict judged (`[v is not None for v in fit.judged(s)]`); it gives
-the rest 0.5, which no verdict measured.
+the rest a $`\beta`$ from a line, which no verdict measured.
 
 </details>
 
@@ -388,22 +388,21 @@ The headline comparison replays my sessions from November 22 to December 6,
 2026 as they ran, with the same replay as `/sparkjoy report` over the same
 sessions: the 210 where sparkjoy was on. It prices each session at its own
 model's list prices. Each turn after a verdict to keep or compact uses that
-verdict's $`\beta`$. Most verdicts in this window ran before sparkjoy logged
-$`\beta`$, and each of those takes the $`\beta`$ that logged verdicts of its
-kind (turn end or idle), context size and answer give, from a line fitted to
-them, as though the earlier prompts' answers carried the same $`\beta`$. Every
-other turn uses the base case $`\beta = 0.5`$.
+verdict's $`\beta`$. Every other turn takes $`\beta`$ from a line fitted to the
+logged verdicts on context alone, read at the context of the verdict before it
+or, with none, at the context the turn starts at. That covers most of this
+window's verdicts, which ran before sparkjoy logged $`\beta`$. Below the
+smallest context a verdict logged $`\beta`$ at, the line keeps its value there.
 
 Mid-turn compactions are priced the same way for every policy (sparkjoy, 400k
 default, and full 1M window). After a mid-turn compaction from context
 $`x_{\text{pre}}`$, each remaining request in that turn at context
 $`x < x_{\text{pre}}`$ does $`(x / x_{\text{pre}})^{b}`$ of what a request at
 $`x_{\text{pre}}`$ would have done, capped at what it would do at the turn's own
-$`\beta`$. Here $`b`$ is the $`\beta`$ that mid-turn samples (checks logged
-without acting) give at $`x_{\text{pre}}`$, from a line fitted the same way,
-averaged across their spread around it. Once context grows past
-$`x_{\text{pre}}`$, requests return to $`\eta(x)`$. Each line starts from one
-fitted to my checks from December 4 to 13, which count as 5 more checks, as
+$`\beta`$. Here $`b`$ is the mean $`\beta`$ of mid-turn samples (checks logged
+without acting), which show no significant trend with context. Once context grows past
+$`x_{\text{pre}}`$, requests return to $`\eta(x)`$. The line and the mean each start
+from a fit to my sessions from December 4 to 13, which counts as 5 more observations, as
 `/sparkjoy report` does for every user.
 
 Work at different values of $`\beta`$ isn't on one scale, so the replay compares
@@ -419,12 +418,12 @@ Cost and work below are relative to the full 1M window:
 | Mean context, turns after the model chose to compact | 224k           | 254k           | 560k            |
 | Cost                                                 | \$12,449 (67%) | \$11,992 (64%) | \$18,690 (100%) |
 | Cost of checks (included)                            | \$132          | —              | —               |
-| Work done                                            | 79%            | 66%            | 100%            |
-| Efficiency                                           | 119%           | 102%           | 100%            |
-| Efficiency without the mid-turn penalty              | 117%           | 114%           | 100%            |
+| Work done                                            | 78%            | 65%            | 100%            |
+| Efficiency                                           | 117%           | 101%           | 100%            |
+| Efficiency without the mid-turn penalty              | 108%           | 108%           | 100%            |
 
 As the sessions ran, sparkjoy was 16% more efficient than the 400k default and
-19% more efficient than the full 1M window. Most of the gain over the 400k
+17% more efficient than the full 1M window. Most of the gain over the 400k
 default comes from avoiding its mid-turn compactions. The table's last row leaves
 out the mid-turn penalty, counting each request at its turn's $`\beta`$ alone.
 Replaying every session as an interactive terminal session, where Claude Code's
@@ -437,8 +436,8 @@ idle compaction also runs on both baselines, narrows both gains.
 | -------------------- | -------------- | -------------- | --------------- |
 | Mid-turn compactions | 18             | 655            | 71              |
 | Cost                 | \$12,449 (78%) | \$11,567 (73%) | \$15,898 (100%) |
-| Work done            | 84%            | 70%            | 100%            |
-| Efficiency           | 107%           | 96%            | 100%            |
+| Work done            | 80%            | 67%            | 100%            |
+| Efficiency           | 102%           | 92%            | 100%            |
 
 </details>
 
@@ -448,7 +447,7 @@ idle compaction also runs on both baselines, narrows both gains.
 | Model input                             | Status in measured sessions                                                                                                                                                                                                               |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | How widely $`\beta`$ varies across work | Estimated by verdicts that recorded $`\beta`$, with earlier verdicts taking one from a line fitted to them, not measured by A/B outcome. Continuing the same task once from a compaction and once from the full context would measure it. |
-| Extra loss of a mid-turn compaction     | Estimated from a line fitted to logged mid-turn samples (11 in the window), not measured by A/B outcome. Priced identically across all policies in every replay.                                                                          |
+| Extra loss of a mid-turn compaction     | Estimated from the mean of logged mid-turn samples (11 in the window), not measured by A/B outcome. Priced identically across all policies in every replay.                                                                               |
 | Accuracy of checks                      | Dev-set offline evals matched 80% (40/50) of turn-end runs and 92% (24/26) of idle runs (58% on mid-task keep runs); not measured by live A/B outcomes.                                                                                   |
 
 </details>

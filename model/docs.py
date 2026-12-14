@@ -593,7 +593,7 @@ def recent_report(projects, prior):
         ),
         "judged_beta_turns": judged_beta_turns,
         # Checks that logged no β and judge a turn, which takes its β from a line instead.
-        "filled_beta_verdicts": comparison.filled,
+        "filled_beta_turns": comparison.filled,
         "beta": lines_figures(comparison.lines, comparison.logged),
         "without_mid_turn_penalty": {
             arm: plain["ran"][1] / plain[key][1] - 1

@@ -64,13 +64,13 @@ NEW_MESSAGE = 4_000
 # β, the exponent of a request's effectiveness at context x, (x / WINDOW)^β: each doubling of the
 # context makes a request 2^β times as effective, and at 0 every request is equally effective. No
 # session measures it, so the cost model takes this base case (where a request at 250k gets half as
-# much done as one at 1M), and the replays use it in turns no check judged (`judged_betas`);
-# sensitivity to β is reported beside the measured parameters'. The threshold chart draws the most
-# efficient threshold at each of CHART_BETAS.
+# much done as one at 1M); sensitivity to β is reported beside the measured parameters'. The
+# replays take β from logged checks and the lines fitted to them instead (`judged_betas`). The
+# threshold chart draws the most efficient threshold at each of CHART_BETAS.
 BASE = 0.5
 # The cost model's base case for β in the remainder of a turn interrupted by a mid-turn compaction,
-# when higher than the turn's own β. `/sparkjoy report`'s comparison uses the mid-turn line instead
-# (`report.beta_lines`).
+# when higher than the turn's own β. `/sparkjoy report`'s comparison uses the mean β of mid-turn
+# samples instead (`report.beta_lines`).
 MID_BETA = 1.5
 CHART_BETAS = tuple(i / 20 for i in range(21))
 # From below K, where every turn end compacts, to just short of AUTO.
@@ -1362,30 +1362,20 @@ def eta(x, beta):
     return (np.asarray(x, float) / WINDOW) ** beta
 
 
-def spread(r, sd):
-    """What r^β averages to when β is known only to within a normal spread of `sd` around its mean,
-    as a factor on r^mean: exp(sd² ln²r / 2). For r < 1 it raises the average, as r^β is convex in β."""
-    return np.exp(np.asarray(sd, float) ** 2 * np.log(r) ** 2 / 2)
-
-
 @dataclass(frozen=True)
 class Line:
-    """β as a line in the context's log, a + b·log2(x / WINDOW), plus `kept` where the check kept the
-    context and `idle` where it came in an idle session, and `sd`, how far the logged β it was fitted
-    to spread around it."""
+    """β as a line in the context's log, a + b·log2(x / WINDOW), held at its value at `lo`, the
+    smallest context it was fitted to, for any x below that. With `b` at 0 it is a constant."""
 
     a: float
     b: float = 0.0
-    kept: float = 0.0
-    idle: float = 0.0
-    sd: float = 0.0
+    lo: float = 0.0
 
-    def at(self, x, kept=False, idle=False):
-        return (
-            self.a
-            + self.b * np.log2(np.asarray(x, float) / WINDOW)
-            + self.kept * np.asarray(kept, float)
-            + self.idle * np.asarray(idle, float)
+    def at(self, x):
+        if not self.b:
+            return np.full(np.shape(x), self.a)
+        return self.a + self.b * np.log2(
+            np.maximum(np.asarray(x, float), self.lo) / WINDOW
         )
 
 
@@ -1394,37 +1384,27 @@ class Line:
 PRIOR_AT = (250_000, 500_000)
 
 
-def fit_line(x, beta, kept=None, idle=None, prior=None, weight=0):
-    """The least-squares Line of logged β on the log of their contexts `x`, and on whichever of these
-    are given: `kept`, whether each check kept the context, and `idle`, whether it came in an idle
-    session. `prior`'s line counts as `weight` more observations, split evenly over PRIOR_AT and
-    both values of each, so that a few logged β move it only a little."""
-    x, beta = np.asarray(x, float), np.asarray(beta, float)
-    n, weight = len(x), weight if prior is not None else 0
-    flags = {
-        name: np.asarray(f, float)
-        for name, f in (("kept", kept), ("idle", idle))
-        if f is not None
-    }
-    w = np.ones(n)
-    if weight:
-        px, *pf = (a.ravel() for a in np.meshgrid(PRIOR_AT, *[(0, 1)] * len(flags)))
-        pseudo = dict(zip(flags, pf, strict=True))
-        beta = np.append(beta, prior.at(px, **pseudo))
-        x = np.append(x, px)
-        flags = {name: np.append(f, pseudo[name]) for name, f in flags.items()}
+def fit_line(beta, x=None, prior=None, weight=0):
+    """The least-squares Line of logged β on the log of their contexts `x`, or their mean where `x` is
+    None. `prior`'s line counts as `weight` more observations, split evenly over PRIOR_AT, so that a
+    few logged β move it only a little. Below the smallest context it rests on, its own or `prior`'s,
+    the line holds its value there rather than extrapolate."""
+    beta = np.asarray(beta, float)
+    x = None if x is None else np.asarray(x, float)
+    lo = [float(x.min())] if x is not None and len(x) else []
+    w = np.ones(len(beta))
+    if prior is not None and weight:
+        px = np.asarray(PRIOR_AT, float)
+        beta = np.append(beta, prior.at(px))
+        x = None if x is None else np.append(x, px)
         w = np.append(w, np.full(len(px), weight / len(px)))
-    X = np.column_stack([np.ones(len(x)), np.log2(x / WINDOW), *flags.values()])
+        lo += [prior.lo] if prior.lo else []
+    X = np.ones((len(beta), 1))
+    if x is not None:
+        X = np.column_stack([X, np.log2(x / WINDOW)])
     root = np.sqrt(w)
-    a, b, *c = map(
-        float, np.linalg.lstsq(X * root[:, None], beta * root, rcond=None)[0]
-    )
-    line = Line(a, b, **dict(zip(flags, c, strict=True)))
-    # The prior's rows count as observations that spread by its sd around its own line.
-    resid = beta - line.at(x, **flags)
-    prior_sd = prior.sd if weight else 0.0
-    sd = np.sqrt((w @ resid**2 + weight * prior_sd**2) / (n + weight))
-    return replace(line, sd=float(sd))
+    a, *b = map(float, np.linalg.lstsq(X * root[:, None], beta * root, rcond=None)[0])
+    return Line(a, *b, lo=min(lo) if b and lo else 0.0)
 
 
 def cycle(p, c, X, beta, scale=WINDOW):
@@ -2226,31 +2206,32 @@ def judged(s):
     return out
 
 
-def judged_betas(s, lines=None):
-    """Each request's β, for the work it does: in a turn a verdict judged (`judged`), the β that
-    verdict gave, counting each verdict as right about the work ahead, or for a verdict that gave
-    none, the β that `lines["check"]` (`report.beta_lines`) gives at its context, answer and kind;
-    BASE in every other turn."""
-    return np.array(
-        [
-            BASE
-            if v is None
-            else v.beta
-            if v.beta is not None
-            else float(lines["check"].at(v.tokens, v.kind == "kept", bool(v.idle)))
-            if lines is not None and v.tokens
-            else BASE
-            for v in judged(s)
-        ],
-        float,
+def judged_betas(s, lines):
+    """Each request's β, for the work it does: in a turn a check judged (`judged`) and that logged β,
+    that β, counting each as right about the work ahead; in every other turn, the β that
+    `lines["turn"]` (`report.beta_lines`) gives at the context where a check was or would have been
+    asked: the check's, or in a turn no check judged, the context the turn starts at."""
+    turn = turn_of(s)
+    size = np.asarray(s.size, float)
+    # The context each turn starts at, from its first request that carries one; 0 where none does.
+    start = np.zeros(turn[-1] + 1 if len(turn) else 0)
+    carry = np.flatnonzero(size > 0)
+    first, at = np.unique(turn[carry], return_index=True)
+    start[first] = size[carry[at]]
+    v = judged(s)
+    x = np.array([u.tokens if u is not None and u.tokens else 0 for u in v], float)
+    x = np.where(x > 0, x, start[turn])
+    logged = np.array(
+        [np.nan if u is None or u.beta is None else u.beta for u in v], float
     )
+    return np.where(np.isnan(logged), lines["turn"].at(x), logged)
 
 
 def request_work(s, trace, compacted, beta, mid=Line(MID_BETA)):
     """Each request's modeled work at context `trace` and its turn's β, `beta`. After a mid-turn
     compaction in `compacted` from `x_pre`, while the context is below `x_pre`, a request does what
-    it would at `x_pre` times (x / x_pre)^b, for b on the Line `mid` at `x_pre`, averaged across the
-    line's spread (`spread`); capped at its own work, so a mid-turn compaction never raises work.
+    it would at `x_pre` times (x / x_pre)^b, for b on the Line `mid` at `x_pre`; capped at its own
+    work, so a mid-turn compaction never raises work.
     Pass `mid=None` to omit the mid-turn penalty."""
     trace = np.asarray(trace, float)
     beta = np.broadcast_to(np.asarray(beta, float), trace.shape)
@@ -2266,12 +2247,7 @@ def request_work(s, trace, compacted, beta, mid=Line(MID_BETA)):
             x_pre = float(compacted[j])
             idx = (turn == turn[j]) & (arange >= j) & (trace > 0) & (trace < x_pre)
             if idx.any():
-                ratio = trace[idx] / x_pre
-                w_mid = (
-                    eta(x_pre, beta[idx])
-                    * ratio ** mid.at(x_pre)
-                    * spread(ratio, mid.sd)
-                )
+                w_mid = eta(x_pre, beta[idx]) * (trace[idx] / x_pre) ** mid.at(x_pre)
                 w[idx] = np.minimum(w[idx], w_mid)
     return w
 
@@ -2319,8 +2295,8 @@ def estimate(
 ):
     """Estimate relative cost, work done, and efficiency across `full`, `default`, `fixed_turn_end`,
     and `sparkjoy` from `Params`, prices, and one β per request in turns a verdict judged
-    (`judged_betas(s, lines)[[v is not None for v in judged(s)]]`; `judged_betas` fills unjudged turns
-    with `0.5`, and raw verdicts overcount kept stretches) without transcripts.
+    (`judged_betas(s, lines)[[v is not None for v in judged(s)]]`; raw verdicts overcount kept
+    stretches) without transcripts.
 
     Generates synthetic sessions from `p.turn`, `p.turn_cv`, `p.session_requests`, `p.idle_turns`,
     `p.idle_lapsed`, `p.idle_ended`, and `stretch` (mean turns between independent redraws of β

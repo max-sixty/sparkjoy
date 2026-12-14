@@ -19,23 +19,19 @@
         "until": "2026-12-13T21:00Z"
       },
       "lines": {
-        "check": {
-          "a": 1.0379585399228215,
-          "b": 0.5306997529607708,
-          "kept": 0.702001391273531,
-          "idle": 0.4764314838204925,
-          "sd": 0.3537806864773526
+        "turn": {
+          "a": 1.365612799087444,
+          "b": 0.433530602366478,
+          "lo": 169008.0
         },
         "mid_turn": {
-          "a": 0.9167798427918639,
-          "b": -0.225368106718788,
-          "kept": 0.0,
-          "idle": 0.0,
-          "sd": 0.4889342964337937
+          "a": 1.2472972972972955,
+          "b": 0.0,
+          "lo": 0.0
         }
       },
       "logged": {
-        "check": 1001,
+        "turn": 1001,
         "mid_turn": 222
       }
     },
@@ -986,32 +982,28 @@
     "verdicts": 1834,
     "sparkjoy_compactions": 1007,
     "judged_beta_turns": 125,
-    "filled_beta_verdicts": 1571,
+    "filled_beta_turns": 5239,
     "beta": {
       "lines": {
-        "check": {
-          "a": 0.9302726796575318,
-          "b": 0.42380194768631274,
-          "kept": 0.5360626104231226,
-          "idle": 0.46793440222310223,
-          "sd": 0.2800924765983298
+        "turn": {
+          "a": 1.0708794128823886,
+          "b": 0.26181231449719794,
+          "lo": 169008.0
         },
         "mid_turn": {
-          "a": 0.864636696185435,
-          "b": -0.30703879367366443,
-          "kept": 0.0,
-          "idle": 0.0,
-          "sd": 0.5262102536158638
+          "a": 1.3710304054054059,
+          "b": 0.0,
+          "lo": 0.0
         }
       },
       "logged": {
-        "check": 129,
+        "turn": 129,
         "mid_turn": 11
       }
     },
     "without_mid_turn_penalty": {
-      "default": 0.02189141856392296,
-      "full_window": 0.16700000000000004
+      "default": 0.0027906976744185297,
+      "full_window": 0.07800000000000007
     },
     "as_ran": {
       "checks_usd": 132.38916419999998,
@@ -1031,8 +1023,8 @@
         "default": {
           "usd": 11991.84546711397,
           "cost": 0.6416265382557518,
-          "work": 0.6559999999999999,
-          "work_per_dollar": 1.022,
+          "work": 0.6459999999999999,
+          "work_per_dollar": 1.0070000000000001,
           "mid_turn_compactions": 750,
           "requests_per_compaction": 156.37844611528823,
           "mean_context_after_keep": 258755.4772577811,
@@ -1042,8 +1034,8 @@
         "sparkjoy": {
           "usd": 12448.906277949993,
           "cost": 0.6660781166399143,
-          "work": 0.79,
-          "work_per_dollar": 1.186,
+          "work": 0.7759999999999999,
+          "work_per_dollar": 1.165,
           "mid_turn_compactions": 18,
           "requests_per_compaction": 121.39105058365759,
           "mean_context_after_keep": 362876.4798560316,
@@ -1054,11 +1046,11 @@
       "sparkjoy_vs": {
         "default": {
           "cost_change": 0.038108739159439686,
-          "work_per_dollar": 0.16046966731898227
+          "work_per_dollar": 0.156901688182721
         },
         "full_window": {
           "cost_change": -0.33392188336008566,
-          "work_per_dollar": 0.18599999999999994
+          "work_per_dollar": 0.16500000000000004
         }
       }
     },
@@ -1080,8 +1072,8 @@
         "default": {
           "usd": 11567.022819080103,
           "cost": 0.727575795697572,
-          "work": 0.698,
-          "work_per_dollar": 0.9590000000000001,
+          "work": 0.672,
+          "work_per_dollar": 0.924,
           "mid_turn_compactions": 655,
           "requests_per_compaction": 136.23362445414847,
           "mean_context_after_keep": 254635.5465255101,
@@ -1091,8 +1083,8 @@
         "sparkjoy": {
           "usd": 12448.906277949993,
           "cost": 0.7830544722606617,
-          "work": 0.836,
-          "work_per_dollar": 1.068,
+          "work": 0.8009999999999999,
+          "work_per_dollar": 1.023,
           "mid_turn_compactions": 18,
           "requests_per_compaction": 121.39105058365759,
           "mean_context_after_keep": 362876.4798560316,
@@ -1103,11 +1095,11 @@
       "sparkjoy_vs": {
         "default": {
           "cost_change": 0.07625140485864956,
-          "work_per_dollar": 0.11366006256517203
+          "work_per_dollar": 0.10714285714285698
         },
         "full_window": {
           "cost_change": -0.21694552773933828,
-          "work_per_dollar": 0.06800000000000006
+          "work_per_dollar": 0.02299999999999991
         }
       }
     }
