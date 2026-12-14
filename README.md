@@ -1037,7 +1037,7 @@ idle compaction also runs on both baselines, narrows both gains.
 | Model input                             | Status in measured sessions                                                                                                                                                                                                               |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | How widely $`\beta`$ varies across work | Estimated by verdicts that recorded $`\beta`$, with earlier verdicts taking one from a line fitted to them, not measured by A/B outcome. Continuing the same task once from a compaction and once from the full context would measure it. |
-| Extra loss of a mid-turn compaction     | Estimated from the mean of logged mid-turn samples (11 in the window), not measured by A/B outcome. Priced identically across all policies in every replay.                                                                               |
+| Extra loss of a mid-turn compaction     | Estimated from the mean of logged mid-turn samples (222 through December 13), not measured by A/B outcome. Priced identically across all policies in every replay.                                                                               |
 | Accuracy of checks                      | Dev-set offline evals matched 80% (40/50) of turn-end runs and 92% (24/26) of idle runs (58% on mid-task keep runs); not measured by live A/B outcomes.                                                                                   |
 
 </details>
