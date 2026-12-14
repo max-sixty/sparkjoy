@@ -17,6 +17,7 @@ import {
   formatStatusLines,
   MODES,
   thousands,
+  turnEndChance,
   verdictLine,
   WINDOW,
 } from './decision'
@@ -48,19 +49,25 @@ export function statusText(status: Status, isWhole = false) {
       isWhole,
       inactive(status),
     ),
-    ...samplesLines(status.settings),
+    ...samplesLines(status),
     fittedLine(status),
   ]
 }
 
-// What the user's `samples_per_million` sets, said only where it isn't the
+// What the user's `samples_per_million` sets, inside turns and at the turn
+// ends below where it asks (`turnEndChance`), said only where it isn't the
 // default of 1. Pi samples nothing, so this is the Claude Code status's alone.
-function samplesLines({ mode, samples_per_million: n }: Status['settings']) {
+function samplesLines({ settings, asksFrom }: Status) {
+  const { mode, samples_per_million: n } = settings
   if (n === 1) return []
+  const chance = turnEndChance(n)
+  const ends =
+    chance >= 1 ? 'every turn end' : `${Math.round(chance * 100)}% of turn ends`
+  const below = asksFrom === undefined ? '' : ` below ${thousands(asksFrom)}`
   return [
     n === 0
-      ? 'It samples nothing inside turns, as your mid-turn samples of 0 set.'
-      : `${mode === 'off' ? 'When on, inside' : 'Inside'} turns it checks about ${n} times for each 1M tokens the context grows, and logs each verdict without acting on it, as your mid-turn samples of ${n} set.`,
+      ? 'It samples nothing, as your mid-turn samples of 0 set.'
+      : `${mode === 'off' ? 'When on, it' : 'It'} checks about ${n} times for each 1M tokens the context grows inside a turn, and at ${ends}${below}, logging each verdict without acting on it, as your mid-turn samples of ${n} set.`,
   ]
 }
 

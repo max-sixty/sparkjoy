@@ -146,16 +146,21 @@ BETA_PRIOR = 100
 
 def beta_lines(log_dir, prior, until="~"):
     """The Lines (`fit.Line`) the replay takes a β from where no check logged one: `turn`, on the
-    context of each check that logged β, and `mid_turn`, a constant, the mean of each mid-turn
-    sample that did. They rest on every such check and sample in sparkjoy's log at `log_dir` before
-    the ISO time `until`, in any session, so a replay of a short window still rests on all the β
-    logged. Each starts from `prior`'s line of its name, which counts as BETA_PRIOR more
-    (`fit.fit_line`); with `prior` None, as docs.py fits sparkjoy's defaults, the lines rest on the
-    log alone. Returns the lines, and how many logged β each rests on."""
+    context of each check and each sample at a turn end that logged β, and `mid_turn`, a constant,
+    the mean of each mid-turn sample that did. They rest on every such check and sample in
+    sparkjoy's log at `log_dir` before the ISO time `until`, in any session, so a replay of a short
+    window still rests on all the β logged. Each starts from `prior`'s line of its name, which
+    counts as BETA_PRIOR more (`fit.fit_line`); with `prior` None, as docs.py fits sparkjoy's
+    defaults, the lines rest on the log alone. Returns the lines, and how many logged β each rests
+    on."""
     records = fit.every_logged(log_dir, until)
     checks = [
         v
-        for v in (fit.logged_verdict(r) for r in records if r["event"] == "verdict")
+        for v in (
+            fit.logged_verdict(r)
+            for r in records
+            if r["event"] == "verdict" or fit.is_sample(r, True)
+        )
         if v.kind in ("kept", "compacted", "would compact")
         and v.beta is not None
         and v.tokens
@@ -168,7 +173,8 @@ def beta_lines(log_dir, prior, until="~"):
     prior = prior or {}
     lines = {
         # On the context alone, which every turn has, so that the line gives a β to turns no check
-        # judged, and to a new user's sessions before their checks have logged many.
+        # judged, and to a new user's sessions before their checks have logged many. Samples at
+        # turn ends below where sparkjoy asks give it β there, where checks give none.
         "turn": fit.fit_line(
             [v.beta for v in checks],
             [v.tokens for v in checks],
@@ -224,7 +230,9 @@ class Comparison:
             len(
                 {
                     t
-                    for t, v in zip(fit.turn_of(r.s), fit.judged(r.s), strict=True)
+                    for t, v in zip(
+                        fit.turn_of(r.s), fit.judged(r.s, sampled=True), strict=True
+                    )
                     if v is None or v.beta is None
                 }
             )
@@ -2413,8 +2421,13 @@ def glance(comparison, misses_, verdicts, h=CLAUDE):
             "Cost of checks",
             f"{plural(len(verdicts), 'check')}"
             + (
-                f", plus {plural(samples, 'mid-turn sample')} logged but never acted on;"
-                if (samples := sum(len(r.s.samples) for r in comparison.rows))
+                f", plus {plural(samples, 'sample')} logged but never acted on;"
+                if (
+                    samples := sum(
+                        len(r.s.samples) + len(r.s.turn_end_samples)
+                        for r in comparison.rows
+                    )
+                )
                 else ","
             )
             + f" {pct(comparison.check_usd / ran.usd, False)} of the main conversations' cost",
@@ -4528,7 +4541,7 @@ def main():
     worse = [
         r
         for r in cost_rows
-        if (r.s.verdicts or r.s.samples)
+        if (r.s.verdicts or r.s.samples or r.s.turn_end_samples)
         and r.ran.usd is not None
         and r.ran.usd > r.full.usd
     ]

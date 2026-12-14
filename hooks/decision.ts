@@ -93,7 +93,9 @@ export type Settings = {
   mode: Mode
   compact_bias: number
   // How many times the Claude Code mod samples a turn for each 1M tokens the
-  // context grows inside it (`sampleChance`). Pi samples nothing.
+  // context grows inside it (`sampleChance`). It scales the chance of
+  // sampling a turn end below where one is asked the same way
+  // (`turnEndChance`). Pi samples nothing.
   samples_per_million: number
   instructions: string
 }
@@ -178,6 +180,22 @@ export const QUIET_MS = 2_000
 // request, over the requests that grew the context at all.
 export function sampleChance(grew: number, perMillion: number) {
   return Math.min(1, (Math.max(0, grew) * perMillion) / 1_000_000)
+}
+
+// At a turn end below where a turn end is asked, where the β threshold is 0
+// (`turnEnd`), the Claude Code mod samples too: it asks the turn-end question
+// there with this chance at the default of 1 sample per 1M tokens, scaled by
+// the user's `samples_per_million` as `sampleChance` is, and logs the answer
+// without acting on it. The answers give the model's β at the turn ends no
+// check sees, which model/report.py's line for turns no check judged rests on
+// (`beta_lines`). In my sessions of 4 to 13 Dec 2026, about 3,300 turns every
+// two weeks ended below where a turn end is asked, and a check there reads
+// about $0.04 from the cache. Sampling one in five costs about $27 every two
+// weeks, and logs about 190 β from below 169k, where the line had none.
+export const TURN_END_SAMPLE = 0.2
+
+export function turnEndChance(perMillion: number) {
+  return Math.min(1, TURN_END_SAMPLE * Math.max(0, perMillion))
 }
 
 // A wait that ends later than this after it was due slept with the machine,
