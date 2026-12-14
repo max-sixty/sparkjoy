@@ -157,8 +157,8 @@ await generateReport({
   <summary>Sample report</summary>
 
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-dark/f8c378e32247.png">
-    <img alt="A sparkjoy report for November 22 to December 6, 2026, under the sparkjoy logo and links to its sections. The headline says sparkjoy was on in 210 of these 236 sessions, whose main conversations cost $12,449, and that by the cost model's estimate of work done per dollar they were 17% more efficient than at the full 1M window and 16% more efficient than at Claude Code's 400k default, with 18 compactions in the middle of a turn against 750 at the default. Tiles show the compactions, the cost of checks and the checks that missed the prompt cache, and a table compares cost, work done, efficiency and compactions across sparkjoy, the 400k default and the full 1M window, with a note on how the cost model estimates work done." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-light/24ea2796a520.png">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-dark/5efa606058d1.png">
+    <img alt="A sparkjoy report for November 22 to December 6, 2026, under the sparkjoy logo and links to its sections. The headline says sparkjoy was on in 210 of these 236 sessions, whose main conversations cost $12,449, and that by the cost model's estimate of work done per dollar they were 18% more efficient than at the full 1M window and 14% more efficient than at Claude Code's 400k default, with 18 compactions in the middle of a turn against 750 at the default. Tiles show the compactions, the cost of checks and the checks that missed the prompt cache, and a table compares cost, work done, efficiency and compactions across sparkjoy, the 400k default and the full 1M window, with a note on how the cost model estimates work done." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-light/03fb27e17903.png">
   </picture>
 
   </details>
@@ -204,8 +204,8 @@ Code's 400k default and the full 1M window, estimating efficiency as work done
 per dollar under the [cost model](docs/cost-model.md#my-sessions):
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/63307b9c37d0.svg">
-  <img alt="Work done against cost across the 210 sessions where sparkjoy was on, as they ran, each as a share of the full window's on a square 50% to 100% grid. The full 1M window sits at 100% of both, on the 1:1 diagonal of equal efficiency, with a green MORE EFFICIENT badge and arrow pointing up and left. The 400k default sits above the diagonal at 64% cost and 65% work done, and sparkjoy sits higher above it at 67% cost and 78% work done, labeled +16% efficiency vs. 400k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/3ec8647ef0c2.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/bede232cc277.svg">
+  <img alt="Work done against cost across the 210 sessions where sparkjoy was on, as they ran, each as a share of the full window's on a square 50% to 100% grid. The full 1M window sits at 100% of both, on the 1:1 diagonal of equal efficiency, with a green MORE EFFICIENT badge and arrow pointing up and left. The 400k default sits above the diagonal at 64% cost and 67% work done, and sparkjoy sits higher above it at 67% cost and 79% work done, labeled +14% efficiency vs. 400k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/cb4668c7ddac.svg">
 </picture>
 
 Most of those sessions started with `claude agents`, where Claude Code's built-in
@@ -217,8 +217,8 @@ after it chose to compact.
 | ------------------------- | -------------- | -------------- | --------------- |
 | Cost                      | \$12,449 (67%) | \$11,992 (64%) | \$18,690 (100%) |
 | Cost of checks (included) | \$132          | —              | —               |
-| Work done                 | 78%            | 65%            | 100%            |
-| Efficiency                | 117%           | 101%           | 100%            |
+| Work done                 | 79%            | 67%            | 100%            |
+| Efficiency                | 118%           | 104%           | 100%            |
 | Mid-turn compactions      | 18             | 750            | 143             |
 
 Most of the gain over the 400k default comes from avoiding its 750 mid-turn
@@ -1008,12 +1008,12 @@ Cost and work below are relative to the full 1M window:
 | Mean context, turns after the model chose to compact | 224k           | 254k           | 560k            |
 | Cost                                                 | \$12,449 (67%) | \$11,992 (64%) | \$18,690 (100%) |
 | Cost of checks (included)                            | \$132          | —              | —               |
-| Work done                                            | 78%            | 65%            | 100%            |
-| Efficiency                                           | 117%           | 101%           | 100%            |
-| Efficiency without the mid-turn penalty              | 108%           | 108%           | 100%            |
+| Work done                                            | 79%            | 67%            | 100%            |
+| Efficiency                                           | 118%           | 104%           | 100%            |
+| Efficiency without the mid-turn penalty              | 111%           | 111%           | 100%            |
 
-As the sessions ran, sparkjoy was 16% more efficient than the 400k default and
-17% more efficient than the full 1M window. Most of the gain over the 400k
+As the sessions ran, sparkjoy was 14% more efficient than the 400k default and
+18% more efficient than the full 1M window. Most of the gain over the 400k
 default comes from avoiding its mid-turn compactions. The table's last row leaves
 out the mid-turn penalty, counting each request at its turn's $`\beta`$ alone.
 Replaying every session as an interactive terminal session, where Claude Code's
@@ -1026,8 +1026,8 @@ idle compaction also runs on both baselines, narrows both gains.
 | -------------------- | -------------- | -------------- | --------------- |
 | Mid-turn compactions | 18             | 655            | 71              |
 | Cost                 | \$12,449 (78%) | \$11,567 (73%) | \$15,898 (100%) |
-| Work done            | 80%            | 67%            | 100%            |
-| Efficiency           | 102%           | 92%            | 100%            |
+| Work done            | 81%            | 69%            | 100%            |
+| Efficiency           | 103%           | 95%            | 100%            |
 
 </details>
 
@@ -1037,7 +1037,7 @@ idle compaction also runs on both baselines, narrows both gains.
 | Model input                             | Status in measured sessions                                                                                                                                                                                                               |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | How widely $`\beta`$ varies across work | Estimated by verdicts that recorded $`\beta`$, with earlier verdicts taking one from a line fitted to them, not measured by A/B outcome. Continuing the same task once from a compaction and once from the full context would measure it. |
-| Extra loss of a mid-turn compaction     | Estimated from the mean of logged mid-turn samples (11 in the window), not measured by A/B outcome. Priced identically across all policies in every replay.                                                                               |
+| Extra loss of a mid-turn compaction     | Estimated from the mean of logged mid-turn samples (222 through December 13), not measured by A/B outcome. Priced identically across all policies in every replay.                                                                        |
 | Accuracy of checks                      | Dev-set offline evals matched 80% (40/50) of turn-end runs and 92% (24/26) of idle runs (58% on mid-task keep runs); not measured by live A/B outcomes.                                                                                   |
 
 </details>

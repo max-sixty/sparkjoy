@@ -5,8 +5,8 @@
 # ///
 """Regenerates the figures and charts the README and docs/cost-model.md quote, from my sessions
 over the cost model's window (SINCE to UNTIL), the 14-day actual-run report window
-(REPORT_SINCE to REPORT_UNTIL), and the window of logged β that sparkjoy's default β lines come
-from (BETA_SINCE to BETA_UNTIL).
+(REPORT_SINCE to REPORT_UNTIL), and the β sparkjoy's checks and samples logged before BETA_UNTIL,
+which sparkjoy's default β lines come from.
 
     uv run --script model/docs.py
 
@@ -59,9 +59,10 @@ from fit import (
 SINCE, UNTIL = "2026-11-18T00:00Z", "2026-11-23T00:00Z"
 # Fixed 14-day actual-run window for the README headline and work.svg.
 REPORT_SINCE, REPORT_UNTIL = "2026-11-22T21:30Z", "2026-12-06T21:30Z"
-# Fixed window of the logged β that sparkjoy's default β lines are fitted to: from 4 December 2026,
-# when sparkjoy's checks started logging β.
-BETA_SINCE, BETA_UNTIL = "2026-12-04T00:00Z", "2026-12-13T21:00Z"
+# Fixed end of the logged β that sparkjoy's default β lines are fitted to, and that the report's
+# lines rest on: every check and sample logged before it, from 4 December 2026, when sparkjoy's
+# checks started logging β.
+BETA_UNTIL = "2026-12-13T21:00Z"
 # A prefix of the id of the session the README's session chart shows.
 SESSION = "00e0c1c4"
 
@@ -482,18 +483,11 @@ def sessions_between(projects, since, until):
     return S, p, since, until
 
 
-def beta_defaults(projects):
-    """sparkjoy's default β lines (`fit.default_lines`), fitted to the β my checks logged between
-    BETA_SINCE and BETA_UNTIL with nothing to start from (`report.beta_lines`), as `(lines, figures)`."""
-    S, _, since, until = sessions_between(projects, BETA_SINCE, BETA_UNTIL)
-    lines, logged = report.beta_lines(S, None)
-    return lines, {
-        "window": {
-            "since": f"{since:%Y-%m-%dT%H:%M}Z",
-            "until": f"{until:%Y-%m-%dT%H:%M}Z",
-        },
-        **lines_figures(lines, logged),
-    }
+def beta_defaults():
+    """sparkjoy's default β lines (`fit.default_lines`), fitted to the β my checks and samples logged
+    before BETA_UNTIL with nothing to start from (`report.beta_lines`), as `(lines, figures)`."""
+    lines, logged = report.beta_lines(fit.DATA / fit.LOG, None, BETA_UNTIL)
+    return lines, {"until": BETA_UNTIL, **lines_figures(lines, logged)}
 
 
 def lines_figures(lines, logged):
@@ -508,14 +502,16 @@ def recent_report(projects, prior):
     """The 14-day report (`REPORT_SINCE` to `REPORT_UNTIL`) that supplies the README's headline
     work-per-dollar figures and `work.svg`, calling `/sparkjoy report`'s pipeline (`report.prepare`,
     `report.replayed`, `report.Comparison`) with sparkjoy's default β lines, `prior`, as a user's
-    report starts from them."""
+    report starts from them, moved toward every β logged before BETA_UNTIL as a report run then
+    would be."""
     S, p, since, until = sessions_between(projects, REPORT_SINCE, REPORT_UNTIL)
+    betas = report.beta_lines(fit.DATA / fit.LOG, prior, BETA_UNTIL)
 
     def summarize(opened):
         replays, rows = report.replayed(S, p, opened=opened)
         if not replays:
             raise RuntimeError("14-day report window lacks compactions to replay")
-        comparison = report.Comparison(report.compared(rows), prior)
+        comparison = report.Comparison(report.compared(rows), betas)
         a, priced = comparison.arms, comparison.priced
         e = comparison.efficiency
         mapping = (
@@ -569,7 +565,7 @@ def recent_report(projects, prior):
     comparison, as_ran = summarize(None)
     _, open_ = summarize(True)
     # Without the mid-turn penalty (each request at its turn's β alone), backing the README caveat.
-    plain = report.Comparison(comparison.rows, prior, mid_turn=False).efficiency
+    plain = report.Comparison(comparison.rows, betas, mid_turn=False).efficiency
     judged_beta_turns = len(
         {
             id(v)
@@ -661,7 +657,7 @@ def main():
     saved, charted = windows(S, p, draws)
 
     parts = context.measure(S, p)
-    lines, beta = beta_defaults(fit.PROJECTS)
+    lines, beta = beta_defaults()
     fitted = {
         "prices": {
             "model": fit.MODEL,

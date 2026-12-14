@@ -941,8 +941,25 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     _, _, _, b_few = draft(d_few, entries)
     page_few = b_few["sections"]["cost"]
     assert (
-        "These β come from sparkjoy's defaults, fitted to its author's sessions and moved toward the β your 3 mid-turn samples logged, with the defaults "
+        "These β come from sparkjoy's defaults, fitted to its author's sessions and moved toward the β your 3 mid-turn samples logged across all your sessions, with the defaults "
         "weighing as much as 5 more of each." in page_few
+    )
+
+    # The lines rest on every sample in the log, as in a session from before the window.
+    d_earlier = tmp_path / "earlier"
+    d_earlier.mkdir()
+    log(
+        d_earlier,
+        [
+            {**r, "t": r["t"].replace(DAY, "2026-10-20T"), "session": "earlier"}
+            for r in sample_events((0.25, 0.3, 0.4))
+        ],
+        session="earlier",
+    )
+    _, _, _, b_earlier = draft(d_earlier, entries)
+    assert (
+        "your 3 mid-turn samples logged across all your sessions"
+        in b_earlier["sections"]["cost"]
     )
 
     # High samples, mean 2.20.
