@@ -682,6 +682,16 @@ def compared(rows):
     return rows
 
 
+def unrun(rows):
+    """The rows of the sessions sparkjoy didn't run in. Where the harness logs sessions' lifecycle
+    (Claude Code), those from before it was installed or while it was off. Elsewhere a session
+    sparkjoy ran in logs nothing until it checks, so only where no session shows sparkjoy at all:
+    then every session."""
+    if any(r.s.lifecycle_logged for r in rows):
+        return [r for r in rows if r.s.mode in ("", "off")]
+    return [] if any(r.s.mode for r in rows) else rows
+
+
 # How many times the report simulates the sessions sparkjoy didn't run in (`simulation`). On my
 # sessions of December 4 to 13, one simulation's efficiency against either arm varies by less than
 # a point, so the mean of 20 holds to about a fifth of one.
@@ -708,7 +718,7 @@ def simulation(rows, p, compacts, betas, checks, h=CLAUDE, draws=SIMULATIONS):
     replay, as `Comparison` compares them. Each arm's cost, work done and compactions are the means
     over the simulations. None where no such session reached where sparkjoy would have asked
     (`reached`)."""
-    rows = [r for r in rows if r.s.mode in ("", "off") and r.ran.usd is not None]
+    rows = [r for r in unrun(rows) if r.ran.usd is not None]
     if not any(reached(r.s, h) for r in rows):
         return None
     pool, logged = checks
@@ -2651,11 +2661,11 @@ def cost_section(
     *,
     worse=(),
     excluded_sessions=0,
-    simulated=False,
+    simulated=0,
 ):
     """What the sessions cost and got done in each of `h.arms`, side by side, with which way each
-    row is better, their cost per day, and any sessions that cost more with sparkjoy. With
-    `simulated`, the sessions it leaves out have a simulation of their own (`simulation_section`)."""
+    row is better, their cost per day, and any sessions that cost more with sparkjoy. `simulated`
+    of the sessions it leaves out have a simulation of their own (`simulation_section`)."""
     rows, a = comparison.rows, comparison.arms
     check_usd = comparison.check_usd
     e = comparison.efficiency
@@ -2814,9 +2824,12 @@ def cost_section(
             f'<p class="small">{plural(excluded_sessions, "session")} where sparkjoy was not on '
             f"{'is' if excluded_sessions == 1 else 'are'} left out of the cost comparison"
             + (
-                ' and <a href="#simulation">simulated with it</a> instead'
-                if simulated
-                else ""
+                ""
+                if not simulated
+                else ' and <a href="#simulation">simulated with it</a> instead'
+                if simulated == excluded_sessions
+                else f', and {simulated:,} of them are <a href="#simulation">simulated with it</a> '
+                "instead"
             )
             + ".</p>"
         )
@@ -2841,23 +2854,20 @@ def simulation_section(sim, h=CLAUDE):
         "installed, or while it was off. Here they are replayed as if it had been on, against "
         f"the same {a['ran'].requests:,} requests {against}."
     )
-    source, fitted = (
-        (
-            f"those your {plural(sim.logged, 'check')} logged, with sparkjoy's defaults, from its "
-            f"author's checks, weighing as much as {BETA_PRIOR} more",
-            "fitted to the same checks",
-        )
+    source = (
+        f"one of your {plural(sim.logged, 'logged check')} at random, with sparkjoy's defaults, "
+        f"from its author's checks, counting as {BETA_PRIOR} more of them"
         if sim.logged
-        else ("those its author's checks logged", "fitted to them")
+        else "one of sparkjoy's author's logged checks at random"
     )
     out = arms_table(sim.rows, a, e, labels, h) + (
-        '<p class="small">sparkjoy can\'t know what the model would have said at each check, so '
-        f"the replay draws each answer's β at random from {source}, and compacts where it falls "
-        "below the threshold the check states, as the model's verdicts do. Where the next "
-        f"request came within {fit.VERDICT_SECONDS} seconds of a turn's end, it drops the "
-        "verdict, as sparkjoy does once the conversation has moved on. Work done counts each "
-        "turn a drawn answer judged at its β, and every other turn at the β that a line "
-        f"{fitted} gives at the context the turn starts at. Every figure is the mean of "
+        '<p class="small">The model\'s verdicts in these sessions are unknown, so the replay '
+        f"draws them. At each check sparkjoy would have made, it takes the β of {source}, and "
+        "compacts where that β is below the check's threshold, as the model's verdicts do. Where "
+        f"the next request came within {fit.VERDICT_SECONDS} seconds of a turn's end, it drops "
+        "the verdict, as sparkjoy does once the conversation has moved on. Work done counts each "
+        "turn a verdict judged at its β, and every other turn at the β that a line fitted to the "
+        "same checks gives at the context the turn starts at. Every figure is the mean of "
         f"{sim.draws} such replays.</p>"
     )
     return section("simulation", "Simulated with sparkjoy", note, out)
@@ -4777,7 +4787,7 @@ def main():
             h,
             worse=worse,
             excluded_sessions=len(rows) - len(cost_rows),
-            simulated=bool(sim),
+            simulated=len(sim.rows) if sim else 0,
         )
     if sim:
         sections_map["simulation"] = simulation_section(sim, h)

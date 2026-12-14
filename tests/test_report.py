@@ -4391,6 +4391,20 @@ def test_simulates_sparkjoys_verdicts_where_it_never_ran(tmp_path):
     assert beta == [0.5, 0.5, 3.0, 3.0]
 
 
+def test_simulates_no_session_where_sparkjoy_may_have_run_unlogged(tmp_path):
+    """With no session's lifecycle logged, as on Pi, a session sparkjoy ran in logs nothing until it
+    checks, so beside one it checked in, a session with no sparkjoy line may still be one it ran
+    in: the report simulates neither."""
+    lines = ("sparkjoy: ", "compact-when-done: ")
+    unlogged = [
+        e
+        for e in session_with_compactions()
+        if not str(e.get("content", "")).startswith(lines)
+    ]
+    _, page = full(tmp_path, session_with_compactions(), others=[unlogged])
+    assert 'id="cost"' in page and 'id="simulation"' not in page
+
+
 def test_measure_and_estimate_from_beta_distribution(tmp_path):
     """fit.measure records turn_cv and session_requests, fit.replay accepts a per-request idle
     threshold array, and fit.estimate reproduces the core efficiency relationships across policy
