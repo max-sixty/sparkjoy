@@ -150,9 +150,9 @@ def beta_lines(log_dir, prior, until="~"):
     the mean of each mid-turn sample that did. They rest on every such check and sample in
     sparkjoy's log at `log_dir` before the ISO time `until`, in any session, so a replay of a short
     window still rests on all the β logged. Each starts from `prior`'s line of its name, which
-    counts as BETA_PRIOR more
-    (`fit.fit_line`); with `prior` None, as docs.py fits sparkjoy's defaults, the lines rest on the
-    log alone. Returns the lines, and how many logged β each rests on."""
+    counts as BETA_PRIOR more (`fit.fit_line`); with `prior` None, as docs.py fits sparkjoy's
+    defaults, the lines rest on the log alone. Returns the lines, and how many logged β each rests
+    on."""
     records = fit.every_logged(log_dir, until)
     checks = [
         v
