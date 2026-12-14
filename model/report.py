@@ -2544,11 +2544,15 @@ def cost_section(
         else ""
     )
     source = (
-        f" These β come from lines fitted by context size to the β your {listed} logged, with "
-        f"sparkjoy's defaults weighing as much as {SHRINK_PRIOR} more of each."
-        if sources
-        else " These β are sparkjoy's defaults, fitted to its author's sessions, until your checks "
-        "log some."
+        " These β come from sparkjoy's default lines, fitted by context size to its author's "
+        "sessions"
+        + (
+            f" and moved toward the β your {listed} logged, with the defaults weighing as much as "
+            f"{SHRINK_PRIOR} more of each"
+            if sources
+            else ""
+        )
+        + "."
     )
     mid_at = beta_text(float(comparison.lines["mid_turn"].at(400_000)))
     out = (

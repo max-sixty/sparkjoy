@@ -915,8 +915,8 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
         r"counts at the β that mid-turn samples of that size gave \(β [\d.]+ at 400k\), averaged "
         r"across how widely they spread, and never above what it would do at the turn's own β, so "
         r"it does less than it would have at that size\. "
-        r"These β are sparkjoy's defaults, fitted to its author's sessions, until your checks log "
-        r"some\.",
+        r"These β come from sparkjoy's default lines, fitted by context size to its author's "
+        r"sessions\. ",
         page_default,
     )
 
@@ -945,8 +945,9 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     _, _, _, b_few = draft(d_few, entries)
     page_few = b_few["sections"]["cost"]
     assert (
-        "These β come from lines fitted by context size to the β your 3 mid-turn samples logged, "
-        "with sparkjoy's defaults weighing as much as 5 more of each." in page_few
+        "These β come from sparkjoy's default lines, fitted by context size to its author's "
+        "sessions and moved toward the β your 3 mid-turn samples logged, with the defaults "
+        "weighing as much as 5 more of each." in page_few
     )
 
     # Spread samples (mean 2.20) against uniform samples at the same mean.
