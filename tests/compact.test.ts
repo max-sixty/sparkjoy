@@ -2709,12 +2709,17 @@ for (const [mode, perMillion, line] of [
   [
     'on',
     10,
-    'Inside turns it checks about 10 times for each 1M tokens the context grows, and logs each verdict without acting on it, as your mid-turn samples of 10 set.',
+    'It checks about 10 times for each 1M tokens the context grows inside a turn, and at every turn end below 259k, logging each verdict without acting on it, as your mid-turn samples of 10 set.',
+  ],
+  [
+    'on',
+    2,
+    'It checks about 2 times for each 1M tokens the context grows inside a turn, and at 40% of turn ends below 259k, logging each verdict without acting on it, as your mid-turn samples of 2 set.',
   ],
   [
     'off',
     10,
-    'When on, inside turns it checks about 10 times for each 1M tokens the context grows, and logs each verdict without acting on it, as your mid-turn samples of 10 set.',
+    'When on, it checks about 10 times for each 1M tokens the context grows inside a turn, and at every turn end below 259k, logging each verdict without acting on it, as your mid-turn samples of 10 set.',
   ],
   ['on', 0, 'It samples nothing, as your mid-turn samples of 0 set.'],
 ] as const) {
