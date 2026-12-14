@@ -13,6 +13,28 @@
       "write_in_reads": 40.0,
       "output_in_reads": 100.0
     },
+    "beta": {
+      "window": {
+        "since": "2026-12-04T00:00Z",
+        "until": "2026-12-13T21:00Z"
+      },
+      "lines": {
+        "turn": {
+          "a": 1.365612799087444,
+          "b": 0.433530602366478,
+          "lo": 169008.0
+        },
+        "mid_turn": {
+          "a": 1.2472972972972955,
+          "b": 0.0,
+          "lo": 0.0
+        }
+      },
+      "logged": {
+        "turn": 1001,
+        "mid_turn": 222
+      }
+    },
     "parameters": {
       "K": {
         "value": 138730.46092177648,
@@ -960,14 +982,28 @@
     "verdicts": 1834,
     "sparkjoy_compactions": 1007,
     "judged_beta_turns": 125,
-    "drawn_beta_verdicts": 1597,
-    "mid_turn_betas": [0.8, 1.5, 0.3, 1.2, 1.5, 1.2, 1.2, 2.2, 2.0, 1.8, 2.0],
-    "mid_beta_median": 1.5,
-    "mid_beta_mean": 1.4272727272727275,
-    "mid_turn_samples": 11,
+    "filled_beta_turns": 5239,
+    "beta": {
+      "lines": {
+        "turn": {
+          "a": 1.0708794128823886,
+          "b": 0.26181231449719794,
+          "lo": 169008.0
+        },
+        "mid_turn": {
+          "a": 1.3710304054054059,
+          "b": 0.0,
+          "lo": 0.0
+        }
+      },
+      "logged": {
+        "turn": 129,
+        "mid_turn": 11
+      }
+    },
     "without_mid_turn_penalty": {
-      "default": 0.015665796344647598,
-      "full_window": 0.16700000000000004
+      "default": 0.0027906976744185297,
+      "full_window": 0.07800000000000007
     },
     "as_ran": {
       "checks_usd": 132.38916419999998,
@@ -987,8 +1023,8 @@
         "default": {
           "usd": 11991.84546711397,
           "cost": 0.6416265382557518,
-          "work": 0.6779999999999999,
-          "work_per_dollar": 1.057,
+          "work": 0.6459999999999999,
+          "work_per_dollar": 1.0070000000000001,
           "mid_turn_compactions": 750,
           "requests_per_compaction": 156.37844611528823,
           "mean_context_after_keep": 258755.4772577811,
@@ -998,8 +1034,8 @@
         "sparkjoy": {
           "usd": 12448.906277949993,
           "cost": 0.6660781166399143,
-          "work": 0.831,
-          "work_per_dollar": 1.248,
+          "work": 0.7759999999999999,
+          "work_per_dollar": 1.165,
           "mid_turn_compactions": 18,
           "requests_per_compaction": 121.39105058365759,
           "mean_context_after_keep": 362876.4798560316,
@@ -1010,11 +1046,11 @@
       "sparkjoy_vs": {
         "default": {
           "cost_change": 0.038108739159439686,
-          "work_per_dollar": 0.18070009460737935
+          "work_per_dollar": 0.156901688182721
         },
         "full_window": {
           "cost_change": -0.33392188336008566,
-          "work_per_dollar": 0.248
+          "work_per_dollar": 0.16500000000000004
         }
       }
     },
@@ -1036,8 +1072,8 @@
         "default": {
           "usd": 11567.022819080103,
           "cost": 0.727575795697572,
-          "work": 0.706,
-          "work_per_dollar": 0.97,
+          "work": 0.672,
+          "work_per_dollar": 0.924,
           "mid_turn_compactions": 655,
           "requests_per_compaction": 136.23362445414847,
           "mean_context_after_keep": 254635.5465255101,
@@ -1047,8 +1083,8 @@
         "sparkjoy": {
           "usd": 12448.906277949993,
           "cost": 0.7830544722606617,
-          "work": 0.855,
-          "work_per_dollar": 1.092,
+          "work": 0.8009999999999999,
+          "work_per_dollar": 1.023,
           "mid_turn_compactions": 18,
           "requests_per_compaction": 121.39105058365759,
           "mean_context_after_keep": 362876.4798560316,
@@ -1059,11 +1095,11 @@
       "sparkjoy_vs": {
         "default": {
           "cost_change": 0.07625140485864956,
-          "work_per_dollar": 0.12577319587628866
+          "work_per_dollar": 0.10714285714285698
         },
         "full_window": {
           "cost_change": -0.21694552773933828,
-          "work_per_dollar": 0.09200000000000008
+          "work_per_dollar": 0.02299999999999991
         }
       }
     }
