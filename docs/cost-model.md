@@ -390,9 +390,9 @@ sessions: the 210 where sparkjoy was on. It prices each session at its own
 model's list prices. Each turn after a verdict to keep or compact uses that
 verdict's $`\beta`$. Most verdicts in this window ran before sparkjoy logged
 $`\beta`$, and each of those takes the $`\beta`$ that logged verdicts of its
-context size and answer give, from a line fitted to them, as though the earlier
-prompts' answers carried the same $`\beta`$. Every other turn uses the base case
-$`\beta = 0.5`$.
+kind (turn end or idle), context size and answer give, from a line fitted to
+them, as though the earlier prompts' answers carried the same $`\beta`$. Every
+other turn uses the base case $`\beta = 0.5`$.
 
 Mid-turn compactions are priced the same way for every policy (sparkjoy, 400k
 default, and full 1M window). After a mid-turn compaction from context
@@ -402,7 +402,7 @@ $`x_{\text{pre}}`$ would have done, capped at what it would do at the turn's own
 $`\beta`$. Here $`b`$ is the $`\beta`$ that mid-turn samples (checks logged
 without acting) give at $`x_{\text{pre}}`$, from a line fitted the same way,
 averaged across their spread around it. Once context grows past
-$`x_{\text{pre}}`$, requests return to $`\eta(x)`$. Both lines start from ones
+$`x_{\text{pre}}`$, requests return to $`\eta(x)`$. Each line starts from one
 fitted to my checks from December 4 to 13, which count as 5 more checks, as
 `/sparkjoy report` does for every user.
 
@@ -419,12 +419,12 @@ Cost and work below are relative to the full 1M window:
 | Mean context, turns after the model chose to compact | 224k           | 254k           | 560k            |
 | Cost                                                 | \$12,449 (67%) | \$11,992 (64%) | \$18,690 (100%) |
 | Cost of checks (included)                            | \$132          | —              | —               |
-| Work done                                            | 83%            | 68%            | 100%            |
-| Efficiency                                           | 125%           | 106%           | 100%            |
-| Efficiency without the mid-turn penalty              | 117%           | 115%           | 100%            |
+| Work done                                            | 79%            | 66%            | 100%            |
+| Efficiency                                           | 119%           | 102%           | 100%            |
+| Efficiency without the mid-turn penalty              | 117%           | 114%           | 100%            |
 
-As the sessions ran, sparkjoy was 18% more efficient than the 400k default and
-25% more efficient than the full 1M window. Most of the gain over the 400k
+As the sessions ran, sparkjoy was 16% more efficient than the 400k default and
+19% more efficient than the full 1M window. Most of the gain over the 400k
 default comes from avoiding its mid-turn compactions. The table's last row leaves
 out the mid-turn penalty, counting each request at its turn's $`\beta`$ alone.
 Replaying every session as an interactive terminal session, where Claude Code's
@@ -437,8 +437,8 @@ idle compaction also runs on both baselines, narrows both gains.
 | -------------------- | -------------- | -------------- | --------------- |
 | Mid-turn compactions | 18             | 655            | 71              |
 | Cost                 | \$12,449 (78%) | \$11,567 (73%) | \$15,898 (100%) |
-| Work done            | 86%            | 71%            | 100%            |
-| Efficiency           | 109%           | 97%            | 100%            |
+| Work done            | 84%            | 70%            | 100%            |
+| Efficiency           | 107%           | 96%            | 100%            |
 
 </details>
 
