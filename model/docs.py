@@ -4,8 +4,9 @@
 # dependencies = ["numpy>=2.1", "matplotlib>=3.9", "scipy>=1.14"]
 # ///
 """Regenerates the figures and charts the README and docs/cost-model.md quote, from my sessions
-over the cost model's window (SINCE to UNTIL) and the 14-day actual-run report window
-(REPORT_SINCE to REPORT_UNTIL).
+over the cost model's window (SINCE to UNTIL), the 14-day actual-run report window
+(REPORT_SINCE to REPORT_UNTIL), and the window of logged β that sparkjoy's default β lines come
+from (BETA_SINCE to BETA_UNTIL).
 
     uv run --script model/docs.py
 
@@ -19,10 +20,12 @@ section:
             fit.BASE for β, the steady state's most efficient threshold and how it moves with each
             parameter and with β; the replay's most efficient turn-end threshold and pairs of starts;
             what sparkjoy saved as the sessions ran, against the full window and Claude Code's 400k
-            default; compacting mid-turn against at turn ends; the model of an idle session; and
-            each model's prices
+            default; compacting mid-turn against at turn ends; the model of an idle session; each
+            model's prices; and under `beta`, the default β lines `/sparkjoy report` starts from
+            (report.beta_lines)
   report    the 14-day actual-run report (REPORT_SINCE to REPORT_UNTIL), computed with report.py's
-            exact pipeline, supplying the README's headline work-per-dollar figures and work.svg
+            exact pipeline and the default β lines, supplying the README's headline work-per-dollar
+            figures and work.svg
   context   what fills the context after a compaction (context.py)
   charts    the figures the cost model quotes from its charts (charts.py)
   replay    the figures the README quotes from its session chart (replay_charts.py)
@@ -34,7 +37,7 @@ and shares and savings as fractions; a threshold never reached is null.
 
 import argparse
 import tempfile
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -56,6 +59,9 @@ from fit import (
 SINCE, UNTIL = "2026-11-18T00:00Z", "2026-11-23T00:00Z"
 # Fixed 14-day actual-run window for the README headline and work.svg.
 REPORT_SINCE, REPORT_UNTIL = "2026-11-22T21:30Z", "2026-12-06T21:30Z"
+# Fixed window of the logged β that sparkjoy's default β lines are fitted to: from 4 December 2026,
+# when sparkjoy's checks started logging β.
+BETA_SINCE, BETA_UNTIL = "2026-12-04T00:00Z", "2026-12-13T21:00Z"
 # A prefix of the id of the session the README's session chart shows.
 SESSION = "00e0c1c4"
 
@@ -468,21 +474,43 @@ def mid_turn(S, p, c, ttl, cost, effectiveness):
     return out
 
 
-def recent_report(projects):
+def sessions_between(projects, since, until):
+    """The sessions `report.prepare` reads from `projects` between the ISO times `since` and
+    `until`, with their window and the parameters it fits."""
+    since, until = (datetime.fromisoformat(t).astimezone(UTC) for t in (since, until))
+    S, p, _, _, _ = report.prepare(fit.load(projects, since, until))
+    return S, p, since, until
+
+
+def beta_defaults(projects):
+    """sparkjoy's default β lines (`fit.default_lines`), fitted to the β my checks logged between
+    BETA_SINCE and BETA_UNTIL with nothing to start from (`report.beta_lines`)."""
+    S, _, since, until = sessions_between(projects, BETA_SINCE, BETA_UNTIL)
+    lines, logged = report.beta_lines(S, None)
+    return {
+        "window": {
+            "since": f"{since:%Y-%m-%dT%H:%M}Z",
+            "until": f"{until:%Y-%m-%dT%H:%M}Z",
+        },
+        **{
+            kind: {"line": asdict(lines[kind]), "logged": logged[kind]}
+            for kind in lines
+        },
+    }
+
+
+def recent_report(projects, prior):
     """The 14-day report (`REPORT_SINCE` to `REPORT_UNTIL`) that supplies the README's headline
     work-per-dollar figures and `work.svg`, calling `/sparkjoy report`'s pipeline (`report.prepare`,
-    `report.replayed`, `report.Comparison`)."""
-    since, until = (
-        datetime.fromisoformat(t).astimezone(UTC) for t in (REPORT_SINCE, REPORT_UNTIL)
-    )
-    found = fit.load(projects, since, until)
-    S, p, _, _, _ = report.prepare(found)
+    `report.replayed`, `report.Comparison`) with sparkjoy's default β lines, `prior`, as a user's
+    report starts from them."""
+    S, p, since, until = sessions_between(projects, REPORT_SINCE, REPORT_UNTIL)
 
     def summarize(opened):
         replays, rows = report.replayed(S, p, opened=opened)
         if not replays:
             raise RuntimeError("14-day report window lacks compactions to replay")
-        comparison = report.Comparison(report.compared(rows))
+        comparison = report.Comparison(report.compared(rows), prior)
         a, priced = comparison.arms, comparison.priced
         e = comparison.efficiency
         mapping = (
@@ -536,8 +564,7 @@ def recent_report(projects):
     comparison, as_ran = summarize(None)
     _, open_ = summarize(True)
     # Without the mid-turn penalty (each request at its turn's β alone), backing the README caveat.
-    plain = report.Comparison(comparison.rows, ()).efficiency
-    mid_betas, mid_samples = comparison.mid_betas, comparison.mid_samples
+    plain = report.Comparison(comparison.rows, prior, mid_turn=False).efficiency
     judged_beta_turns = len(
         {
             id(v)
@@ -560,11 +587,12 @@ def recent_report(projects):
             by == "sparkjoy" for s in S for _, by, _ in s.compactions
         ),
         "judged_beta_turns": judged_beta_turns,
-        "drawn_beta_verdicts": len(comparison.drawn),
-        "mid_turn_betas": list(mid_betas),
-        "mid_beta_median": float(np.median(mid_betas)),
-        "mid_beta_mean": float(np.mean(mid_betas)),
-        "mid_turn_samples": mid_samples,
+        # Checks that logged no β, whose turns take β from the turn-end line.
+        "filled_beta_verdicts": comparison.filled,
+        "beta_lines": {
+            kind: {"line": asdict(line), "logged": comparison.logged[kind]}
+            for kind, line in comparison.lines.items()
+        },
         "without_mid_turn_penalty": {
             arm: plain["ran"][1] / plain[key][1] - 1
             for arm, key in (("default", "default"), ("full_window", "full"))
@@ -639,6 +667,7 @@ def main():
             "write_in_reads": c.write,
             "output_in_reads": c.output,
         },
+        "beta": beta_defaults(fit.PROJECTS),
         **parameters(S, p, c, boot),
         "steady": steady_state(p, c, boot, BX),
         "replay": replayed(p, c, cost, effectiveness, cost_r, work_r, BT),
@@ -651,7 +680,13 @@ def main():
         "idle": idle_model(S, p, c, ttl, boot),
         "models": models(S),
     }
-    recent = recent_report(fit.PROJECTS)
+    recent = recent_report(
+        fit.PROJECTS,
+        {
+            kind: fit.Line(**fitted["beta"][kind]["line"])
+            for kind in ("turn_end", "mid_turn")
+        },
+    )
     with tempfile.TemporaryDirectory() as scratch:
         drawn = Path(scratch)
         drawings = {

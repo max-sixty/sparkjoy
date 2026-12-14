@@ -64,14 +64,13 @@ NEW_MESSAGE = 4_000
 # β, the exponent of a request's effectiveness at context x, (x / WINDOW)^β: each doubling of the
 # context makes a request 2^β times as effective, and at 0 every request is equally effective. No
 # session measures it, so the cost model takes this base case (where a request at 250k gets half as
-# much done as one at 1M), and the replays use it where they have no β to judge a turn by
-# (`judged_betas`); sensitivity to β is
-# reported beside the measured parameters'. The threshold chart draws the most efficient threshold
-# at each of CHART_BETAS.
+# much done as one at 1M), and the replays use it in turns no check judged (`judged_betas`);
+# sensitivity to β is reported beside the measured parameters'. The threshold chart draws the most
+# efficient threshold at each of CHART_BETAS.
 BASE = 0.5
-# Default β for the remainder of a turn interrupted by a mid-turn compaction, when higher than the
-# turn's own β; `/sparkjoy report` averages work across the user's logged mid-turn samples once
-# enough exist (`report.mid_turn_betas`).
+# The cost model's base case for β in the remainder of a turn interrupted by a mid-turn compaction,
+# when higher than the turn's own β. `/sparkjoy report`'s comparison uses the mid-turn line instead
+# (`report.beta_lines`).
 MID_BETA = 1.5
 CHART_BETAS = tuple(i / 20 for i in range(21))
 # From below K, where every turn end compacts, to just short of AUTO.
@@ -1363,6 +1362,64 @@ def eta(x, beta):
     return (np.asarray(x, float) / WINDOW) ** beta
 
 
+def spread(r, sd):
+    """What r^β averages to when β is known only to within a normal spread of `sd` around its mean,
+    as a factor on r^mean: exp(sd² ln²r / 2). For r < 1 it raises the average, as r^β is convex in β."""
+    return np.exp(np.asarray(sd, float) ** 2 * np.log(r) ** 2 / 2)
+
+
+@dataclass(frozen=True)
+class Line:
+    """β as a line in the context's log, a + b·log2(x / WINDOW), plus `kept` where the check kept the
+    context, and `sd`, how far the logged β it was fitted to spread around it."""
+
+    a: float
+    b: float = 0.0
+    kept: float = 0.0
+    sd: float = 0.0
+
+    def at(self, x, kept=False):
+        return (
+            self.a
+            + self.b * np.log2(np.asarray(x, float) / WINDOW)
+            + self.kept * np.asarray(kept, float)
+        )
+
+
+# The contexts a prior line's weight sits at when `fit_line` blends it with logged β: about where
+# sparkjoy's checks and mid-turn samples are logged.
+PRIOR_AT = (250_000, 500_000)
+
+
+def fit_line(x, beta, kept=None, prior=None, weight=0):
+    """The least-squares Line of logged β on the log of their contexts `x`, and on `kept`, whether
+    each check kept the context, when given. `prior`'s line counts as `weight` more observations,
+    split evenly over PRIOR_AT (and both answers), so that a few logged β move it only a little."""
+    x, beta = np.asarray(x, float), np.asarray(beta, float)
+    n, weight = len(x), weight if prior is not None else 0
+    answers = kept is not None
+    k = np.asarray(kept, float) if answers else np.zeros(n)
+    w = np.ones(n)
+    if weight:
+        px, pk = (a.ravel() for a in np.meshgrid(PRIOR_AT, (0, 1) if answers else (0,)))
+        x, k, w = (
+            np.append(x, px),
+            np.append(k, pk),
+            np.append(w, np.full(len(px), weight / len(px))),
+        )
+        beta = np.append(beta, prior.at(px, pk))
+    X = np.column_stack(
+        [np.ones(len(x)), np.log2(x / WINDOW)] + ([k] if answers else [])
+    )
+    root = np.sqrt(w)
+    theta = np.linalg.lstsq(X * root[:, None], beta * root, rcond=None)[0]
+    line = Line(*map(float, theta))
+    resid = beta[:n] - line.at(x[:n], k[:n])
+    prior_sd = prior.sd if weight else 0.0
+    sd = np.sqrt((resid @ resid + weight * prior_sd**2) / (n + weight))
+    return replace(line, sd=float(sd))
+
+
 def cycle(p, c, X, beta, scale=WINDOW):
     """A cycle that compacts at X, as integrals over its context from K to X, so each is g times the sum
     over its (X - K) / g requests: its cost, the requests' c(x) plus g F(X) for the compaction, and its
@@ -1651,6 +1708,14 @@ def _author_defaults():
     p = Params(**{f.name: values.get(f.name, 0) for f in fields(Params)})
     c = prices(fitted["prices"]["model"], 60 * fitted["prices"]["cache_minutes"])
     return p, c
+
+
+@cache
+def default_lines():
+    """The β lines docs.py fitted to my logged checks (docs/figures.json's `fit.beta`), by kind:
+    `turn_end` and `mid_turn` (`report.beta_lines`)."""
+    fitted = json.loads(DOC_FIGURES.read_text(encoding="utf-8"))["fit"]["beta"]
+    return {kind: Line(**fitted[kind]["line"]) for kind in ("turn_end", "mid_turn")}
 
 
 def defaults(harness="claude", c=None):
@@ -2151,36 +2216,36 @@ def judged(s):
     return out
 
 
-def judged_betas(s, drawn=None):
+def judged_betas(s, line=None):
     """Each request's β, for the work it does: in a turn a verdict judged (`judged`), the β that
-    verdict gave, or for a verdict that gave none, its β in `drawn` (by the verdict's `id`, as
-    `report.drawn_betas` draws them); BASE in every other turn, counting each verdict as right
-    about the work ahead."""
-    drawn = drawn or {}
+    verdict gave, counting each verdict as right about the work ahead, or for a verdict that gave
+    none, `line`'s β at its context and answer; BASE in every other turn."""
     return np.array(
         [
             BASE
             if v is None
             else v.beta
             if v.beta is not None
-            else drawn.get(id(v), BASE)
+            else float(line.at(v.tokens, v.kind == "kept"))
+            if line is not None and v.tokens
+            else BASE
             for v in judged(s)
-        ]
+        ],
+        float,
     )
 
 
-def request_work(s, trace, compacted, beta, mid_beta=MID_BETA):
-    """Each request's modeled work at context `trace` and turn exponent `beta`. After a mid-turn
-    compaction in `compacted` from `x_pre`, while context is below `x_pre`, work is averaged
-    across the mid-turn exponents in `mid_beta` relative to `x_pre` and capped at the turn's own
-    `eta(trace, beta)` so a mid-turn compaction never raises work. Pass an empty sequence for
-    `mid_beta` to omit the mid-turn penalty."""
+def request_work(s, trace, compacted, beta, mid=Line(MID_BETA)):
+    """Each request's modeled work at context `trace` and its turn's β, `beta`. After a mid-turn
+    compaction in `compacted` from `x_pre`, while the context is below `x_pre`, a request does what
+    it would at `x_pre` times (x / x_pre)^b, for b on the Line `mid` at `x_pre`, averaged across the
+    line's spread (`spread`); capped at its own work, so a mid-turn compaction never raises work.
+    Pass `mid=None` to omit the mid-turn penalty."""
     trace = np.asarray(trace, float)
     beta = np.broadcast_to(np.asarray(beta, float), trace.shape)
     with np.errstate(divide="ignore", invalid="ignore"):
         w = np.where(trace > 0, eta(trace, beta), 0.0)
-    samples = np.atleast_1d(np.asarray(mid_beta, float))
-    if not samples.size:
+    if mid is None:
         return w
     mt = mid_turn(s, np.asarray(compacted) > 0)
     if mt.any():
@@ -2191,7 +2256,11 @@ def request_work(s, trace, compacted, beta, mid_beta=MID_BETA):
             idx = (turn == turn[j]) & (arange >= j) & (trace > 0) & (trace < x_pre)
             if idx.any():
                 ratio = trace[idx] / x_pre
-                w_mid = eta(x_pre, beta[idx]) * (ratio[:, None] ** samples).mean(axis=1)
+                w_mid = (
+                    eta(x_pre, beta[idx])
+                    * ratio ** mid.at(x_pre)
+                    * spread(ratio, mid.sd)
+                )
                 w[idx] = np.minimum(w[idx], w_mid)
     return w
 
@@ -2231,7 +2300,7 @@ def estimate(
     c,
     betas,
     *,
-    mid_beta=MID_BETA,
+    mid=Line(MID_BETA),
     stretch=3.1,
     opened=False,
     requests=500_000,
@@ -2246,7 +2315,7 @@ def estimate(
     `p.idle_lapsed`, `p.idle_ended`, and `stretch` (mean turns between independent redraws of β
     from `betas`, preserving its marginal distribution with lag-1 correlation `1 - 1 / stretch`;
     3.1 comes from `r = 0.68` across 343 consecutive turn-end verdicts in Dec 4–10), then runs
-    them through `replay`, `request_work`, `work_price`, and `geks`. Pass `mid_beta=()` to omit
+    them through `replay`, `request_work`, `work_price`, and `geks`. Pass `mid=None` to omit
     the mid-turn penalty, and `opened=True` to enable Claude Code's idle compaction at `CC_IDLE`
     on `full` and `default`."""
     pool = np.round(np.asarray(betas, float), 2)
@@ -2380,7 +2449,7 @@ def estimate(
         ):
             cost, trace, _, compacted, _ = replay(s, p, c, ttl=ttl, **kw)
             costs[a] += cost
-            work[a].append(request_work(s, trace, compacted, rb, mid_beta))
+            work[a].append(request_work(s, trace, compacted, rb, mid))
             price[a].append(work_price(s, trace, c))
         req_tot += n
 

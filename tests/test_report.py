@@ -1,6 +1,7 @@
 """Runs model/report.py on synthetic transcripts: `uvx pytest tests`. It needs uv."""
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -667,9 +668,9 @@ def test_breaks_the_difference_from_the_400k_default_down_by_turn(tmp_path):
 
 
 def test_counts_each_turn_at_the_beta_its_verdict_gave(tmp_path):
-    """A turn after a verdict that gave β counts at that β; a turn with no verdict, or after a
-    verdict without β, counts at BASE (0.5). The report draws a β for a verdict without one from
-    those with the same answer that gave one, here the only keep's 1.1."""
+    """A turn after a verdict that gave β counts at that β; a turn with no verdict counts at BASE
+    (0.5). A turn after a verdict without β counts at the turn-end line's β for its context and
+    answer, or at BASE with no line."""
     log(
         tmp_path,
         [
@@ -715,9 +716,10 @@ def test_counts_each_turn_at_the_beta_its_verdict_gave(tmp_path):
         0.2,
         0.5,
     ]
-    assert loaded(
-        tmp_path, "fit.judged_betas(S[0], report.drawn_betas(S)).tolist()"
-    ) == [0.5, 1.1, 1.1, 0.2, 1.1]
+    # A kept verdict at 330k: 0.3 + 0.2 * log2(0.33) + 0.4.
+    betas = loaded(tmp_path, "fit.judged_betas(S[0], fit.Line(0.3, 0.2, 0.4)).tolist()")
+    assert betas[:4] == [0.5, 1.1, 1.1, 0.2]
+    assert betas[4] == pytest.approx(0.3 + 0.2 * math.log2(0.33) + 0.4)
 
 
 def test_adds_up_requests_by_the_price_of_their_work_whatever_its_unit(tmp_path):
@@ -780,11 +782,11 @@ def test_replays_penalize_mid_turn_compactions(tmp_path):
 
 def test_request_work_penalizes_mid_turn_compactions_over_turn_remainder(tmp_path):
     """`fit.request_work` penalizes mid-turn compactions over every remaining request in the
-    interrupted turn (even past SPAN) by averaging work across `mid_beta` relative to pre-compaction
-    context (capped at the turn's own `eta`), keeps the stricter penalty across multiple mid-turn
-    compactions in one turn, leaves turn-end compactions and subsequent turns untouched, omits the
-    penalty when `mid_beta` is empty, and keeps work <= eta when a negative-β turn recovers past
-    pre-compaction size."""
+    interrupted turn (even past SPAN) at the mid-turn line's β at the pre-compaction context,
+    averaged across the line's spread (capped at the turn's own `eta`), keeps the stricter penalty
+    across multiple mid-turn compactions in one turn, leaves turn-end compactions and subsequent
+    turns untouched, omits the penalty when `mid` is None, and keeps work <= eta when a negative-β
+    turn recovers past pre-compaction size."""
     # Turn 0: 1 request (ends turn). Turn 1: 24 requests (past SPAN=20) with a mid-turn compaction
     # at request 2 (from 400k down to 140k, growing back across the turn). Turn 2: 1 request after
     # a turn-end compaction.
@@ -814,18 +816,19 @@ def test_request_work_penalizes_mid_turn_compactions_over_turn_remainder(tmp_pat
         # Mid-turn compaction at j=2 (pre=400k), turn-end compaction at j=25 (pre=426k).
         comp.__setitem__(2, 400_000.0),
         comp.__setitem__(25, 426_000.0),
-        w_base := fit.request_work(s, trace, comp, 0.5, mid_beta=1.5),
+        w_base := fit.request_work(s, trace, comp, 0.5, mid=fit.Line(1.5)),
         eta_base := fit.eta(trace, 0.5),
-        w_dist := fit.request_work(s, trace, comp, 0.5, mid_beta=(0.3, 1.5, 2.2)),
-        w_none := fit.request_work(s, trace, comp, 0.5, mid_beta=()),
-        w_high := fit.request_work(s, trace, comp, 2.0, mid_beta=(0.3, 1.5, 2.2)),
+        line := fit.Line(1.0, -0.5, sd=0.6),
+        w_dist := fit.request_work(s, trace, comp, 0.5, mid=line),
+        w_none := fit.request_work(s, trace, comp, 0.5, mid=None),
+        w_high := fit.request_work(s, trace, comp, 2.0, mid=line),
         eta_high := fit.eta(trace, 2.0),
-        w_neg := fit.request_work(s, trace, comp, -0.2, mid_beta=1.5),
+        w_neg := fit.request_work(s, trace, comp, -0.2, mid=fit.Line(1.5)),
         eta_neg := fit.eta(trace, -0.2),
         # Second mid-turn compaction later in the same turn with a smaller x_pre keeps the stricter penalty.
         comp2 := comp.copy(),
         comp2.__setitem__(6, 250_000.0),
-        w_two := fit.request_work(s, trace, comp2, 0.5, mid_beta=1.5),
+        w_two := fit.request_work(s, trace, comp2, 0.5, mid=fit.Line(1.5)),
         # Check j=2 (right after mid-turn compaction, trace=150k), j=23 (21 requests later, past SPAN=20,
         # trace=402k > 400k), j=22 (20 requests later, trace=390k < 400k), and j=25 (after turn-end compaction).
         [
@@ -835,7 +838,8 @@ def test_request_work_penalizes_mid_turn_compactions_over_turn_remainder(tmp_pat
             float(w_dist[2]),
             float(
                 ((400_000 / fit.WINDOW) ** 0.5)
-                * fit.np.mean([(trace[2] / 400_000) ** b for b in (0.3, 1.5, 2.2)])
+                * (trace[2] / 400_000) ** (1.0 - 0.5 * fit.np.log2(0.4))
+                * fit.np.exp(0.6**2 * fit.np.log(trace[2] / 400_000) ** 2 / 2)
             ),
             bool(fit.np.allclose(w_none, eta_base)),
             bool(fit.np.all(w_two <= w_base)),
@@ -881,9 +885,10 @@ def test_request_work_penalizes_mid_turn_compactions_over_turn_remainder(tmp_pat
 
 
 def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
-    """The report keeps fit.MID_BETA (1.5) until at least MIN_MID_SAMPLES (5) mid-turn samples are
-    logged, then averages mid-turn work across the empirical sample distribution (which differs
-    from plugging in the sample mean due to convexity), stating which source was used."""
+    """The report prices a mid-turn compaction on the mid-turn line, which starts from sparkjoy's
+    default and moves toward the user's logged mid-turn samples as they accrue, averaging work
+    across the line's spread (which differs from plugging in its β alone, by convexity), and says
+    which samples the line rests on."""
     entries = [
         prompt("10:00:00Z", "fix the parser"),
         request("10:00:10Z", 290_000, 10_000),
@@ -901,11 +906,13 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     d_default.mkdir()
     _, _, _, b_default = draft(d_default, entries)
     page_default = b_default["sections"]["cost"]
-    assert (
-        "the rest of that turn, until its context grows back to the size before the compaction, "
-        "counts at β 1.50, or the turn's own β where that is larger, so it does less than it would "
-        "have at that size. 1.50 is sparkjoy's default until at least 5 mid-turn samples are "
-        "logged." in page_default
+    assert re.search(
+        r"the rest of that turn, until its context grows back to the size before the compaction, "
+        r"counts at the β that mid-turn samples of that size gave \(β [\d.]+ at 400k\), or the "
+        r"turn's own β where that is larger, so it does less than it would have at that size\. "
+        r"These β are sparkjoy's defaults, fitted to its author's sessions, until your checks log "
+        r"some\.",
+        page_default,
     )
 
     usage = {
@@ -926,24 +933,23 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
         for i, b in enumerate(betas, start=4)
     ]
 
-    # Fewer than 5 samples keep the 1.50 default so a few noisy estimates cannot swing the report.
+    # A few low samples pull the line down only partway, as the default counts as 5 more.
     d_few = tmp_path / "few"
     d_few.mkdir()
     log(d_few, sample_events((0.25, 0.3, 0.4)))
     _, _, _, b_few = draft(d_few, entries)
     page_few = b_few["sections"]["cost"]
     assert (
-        "1.50 is sparkjoy's default until at least 5 mid-turn samples are logged "
-        "(these sessions have 3)." in page_few
+        "These β come from lines fitted by context size to the β your 3 mid-turn samples logged, "
+        "with sparkjoy's defaults weighing as much as 5 more of each." in page_few
     )
 
-    # Spread sample (median 2.20, mean 2.20) vs uniform sample at the same mean/median (2.20).
+    # Spread samples (mean 2.20) against uniform samples at the same mean.
     d_sampled = tmp_path / "sampled"
     d_sampled.mkdir()
     log(d_sampled, sample_events((1.5, 2.0, 2.2, 2.5, 2.8)))
     _, _, _, b_sampled = draft(d_sampled, entries)
     page_sampled = b_sampled["sections"]["cost"]
-    assert "counts at the β of your 5 mid-turn samples (median 2.20)" in page_sampled
 
     d_uniform = tmp_path / "uniform"
     d_uniform.mkdir()
@@ -960,12 +966,13 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
             )[1],
         )
     )
-    assert work_row(page_few) == work_row(page_default)
-    # Empirical average over (1.5, 2.0, 2.2, 2.5, 2.8) penalizes the 400k default more than 1.50,
-    # yet less than plugging in the sample mean/median 2.20 (convexity of r^b for r < 1).
     ran_def, cc_def, _ = work_row(page_default)
+    _, cc_few, _ = work_row(page_few)
     ran_smp, cc_smp, _ = work_row(page_sampled)
     _, cc_uni, _ = work_row(page_uniform)
+    # Low samples soften the 400k default's mid-turn penalty; high ones sharpen it, less so where
+    # they spread (convexity of r^b for r < 1).
+    assert cc_few > cc_def
     assert cc_uni < cc_smp < cc_def
     assert ran_smp / cc_smp > ran_def / cc_def
 
@@ -4309,7 +4316,7 @@ def test_measure_and_estimate_from_beta_distribution(tmp_path):
         """(lambda p, c: {
             "seed_a": fit.estimate(p, c, [0.0, 1.5], requests=60_000, seed=7),
             "seed_b": fit.estimate(p, c, [0.0, 1.5], requests=60_000, seed=7),
-            "no_mid": fit.estimate(p, c, [0.0, 1.5], mid_beta=(), requests=60_000, seed=7),
+            "no_mid": fit.estimate(p, c, [0.0, 1.5], mid=None, requests=60_000, seed=7),
             "opened": fit.estimate(p, c, [0.0, 1.5], opened=True, requests=60_000, seed=7),
             "flat_beta": fit.estimate(p, c, [0.5], requests=60_000, seed=7),
             "lean_k": fit.estimate(

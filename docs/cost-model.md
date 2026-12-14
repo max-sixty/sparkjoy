@@ -389,20 +389,22 @@ The headline comparison replays my sessions from November 22 to December 6,
 sessions: the 210 where sparkjoy was on. It prices each session at its own
 model's list prices. Each turn after a verdict to keep or compact uses that
 verdict's $`\beta`$. Most verdicts in this window ran before sparkjoy logged
-$`\beta`$, and each of those takes a $`\beta`$ drawn from the window's turn-end
-verdicts with the same answer, as though the earlier prompts' answers carried
-the same $`\beta`$. Every other turn uses the base case
+$`\beta`$, and each of those takes the $`\beta`$ that logged verdicts of its
+context size and answer give, from a line fitted to them, as though the earlier
+prompts' answers carried the same $`\beta`$. Every other turn uses the base case
 $`\beta = 0.5`$.
 
 Mid-turn compactions are priced the same way for every policy (sparkjoy, 400k
 default, and full 1M window). After a mid-turn compaction from context
 $`x_{\text{pre}}`$, each remaining request in that turn at context
 $`x < x_{\text{pre}}`$ does $`(x / x_{\text{pre}})^{b}`$ of what a request at
-$`x_{\text{pre}}`$ would have done, averaged over the window's mid-turn samples
-(checks logged without acting, using each sample's recorded $`\beta`$ as $`b`$), and capped at what it would
-do at the turn's own $`\beta`$. Once context grows past $`x_{\text{pre}}`$,
-requests return to $`\eta(x)`$. With fewer than 5 mid-turn samples logged,
-$`b = 1.5`$.
+$`x_{\text{pre}}`$ would have done, capped at what it would do at the turn's own
+$`\beta`$. Here $`b`$ is the $`\beta`$ that mid-turn samples (checks logged
+without acting) give at $`x_{\text{pre}}`$, from a line fitted the same way,
+averaged across their spread around it. Once context grows past
+$`x_{\text{pre}}`$, requests return to $`\eta(x)`$. Both lines start from ones
+fitted to my checks from December 4 to 13, which count as 5 more checks, as
+`/sparkjoy report` does for every user.
 
 Work at different values of $`\beta`$ isn't on one scale, so the replay compares
 the policies request by request, weighting each request by its ordinary cost
@@ -443,11 +445,11 @@ idle compaction also runs on both baselines, narrows both gains.
 <details>
 <summary>Limits and unmeasured inputs</summary>
 
-| Model input                             | Status in measured sessions                                                                                                                                                                                                    |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| How widely $`\beta`$ varies across work | Estimated by verdicts that recorded $`\beta`$, with earlier verdicts taking one drawn from them, not measured by A/B outcome. Continuing the same task once from a compaction and once from the full context would measure it. |
-| Extra loss of a mid-turn compaction     | Estimated by averaging modeled work across logged mid-turn samples (11 samples in the window), not measured by A/B outcome. Priced identically across all policies in every replay.                                            |
-| Accuracy of checks                      | Dev-set offline evals matched 80% (40/50) of turn-end runs and 92% (24/26) of idle runs (58% on mid-task keep runs); not measured by live A/B outcomes.                                                                        |
+| Model input                             | Status in measured sessions                                                                                                                                                                                                               |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| How widely $`\beta`$ varies across work | Estimated by verdicts that recorded $`\beta`$, with earlier verdicts taking one from a line fitted to them, not measured by A/B outcome. Continuing the same task once from a compaction and once from the full context would measure it. |
+| Extra loss of a mid-turn compaction     | Estimated from a line fitted to logged mid-turn samples (11 in the window), not measured by A/B outcome. Priced identically across all policies in every replay.                                                                          |
+| Accuracy of checks                      | Dev-set offline evals matched 80% (40/50) of turn-end runs and 92% (24/26) of idle runs (58% on mid-task keep runs); not measured by live A/B outcomes.                                                                                   |
 
 </details>
 
@@ -477,7 +479,7 @@ steady-state formulas rather than replaying transcripts.
 
 At uniform $`\beta = 0.5`$ with idle checks from 164k, no Claude Code idle
 compaction, and mid-turn compactions priced with one mid-turn exponent,
-$`b = 1.5`$ (sparkjoy's default before 5 samples are logged):
+$`b = 1.5`$ (the cost model's base case):
 
 - Compacting after any request cuts cost per unit of effectiveness by 7.4% at
   350k (360 mid-turn compactions) and 9.5% at 400k (267 mid-turn compactions);
