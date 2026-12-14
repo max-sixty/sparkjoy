@@ -157,8 +157,8 @@ await generateReport({
   <summary>Sample report</summary>
 
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-dark/5efa606058d1.png">
-    <img alt="A sparkjoy report for November 22 to December 6, 2026, under the sparkjoy logo and links to its sections. The headline says sparkjoy was on in 210 of these 236 sessions, whose main conversations cost $12,449, and that by the cost model's estimate of work done per dollar they were 18% more efficient than at the full 1M window and 14% more efficient than at Claude Code's 400k default, with 18 compactions in the middle of a turn against 750 at the default. Tiles show the compactions, the cost of checks and the checks that missed the prompt cache, and a table compares cost, work done, efficiency and compactions across sparkjoy, the 400k default and the full 1M window, with a note on how the cost model estimates work done." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-light/03fb27e17903.png">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-dark/845f765b636f.png">
+    <img alt="A sparkjoy report for November 22 to December 6, 2026, under the sparkjoy logo and links to its sections. The headline says sparkjoy was on in 210 of these 236 sessions, whose main conversations cost $12,449, and that by the cost model's estimate of work done per dollar they were 18% more efficient than at the full 1M window and 14% more efficient than at Claude Code's 400k default, with 18 compactions in the middle of a turn against 750 at the default. Tiles show the compactions, the cost of checks and the checks that missed the prompt cache, and a table compares cost, work done, efficiency and compactions across sparkjoy, the 400k default and the full 1M window, with a note on how the cost model estimates work done." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-light/18651b41d9f5.png">
   </picture>
 
   </details>
