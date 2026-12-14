@@ -485,9 +485,16 @@ def sessions_between(projects, since, until):
 
 def beta_defaults():
     """sparkjoy's default β lines (`fit.default_lines`), fitted to the β my checks and samples logged
-    before BETA_UNTIL with nothing to start from (`report.beta_lines`), as `(lines, figures)`."""
-    lines, logged = report.beta_lines(fit.DATA / fit.LOG, None, BETA_UNTIL)
-    return lines, {"until": BETA_UNTIL, **lines_figures(lines, logged)}
+    before BETA_UNTIL with nothing to start from (`report.beta_lines`), as `(lines, figures)`, the
+    figures with the β of those checks, which a simulation draws from (`fit.default_pool`)."""
+    log = fit.DATA / fit.LOG
+    lines, logged = report.beta_lines(log, None, BETA_UNTIL)
+    checks = asdict(report.check_pool(log, None, BETA_UNTIL))
+    return lines, {
+        "until": BETA_UNTIL,
+        **lines_figures(lines, logged),
+        "checks": checks,
+    }
 
 
 def lines_figures(lines, logged):

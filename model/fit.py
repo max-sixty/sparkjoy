@@ -1422,6 +1422,31 @@ def fit_line(beta, x=None, prior=None, weight=0):
     return Line(a, *b, lo=min(lo) if b and lo else 0.0)
 
 
+@dataclass(frozen=True)
+class Pool:
+    """The β checks logged, as each value and the weight it carries, for a simulation to draw from
+    (`simulated`)."""
+
+    beta: tuple
+    weight: tuple
+
+    def draw(self, rng, n):
+        w = np.asarray(self.weight, float)
+        return rng.choice(np.asarray(self.beta, float), n, p=w / w.sum())
+
+
+def fit_pool(beta, prior=None, weight=0):
+    """The Pool of logged β, each counting once, with `prior`'s counting as `weight` more, shared
+    among its values by their weights, so that a few logged β change it only a little."""
+    weights = Counter(np.round(np.asarray(beta, float), 3).tolist())
+    if prior is not None and weight:
+        total = sum(prior.weight)
+        for b, w in zip(prior.beta, prior.weight, strict=True):
+            weights[b] += weight * w / total
+    values = sorted(weights)
+    return Pool(tuple(values), tuple(float(weights[b]) for b in values))
+
+
 def cycle(p, c, X, beta, scale=WINDOW):
     """A cycle that compacts at X, as integrals over its context from K to X, so each is g times the sum
     over its (X - K) / g requests: its cost, the requests' c(x) plus g F(X) for the compaction, and its
@@ -1721,6 +1746,12 @@ def default_lines():
     """The β lines docs.py fitted to my logged checks (docs/figures.json's `fit.beta`), by kind of
     check (`report.beta_lines`)."""
     return {kind: Line(**line) for kind, line in _doc_fit()["beta"]["lines"].items()}
+
+
+def default_pool():
+    """The β docs.py read from my logged checks (docs/figures.json's `fit.beta.checks`), which a
+    simulation draws from (`report.check_pool`)."""
+    return Pool(**_doc_fit()["beta"]["checks"])
 
 
 def defaults(harness="claude", c=None):
@@ -2168,6 +2199,88 @@ def as_run(s, p, opened=None, model=None, windows=None, idle_compact=None):
     return usd(questions.sum()), ran, without
 
 
+def hundredths(beta):
+    """The hundredth below each β in `beta`, from 0 to BETA_TOP, as whole hundredths: the β a
+    question's verdict turns on (`stated_above`), as an index into `compacts_from`'s tables."""
+    return np.clip(
+        np.floor(np.round(np.asarray(beta, float) * 100, 6)), 0, 100 * BETA_TOP
+    ).astype(int)
+
+
+def compacts_from(p, c, window=WINDOW):
+    """Where sparkjoy's question says to compact, for an answer of each hundredth of β from 0 to
+    BETA_TOP (`hundredths`): at a turn end, from the least context at which `beta_is_cheapest`
+    holds for the least threshold that compacts it (`stated_above`), and in a session sitting idle,
+    from the least context from K at which `idle_compacts` does; inf where it holds nowhere short
+    of `window`. The first of each is where sparkjoy asks from (`asks_from`, `idle_start`).
+    A larger β compacts only from a larger context, so each search starts where the last ended.
+    Returns `(turn, idle)`."""
+    levels = (np.arange(100 * BETA_TOP + 1) + 0.5) / 100
+
+    def table(holds, start):
+        out = np.full(len(levels), np.inf)
+        for i, b in enumerate(levels):
+            start = least(lambda x, b=b: holds(x, b), start, window)
+            if not np.isfinite(start):
+                break
+            out[i] = start
+        return out
+
+    return (
+        table(lambda x, b: beta_is_cheapest(p, c, x, b, window=window), 1_000),
+        table(lambda x, b: idle_compacts(p, c, x, b, window=window), int(np.ceil(p.K))),
+    )
+
+
+# How long after its turn end a check's verdict comes. sparkjoy drops a verdict once the next turn
+# has begun (`stands` in hooks/register.ts), which happens to about half of the checks at turn ends:
+# of my 1,930 from December 4 to 13, a dropped one is one whose next request came within 10 s of
+# the turn end for 98%.
+VERDICT_SECONDS = 10
+
+
+def simulated(s, p, c, lines, pool, rng, compacts, asks):
+    """One draw of the session as sparkjoy might have run it, for a session it didn't run in, at the
+    prices `c` in dollars per cached read. Each turn end and each idle pause after it compacts from
+    where `compacts` (`compacts_from`) puts a β drawn from `pool` for the turn after it, as if a
+    check had logged it; checks are asked from `asks` (`replay`'s); a turn end's verdict is dropped
+    where the next request came within VERDICT_SECONDS; and Claude Code compacts at the end of the
+    window. Returns the Run, as `as_run` makes them, and each request's β, as `judged_betas` takes
+    them in a session as it ran: the drawn β in a turn a verdict judged, and otherwise
+    `lines["turn"]`'s at the context the turn starts at in this run."""
+    turn = turn_of(s)
+    drawn = pool.draw(rng, turn[-1] + 2)
+    level = hundredths(drawn[turn + 1])
+    turn_at, idle_at = compacts
+    dropped = np.append(s.t[1:] - s.done[:-1] < VERDICT_SECONDS, False)
+    cost, trace, paid, compacted, closing = replay(
+        s,
+        p,
+        c,
+        np.where(dropped, np.inf, turn_at[level]),
+        s.ttl,
+        idle=idle_at[level],
+        asks=asks,
+        auto=s.auto,
+    )
+    kept = sum(by not in DECIDED for _, by, _ in s.compactions)
+    made = int((compacted > 0).sum()) + (closing > 0) + kept
+    run = Run(cost * c.read, trace, compacted, paid * c.read, made)
+    # The turn ends a verdict came after: where sparkjoy asked at the turn end and the verdict
+    # stood, or where it asked once the session had sat idle.
+    ended = np.flatnonzero(s.end & (s.done < s.until))
+    judging = ended[
+        ((trace[ended] >= asks[0]) & ~dropped[ended])
+        | (
+            (trace[ended] >= asks[1])
+            & np.array([idle_asked(s, j, s.ttl) for j in ended], bool)
+        )
+    ]
+    judged = np.isin(turn, turn[judging] + 1)
+    line = lines["turn"].at(turn_starts(s, trace))[turn]
+    return run, np.where(judged, drawn[turn], line)
+
+
 # The policies `moments` compares, as (turn-end threshold, any-request threshold), inf for none:
 # after any request as `/autocompact` does, only at turn ends, and at turn ends with `/autocompact`
 # set higher as a backstop for long turns. The backstop pairs take a coarser grid, as there are many.
@@ -2221,21 +2334,26 @@ def judged(s):
     return out
 
 
+def turn_starts(s, size=None):
+    """The context each of the session's turns (`turn_of`) starts at, from its first request that
+    carries one, as it ran or at each request's context in `size`; 0 where none does."""
+    turn = turn_of(s)
+    size = np.asarray(s.size if size is None else size, float)
+    start = np.zeros(turn[-1] + 1 if len(turn) else 0)
+    carry = np.flatnonzero(size > 0)
+    first, at = np.unique(turn[carry], return_index=True)
+    start[first] = size[carry[at]]
+    return start
+
+
 def judged_betas(s, lines):
     """Each request's β, for the work it does: in a turn a check judged (`judged`) and that logged β,
     that β, counting each as right about the work ahead; in every other turn, the β that
     `lines["turn"]` (`report.beta_lines`) gives at the context where a check was or would have been
     asked: the check's, or in a turn no check judged, the context the turn starts at."""
-    turn = turn_of(s)
-    size = np.asarray(s.size, float)
-    # The context each turn starts at, from its first request that carries one; 0 where none does.
-    start = np.zeros(turn[-1] + 1 if len(turn) else 0)
-    carry = np.flatnonzero(size > 0)
-    first, at = np.unique(turn[carry], return_index=True)
-    start[first] = size[carry[at]]
     v = judged(s)
     x = np.array([u.tokens if u is not None and u.tokens else 0 for u in v], float)
-    x = np.where(x > 0, x, start[turn])
+    x = np.where(x > 0, x, turn_starts(s)[turn_of(s)])
     logged = np.array(
         [np.nan if u is None or u.beta is None else u.beta for u in v], float
     )
@@ -2317,9 +2435,9 @@ def estimate(
     `p.idle_lapsed`, `p.idle_ended`, and `stretch` (mean turns between independent redraws of β
     from `betas`, preserving its marginal distribution with lag-1 correlation `1 - 1 / stretch`;
     3.1 comes from `r = 0.68` across 343 consecutive turn-end verdicts in Dec 4–10), then runs
-    them through `replay`, `request_work`, `work_price`, and `geks`. Pass `mid=None` to omit
-    the mid-turn penalty, and `opened=True` to enable Claude Code's idle compaction at `CC_IDLE`
-    on `full` and `default`."""
+    them through `replay`, compacting where `compacts_from` puts each turn's β, `request_work`,
+    `work_price`, and `geks`. Pass `mid=None` to omit the mid-turn penalty, and `opened=True` to
+    enable Claude Code's idle compaction at `CC_IDLE` on `full` and `default`."""
     pool = np.round(np.asarray(betas, float), 2)
     # `replay` checks only `gap > ttl` and `gap <= IDLE[ttl] + ttl`, so any ttl reproduces the
     # same lapse outcomes from `p.idle_turns`, `p.idle_lapsed`, and `p.idle_ended`.
@@ -2334,16 +2452,8 @@ def estimate(
     r_nb = m_nb * m_nb / (v_nb - m_nb)
     q_nb = m_nb / v_nb
 
-    uniq = np.unique(pool)
-    turn_start = asks_from(p, c)
-    idle_s = idle_start(p, c)
-    t_map = {
-        b: least(
-            lambda x, bb=b: beta_is_cheapest(p, c, x, stated_above(bb)), 1_000, WINDOW
-        )
-        for b in uniq
-    }
-    i_map = {b: idle_compacts_from(p, c, float(b)) for b in uniq}
+    turn_at, idle_at = compacts_from(p, c)
+    turn_start, idle_s = turn_at[0], idle_at[0]
     cc_idle = CC_IDLE if opened else None
 
     rng = np.random.default_rng(seed)
@@ -2430,8 +2540,8 @@ def estimate(
             exited=None,
             until=np.inf,
         )
-        sj_t = np.array([t_map[b] for b in nb])
-        sj_i = np.array([i_map[b] for b in nb])
+        sj_t = turn_at[hundredths(nb)]
+        sj_i = idle_at[hundredths(nb)]
         for a, kw in (
             ("full", {"threshold": np.inf, "anywhere": np.inf, "idle": cc_idle}),
             ("default", {"threshold": np.inf, "anywhere": DEFAULT, "idle": cc_idle}),

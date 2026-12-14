@@ -1367,12 +1367,16 @@ def test_a_first_run_says_sparkjoy_has_not_checked_and_where_it_starts(tmp_path)
             if not str(e.get("content", "")).startswith(lines)
         ],
     )
-    # No projection of what compacting would have saved: the page compares no costs yet.
+    # No costs as the session ran with sparkjoy, which it never did; a simulation of it instead.
     assert summary == [
         "sparkjoy hasn't checked in this session. It checks from 259k at a turn end, or 164k in a "
-        "session that sits idle. It reached that. Check that the plugin is enabled.",
+        "session that sits idle. It reached that. Check that the plugin is enabled. Simulated in "
+        "the session it didn't run in, sparkjoy would have been just as efficient as at the full "
+        "1M window and just as efficient as at Claude Code's 400k default, by the cost model's "
+        "estimate of work done per dollar.",
     ]
     assert 'id="figures"' not in page and 'id="cost"' not in page
+    assert 'id="simulation"' in page and "With sparkjoy, simulated" in page
     # With no check and no fitted figures shown, the compactions say nothing of either.
     assert "Each check here ran under" not in page and "fitted below" not in page
     # The return at 12:30 to 240k wrote the whole context again, with no idle question before it.
@@ -4270,6 +4274,48 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
         "The report compares costs once sparkjoy has compacted in at least 2 sessions."
         in sm_summary[0]
     )
+
+
+def test_simulates_sparkjoys_verdicts_where_it_never_ran(tmp_path):
+    """In a session sparkjoy didn't run in, the simulation compacts at a turn end where sparkjoy
+    would ask and the β drawn for the next turn is below the threshold, drops the verdict where the
+    next request came within VERDICT_SECONDS, and prices the turn a verdict judged at its β."""
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "start"),
+            request("10:00:10Z", 290_000, 10_000),
+            # 5 s after the turn end: its verdict comes too late and is dropped.
+            prompt("10:00:12Z", "more"),
+            request("10:00:15Z", 300_000, 10_000),
+            prompt("10:02:00Z", "next"),
+            request("10:02:10Z", 310_000, 10_000),
+            prompt("10:04:00Z", "last"),
+            request("10:04:10Z", 320_000, 10_000),
+        ],
+    )
+    runs = loaded(
+        tmp_path,
+        """(lambda p, c, np: (lambda k: {
+            str(b): (lambda run: [run[0].compacted.tolist(), run[1].tolist()])(
+                fit.simulated(
+                    S[0], p, c, {"turn": fit.Line(0.5)}, fit.Pool((b,), (1.0,)),
+                    np.random.default_rng(0), k, (k[0][0], k[1][0]),
+                )
+            )
+            for b in (0.0, 3.0)
+        })(fit.compacts_from(p, c)))(*fit.defaults(), __import__("numpy"))""",
+    )
+    # β 0 compacts at the first turn end whose verdict stands, at 310k; the context after it is
+    # below where sparkjoy asks, so nothing judges the last turn.
+    compacted, beta = runs["0.0"]
+    assert [x > 0 for x in compacted] == [False, False, True, False]
+    assert round(compacted[2], -3) == 310_000
+    assert beta == [0.5, 0.5, 0.0, 0.5]
+    # β 3 keeps at every turn end, each of which, its verdict standing, judges the turn after it.
+    compacted, beta = runs["3.0"]
+    assert compacted == [0, 0, 0, 0]
+    assert beta == [0.5, 0.5, 3.0, 3.0]
 
 
 def test_measure_and_estimate_from_beta_distribution(tmp_path):

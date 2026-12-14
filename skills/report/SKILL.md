@@ -45,7 +45,7 @@ Work from what it prints, since reading files in that directory would ask the
 user's permission, and decide what best serves the user:
 
 - **Answer in chat alone** when `sections_available` is empty or the window has
-  no checks and no compactions worth opening a page for.
+  no checks, no compactions and no simulation worth opening a page for.
 - **When `thin_data` is true**, the default Markdown already withholds
   savings claims and drops `{{glance}}`, `{{cost}}`, `{{mix_of_work}}`,
   `{{bias}}` and `{{figures}}`, and its session list gives each session's cost
@@ -83,6 +83,7 @@ Available placeholders (included when the window has data for them):
 
 - `{{glance}}`: tiles for mid-turn compactions, total compactions, cost of checks, and cache-miss rate.
 - `{{cost}}`: cost, work done, efficiency, mid-turn compactions, cost per day, and sessions that cost more with sparkjoy.
+- `{{simulation}}`: for the sessions sparkjoy didn't run in, before it was installed or while it was off, the cost, work done, efficiency and compactions a simulation of it gives, beside the 400k default and the full 1M window.
 - `{{compactions}}`: compactions by origin, checks by trigger and verdict, checks by context size, and post-compaction cache survival.
 - `{{problems}}`: cache misses (misses with no other session losing its cache are worth `/sparkjoy bug`), failed checks, late verdicts, and unasked idle returns.
 - `{{mix_of_work}}`: the model's β estimates at turn ends, in idle sessions, and in mid-turn samples.
@@ -102,6 +103,10 @@ done is the cost model's estimate of what the requests got done at each turn's �
 at the turn's context), which depends only on how much context each
 request kept; the counts of mid-turn compactions in each column come from the
 replay itself, not from the cost model.
+In sessions sparkjoy didn't run in, the replay simulates it: at each check it
+would have made, it draws the verdict's β from those the user's checks logged,
+with sparkjoy's defaults among them, compacts where that is below the check's
+threshold, and reports the mean of 20 such replays.
 On a subscription the same tokens count against usage limits rather than a bill.
 The page leaves out sessions that compacted before reaching 200k tokens, as a
 session with a 200k context window does, and says so, since sparkjoy acts only
