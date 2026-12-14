@@ -934,7 +934,7 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
         for i, b in enumerate(betas, start=4)
     ]
 
-    # A few low samples pull the line down only partway, as the default counts as 5 more.
+    # A few low samples pull the line down only partway, as the default counts as 100 more.
     d_few = tmp_path / "few"
     d_few.mkdir()
     log(d_few, sample_events((0.25, 0.3, 0.4)))
@@ -942,7 +942,7 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     page_few = b_few["sections"]["cost"]
     assert (
         "These β come from sparkjoy's defaults, fitted to its author's sessions and moved toward the β your 3 mid-turn samples logged across all your sessions, with the defaults "
-        "weighing as much as 5 more of each." in page_few
+        "weighing as much as 100 more of each." in page_few
     )
 
     # The lines rest on every sample in the log, as in a session from before the window.
