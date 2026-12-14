@@ -489,7 +489,7 @@ def beta_defaults():
     figures with the β of those checks, which a simulation draws from (`fit.default_pool`)."""
     log = fit.DATA / fit.LOG
     lines, logged = report.beta_lines(log, None, BETA_UNTIL)
-    checks = asdict(report.check_pool(log, None, BETA_UNTIL))
+    checks = asdict(report.check_pool(log, None, BETA_UNTIL)[0])
     return lines, {
         "until": BETA_UNTIL,
         **lines_figures(lines, logged),

@@ -141,12 +141,23 @@ def mid_turn_samples(S):
     return [(s, v) for s in S for v in s.samples if v.beta is not None]
 
 
-def logged_checks(records):
-    """The verdict of each check in sparkjoy's log `records` (`fit.every_logged`) that logged β, at
-    a turn end or in a session sitting idle."""
+# How many logged β sparkjoy's default β lines count as when `beta_lines` blends them with a
+# user's own, so that a new user's lines stay near the defaults through about their first hundred
+# checks. The β a simulation draws from (`check_pool`) blends the same way.
+BETA_PRIOR = 100
+
+
+def logged_checks(records, sampled=False):
+    """The answer of each check in sparkjoy's log `records` (`fit.every_logged`) that logged β, at a
+    turn end or in a session sitting idle, and with `sampled`, of each sample at a turn end below
+    where sparkjoy asks (`fit.is_sample`)."""
     return [
         v
-        for v in (fit.logged_verdict(r) for r in records if r["event"] == "verdict")
+        for v in (
+            fit.logged_verdict(r)
+            for r in records
+            if r["event"] == "verdict" or (sampled and fit.is_sample(r, True))
+        )
         if v.kind in ("kept", "compacted", "would compact")
         and v.beta is not None
         and v.tokens
@@ -156,22 +167,25 @@ def logged_checks(records):
 def check_pool(log_dir, prior, until="~"):
     """The Pool (`fit.Pool`) a simulation draws each check's β from (`simulation`): the β of every
     check in sparkjoy's log at `log_dir` before the ISO time `until` that logged one, in any
-    session, with `prior` counting as SHRINK_PRIOR more (`fit.fit_pool`); with `prior` None, as
-    docs.py fits sparkjoy's default, the log alone."""
+    session, with `prior` counting as BETA_PRIOR more (`fit.fit_pool`); with `prior` None, as
+    docs.py fits sparkjoy's default, the log alone. Samples at turn ends are left out: they come
+    below where sparkjoy asks, where the answers a check gives don't reach. Returns the pool, and
+    how many logged β it rests on."""
     checks = logged_checks(fit.every_logged(log_dir, until))
-    return fit.fit_pool([v.beta for v in checks], prior, SHRINK_PRIOR)
+    return fit.fit_pool([v.beta for v in checks], prior, BETA_PRIOR), len(checks)
 
 
 def beta_lines(log_dir, prior, until="~"):
     """The Lines (`fit.Line`) the replay takes a β from where no check logged one: `turn`, on the
-    context of each check that logged β, and `mid_turn`, a constant, the mean of each mid-turn
-    sample that did. They rest on every such check and sample in sparkjoy's log at `log_dir` before
-    the ISO time `until`, in any session, so a replay of a short window still rests on all the β
-    logged. Each starts from `prior`'s line of its name, which counts as SHRINK_PRIOR more
-    (`fit.fit_line`); with `prior` None, as docs.py fits sparkjoy's defaults, the lines rest on the
-    log alone. Returns the lines, and how many logged β each rests on."""
+    context of each check and each sample at a turn end that logged β, and `mid_turn`, a constant,
+    the mean of each mid-turn sample that did. They rest on every such check and sample in
+    sparkjoy's log at `log_dir` before the ISO time `until`, in any session, so a replay of a short
+    window still rests on all the β logged. Each starts from `prior`'s line of its name, which
+    counts as BETA_PRIOR more (`fit.fit_line`); with `prior` None, as docs.py fits sparkjoy's
+    defaults, the lines rest on the log alone. Returns the lines, and how many logged β each rests
+    on."""
     records = fit.every_logged(log_dir, until)
-    checks = logged_checks(records)
+    checks = logged_checks(records, sampled=True)
     samples = [
         v
         for v in (fit.logged_verdict(r) for r in records if fit.is_sample(r))
@@ -180,12 +194,13 @@ def beta_lines(log_dir, prior, until="~"):
     prior = prior or {}
     lines = {
         # On the context alone, which every turn has, so that the line gives a β to turns no check
-        # judged, and to a new user's sessions before their checks have logged many.
+        # judged, and to a new user's sessions before their checks have logged many. Samples at
+        # turn ends below where sparkjoy asks give it β there, where checks give none.
         "turn": fit.fit_line(
             [v.beta for v in checks],
             [v.tokens for v in checks],
             prior=prior.get("turn"),
-            weight=SHRINK_PRIOR,
+            weight=BETA_PRIOR,
         ),
         # A constant: on my samples of December 4 to 13, a slope on the log of the context wasn't
         # significant (95% interval -0.50 to +0.16 per doubling, bootstrapped by session) and
@@ -195,7 +210,7 @@ def beta_lines(log_dir, prior, until="~"):
         "mid_turn": fit.fit_line(
             [v.beta for v in samples],
             prior=prior.get("mid_turn"),
-            weight=SHRINK_PRIOR,
+            weight=BETA_PRIOR,
         ),
     }
     return lines, {"turn": len(checks), "mid_turn": len(samples)}
@@ -236,7 +251,9 @@ class Comparison:
             len(
                 {
                     t
-                    for t, v in zip(fit.turn_of(r.s), fit.judged(r.s), strict=True)
+                    for t, v in zip(
+                        fit.turn_of(r.s), fit.judged(r.s, sampled=True), strict=True
+                    )
                     if v is None or v.beta is None
                 }
             )
@@ -682,17 +699,19 @@ class Simulation:
     logged: int  # the user's checks that logged β, which the draws rest on beside the defaults
 
 
-def simulation(rows, p, compacts, betas, pool, h=CLAUDE, draws=SIMULATIONS):
+def simulation(rows, p, compacts, betas, checks, h=CLAUDE, draws=SIMULATIONS):
     """How sparkjoy might have done in the sessions of `rows` it didn't run in, before it was
     installed or while it was off or only classifying, on a model with a price: each simulated
     `draws` times (`fit.simulated`), with the replay's figures `p`, compacting where `compacts`
-    (`fit.compacts_from`) says, with each check's β drawn from `pool` (`check_pool`) and every other
-    turn's from the turn line of `betas` (`beta_lines`), against the arms the rows replay, as
-    `Comparison` compares them. Each arm's cost, work done and compactions are the means over the
-    simulations. None where no such session reached where sparkjoy would have asked (`reached`)."""
+    (`fit.compacts_from`) says, with each check's β drawn from the pool of `checks` (`check_pool`)
+    and every other turn's from the turn line of `betas` (`beta_lines`), against the arms the rows
+    replay, as `Comparison` compares them. Each arm's cost, work done and compactions are the means
+    over the simulations. None where no such session reached where sparkjoy would have asked
+    (`reached`)."""
     rows = [r for r in rows if r.s.mode != "on" and r.ran.usd is not None]
     if not any(reached(r.s, h) for r in rows):
         return None
+    pool, logged = checks
     asks = (compacts[0][0], compacts[1][0])
     rng = np.random.default_rng(0)
     runs = []
@@ -723,7 +742,7 @@ def simulation(rows, p, compacts, betas, pool, h=CLAUDE, draws=SIMULATIONS):
         )
         for name in h.arms
     }
-    return Simulation(rows, arms, efficiency(arms), draws, betas[1]["turn"])
+    return Simulation(rows, arms, efficiency(arms), draws, logged)
 
 
 def thresholds(S, p, model, ttl, c=None, h=CLAUDE, window=fit.WINDOW):
@@ -2507,8 +2526,13 @@ def glance(comparison, misses_, verdicts, h=CLAUDE):
             "Cost of checks",
             f"{plural(len(verdicts), 'check')}"
             + (
-                f", plus {plural(samples, 'mid-turn sample')} logged but never acted on;"
-                if (samples := sum(len(r.s.samples) for r in comparison.rows))
+                f", plus {plural(samples, 'sample')} logged but never acted on;"
+                if (
+                    samples := sum(
+                        len(r.s.samples) + len(r.s.turn_end_samples)
+                        for r in comparison.rows
+                    )
+                )
                 else ","
             )
             + f" {pct(comparison.check_usd / ran.usd, False)} of the main conversations' cost",
@@ -2671,7 +2695,7 @@ def cost_section(
         " These β come from sparkjoy's defaults, fitted to its author's sessions"
         + (
             f" and moved toward the β your {listed} logged across all your sessions, with the "
-            f"defaults weighing as much as {SHRINK_PRIOR} more of each"
+            f"defaults weighing as much as {BETA_PRIOR} more of each"
             if sources
             else ""
         )
@@ -2820,7 +2844,7 @@ def simulation_section(sim, h=CLAUDE):
     source, fitted = (
         (
             f"those your {plural(sim.logged, 'check')} logged, with sparkjoy's defaults, from its "
-            f"author's checks, weighing as much as {SHRINK_PRIOR} more",
+            f"author's checks, weighing as much as {BETA_PRIOR} more",
             "fitted to the same checks",
         )
         if sim.logged
@@ -4712,7 +4736,7 @@ def main():
     worse = [
         r
         for r in cost_rows
-        if (r.s.verdicts or r.s.samples)
+        if (r.s.verdicts or r.s.samples or r.s.turn_end_samples)
         and r.ran.usd is not None
         and r.ran.usd > r.full.usd
     ]

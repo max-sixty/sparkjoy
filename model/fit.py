@@ -206,6 +206,9 @@ class Session:
     # sparkjoy's samples in the middle of a turn (`sample` records), which cost what a question does
     # and decide nothing.
     samples: list
+    # Its samples at turn ends below where it asks (`sample` records at a turn end), which cost what
+    # a question does, decide nothing, and give the β of the turn after them (`judged`).
+    turn_end_samples: list
     lines: list  # every line in `LINE`, as (seconds since the epoch, text)
     t: np.ndarray  # when each request started, in seconds since the epoch
     done: np.ndarray  # when the last block of each request's reply was logged
@@ -776,6 +779,7 @@ def transcript(path, since=None, until=None, data=DATA):
         ] + recorded
         verdicts.sort(key=lambda v: v.t)
     samples = [logged_verdict(r) for r in records if is_sample(r)]
+    turn_end_samples = [logged_verdict(r) for r in records if is_sample(r, True)]
     # A line marks a compaction of sparkjoy's unless the attempt the log records next, within
     # BEFORE of it, never ran, as when a turn had started: Claude Code's own compaction can follow
     # within BEFORE too. A line with no record after it, as before the log, still marks one.
@@ -811,6 +815,7 @@ def transcript(path, since=None, until=None, data=DATA):
         background=background,
         verdicts=verdicts,
         samples=samples,
+        turn_end_samples=turn_end_samples,
         lines=lines,
         said=sorted(said),
         summaries=summaries,
@@ -829,12 +834,14 @@ def transcript(path, since=None, until=None, data=DATA):
     )
 
 
-def is_sample(r):
-    """Whether the record `r` in sparkjoy's log is a mid-turn sample that asked. A sample whose fork
-    made no request, or one the API refused, logs no input and cost nothing; the rest are priced as
-    questions are (`check`)."""
+def is_sample(r, turn_end=False):
+    """Whether the record `r` in sparkjoy's log is a sample that asked, at a turn end below where
+    sparkjoy asks where `turn_end`, and in the middle of a turn otherwise, as every sample logged
+    before samples at turn ends was. A sample whose fork made no request, or one the API refused,
+    logs no input and cost nothing; the rest are priced as questions are (`check`)."""
     return bool(
         r["event"] == "sample"
+        and bool(r.get("turn_end")) == turn_end
         and r.get("tokens")
         and (u := r.get("usage"))
         and u["input_tokens"]
@@ -2094,7 +2101,7 @@ def asked(s, c):
     """What sparkjoy's questions and samples cost in cached reads at the prices `c`, each at the
     request it was asked after."""
     out = np.zeros(len(s.size))
-    for v in [*s.verdicts, *s.samples]:
+    for v in [*s.verdicts, *s.samples, *s.turn_end_samples]:
         if v.tokens:
             out[max(int(np.searchsorted(s.t, v.t)) - 1, 0)] += check(v, c)
     return out
@@ -2322,12 +2329,15 @@ def turn_of(s):
     return np.concatenate([[0], np.cumsum(s.end)[:-1]])
 
 
-def judged(s):
-    """Each request's verdict on the work of its turn: the answer to compact or keep Claude gave at
-    the turn end before it, or None in a turn no answer judged."""
+def judged(s, sampled=False):
+    """Each request's verdict on the work of its turn: the answer to compact or keep the model gave
+    at the turn end before it, or None in a turn no answer judged. With `sampled`, an answer to a
+    sample at that turn end (`Session.turn_end_samples`) counts too, for the β it gives the turn,
+    though sparkjoy acted on none."""
     out = np.full(len(s.size), None, dtype=object)
     turn = turn_of(s)
-    for v in s.verdicts:
+    answers = [*s.verdicts, *s.turn_end_samples] if sampled else s.verdicts
+    for v in sorted(answers, key=lambda v: v.t):
         j = int(np.searchsorted(s.t, v.t))
         if v.kind in ("compacted", "would compact", "kept") and j < len(s.t):
             out[turn == turn[j]] = v
@@ -2347,11 +2357,12 @@ def turn_starts(s, size=None):
 
 
 def judged_betas(s, lines):
-    """Each request's β, for the work it does: in a turn a check judged (`judged`) and that logged β,
-    that β, counting each as right about the work ahead; in every other turn, the β that
-    `lines["turn"]` (`report.beta_lines`) gives at the context where a check was or would have been
-    asked: the check's, or in a turn no check judged, the context the turn starts at."""
-    v = judged(s)
+    """Each request's β, for the work it does: in a turn a check or a sample at its start judged
+    (`judged`) and that logged β, that β, counting each as right about the work ahead; in every
+    other turn, the β that `lines["turn"]` (`report.beta_lines`) gives at the context where a check
+    was or would have been asked: the check's, or in a turn no check judged, the context the turn
+    starts at (`turn_starts`)."""
+    v = judged(s, sampled=True)
     x = np.array([u.tokens if u is not None and u.tokens else 0 for u in v], float)
     x = np.where(x > 0, x, turn_starts(s)[turn_of(s)])
     logged = np.array(
@@ -2507,6 +2518,7 @@ def estimate(
             background=False,
             verdicts=[],
             samples=[],
+            turn_end_samples=[],
             lines=[],
             t=t,
             done=t,

@@ -352,12 +352,12 @@ schema ablations.
 /sparkjoy            show current context vs. thresholds, latest verdict, compaction cost, and changed settings
 ```
 
-| Setting               | Default | What it controls                                                                                                                                                                                                              |
-| --------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mode`                | `on`    | `on`, `classify`, or `off`, matching the commands above                                                                                                                                                                       |
-| `compact_bias`        | `0`     | Compacts more often when positive and less often when negative (`2` halves the modeled compaction cost, `4` quarters it, `-2` doubles it); `/sparkjoy report` previews values                                                 |
-| `instructions`        | none    | Custom guidance appended to [the prompt](#the-prompt)                                                                                                                                                                         |
-| `samples_per_million` | `1`     | How many times sparkjoy checks per 1M tokens the context grows inside a turn. It logs each verdict for `/sparkjoy report` without acting on it or printing it; in my sessions this costs about \$0.50 a day. `0` turns it off |
+| Setting               | Default | What it controls                                                                                                                                                                                                                                                           |
+| --------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`                | `on`    | `on`, `classify`, or `off`, matching the commands above                                                                                                                                                                                                                    |
+| `compact_bias`        | `0`     | Compacts more often when positive and less often when negative (`2` halves the modeled compaction cost, `4` quarters it, `-2` doubles it); `/sparkjoy report` previews values                                                                                              |
+| `instructions`        | none    | Custom guidance appended to [the prompt](#the-prompt)                                                                                                                                                                                                                      |
+| `samples_per_million` | `1`     | How many times sparkjoy checks per 1M tokens the context grows inside a turn, and at `1` one turn end in five below ~260k. It logs each verdict for `/sparkjoy report` without acting on it or printing it; in my sessions this costs about \$2.40 a day. `0` turns it off |
 
 These appear under sparkjoy in `/config`, or in `~/.claude/settings.json`:
 
@@ -992,7 +992,7 @@ $`x_{\text{pre}}`$ would have done, capped at what it would do at the turn's own
 $`\beta`$. Here $`b`$ is the mean $`\beta`$ of mid-turn samples (checks logged
 without acting), which show no significant trend with context. Once context grows past
 $`x_{\text{pre}}`$, requests return to $`\eta(x)`$. The line and the mean each start
-from a fit to my sessions from December 4 to 13, which counts as 5 more observations, as
+from a fit to my sessions from December 4 to 13, which counts as 100 more observations, as
 `/sparkjoy report` does for every user.
 
 Work at different values of $`\beta`$ isn't on one scale, so the replay compares
