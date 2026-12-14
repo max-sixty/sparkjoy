@@ -7,7 +7,7 @@ import type {
   TurnUsage,
 } from 'claude-code'
 import { type Engine, expect, mock, test } from 'claude-code/testing'
-import { QUIET_MS, sampleChance, turnEndChance } from '../hooks/decision'
+import { QUIET_MS, sampleChance } from '../hooks/decision'
 import { dataDirOf, messageKey } from '../hooks/register'
 
 const USAGE = {
@@ -35,7 +35,7 @@ const ANNOUNCED = {
 
 // Settings that sample nothing, for a test whose turn ends fall below where a
 // turn end is asked, where the mod would otherwise sample there by chance
-// (`turnEndChance`).
+// (`sampleChance`).
 const NO_SAMPLES = { options: { samples_per_million: 0 } }
 
 // How long a session sits idle before it is asked, on a one-hour cache and on
@@ -1248,9 +1248,11 @@ test(
   },
 )
 
-// The turn grows from 100k to 200k, below the 259,104 tokens from which a turn
-// end is asked with the author's figures, and at 10 samples per 1M tokens that
-// growth is sampled whatever the draw, and so is the turn's end.
+// The turn grows from 100k to 200k by a request it goes on from, then to 250k
+// by its last, all below the 259,104 tokens from which a turn end is asked
+// with the author's figures. At 10 samples per 1M tokens the request's growth
+// is sampled whatever the draw, and so is the turn's end, for the 150k the
+// whole turn added.
 test(
   'a request below where a turn end is asked is sampled, stating a threshold of 0, while the turn end there is only sampled',
   { options: { samples_per_million: 10 } },
@@ -1261,9 +1263,11 @@ test(
     await begin($)
     await $.turn.start({ text: 'go', turnId: 't1' })
 
+    await step($, 't1', 0)
     await step($, 't1', 1)
     resize(200_000)
     await step($, 't1', 2)
+    resize(250_000)
     await $.turn.complete({
       answer: 'done',
       durationMs: 1,
@@ -1280,7 +1284,7 @@ test(
       'You are in the middle of your turn, with 200k tokens of context',
     )
     expect(forks[0]).toContain('the cost model says to compact when `β < 0.00`')
-    expect(forks[1]).toContain('Your turn just ended with 200k tokens of context.')
+    expect(forks[1]).toContain('Your turn just ended with 250k tokens of context.')
     const logged = records('1970-01-01')
     expect(logged.filter(r => r.event === 'sample')).toEqual([
       expect.objectContaining({
@@ -1289,35 +1293,47 @@ test(
         grew: 100_000,
         beta_threshold: 0,
       }),
-      expect.objectContaining({ turn_end: true, tokens: 200_000, chance: 1 }),
+      expect.objectContaining({
+        turn_end: true,
+        tokens: 250_000,
+        grew: 150_000,
+        chance: 1,
+      }),
     ])
     expect(logged.filter(r => r.event === 'verdict')).toEqual([])
     expect(logged.find(r => r.event === 'turn.complete')).toEqual(
-      expect.objectContaining({ tokens: 200_000, skipped: 'threshold 0' }),
+      expect.objectContaining({ tokens: 250_000, skipped: 'threshold 0' }),
     )
   },
 )
 
-test('a turn end below where one is asked is sampled with a chance its samples per 1M tokens scale', () => {
-  expect(turnEndChance(1)).toBe(0.2)
-  expect(turnEndChance(2)).toBe(0.4)
-  expect(turnEndChance(5)).toBe(1)
-  expect(turnEndChance(10)).toBe(1)
-  expect(turnEndChance(0)).toBe(0)
-})
-
-// 200k is below the 259,104 tokens from which a turn end is asked with the
-// author's figures, and at 5 samples per 1M tokens a turn end there is
-// sampled whatever the draw.
+// 100k and 200k are below the 259,104 tokens from which a turn end is asked
+// with the author's figures. The first turn adds nothing the mod measured, so
+// its end is never sampled; the second adds 100k, which at 10 samples per 1M
+// tokens samples its end whatever the draw.
 test(
   'a turn end below where one is asked is sampled with the turn end’s question, logged with no line, and never compacts',
-  { options: { samples_per_million: 5 } },
+  { options: { samples_per_million: 10 } },
   async ($, on) => {
-    const { begin, compactions, forks, logs, records, turn } = engine(on, {
-      tokens: 200_000,
-    })
+    const { begin, clock, compactions, forks, logs, records, resize, step, turn } =
+      engine(on, { tokens: 100_000 })
     await begin($)
-    await turn($, 't1')
+    await turn($, 't0')
+    expect(forks).toEqual([])
+
+    await $.turn.start({ text: 'go', turnId: 't1' })
+    await step($, 't1', 0)
+    resize(200_000)
+    await $.turn.complete({
+      answer: 'Merged #12. ✅',
+      durationMs: 1,
+      isAborted: false,
+      turnId: 't1',
+      reason: 'answer',
+      usage: HOUR,
+    })
+    await clock.advance(QUIET_MS)
+    await clock.settle()
 
     expect(forks.length).toBe(1)
     expect(forks[0]).toContain('Your turn just ended with 200k tokens of context.')
@@ -1325,14 +1341,16 @@ test(
     expect(compactions).toEqual([])
     expect(logs).toEqual([])
     const logged = records('1970-01-01')
-    expect(logged.find(r => r.event === 'turn.complete')).toEqual(
+    expect(logged.filter(r => r.event === 'turn.complete')).toEqual([
+      expect.objectContaining({ tokens: 100_000, skipped: 'threshold 0' }),
       expect.objectContaining({ tokens: 200_000, skipped: 'threshold 0' }),
-    )
+    ])
     expect(logged.filter(r => r.event === 'sample')).toEqual([
       expect.objectContaining({
         kind: 'Would compact',
         turn_end: true,
         turn_id: 't1',
+        grew: 100_000,
         chance: 1,
         tokens: 200_000,
         beta_threshold: 0,
@@ -2679,7 +2697,7 @@ test('/sparkjoy says where each question starts and why', async ($, on) => {
       'Next, sparkjoy runs its turn-end check at the next turn end, and its idle check from 145k, once the session sits idle after a turn.\n' +
       'Its checks carry no instructions of yours.\n' +
       'Its cost model takes figures /sparkjoy report fitted to your sessions just now: you return to 100% of idle sessions after their cache expires, and never to 0%.\n' +
-      '/sparkjoy on lets the model decide when to compact, /sparkjoy classify only shows verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the mid-turn samples and the instructions.',
+      '/sparkjoy on lets the model decide when to compact, /sparkjoy classify only shows verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the samples per 1M tokens and the instructions.',
   )
   expect(authors.text).toContain(`${STARTS}.`)
 })
@@ -2709,22 +2727,22 @@ for (const [mode, perMillion, line] of [
   [
     'on',
     10,
-    'It checks about 10 times for each 1M tokens the context grows inside a turn, and at every turn end below 259k, logging each verdict without acting on it, as your mid-turn samples of 10 set.',
+    'With your samples per 1M tokens at 10, it checks about 10 times for each 1M tokens the context grows inside a turn, and as often at turn ends below 259k for each 1M tokens their turns added, logging each verdict without acting on it.',
   ],
   [
     'on',
     2,
-    'It checks about 2 times for each 1M tokens the context grows inside a turn, and at 40% of turn ends below 259k, logging each verdict without acting on it, as your mid-turn samples of 2 set.',
+    'With your samples per 1M tokens at 2, it checks about 2 times for each 1M tokens the context grows inside a turn, and as often at turn ends below 259k for each 1M tokens their turns added, logging each verdict without acting on it.',
   ],
   [
     'off',
     10,
-    'When on, it checks about 10 times for each 1M tokens the context grows inside a turn, and at every turn end below 259k, logging each verdict without acting on it, as your mid-turn samples of 10 set.',
+    'With your samples per 1M tokens at 10, when on, it checks about 10 times for each 1M tokens the context grows inside a turn, and as often at turn ends below 259k for each 1M tokens their turns added, logging each verdict without acting on it.',
   ],
-  ['on', 0, 'It samples nothing, as your mid-turn samples of 0 set.'],
+  ['on', 0, 'With your samples per 1M tokens at 0, it samples nothing.'],
 ] as const) {
   test(
-    `/sparkjoy ${mode} states mid-turn samples of ${perMillion} after the instructions`,
+    `/sparkjoy ${mode} states samples per 1M tokens of ${perMillion} after the instructions`,
     { options: { mode, samples_per_million: perMillion } },
     async ($, on) => {
       const { begin, type } = engine(on)
@@ -2818,7 +2836,7 @@ test(
         'sparkjoy has run no checks in this session yet.\n' +
         'Its checks carry your instructions: "Keep the context while a pull request awaits review, and…"\n' +
         `${DEFAULT_FIGURES}\n` +
-        '/sparkjoy on lets the model decide when to compact, /sparkjoy classify only shows verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the mid-turn samples and the instructions.',
+        '/sparkjoy on lets the model decide when to compact, /sparkjoy classify only shows verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the samples per 1M tokens and the instructions.',
     )
   },
 )

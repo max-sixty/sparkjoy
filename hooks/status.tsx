@@ -17,7 +17,6 @@ import {
   formatStatusLines,
   MODES,
   thousands,
-  turnEndChance,
   verdictLine,
   WINDOW,
 } from './decision'
@@ -33,13 +32,13 @@ export const OPTIONS =
 // neither `/sparkjoy` nor /config can.
 export function how({ isTerminal }: Status) {
   return isTerminal
-    ? '/sparkjoy on lets the model decide when to compact, /sparkjoy classify only shows verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the mid-turn samples and the instructions.'
+    ? '/sparkjoy on lets the model decide when to compact, /sparkjoy classify only shows verdicts, and /sparkjoy off runs no checks. /config sets the bias toward compacting, the samples per 1M tokens and the instructions.'
     : `To change its settings here, ask Claude to set mode (on, classify or off), compact_bias, samples_per_million or instructions ${OPTIONS}.`
 }
 
 // The status's lines of text, quoting the user's instructions whole where
-// `isWhole`, as formatStatusLines says, then the mid-turn samples where they
-// aren't the default (`samplesLines`), then what the report fitted.
+// `isWhole`, as formatStatusLines says, then the samples per 1M tokens where
+// they aren't the default (`samplesLines`), then what the report fitted.
 export function statusText(status: Status, isWhole = false) {
   return [
     ...formatStatusLines(
@@ -55,19 +54,17 @@ export function statusText(status: Status, isWhole = false) {
 }
 
 // What the user's `samples_per_million` sets, inside turns and at the turn
-// ends below where it asks (`turnEndChance`), said only where it isn't the
+// ends below where it asks (`sampleChance`), said only where it isn't the
 // default of 1. Pi samples nothing, so this is the Claude Code status's alone.
 function samplesLines({ settings, asksFrom }: Status) {
   const { mode, samples_per_million: n } = settings
   if (n === 1) return []
-  const chance = turnEndChance(n)
-  const ends =
-    chance >= 1 ? 'every turn end' : `${Math.round(chance * 100)}% of turn ends`
   const below = asksFrom === undefined ? '' : ` below ${thousands(asksFrom)}`
+  const set = `With your samples per 1M tokens at ${n}`
   return [
     n === 0
-      ? 'It samples nothing, as your mid-turn samples of 0 set.'
-      : `${mode === 'off' ? 'When on, it' : 'It'} checks about ${n} times for each 1M tokens the context grows inside a turn, and at ${ends}${below}, logging each verdict without acting on it, as your mid-turn samples of ${n} set.`,
+      ? `${set}, it samples nothing.`
+      : `${set}, ${mode === 'off' ? 'when on, it' : 'it'} checks about ${n} times for each 1M tokens the context grows inside a turn, and as often at turn ends${below} for each 1M tokens their turns added, logging each verdict without acting on it.`,
   ]
 }
 
