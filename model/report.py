@@ -138,22 +138,27 @@ def mid_turn_samples(S):
     return [(s, v) for s in S for v in s.samples if v.beta is not None]
 
 
-def beta_lines(S, prior):
+def beta_lines(log_dir, prior, until="~"):
     """The Lines (`fit.Line`) the replay takes a β from where no check logged one: `turn`, on the
-    context of each check in `S` that logged β, and `mid_turn`, a constant, the mean of each mid-turn
-    sample that did. Each starts from `prior`'s line of its name, which counts as SHRINK_PRIOR more
-    (`fit.fit_line`); with `prior` None, as docs.py fits sparkjoy's defaults, the lines rest on `S`
-    alone. Returns the lines, and how many logged β each rests on."""
-    S = list(S)
+    context of each check that logged β, and `mid_turn`, a constant, the mean of each mid-turn
+    sample that did. They rest on every such check and sample in sparkjoy's log at `log_dir` before
+    the ISO time `until`, in any session, so a replay of a short window still rests on all the β
+    logged. Each starts from `prior`'s line of its name, which counts as SHRINK_PRIOR more
+    (`fit.fit_line`); with `prior` None, as docs.py fits sparkjoy's defaults, the lines rest on the
+    log alone. Returns the lines, and how many logged β each rests on."""
+    records = fit.every_logged(log_dir, until)
     checks = [
         v
-        for s in S
-        for v in s.verdicts
+        for v in (fit.logged_verdict(r) for r in records if r["event"] == "verdict")
         if v.kind in ("kept", "compacted", "would compact")
         and v.beta is not None
         and v.tokens
     ]
-    samples = [v for _, v in mid_turn_samples(S)]
+    samples = [
+        v
+        for v in (fit.logged_verdict(r) for r in records if fit.is_sample(r))
+        if v.beta is not None
+    ]
     prior = prior or {}
     lines = {
         # On the context alone, which every turn has, so that the line gives a β to turns no check
@@ -200,16 +205,14 @@ class Comparison:
     """One replay comparison. Requests and compactions cover all sessions,
     work and cost only the sessions with a price."""
 
-    def __init__(self, rows, prior=None, mid_turn=True, h=CLAUDE):
+    def __init__(self, rows, betas, mid_turn=True, h=CLAUDE):
         self.rows = rows
         self.priced = [r for r in rows if r.ran.usd is not None]
         self.check_usd = sum(r.checks for r in self.priced)
         self.subagents = [r.subagents for r in self.priced if r.subagents is not None]
-        # Starting from sparkjoy's default lines (`fit.default_lines`) unless the caller passes
-        # others, as docs.py passes the ones it has just fitted.
-        self.lines, self.logged = beta_lines(
-            (r.s for r in rows), fit.default_lines() if prior is None else prior
-        )
+        # The β lines and how many logged β they rest on (`beta_lines`), from the whole log rather
+        # than these rows.
+        self.lines, self.logged = betas
         # Turns no check logged β for, which take their β from the turn line instead.
         self.filled = sum(
             len(
@@ -2552,8 +2555,8 @@ def cost_section(
     source = (
         " These β come from sparkjoy's defaults, fitted to its author's sessions"
         + (
-            f" and moved toward the β your {listed} logged, with the defaults weighing as much as "
-            f"{SHRINK_PRIOR} more of each"
+            f" and moved toward the β your {listed} logged across all your sessions, with the "
+            f"defaults weighing as much as {SHRINK_PRIOR} more of each"
             if sources
             else ""
         )
@@ -4497,7 +4500,11 @@ def main():
     cost_rows = compared(rows)
     compacted = [r.s for r in cost_rows if (r.s.made == "sparkjoy").any()]
     comparison = (
-        Comparison(cost_rows, h=h)
+        Comparison(
+            cost_rows,
+            beta_lines(data_dir and data_dir / fit.LOG, fit.default_lines()),
+            h=h,
+        )
         if replays and any(fit.session_prices(s) is not None for s in compacted)
         else None
     )

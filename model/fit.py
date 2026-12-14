@@ -775,18 +775,7 @@ def transcript(path, since=None, until=None, data=DATA):
             if not any(r.kind == v.kind and abs(r.t - v.t) <= 1 for r in recorded)
         ] + recorded
         verdicts.sort(key=lambda v: v.t)
-    # A sample whose fork made no request, or one the API refused, logs no input and cost nothing.
-    # The rest are priced as questions are (`check`).
-    samples = [
-        logged_verdict(r)
-        for r in records
-        if r["event"] == "sample"
-        and r.get("tokens")
-        and (u := r.get("usage"))
-        and u["input_tokens"]
-        + u["cache_read_input_tokens"]
-        + u["cache_creation_input_tokens"]
-    ]
+    samples = [logged_verdict(r) for r in records if is_sample(r)]
     # A line marks a compaction of sparkjoy's unless the attempt the log records next, within
     # BEFORE of it, never ran, as when a turn had started: Claude Code's own compaction can follow
     # within BEFORE too. A line with no record after it, as before the log, still marks one.
@@ -838,6 +827,32 @@ def transcript(path, since=None, until=None, data=DATA):
             if r["event"] == "turn.complete"
         ),
     )
+
+
+def is_sample(r):
+    """Whether the record `r` in sparkjoy's log is a mid-turn sample that asked. A sample whose fork
+    made no request, or one the API refused, logs no input and cost nothing; the rest are priced as
+    questions are (`check`)."""
+    return bool(
+        r["event"] == "sample"
+        and r.get("tokens")
+        and (u := r.get("usage"))
+        and u["input_tokens"]
+        + u["cache_read_input_tokens"]
+        + u["cache_creation_input_tokens"]
+    )
+
+
+def every_logged(log_dir, hi="~"):
+    """The records sparkjoy logged before the ISO time `hi` in the log at `log_dir`, across every
+    session it holds; none where there is no log."""
+    if log_dir is None or not log_dir.is_dir():
+        return []
+    return [
+        r
+        for d in sorted(log_dir.iterdir())
+        for r in logged(d.name, "", hi, log_dir=log_dir)
+    ]
 
 
 def logged(path, lo, hi="~", *, log_dir):

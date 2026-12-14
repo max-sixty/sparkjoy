@@ -418,12 +418,12 @@ Cost and work below are relative to the full 1M window:
 | Mean context, turns after the model chose to compact | 224k           | 254k           | 560k            |
 | Cost                                                 | \$12,449 (67%) | \$11,992 (64%) | \$18,690 (100%) |
 | Cost of checks (included)                            | \$132          | —              | —               |
-| Work done                                            | 78%            | 65%            | 100%            |
-| Efficiency                                           | 117%           | 101%           | 100%            |
-| Efficiency without the mid-turn penalty              | 108%           | 108%           | 100%            |
+| Work done                                            | 79%            | 67%            | 100%            |
+| Efficiency                                           | 118%           | 104%           | 100%            |
+| Efficiency without the mid-turn penalty              | 111%           | 111%           | 100%            |
 
-As the sessions ran, sparkjoy was 16% more efficient than the 400k default and
-17% more efficient than the full 1M window. Most of the gain over the 400k
+As the sessions ran, sparkjoy was 14% more efficient than the 400k default and
+18% more efficient than the full 1M window. Most of the gain over the 400k
 default comes from avoiding its mid-turn compactions. The table's last row leaves
 out the mid-turn penalty, counting each request at its turn's $`\beta`$ alone.
 Replaying every session as an interactive terminal session, where Claude Code's
@@ -436,8 +436,8 @@ idle compaction also runs on both baselines, narrows both gains.
 | -------------------- | -------------- | -------------- | --------------- |
 | Mid-turn compactions | 18             | 655            | 71              |
 | Cost                 | \$12,449 (78%) | \$11,567 (73%) | \$15,898 (100%) |
-| Work done            | 80%            | 67%            | 100%            |
-| Efficiency           | 102%           | 92%            | 100%            |
+| Work done            | 81%            | 69%            | 100%            |
+| Efficiency           | 103%           | 95%            | 100%            |
 
 </details>
 
