@@ -1434,6 +1434,8 @@ def test_a_first_run_says_sparkjoy_has_not_checked_and_where_it_starts(tmp_path)
     ]
     assert 'id="figures"' not in page and 'id="cost"' not in page
     assert 'id="simulation"' in page and "With sparkjoy, simulated" in page
+    assert "Here it is replayed as if sparkjoy had been on" in page
+    assert "The model's verdicts in this session are unknown" in page
     # With no check and no fitted figures shown, the compactions say nothing of either.
     assert "Each check here ran under" not in page and "fitted below" not in page
     # The return at 12:30 to 240k wrote the whole context again, with no idle question before it.

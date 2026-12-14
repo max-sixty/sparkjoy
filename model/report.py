@@ -2849,10 +2849,11 @@ def simulation_section(sim, h=CLAUDE):
         if h.has_default
         else f"as they ran, with {h.label} compacting on its own as the context nears its limit"
     )
+    they = "it" if n == 1 else "they"
     note = (
-        f"sparkjoy didn't run in {these}: {'it' if n == 1 else 'they'} came before it was "
-        "installed, or while it was off. Here they are replayed as if it had been on, against "
-        f"the same {a['ran'].requests:,} requests {against}."
+        f"sparkjoy didn't run in {these}: {they} came before it was installed, or while it was "
+        f"off. Here {they} {'is' if n == 1 else 'are'} replayed as if sparkjoy had been on, "
+        f"against the same {a['ran'].requests:,} requests {against}."
     )
     source = (
         f"one of your {plural(sim.logged, 'logged check')} at random, with sparkjoy's defaults, "
@@ -2861,7 +2862,7 @@ def simulation_section(sim, h=CLAUDE):
         else "one of sparkjoy's author's logged checks at random"
     )
     out = arms_table(sim.rows, a, e, labels, h) + (
-        '<p class="small">The model\'s verdicts in these sessions are unknown, so the replay '
+        f'<p class="small">The model\'s verdicts in {these} are unknown, so the replay '
         f"draws them. At each check sparkjoy would have made, it takes the β of {source}, and "
         "compacts where that β is below the check's threshold, as the model's verdicts do. Where "
         f"the next request came within {fit.VERDICT_SECONDS} seconds of a turn's end, it drops "
