@@ -139,12 +139,12 @@ def mid_turn_samples(S):
 
 
 def beta_lines(S, prior):
-    """The Lines (`fit.Line`) the replay takes a β from where no check logged one, one for each kind
-    of check: `turn_end` and `idle`, each on the context and answer of the checks of its kind in `S`
-    that logged β, and `mid_turn`, on the context of each mid-turn sample that did. Each starts
-    from `prior`'s line of its kind, which counts as SHRINK_PRIOR more (`fit.fit_line`); with
-    `prior` None, as docs.py fits sparkjoy's defaults, the lines rest on `S` alone. Returns the
-    lines, and how many logged β each rests on."""
+    """The Lines (`fit.Line`) the replay takes a β from where no check logged one: `check`, on the
+    context, answer and kind (turn end or idle) of each check in `S` that logged β, and `mid_turn`,
+    on the context of each mid-turn sample that did. Each starts from `prior`'s line of its name,
+    which counts as SHRINK_PRIOR more (`fit.fit_line`); with `prior` None, as docs.py fits
+    sparkjoy's defaults, the lines rest on `S` alone. Returns the lines, and how many logged β each
+    rests on."""
     S = list(S)
     checks = [
         v
@@ -154,23 +154,25 @@ def beta_lines(S, prior):
         and v.beta is not None
         and v.tokens
     ]
-    logged = {
-        "turn_end": [v for v in checks if not v.idle],
-        "idle": [v for v in checks if v.idle],
-        "mid_turn": [v for _, v in mid_turn_samples(S) if v.tokens],
-    }
+    samples = [v for _, v in mid_turn_samples(S) if v.tokens]
     prior = prior or {}
     lines = {
-        kind: fit.fit_line(
-            [v.tokens for v in vs],
-            [v.beta for v in vs],
-            None if kind == "mid_turn" else [v.kind == "kept" for v in vs],
-            prior.get(kind),
-            SHRINK_PRIOR,
-        )
-        for kind, vs in logged.items()
+        "check": fit.fit_line(
+            [v.tokens for v in checks],
+            [v.beta for v in checks],
+            [v.kind == "kept" for v in checks],
+            [bool(v.idle) for v in checks],
+            prior=prior.get("check"),
+            weight=SHRINK_PRIOR,
+        ),
+        "mid_turn": fit.fit_line(
+            [v.tokens for v in samples],
+            [v.beta for v in samples],
+            prior=prior.get("mid_turn"),
+            weight=SHRINK_PRIOR,
+        ),
     }
-    return lines, {kind: len(vs) for kind, vs in logged.items()}
+    return lines, {"check": len(checks), "mid_turn": len(samples)}
 
 
 def priced_work(r, lines, mid, h=CLAUDE):
@@ -2532,8 +2534,7 @@ def cost_section(
     sources = [
         plural(n, noun)
         for n, noun in (
-            (logged["turn_end"] if comparison.filled else 0, "turn-end check"),
-            (logged["idle"] if comparison.filled else 0, "idle check"),
+            (logged["check"] if comparison.filled else 0, "check"),
             (logged["mid_turn"], "mid-turn sample"),
         )
         if n

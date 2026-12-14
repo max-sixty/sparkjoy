@@ -716,11 +716,10 @@ def test_counts_each_turn_at_the_beta_its_verdict_gave(tmp_path):
         0.2,
         0.5,
     ]
-    # A kept verdict at 330k: 0.3 + 0.2 * log2(0.33) + 0.4.
+    # A kept verdict at 330k at a turn end, which takes no idle term: 0.3 + 0.2 * log2(0.33) + 0.4.
     betas = loaded(
         tmp_path,
-        "fit.judged_betas(S[0], {'turn_end': fit.Line(0.3, 0.2, 0.4), 'idle': fit.Line(9.0)})"
-        ".tolist()",
+        "fit.judged_betas(S[0], {'check': fit.Line(0.3, 0.2, 0.4, idle=9.0)}).tolist()",
     )
     assert betas[:4] == [0.5, 1.1, 1.1, 0.2]
     assert betas[4] == pytest.approx(0.3 + 0.2 * math.log2(0.33) + 0.4)

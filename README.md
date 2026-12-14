@@ -157,8 +157,8 @@ await generateReport({
   <summary>Sample report</summary>
 
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-dark/51cf41d4fb33.png">
-    <img alt="A sparkjoy report for November 22 to December 6, 2026, under the sparkjoy logo and links to its sections. The headline says sparkjoy was on in 210 of these 236 sessions, whose main conversations cost $12,449, and that by the cost model's estimate of work done per dollar they were 19% more efficient than at the full 1M window and 16% more efficient than at Claude Code's 400k default, with 18 compactions in the middle of a turn against 750 at the default. Tiles show the compactions, the cost of checks and the checks that missed the prompt cache, and a table compares cost, work done, efficiency and compactions across sparkjoy, the 400k default and the full 1M window, with a note on how the cost model estimates work done." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-light/419ac4975e2b.png">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-dark/b677240feb52.png">
+    <img alt="A sparkjoy report for November 22 to December 6, 2026, under the sparkjoy logo and links to its sections. The headline says sparkjoy was on in 210 of these 236 sessions, whose main conversations cost $12,449, and that by the cost model's estimate of work done per dollar they were 19% more efficient than at the full 1M window and 16% more efficient than at Claude Code's 400k default, with 18 compactions in the middle of a turn against 750 at the default. Tiles show the compactions, the cost of checks and the checks that missed the prompt cache, and a table compares cost, work done, efficiency and compactions across sparkjoy, the 400k default and the full 1M window, with a note on how the cost model estimates work done." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/report-light/cf928d0a02fc.png">
   </picture>
 
   </details>
@@ -204,8 +204,8 @@ Code's 400k default and the full 1M window, estimating efficiency as work done
 per dollar under the [cost model](docs/cost-model.md#my-sessions):
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/0f6e62e1a9b0.svg">
-  <img alt="Work done against cost across the 210 sessions where sparkjoy was on, as they ran, each as a share of the full window's on a square 50% to 100% grid. The full 1M window sits at 100% of both, on the 1:1 diagonal of equal efficiency, with a green MORE EFFICIENT badge and arrow pointing up and left. The 400k default sits above the diagonal at 64% cost and 66% work done, and sparkjoy sits higher above it at 67% cost and 79% work done, labeled +16% efficiency vs. 400k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/7d46b7d8faca.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/458693c46ea3.svg">
+  <img alt="Work done against cost across the 210 sessions where sparkjoy was on, as they ran, each as a share of the full window's on a square 50% to 100% grid. The full 1M window sits at 100% of both, on the 1:1 diagonal of equal efficiency, with a green MORE EFFICIENT badge and arrow pointing up and left. The 400k default sits above the diagonal at 64% cost and 66% work done, and sparkjoy sits higher above it at 67% cost and 79% work done, labeled +16% efficiency vs. 400k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/25333d7005ad.svg">
 </picture>
 
 Most of those sessions started with `claude agents`, where Claude Code's built-in

@@ -137,8 +137,8 @@ In that stretch, sparkjoy let context grow to 700k across 16 consecutive checks 
 Across the 210 sessions from those two weeks where sparkjoy was on, the replay compares the three approaches, pricing each session at its own model's list rates:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/replay-summary-dark/f9a6ca29af67.svg">
-  <img alt="Three-panel horizontal comparison of sparkjoy, 400k default, and Full 1M window across the 210 replayed sessions over two weeks where sparkjoy was on. Efficiency relative to Full 1M window: sparkjoy 119% (+16% vs. 400k), 400k default 102%, Full 1M window 100%. Two-week cost: sparkjoy $12,449 (67%, including $132 or 1.1% for checks), 400k default $11,992 (64%), Full 1M window $18,690 (100%). Mid-turn compactions: sparkjoy 18, 400k default 750, Full 1M window 143." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/replay-summary-light/8fe20c36bead.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/replay-summary-dark/03833f567519.svg">
+  <img alt="Three-panel horizontal comparison of sparkjoy, 400k default, and Full 1M window across the 210 replayed sessions over two weeks where sparkjoy was on. Efficiency relative to Full 1M window: sparkjoy 119% (+16% vs. 400k), 400k default 102%, Full 1M window 100%. Two-week cost: sparkjoy $12,449 (67%, including $132 or 1.1% for checks), 400k default $11,992 (64%), Full 1M window $18,690 (100%). Mid-turn compactions: sparkjoy 18, 400k default 750, Full 1M window 143." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/replay-summary-light/a1ea5423ac26.svg">
 </picture>
 
 **sparkjoy comes out well ahead of both fixed windows.**
@@ -149,8 +149,8 @@ Across the 210 sessions from those two weeks where sparkjoy was on, the replay c
 Plotting work done against cost shows where each approach lands:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/0f6e62e1a9b0.svg">
-  <img alt="Work done against cost across the 210 sessions where sparkjoy was on, as they ran, each as a share of the full window's on a square 50% to 100% grid. The full 1M window sits at 100% of both, on the 1:1 diagonal of equal efficiency, with a green MORE EFFICIENT badge and arrow pointing up and left. The 400k default sits above the diagonal at 64% cost and 66% work done, and sparkjoy sits higher above it at 67% cost and 79% work done, labeled +16% efficiency vs. 400k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/7d46b7d8faca.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-dark/458693c46ea3.svg">
+  <img alt="Work done against cost across the 210 sessions where sparkjoy was on, as they ran, each as a share of the full window's on a square 50% to 100% grid. The full 1M window sits at 100% of both, on the 1:1 diagonal of equal efficiency, with a green MORE EFFICIENT badge and arrow pointing up and left. The 400k default sits above the diagonal at 64% cost and 66% work done, and sparkjoy sits higher above it at 67% cost and 79% work done, labeled +16% efficiency vs. 400k." src="https://raw.githubusercontent.com/max-sixty/sparkjoy-assets/main/images/work-light/25333d7005ad.svg">
 </picture>
 
 Because this is a replay of fixed requests rather than an A/B test, work done is estimated by the cost model. See [My sessions](cost-model.md#my-sessions) for how work done and mid-turn compactions are priced, replay variants, and limits, and the [cost model](cost-model.md) for full derivations and [prior work](cost-model.md#questions-about-the-model).

@@ -1371,18 +1371,21 @@ def spread(r, sd):
 @dataclass(frozen=True)
 class Line:
     """β as a line in the context's log, a + b·log2(x / WINDOW), plus `kept` where the check kept the
-    context, and `sd`, how far the logged β it was fitted to spread around it."""
+    context and `idle` where it came in an idle session, and `sd`, how far the logged β it was fitted
+    to spread around it."""
 
     a: float
     b: float = 0.0
     kept: float = 0.0
+    idle: float = 0.0
     sd: float = 0.0
 
-    def at(self, x, kept=False):
+    def at(self, x, kept=False, idle=False):
         return (
             self.a
             + self.b * np.log2(np.asarray(x, float) / WINDOW)
             + self.kept * np.asarray(kept, float)
+            + self.idle * np.asarray(idle, float)
         )
 
 
@@ -1391,31 +1394,34 @@ class Line:
 PRIOR_AT = (250_000, 500_000)
 
 
-def fit_line(x, beta, kept=None, prior=None, weight=0):
-    """The least-squares Line of logged β on the log of their contexts `x`, and on `kept`, whether
-    each check kept the context, when given. `prior`'s line counts as `weight` more observations,
-    split evenly over PRIOR_AT (and both answers), so that a few logged β move it only a little."""
+def fit_line(x, beta, kept=None, idle=None, prior=None, weight=0):
+    """The least-squares Line of logged β on the log of their contexts `x`, and on whichever of these
+    are given: `kept`, whether each check kept the context, and `idle`, whether it came in an idle
+    session. `prior`'s line counts as `weight` more observations, split evenly over PRIOR_AT and
+    both values of each, so that a few logged β move it only a little."""
     x, beta = np.asarray(x, float), np.asarray(beta, float)
     n, weight = len(x), weight if prior is not None else 0
-    answers = kept is not None
-    k = np.asarray(kept, float) if answers else np.zeros(n)
+    flags = {
+        name: np.asarray(f, float)
+        for name, f in (("kept", kept), ("idle", idle))
+        if f is not None
+    }
     w = np.ones(n)
     if weight:
-        px, pk = (a.ravel() for a in np.meshgrid(PRIOR_AT, (0, 1) if answers else (0,)))
-        x, k, w = (
-            np.append(x, px),
-            np.append(k, pk),
-            np.append(w, np.full(len(px), weight / len(px))),
-        )
-        beta = np.append(beta, prior.at(px, pk))
-    X = np.column_stack(
-        [np.ones(len(x)), np.log2(x / WINDOW)] + ([k] if answers else [])
-    )
+        px, *pf = (a.ravel() for a in np.meshgrid(PRIOR_AT, *[(0, 1)] * len(flags)))
+        pseudo = dict(zip(flags, pf, strict=True))
+        beta = np.append(beta, prior.at(px, **pseudo))
+        x = np.append(x, px)
+        flags = {name: np.append(f, pseudo[name]) for name, f in flags.items()}
+        w = np.append(w, np.full(len(px), weight / len(px)))
+    X = np.column_stack([np.ones(len(x)), np.log2(x / WINDOW), *flags.values()])
     root = np.sqrt(w)
-    theta = np.linalg.lstsq(X * root[:, None], beta * root, rcond=None)[0]
-    line = Line(*map(float, theta))
+    a, b, *c = map(
+        float, np.linalg.lstsq(X * root[:, None], beta * root, rcond=None)[0]
+    )
+    line = Line(a, b, **dict(zip(flags, c, strict=True)))
     # The prior's rows count as observations that spread by its sd around its own line.
-    resid = beta - line.at(x, k)
+    resid = beta - line.at(x, **flags)
     prior_sd = prior.sd if weight else 0.0
     sd = np.sqrt((w @ resid**2 + weight * prior_sd**2) / (n + weight))
     return replace(line, sd=float(sd))
@@ -2223,7 +2229,7 @@ def judged(s):
 def judged_betas(s, lines=None):
     """Each request's β, for the work it does: in a turn a verdict judged (`judged`), the β that
     verdict gave, counting each verdict as right about the work ahead, or for a verdict that gave
-    none, the β at its context and answer on its kind's line in `lines` (`report.beta_lines`);
+    none, the β that `lines["check"]` (`report.beta_lines`) gives at its context, answer and kind;
     BASE in every other turn."""
     return np.array(
         [
@@ -2231,9 +2237,7 @@ def judged_betas(s, lines=None):
             if v is None
             else v.beta
             if v.beta is not None
-            else float(
-                lines["idle" if v.idle else "turn_end"].at(v.tokens, v.kind == "kept")
-            )
+            else float(lines["check"].at(v.tokens, v.kind == "kept", bool(v.idle)))
             if lines is not None and v.tokens
             else BASE
             for v in judged(s)
