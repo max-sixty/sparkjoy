@@ -484,18 +484,23 @@ def sessions_between(projects, since, until):
 
 def beta_defaults(projects):
     """sparkjoy's default β lines (`fit.default_lines`), fitted to the β my checks logged between
-    BETA_SINCE and BETA_UNTIL with nothing to start from (`report.beta_lines`)."""
+    BETA_SINCE and BETA_UNTIL with nothing to start from (`report.beta_lines`), as `(lines, figures)`."""
     S, _, since, until = sessions_between(projects, BETA_SINCE, BETA_UNTIL)
     lines, logged = report.beta_lines(S, None)
-    return {
+    return lines, {
         "window": {
             "since": f"{since:%Y-%m-%dT%H:%M}Z",
             "until": f"{until:%Y-%m-%dT%H:%M}Z",
         },
-        **{
-            kind: {"line": asdict(lines[kind]), "logged": logged[kind]}
-            for kind in lines
-        },
+        **lines_figures(lines, logged),
+    }
+
+
+def lines_figures(lines, logged):
+    """β lines (`report.beta_lines`) and how many logged β each rests on, as figures."""
+    return {
+        "lines": {kind: asdict(line) for kind, line in lines.items()},
+        "logged": logged,
     }
 
 
@@ -587,12 +592,9 @@ def recent_report(projects, prior):
             by == "sparkjoy" for s in S for _, by, _ in s.compactions
         ),
         "judged_beta_turns": judged_beta_turns,
-        # Checks that logged no β, whose turns take β from the turn-end line.
+        # Checks that logged no β and judge a turn, which takes its β from a line instead.
         "filled_beta_verdicts": comparison.filled,
-        "beta_lines": {
-            kind: {"line": asdict(line), "logged": comparison.logged[kind]}
-            for kind, line in comparison.lines.items()
-        },
+        "beta": lines_figures(comparison.lines, comparison.logged),
         "without_mid_turn_penalty": {
             arm: plain["ran"][1] / plain[key][1] - 1
             for arm, key in (("default", "default"), ("full_window", "full"))
@@ -659,6 +661,7 @@ def main():
     saved, charted = windows(S, p, draws)
 
     parts = context.measure(S, p)
+    lines, beta = beta_defaults(fit.PROJECTS)
     fitted = {
         "prices": {
             "model": fit.MODEL,
@@ -667,7 +670,7 @@ def main():
             "write_in_reads": c.write,
             "output_in_reads": c.output,
         },
-        "beta": beta_defaults(fit.PROJECTS),
+        "beta": beta,
         **parameters(S, p, c, boot),
         "steady": steady_state(p, c, boot, BX),
         "replay": replayed(p, c, cost, effectiveness, cost_r, work_r, BT),
@@ -680,13 +683,7 @@ def main():
         "idle": idle_model(S, p, c, ttl, boot),
         "models": models(S),
     }
-    recent = recent_report(
-        fit.PROJECTS,
-        {
-            kind: fit.Line(**fitted["beta"][kind]["line"])
-            for kind in ("turn_end", "mid_turn")
-        },
-    )
+    recent = recent_report(fit.PROJECTS, lines)
     with tempfile.TemporaryDirectory() as scratch:
         drawn = Path(scratch)
         drawings = {

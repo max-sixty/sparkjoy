@@ -669,8 +669,8 @@ def test_breaks_the_difference_from_the_400k_default_down_by_turn(tmp_path):
 
 def test_counts_each_turn_at_the_beta_its_verdict_gave(tmp_path):
     """A turn after a verdict that gave β counts at that β; a turn with no verdict counts at BASE
-    (0.5). A turn after a verdict without β counts at the turn-end line's β for its context and
-    answer, or at BASE with no line."""
+    (0.5). A turn after a verdict without β counts at the β of its kind's line (turn-end here) for
+    its context and answer, or at BASE with no lines."""
     log(
         tmp_path,
         [
@@ -717,7 +717,11 @@ def test_counts_each_turn_at_the_beta_its_verdict_gave(tmp_path):
         0.5,
     ]
     # A kept verdict at 330k: 0.3 + 0.2 * log2(0.33) + 0.4.
-    betas = loaded(tmp_path, "fit.judged_betas(S[0], fit.Line(0.3, 0.2, 0.4)).tolist()")
+    betas = loaded(
+        tmp_path,
+        "fit.judged_betas(S[0], {'turn_end': fit.Line(0.3, 0.2, 0.4), 'idle': fit.Line(9.0)})"
+        ".tolist()",
+    )
     assert betas[:4] == [0.5, 1.1, 1.1, 0.2]
     assert betas[4] == pytest.approx(0.3 + 0.2 * math.log2(0.33) + 0.4)
 
@@ -816,19 +820,19 @@ def test_request_work_penalizes_mid_turn_compactions_over_turn_remainder(tmp_pat
         # Mid-turn compaction at j=2 (pre=400k), turn-end compaction at j=25 (pre=426k).
         comp.__setitem__(2, 400_000.0),
         comp.__setitem__(25, 426_000.0),
-        w_base := fit.request_work(s, trace, comp, 0.5, mid=fit.Line(1.5)),
+        w_base := fit.request_work(s, trace, comp, 0.5),
         eta_base := fit.eta(trace, 0.5),
         line := fit.Line(1.0, -0.5, sd=0.6),
         w_dist := fit.request_work(s, trace, comp, 0.5, mid=line),
         w_none := fit.request_work(s, trace, comp, 0.5, mid=None),
         w_high := fit.request_work(s, trace, comp, 2.0, mid=line),
         eta_high := fit.eta(trace, 2.0),
-        w_neg := fit.request_work(s, trace, comp, -0.2, mid=fit.Line(1.5)),
+        w_neg := fit.request_work(s, trace, comp, -0.2),
         eta_neg := fit.eta(trace, -0.2),
         # Second mid-turn compaction later in the same turn with a smaller x_pre keeps the stricter penalty.
         comp2 := comp.copy(),
         comp2.__setitem__(6, 250_000.0),
-        w_two := fit.request_work(s, trace, comp2, 0.5, mid=fit.Line(1.5)),
+        w_two := fit.request_work(s, trace, comp2, 0.5),
         # Check j=2 (right after mid-turn compaction, trace=150k), j=23 (21 requests later, past SPAN=20,
         # trace=402k > 400k), j=22 (20 requests later, trace=390k < 400k), and j=25 (after turn-end compaction).
         [
@@ -908,8 +912,9 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     page_default = b_default["sections"]["cost"]
     assert re.search(
         r"the rest of that turn, until its context grows back to the size before the compaction, "
-        r"counts at the β that mid-turn samples of that size gave \(β [\d.]+ at 400k\), or the "
-        r"turn's own β where that is larger, so it does less than it would have at that size\. "
+        r"counts at the β that mid-turn samples of that size gave \(β [\d.]+ at 400k\), averaged "
+        r"across how widely they spread, and never above what it would do at the turn's own β, so "
+        r"it does less than it would have at that size\. "
         r"These β are sparkjoy's defaults, fitted to its author's sessions, until your checks log "
         r"some\.",
         page_default,

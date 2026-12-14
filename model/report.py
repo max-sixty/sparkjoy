@@ -139,11 +139,12 @@ def mid_turn_samples(S):
 
 
 def beta_lines(S, prior):
-    """The Lines (`fit.Line`) the replay takes a turn's β from where no check logged one: `turn_end`,
-    on the context and answer of each turn-end check in `S` that logged β, and `mid_turn`, on the
-    context of each mid-turn sample that did. Each starts from `prior`'s line of its kind, which
-    counts as SHRINK_PRIOR more (`fit.fit_line`); with `prior` None, as docs.py fits sparkjoy's
-    defaults, the lines rest on `S` alone. Returns the lines, and how many logged β each rests on."""
+    """The Lines (`fit.Line`) the replay takes a β from where no check logged one, one for each kind
+    of check: `turn_end` and `idle`, each on the context and answer of the checks of its kind in `S`
+    that logged β, and `mid_turn`, on the context of each mid-turn sample that did. Each starts
+    from `prior`'s line of its kind, which counts as SHRINK_PRIOR more (`fit.fit_line`); with
+    `prior` None, as docs.py fits sparkjoy's defaults, the lines rest on `S` alone. Returns the
+    lines, and how many logged β each rests on."""
     S = list(S)
     checks = [
         v
@@ -151,38 +152,34 @@ def beta_lines(S, prior):
         for v in s.verdicts
         if v.kind in ("kept", "compacted", "would compact")
         and v.beta is not None
-        and not v.idle
         and v.tokens
     ]
-    samples = [v for _, v in mid_turn_samples(S) if v.tokens]
+    logged = {
+        "turn_end": [v for v in checks if not v.idle],
+        "idle": [v for v in checks if v.idle],
+        "mid_turn": [v for _, v in mid_turn_samples(S) if v.tokens],
+    }
     prior = prior or {}
     lines = {
-        "turn_end": fit.fit_line(
-            [v.tokens for v in checks],
-            [v.beta for v in checks],
-            [v.kind == "kept" for v in checks],
-            prior.get("turn_end"),
+        kind: fit.fit_line(
+            [v.tokens for v in vs],
+            [v.beta for v in vs],
+            None if kind == "mid_turn" else [v.kind == "kept" for v in vs],
+            prior.get(kind),
             SHRINK_PRIOR,
-        ),
-        "mid_turn": fit.fit_line(
-            [v.tokens for v in samples],
-            [v.beta for v in samples],
-            None,
-            prior.get("mid_turn"),
-            SHRINK_PRIOR,
-        ),
+        )
+        for kind, vs in logged.items()
     }
-    return lines, {"turn_end": len(checks), "mid_turn": len(samples)}
+    return lines, {kind: len(vs) for kind, vs in logged.items()}
 
 
-def priced_work(r, lines, mid_turn=True, h=CLAUDE):
+def priced_work(r, lines, mid, h=CLAUDE):
     """A session's requests in each of `h.arms`, as `Comparison` counts them: each request's work at
-    its turn's β (fit.judged_betas, taking a β from `lines["turn_end"]` for a check that logged
-    none, and fit.request_work, pricing mid-turn compactions on `lines["mid_turn"]` unless
-    `mid_turn` is False), and the price of that work (fit.work_price). Over the requests that carry
-    context in every arm; returns which those are too."""
-    beta = fit.judged_betas(r.s, lines["turn_end"])
-    mid = lines["mid_turn"] if mid_turn else None
+    its turn's β (fit.judged_betas, taking a β from `lines` for a check that logged none, and
+    fit.request_work, pricing mid-turn compactions on the Line `mid`, or not at all where it is
+    None), and the price of that work (fit.work_price). Over the requests that carry context in
+    every arm; returns which those are too."""
+    beta = fit.judged_betas(r.s, lines)
     c = fit.session_prices(r.s)
     runs = {name: getattr(r, name) for name in h.arms}
     ok = np.all([run.trace > 0 for run in runs.values()], axis=0)
@@ -208,15 +205,17 @@ class Comparison:
         self.lines, self.logged = beta_lines(
             (r.s for r in rows), fit.default_lines() if prior is None else prior
         )
-        # Checks whose turn takes its β from the turn-end line (`fit.judged_betas`).
-        self.filled = sum(
-            v.kind in ("kept", "compacted", "would compact")
-            and v.beta is None
-            and bool(v.tokens)
-            for r in rows
-            for v in r.s.verdicts
+        # Checks that logged no β and judge a turn, which takes its β from a line instead.
+        self.filled = len(
+            {
+                id(v)
+                for r in self.priced
+                for v in fit.judged(r.s)
+                if v is not None and v.beta is None and v.tokens
+            }
         )
-        parts = [priced_work(r, self.lines, mid_turn, h) for r in self.priced]
+        mid = self.lines["mid_turn"] if mid_turn else None
+        parts = [priced_work(r, self.lines, mid, h) for r in self.priced]
         self.masks = [ok for ok, _, _ in parts]
         self.work = {
             name: np.concatenate([w[name] for _, w, _ in parts]) for name in h.arms
@@ -2534,13 +2533,19 @@ def cost_section(
         plural(n, noun)
         for n, noun in (
             (logged["turn_end"] if comparison.filled else 0, "turn-end check"),
+            (logged["idle"] if comparison.filled else 0, "idle check"),
             (logged["mid_turn"], "mid-turn sample"),
         )
         if n
     ]
+    listed = (
+        ", ".join(sources[:-1]) + (" and " if len(sources) > 1 else "") + sources[-1]
+        if sources
+        else ""
+    )
     source = (
-        f" These β come from lines fitted by context size to the β your {' and '.join(sources)} "
-        f"logged, with sparkjoy's defaults weighing as much as {SHRINK_PRIOR} more of each."
+        f" These β come from lines fitted by context size to the β your {listed} logged, with "
+        f"sparkjoy's defaults weighing as much as {SHRINK_PRIOR} more of each."
         if sources
         else " These β are sparkjoy's defaults, fitted to its author's sessions, until your checks "
         "log some."
@@ -2562,16 +2567,16 @@ def cost_section(
         "right."
         + (
             f" A turn after a check that gave none ({comparison.filled:,} of them) counts at the β "
-            "that checks of its size and answer gave."
+            "that checks of its kind, size and answer gave."
             if comparison.filled
             else ""
         )
         + f" Every other turn counts at {fit.BASE:g}. After a compaction in the middle of a "
         "turn, the rest of that turn, until its context grows back to the size before the "
         "compaction, counts at the β that mid-turn samples of that size gave (β "
-        f"{mid_at} at 400k), or the turn's own β where that is larger, so it does less than it "
-        f"would have at that size.{source} A compaction's summary and the cache write after it "
-        "count as cost but not as work.</p>"
+        f"{mid_at} at 400k), averaged across how widely they spread, and never above what it would "
+        f"do at the turn's own β, so it does less than it would have at that size.{source} A "
+        "compaction's summary and the cache write after it count as cost but not as work.</p>"
         + "<h3>Work done against cost</h3>"
         + work_against_cost(a, e, h)
         + (against_default(comparison) if h.has_default else "")

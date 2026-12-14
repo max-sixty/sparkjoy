@@ -1414,9 +1414,10 @@ def fit_line(x, beta, kept=None, prior=None, weight=0):
     root = np.sqrt(w)
     theta = np.linalg.lstsq(X * root[:, None], beta * root, rcond=None)[0]
     line = Line(*map(float, theta))
-    resid = beta[:n] - line.at(x[:n], k[:n])
+    # The prior's rows count as observations that spread by its sd around its own line.
+    resid = beta - line.at(x, k)
     prior_sd = prior.sd if weight else 0.0
-    sd = np.sqrt((resid @ resid + weight * prior_sd**2) / (n + weight))
+    sd = np.sqrt((w @ resid**2 + weight * prior_sd**2) / (n + weight))
     return replace(line, sd=float(sd))
 
 
@@ -1702,20 +1703,23 @@ PI_SYSTEM_TOKENS = 4_000
 
 
 @cache
+def _doc_fit():
+    """docs/figures.json's `fit`: what docs.py fitted to my sessions."""
+    return json.loads(DOC_FIGURES.read_text(encoding="utf-8"))["fit"]
+
+
 def _author_defaults():
-    fitted = json.loads(DOC_FIGURES.read_text(encoding="utf-8"))["fit"]
+    fitted = _doc_fit()
     values = {name: v["value"] for name, v in fitted["parameters"].items()}
     p = Params(**{f.name: values.get(f.name, 0) for f in fields(Params)})
     c = prices(fitted["prices"]["model"], 60 * fitted["prices"]["cache_minutes"])
     return p, c
 
 
-@cache
 def default_lines():
-    """The β lines docs.py fitted to my logged checks (docs/figures.json's `fit.beta`), by kind:
-    `turn_end` and `mid_turn` (`report.beta_lines`)."""
-    fitted = json.loads(DOC_FIGURES.read_text(encoding="utf-8"))["fit"]["beta"]
-    return {kind: Line(**fitted[kind]["line"]) for kind in ("turn_end", "mid_turn")}
+    """The β lines docs.py fitted to my logged checks (docs/figures.json's `fit.beta`), by kind of
+    check (`report.beta_lines`)."""
+    return {kind: Line(**line) for kind, line in _doc_fit()["beta"]["lines"].items()}
 
 
 def defaults(harness="claude", c=None):
@@ -2216,18 +2220,21 @@ def judged(s):
     return out
 
 
-def judged_betas(s, line=None):
+def judged_betas(s, lines=None):
     """Each request's β, for the work it does: in a turn a verdict judged (`judged`), the β that
     verdict gave, counting each verdict as right about the work ahead, or for a verdict that gave
-    none, `line`'s β at its context and answer; BASE in every other turn."""
+    none, the β at its context and answer on its kind's line in `lines` (`report.beta_lines`);
+    BASE in every other turn."""
     return np.array(
         [
             BASE
             if v is None
             else v.beta
             if v.beta is not None
-            else float(line.at(v.tokens, v.kind == "kept"))
-            if line is not None and v.tokens
+            else float(
+                lines["idle" if v.idle else "turn_end"].at(v.tokens, v.kind == "kept")
+            )
+            if lines is not None and v.tokens
             else BASE
             for v in judged(s)
         ],
@@ -2308,7 +2315,7 @@ def estimate(
 ):
     """Estimate relative cost, work done, and efficiency across `full`, `default`, `fixed_turn_end`,
     and `sparkjoy` from `Params`, prices, and one β per request in turns a verdict judged
-    (`judged_betas(s)[[v is not None for v in judged(s)]]`; `judged_betas` fills unjudged turns
+    (`judged_betas(s, lines)[[v is not None for v in judged(s)]]`; `judged_betas` fills unjudged turns
     with `0.5`, and raw verdicts overcount kept stretches) without transcripts.
 
     Generates synthetic sessions from `p.turn`, `p.turn_cv`, `p.session_requests`, `p.idle_turns`,
