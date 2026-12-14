@@ -1230,22 +1230,45 @@ test(
   },
 )
 
+// The turn grows from 100k to 200k, below the 259,104 tokens from which a turn
+// end is asked with the author's figures, and at 10 samples per 1M tokens that
+// growth is sampled whatever the draw.
 test(
-  'a request where a turn end would ask nothing is not sampled',
-  { options: { compact_bias: -20 } },
+  'a request below where a turn end is asked is sampled, stating a threshold of 0, while the turn end there asks nothing',
+  { options: { samples_per_million: 10 } },
   async ($, on) => {
-    const { begin, forks, resize, step } = engine(on, {
-      window: 2_000_000,
-      tokens: 300_000,
+    const { begin, clock, forks, records, resize, step } = engine(on, {
+      tokens: 100_000,
     })
     await begin($)
     await $.turn.start({ text: 'go', turnId: 't1' })
 
     await step($, 't1', 1)
-    resize(1_300_000)
+    resize(200_000)
     await step($, 't1', 2)
+    await $.turn.complete({
+      answer: 'done',
+      durationMs: 1,
+      isAborted: false,
+      turnId: 't1',
+      reason: 'answer',
+      usage: HOUR,
+    })
+    await clock.advance(QUIET_MS)
+    await clock.settle()
 
-    expect(forks).toEqual([])
+    expect(forks.length).toBe(1)
+    expect(forks[0]).toContain(
+      'You are in the middle of your turn, with 200k tokens of context',
+    )
+    expect(forks[0]).toContain('the cost model says to compact when `β < 0.00`')
+    const logged = records('1970-01-01')
+    expect(logged.filter(r => r.event === 'sample')).toEqual([
+      expect.objectContaining({ tokens: 200_000, grew: 100_000, beta_threshold: 0 }),
+    ])
+    expect(logged.find(r => r.event === 'turn.complete')).toEqual(
+      expect.objectContaining({ tokens: 200_000, skipped: 'threshold 0' }),
+    )
   },
 )
 

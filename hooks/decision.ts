@@ -167,15 +167,15 @@ export const QUIET_MS = 2_000
 // it asks the turn-end question about a request the turn goes on from, with a
 // chance of `perMillion` in 1M for each token the context gained since the
 // request before, and logs the answer without acting on it. So a session is
-// asked about `perMillion` times for each 1M tokens it grows inside turns
-// where a turn end would be asked; the chance is 0 where the context shrank,
-// as after a compaction. In my sessions of 20 Nov to 4 Dec 2026, 91M
-// tokens grew there, which makes about 6.5 samples a day at the default of 1,
-// for about $0.50 a day of cache reads. The answers give Claude's estimate of
-// β inside turns, which no turn-end question sees, and how often it would
-// compact there. Weighing each answer by one over its chance (each `sample`
-// record keeps it) estimates these per request, over the requests that grew
-// the context at all.
+// asked about `perMillion` times for each 1M tokens it grows inside turns, at
+// any context size; the chance is 0 where the context shrank, as after a
+// compaction. In my sessions of 29 Nov to 13 Dec 2026, 144M tokens grew inside
+// turns, two thirds of them below where a turn end is asked, which makes about
+// 10 samples a day at the default of 1, for about $0.50 a day of cache reads.
+// The answers give the model's estimate of β inside turns, which no turn-end
+// question sees, and how often it would compact there. Weighing each answer by
+// one over its chance (each `sample` record keeps it) estimates these per
+// request, over the requests that grew the context at all.
 export function sampleChance(grew: number, perMillion: number) {
   return Math.min(1, (Math.max(0, grew) * perMillion) / 1_000_000)
 }
