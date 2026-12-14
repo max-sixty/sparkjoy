@@ -615,11 +615,12 @@ def recent_report(projects, prior):
     }
 
 
-def sample_report(out):
+def sample_report():
     """Screenshot the README's sample report, `/sparkjoy report` over REPORT_SINCE to REPORT_UNTIL,
-    from its top through the cost section, at 960 CSS pixels and twice that in device pixels, to
-    `report-light.png` and `report-dark.png` in `out`. The report reads a copy of sparkjoy's log
-    cut at BETA_UNTIL, so that it fits the β lines `recent_report` does."""
+    from its top through the cost section, at 960 CSS pixels and twice that in device pixels, as
+    the images `report-light` and `report-dark`, which wait to publish (`sparkjoy_assets.image`).
+    The report reads a copy of sparkjoy's log cut at BETA_UNTIL, so that it fits the β lines
+    `recent_report` does."""
     from playwright.sync_api import sync_playwright
 
     log = fit.DATA / fit.LOG
@@ -641,7 +642,7 @@ def sample_report(out):
             text=True,
         )
     page = Path(ran.stdout.splitlines()[-1])
-    with sync_playwright() as p:
+    with tempfile.TemporaryDirectory() as shots, sync_playwright() as p:
         browser = p.chromium.launch()
         for scheme in ("light", "dark"):
             tab = browser.new_page(
@@ -651,8 +652,9 @@ def sample_report(out):
             )
             tab.goto(page.as_uri())
             note = tab.locator("p.small", has_text="Work done is").first.bounding_box()
+            shot = Path(shots) / f"report-{scheme}.png"
             tab.screenshot(
-                path=out / f"report-{scheme}.png",
+                path=shot,
                 clip={
                     "x": 0,
                     "y": 0,
@@ -661,6 +663,7 @@ def sample_report(out):
                 },
                 full_page=True,
             )
+            sparkjoy_assets.image(shot)
         browser.close()
     page.unlink()
 
@@ -753,9 +756,8 @@ def main():
             ),
             "replay": replay_charts.draw(drawn, S, charted, SESSION, recent),
         }
-        sample_report(drawn)
-        for image in sorted(drawn.iterdir()):
-            sparkjoy_assets.image(image)
+        for chart in sorted(drawn.glob("*.svg")):
+            sparkjoy_assets.image(chart)
     fit.save_figures(
         {
             "window": {
@@ -773,6 +775,8 @@ def main():
         }
     )
     print(f"wrote {fit.DOC_FIGURES}")
+    # The report starts from the defaults in docs/figures.json, so it runs once they're saved.
+    sample_report()
     sparkjoy_assets.publish(sparkjoy_assets.IMAGES)
 
 
