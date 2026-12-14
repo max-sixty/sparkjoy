@@ -493,6 +493,7 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, harness="pi")
         background=False,
         verdicts=verdicts,
         samples=[],
+        turn_end_samples=[],
         lines=[],
         said=sorted(said),
         summaries=summaries,

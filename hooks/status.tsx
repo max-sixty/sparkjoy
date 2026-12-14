@@ -59,7 +59,7 @@ function samplesLines({ mode, samples_per_million: n }: Status['settings']) {
   if (n === 1) return []
   return [
     n === 0
-      ? 'It samples nothing inside turns, as your mid-turn samples of 0 set.'
+      ? 'It samples nothing, as your mid-turn samples of 0 set.'
       : `${mode === 'off' ? 'When on, inside' : 'Inside'} turns it checks about ${n} times for each 1M tokens the context grows, and logs each verdict without acting on it, as your mid-turn samples of ${n} set.`,
   ]
 }

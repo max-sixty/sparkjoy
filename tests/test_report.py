@@ -1042,6 +1042,63 @@ def test_prices_a_mid_turn_sample_as_a_question_that_decides_nothing(tmp_path):
     ) == [[300_000], [310_000], 0]
 
 
+def test_a_sample_at_a_turn_end_gives_its_turn_a_beta_and_the_turn_line_a_check(
+    tmp_path,
+):
+    """A sample at a turn end below where sparkjoy asks costs a question, gives the turn after it
+    the β it logged, and counts toward the turn line, not the mean of mid-turn samples. sparkjoy
+    acted on none, so it is no verdict."""
+    usage = {
+        "input_tokens": 2,
+        "cache_read_input_tokens": 200_000,
+        "cache_creation_input_tokens": 0,
+        "output_tokens": 90,
+    }
+    log(
+        tmp_path,
+        [
+            logged(
+                "10:00:20",
+                event="sample",
+                kind="Kept",
+                reason="the fix is half done",
+                tokens=200_000,
+                usage=usage,
+                missed=False,
+                turn_end=True,
+                turn_id="t1",
+                chance=0.2,
+                answer={
+                    "beta": 0.7,
+                    "compact": False,
+                    "reason": "the fix is half done",
+                },
+            ),
+        ],
+    )
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "fix the parser"),
+            request("10:00:10Z", 190_000, 10_000),
+            prompt("10:01:00Z", "go on"),
+            request("10:01:10Z", 200_000, 10_000),
+            prompt("10:02:00Z", "and then"),
+            request("10:02:10Z", 210_000, 10_000),
+        ],
+    )
+    prices = "fit.prices(S[0].model, S[0].ttl)"
+    log_dir = f"fit.Path({str(tmp_path / 'plugin-data' / 'log')!r})"
+    assert loaded(
+        tmp_path,
+        f"[[v.tokens for v in S[0].verdicts], [v.tokens for v in S[0].samples],"
+        f" [v.tokens for v in S[0].turn_end_samples],"
+        f" fit.asked(S[0], {prices}).sum() - fit.question(200_000, {prices}),"
+        f" fit.judged_betas(S[0], {{'turn': fit.Line(0.3)}}).tolist(),"
+        f" report.beta_lines({log_dir}, None)[1]]",
+    ) == [[], [], [200_000], 0, [0.3, 0.7, 0.3], {"turn": 1, "mid_turn": 0}]
+
+
 def test_keeps_claude_codes_own_compactions_where_they_ran(tmp_path):
     """Claude Code compacted at 370k mid-turn after sparkjoy had compacted, as its 400k default does
     where sparkjoy can't hold it off. The replay as the session ran keeps that compaction where it

@@ -7,7 +7,7 @@ import type {
   TurnUsage,
 } from 'claude-code'
 import { type Engine, expect, mock, test } from 'claude-code/testing'
-import { QUIET_MS, sampleChance } from '../hooks/decision'
+import { QUIET_MS, sampleChance, turnEndChance } from '../hooks/decision'
 import { dataDirOf, messageKey } from '../hooks/register'
 
 const USAGE = {
@@ -32,6 +32,11 @@ const ANNOUNCED = {
     t: 0,
   },
 }
+
+// Settings that sample nothing, for a test whose turn ends fall below where a
+// turn end is asked, where the mod would otherwise sample there by chance
+// (`turnEndChance`).
+const NO_SAMPLES = { options: { samples_per_million: 0 } }
 
 // How long a session sits idle before it is asked, on a one-hour cache and on
 // a five-minute one.
@@ -596,53 +601,57 @@ test('each verdict and compaction is logged outside the transcript, with what it
   )
 })
 
-test('sparkjoy logs each session start and turn end, with why it asked nothing', async ($, on) => {
-  const { begin, clock, turn, resize, records } = engine(on, {
-    tokens: 200_000,
-    verdict: KEEP,
-  })
-  await begin($)
-
-  // Where the question's threshold is 0, so its rule could only keep.
-  await turn($, 't1')
-  resize(400_000)
-  await turn($, 't2')
-  await $.turn.start({ text: 'go', turnId: 't3' })
-  await $.turn.complete({
-    answer: '',
-    durationMs: 1,
-    isAborted: true,
-    turnId: 't3',
-    reason: 'aborted',
-  })
-  await clock.advance(QUIET_MS)
-  await clock.settle()
-  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: '' } })
-  await clock.settle()
-
-  const logged = records('1970-01-01').filter(r => r.event !== 'verdict')
-  expect(logged).toEqual([
-    expect.objectContaining({
-      event: 'session.start',
-      settings: { mode: 'on', compact_bias: 0, instructions: '' },
-    }),
-    expect.objectContaining({
-      event: 'turn.complete',
-      mode: 'on',
-      turn_id: 't1',
-      reason: 'answer',
-      usage: HOUR,
+test(
+  'sparkjoy logs each session start and turn end, with why it asked nothing',
+  NO_SAMPLES,
+  async ($, on) => {
+    const { begin, clock, turn, resize, records } = engine(on, {
       tokens: 200_000,
-      window: 1_000_000,
-      idle_from: 164_297,
-      idle_wait_minutes: 55,
-      skipped: 'threshold 0',
-    }),
-    expect.objectContaining({ turn_id: 't2', tokens: 400_000, skipped: null }),
-    expect.objectContaining({ turn_id: 't3', reason: 'aborted', skipped: 'aborted' }),
-    expect.objectContaining({ event: 'session.end', reason: 'clear' }),
-  ])
-})
+      verdict: KEEP,
+    })
+    await begin($)
+
+    // Where the question's threshold is 0, so its rule could only keep.
+    await turn($, 't1')
+    resize(400_000)
+    await turn($, 't2')
+    await $.turn.start({ text: 'go', turnId: 't3' })
+    await $.turn.complete({
+      answer: '',
+      durationMs: 1,
+      isAborted: true,
+      turnId: 't3',
+      reason: 'aborted',
+    })
+    await clock.advance(QUIET_MS)
+    await clock.settle()
+    await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: '' } })
+    await clock.settle()
+
+    const logged = records('1970-01-01').filter(r => r.event !== 'verdict')
+    expect(logged).toEqual([
+      expect.objectContaining({
+        event: 'session.start',
+        settings: { mode: 'on', compact_bias: 0, instructions: '' },
+      }),
+      expect.objectContaining({
+        event: 'turn.complete',
+        mode: 'on',
+        turn_id: 't1',
+        reason: 'answer',
+        usage: HOUR,
+        tokens: 200_000,
+        window: 1_000_000,
+        idle_from: 164_297,
+        idle_wait_minutes: 55,
+        skipped: 'threshold 0',
+      }),
+      expect.objectContaining({ turn_id: 't2', tokens: 400_000, skipped: null }),
+      expect.objectContaining({ turn_id: 't3', reason: 'aborted', skipped: 'aborted' }),
+      expect.objectContaining({ event: 'session.end', reason: 'clear' }),
+    ])
+  },
+)
 
 test('sparkjoy logs each idle question as its wait ends, with why it asked nothing', async ($, on) => {
   const { begin, clock, turn, resize, records } = engine(on, {
@@ -840,7 +849,7 @@ for (const [bias, threshold] of [
     threshold === 0
       ? `${name} has sparkjoy ask nothing at 350k, where the threshold is 0`
       : `${name} has the question at 350k compact below ${threshold}`,
-    { options: { compact_bias: bias } },
+    { options: { compact_bias: bias, samples_per_million: 0 } },
     async ($, on) => {
       const { begin, forks, turn, records } = engine(on, {
         verdict: KEEP,
@@ -878,46 +887,54 @@ test(
   },
 )
 
-test('an idle session’s question states the fitted figures too', async ($, on) => {
-  const { begin, clock, forks, turn } = engine(on, { tokens: 200_000, saved: FITTED })
-  await begin($)
+test(
+  'an idle session’s question states the fitted figures too',
+  NO_SAMPLES,
+  async ($, on) => {
+    const { begin, clock, forks, turn } = engine(on, { tokens: 200_000, saved: FITTED })
+    await begin($)
 
-  await turn($, 't1')
-  await clock.advance(IDLE)
-  await clock.settle()
+    await turn($, 't1')
+    await clock.advance(IDLE)
+    await clock.settle()
 
-  expect(forks[0]).toContain(
-    'the next request writes all but 20k of the context to the cache again, against about 100k after a compaction',
-  )
-})
+    expect(forks[0]).toContain(
+      'the next request writes all but 20k of the context to the cache again, against about 100k after a compaction',
+    )
+  },
+)
 
-test('the report’s figures decide where sparkjoy asks an idle session', async ($, on) => {
-  // With every idle question followed by a cache write, compacting an idle
-  // session can first be worthwhile from 145k.
-  const saved = JSON.stringify({ LAPSED: 1, ENDED: 0 })
-  const { begin, clock, forks, turn, resize, type } = engine(on, {
-    verdict: KEEP,
-    tokens: 350_000,
-    saved,
-  })
-  await begin($)
+test(
+  'the report’s figures decide where sparkjoy asks an idle session',
+  NO_SAMPLES,
+  async ($, on) => {
+    // With every idle question followed by a cache write, compacting an idle
+    // session can first be worthwhile from 145k.
+    const saved = JSON.stringify({ LAPSED: 1, ENDED: 0 })
+    const { begin, clock, forks, turn, resize, type } = engine(on, {
+      verdict: KEEP,
+      tokens: 350_000,
+      saved,
+    })
+    await begin($)
 
-  // Where the question's threshold is above 0.
-  await turn($, 't1')
-  expect(forks.length).toBe(1)
+    // Where the question's threshold is above 0.
+    await turn($, 't1')
+    expect(forks.length).toBe(1)
 
-  // Below where the author's figures start asking, above where these do.
-  resize(155_000)
-  await turn($, 't2')
-  await clock.advance(IDLE)
-  await clock.settle()
-  expect(forks.length).toBe(2)
+    // Below where the author's figures start asking, above where these do.
+    resize(155_000)
+    await turn($, 't2')
+    await clock.advance(IDLE)
+    await clock.settle()
+    expect(forks.length).toBe(2)
 
-  const { text } = await type($, 'sparkjoy')
-  expect(text).toContain(
-    'and in idle sessions from 145k, the sizes where compacting can first be worthwhile.',
-  )
-})
+    const { text } = await type($, 'sparkjoy')
+    expect(text).toContain(
+      'and in idle sessions from 145k, the sizes where compacting can first be worthwhile.',
+    )
+  },
+)
 
 test('a report saved mid-session counts from the next question', async ($, on) => {
   const { begin, forks, turn, save } = engine(on, { verdict: KEEP })
@@ -1109,6 +1126,7 @@ test('a request the turn goes on from is sampled, said as mid-turn, logged with 
     expect.objectContaining({
       kind: 'Would compact',
       reason: 'the PR merged',
+      turn_end: false,
       turn_id: 't1',
       step: 1,
       tokens: 1_300_000,
@@ -1232,9 +1250,9 @@ test(
 
 // The turn grows from 100k to 200k, below the 259,104 tokens from which a turn
 // end is asked with the author's figures, and at 10 samples per 1M tokens that
-// growth is sampled whatever the draw.
+// growth is sampled whatever the draw, and so is the turn's end.
 test(
-  'a request below where a turn end is asked is sampled, stating a threshold of 0, while the turn end there asks nothing',
+  'a request below where a turn end is asked is sampled, stating a threshold of 0, while the turn end there is only sampled',
   { options: { samples_per_million: 10 } },
   async ($, on) => {
     const { begin, clock, forks, records, resize, step } = engine(on, {
@@ -1257,41 +1275,98 @@ test(
     await clock.advance(QUIET_MS)
     await clock.settle()
 
-    expect(forks.length).toBe(1)
+    expect(forks.length).toBe(2)
     expect(forks[0]).toContain(
       'You are in the middle of your turn, with 200k tokens of context',
     )
     expect(forks[0]).toContain('the cost model says to compact when `β < 0.00`')
+    expect(forks[1]).toContain('Your turn just ended with 200k tokens of context.')
     const logged = records('1970-01-01')
     expect(logged.filter(r => r.event === 'sample')).toEqual([
-      expect.objectContaining({ tokens: 200_000, grew: 100_000, beta_threshold: 0 }),
+      expect.objectContaining({
+        turn_end: false,
+        tokens: 200_000,
+        grew: 100_000,
+        beta_threshold: 0,
+      }),
+      expect.objectContaining({ turn_end: true, tokens: 200_000, chance: 1 }),
     ])
+    expect(logged.filter(r => r.event === 'verdict')).toEqual([])
     expect(logged.find(r => r.event === 'turn.complete')).toEqual(
       expect.objectContaining({ tokens: 200_000, skipped: 'threshold 0' }),
     )
   },
 )
 
+test('a turn end below where one is asked is sampled with a chance its samples per 1M tokens scale', () => {
+  expect(turnEndChance(1)).toBe(0.2)
+  expect(turnEndChance(2)).toBe(0.4)
+  expect(turnEndChance(5)).toBe(1)
+  expect(turnEndChance(10)).toBe(1)
+  expect(turnEndChance(0)).toBe(0)
+})
+
+// 200k is below the 259,104 tokens from which a turn end is asked with the
+// author's figures, and at 5 samples per 1M tokens a turn end there is
+// sampled whatever the draw.
+test(
+  'a turn end below where one is asked is sampled with the turn end’s question, logged with no line, and never compacts',
+  { options: { samples_per_million: 5 } },
+  async ($, on) => {
+    const { begin, compactions, forks, logs, records, turn } = engine(on, {
+      tokens: 200_000,
+    })
+    await begin($)
+    await turn($, 't1')
+
+    expect(forks.length).toBe(1)
+    expect(forks[0]).toContain('Your turn just ended with 200k tokens of context.')
+    expect(forks[0]).toContain('the cost model says to compact when `β < 0.00`')
+    expect(compactions).toEqual([])
+    expect(logs).toEqual([])
+    const logged = records('1970-01-01')
+    expect(logged.find(r => r.event === 'turn.complete')).toEqual(
+      expect.objectContaining({ tokens: 200_000, skipped: 'threshold 0' }),
+    )
+    expect(logged.filter(r => r.event === 'sample')).toEqual([
+      expect.objectContaining({
+        kind: 'Would compact',
+        turn_end: true,
+        turn_id: 't1',
+        chance: 1,
+        tokens: 200_000,
+        beta_threshold: 0,
+        answer: { beta: 0.1, compact: true, reason: 'the PR merged' },
+      }),
+    ])
+    expect(logged.filter(r => r.event === 'verdict')).toEqual([])
+  },
+)
+
 // With the author's figures the question's threshold first rises above 0, to
 // 0.01, at 259,104 tokens.
-test('below where the question’s threshold rises above 0 the mod asks no judge and prints nothing', async ($, on) => {
-  const { begin, forks, compactions, logs, records, turn, resize } = engine(on)
-  await begin($)
+test(
+  'below where the question’s threshold rises above 0 the mod asks no judge and prints nothing',
+  NO_SAMPLES,
+  async ($, on) => {
+    const { begin, forks, compactions, logs, records, turn, resize } = engine(on)
+    await begin($)
 
-  resize(259_000)
-  await turn($, 't1')
-  expect(forks).toEqual([])
-  expect(logs).toEqual([])
-  expect(records('1970-01-01').find(r => r.event === 'turn.complete')).toEqual(
-    expect.objectContaining({ tokens: 259_000, skipped: 'threshold 0' }),
-  )
+    resize(259_000)
+    await turn($, 't1')
+    expect(forks).toEqual([])
+    expect(logs).toEqual([])
+    expect(records('1970-01-01').find(r => r.event === 'turn.complete')).toEqual(
+      expect.objectContaining({ tokens: 259_000, skipped: 'threshold 0' }),
+    )
 
-  resize(260_000)
-  await turn($, 't2')
-  expect(forks.length).toBe(1)
-  expect(forks[0]).toContain('the cost model says to compact when `β < 0.01`')
-  expect(compactions).toEqual([''])
-})
+    resize(260_000)
+    await turn($, 't2')
+    expect(forks.length).toBe(1)
+    expect(forks[0]).toContain('the cost model says to compact when `β < 0.01`')
+    expect(compactions).toEqual([''])
+  },
+)
 
 test('the judge waits for every hook of the turn’s end', async ($, on) => {
   const { begin, clock, forks, compactions } = engine(on, { endMs: 500 })
@@ -2216,47 +2291,55 @@ test('a session with nobody at the prompt asks no judge', async ($, on) => {
   expect(forks).toEqual([])
 })
 
-test('a session left idle is asked again before its prompt cache lapses', async ($, on) => {
-  const { begin, clock, compactions, forks, logs, turn } = engine(on, {
-    tokens: 200_000,
-  })
-  await begin($)
+test(
+  'a session left idle is asked again before its prompt cache lapses',
+  NO_SAMPLES,
+  async ($, on) => {
+    const { begin, clock, compactions, forks, logs, turn } = engine(on, {
+      tokens: 200_000,
+    })
+    await begin($)
 
-  await turn($, 't1')
-  await clock.advance(IDLE - QUIET_MS - 1)
-  expect(forks).toEqual([])
+    await turn($, 't1')
+    await clock.advance(IDLE - QUIET_MS - 1)
+    expect(forks).toEqual([])
 
-  await clock.advance(1)
-  await clock.settle()
-  expect(forks.length).toBe(1)
-  expect(forks[0]).toContain(
-    'the next request writes all but 33k of the context to the cache again, against about 105k after a compaction',
-  )
-  expect(forks[0]).toContain('compact when `β < 0.62`')
-  expect(compactions).toEqual([''])
-  expect(logs).toEqual([
-    'Compacting at 200k tokens, idle 55 minutes · the PR merged · value of context 0.10 < 0.62 threshold',
-  ])
-})
+    await clock.advance(1)
+    await clock.settle()
+    expect(forks.length).toBe(1)
+    expect(forks[0]).toContain(
+      'the next request writes all but 33k of the context to the cache again, against about 105k after a compaction',
+    )
+    expect(forks[0]).toContain('compact when `β < 0.62`')
+    expect(compactions).toEqual([''])
+    expect(logs).toEqual([
+      'Compacting at 200k tokens, idle 55 minutes · the PR merged · value of context 0.10 < 0.62 threshold',
+    ])
+  },
+)
 
-test('an idle question whose threshold fell to 0 during its wait asks nothing', async ($, on) => {
-  const { begin, clock, forks, logs, records, save, turn } = engine(on, {
-    tokens: 200_000,
-  })
-  await begin($)
+test(
+  'an idle question whose threshold fell to 0 during its wait asks nothing',
+  NO_SAMPLES,
+  async ($, on) => {
+    const { begin, clock, forks, logs, records, save, turn } = engine(on, {
+      tokens: 200_000,
+    })
+    await begin($)
 
-  await turn($, 't1')
-  // A report saves figures that start the idle question from 214k.
-  save(JSON.stringify({ LAPSED: 0.1, ENDED: 0 }))
-  await clock.advance(IDLE)
-  await clock.settle()
+    await turn($, 't1')
+    // A report saves figures that start the idle question from 214k.
+    save(JSON.stringify({ LAPSED: 0.1, ENDED: 0 }))
+    await clock.advance(IDLE)
+    await clock.settle()
 
-  expect(forks).toEqual([])
-  expect(logs).toEqual([])
-  expect(records('1970-01-01').find(r => r.event === 'idle')).toEqual(
-    expect.objectContaining({ tokens: 200_000, skipped: 'threshold 0' }),
-  )
-})
+    expect(forks).toEqual([])
+    expect(logs).toEqual([])
+    expect(records('1970-01-01').find(r => r.event === 'idle')).toEqual(
+      expect.objectContaining({ tokens: 200_000, skipped: 'threshold 0' }),
+    )
+  },
+)
 
 test('an idle session the model keeps is left as it is', async ($, on) => {
   const { begin, clock, compactions, logs, turn } = engine(on, {
@@ -2407,32 +2490,36 @@ test('an idle session on a one-hour cache is asked without a subscription', asyn
   expect(compactions).toEqual([''])
 })
 
-test('an idle session on a five-minute cache is asked after 4 minutes', async ($, on) => {
-  const { begin, clock, forks, logs, turn } = engine(on, {
-    tokens: 200_000,
-    usage: FIVE_MINUTES,
-    idleVerdict: KEEP,
-  })
-  await begin($)
+test(
+  'an idle session on a five-minute cache is asked after 4 minutes',
+  NO_SAMPLES,
+  async ($, on) => {
+    const { begin, clock, forks, logs, turn } = engine(on, {
+      tokens: 200_000,
+      usage: FIVE_MINUTES,
+      idleVerdict: KEEP,
+    })
+    await begin($)
 
-  await turn($, 't1')
-  await clock.advance(IDLE_5M - QUIET_MS - 1)
-  expect(forks).toEqual([])
+    await turn($, 't1')
+    await clock.advance(IDLE_5M - QUIET_MS - 1)
+    expect(forks).toEqual([])
 
-  await clock.advance(1)
-  await clock.settle()
-  expect(forks.length).toBe(1)
-  expect(forks[0]).toContain('Your turn ended 4 minutes ago')
-  expect(forks[0]).toContain(
-    'Answering this reads the context from the cache, which refreshes it,',
-  )
+    await clock.advance(1)
+    await clock.settle()
+    expect(forks.length).toBe(1)
+    expect(forks[0]).toContain('Your turn ended 4 minutes ago')
+    expect(forks[0]).toContain(
+      'Answering this reads the context from the cache, which refreshes it,',
+    )
 
-  // Kept, the context stays as it was, and nothing asks again at 55 minutes.
-  await clock.advance(IDLE)
-  await clock.settle()
-  expect(forks.length).toBe(1)
-  expect(logs).toEqual(['Kept at 200k tokens, idle 4 minutes · mid-debug'])
-})
+    // Kept, the context stays as it was, and nothing asks again at 55 minutes.
+    await clock.advance(IDLE)
+    await clock.settle()
+    expect(forks.length).toBe(1)
+    expect(logs).toEqual(['Kept at 200k tokens, idle 4 minutes · mid-debug'])
+  },
+)
 
 for (const [name, usage] of [
   // A turn that ran onto usage credits partway, whose later requests cached
@@ -2448,19 +2535,23 @@ for (const [name, usage] of [
     { ...USAGE, cache_creation_input_tokens: 3_000, model: HOUR.model },
   ],
 ] as const) {
-  test(`an idle session whose turn ${name} is left as it is, and /sparkjoy says so`, async ($, on) => {
-    const { begin, clock, forks, turn, type } = engine(on, { tokens: 200_000, usage })
-    await begin($)
+  test(
+    `an idle session whose turn ${name} is left as it is, and /sparkjoy says so`,
+    NO_SAMPLES,
+    async ($, on) => {
+      const { begin, clock, forks, turn, type } = engine(on, { tokens: 200_000, usage })
+      await begin($)
 
-    await turn($, 't1')
-    await clock.advance(IDLE)
-    await clock.settle()
+      await turn($, 't1')
+      await clock.advance(IDLE)
+      await clock.settle()
 
-    expect(forks).toEqual([])
-    const { text } = await type($, 'sparkjoy')
-    expect(text).toContain('at turn ends from 259k')
-    expect(text).not.toContain('idle')
-  })
+      expect(forks).toEqual([])
+      const { text } = await type($, 'sparkjoy')
+      expect(text).toContain('at turn ends from 259k')
+      expect(text).not.toContain('idle')
+    },
+  )
 }
 
 test('a session with a 200k context window is left as it is, idle or not', async ($, on) => {
@@ -2625,7 +2716,7 @@ for (const [mode, perMillion, line] of [
     10,
     'When on, inside turns it checks about 10 times for each 1M tokens the context grows, and logs each verdict without acting on it, as your mid-turn samples of 10 set.',
   ],
-  ['on', 0, 'It samples nothing inside turns, as your mid-turn samples of 0 set.'],
+  ['on', 0, 'It samples nothing, as your mid-turn samples of 0 set.'],
 ] as const) {
   test(
     `/sparkjoy ${mode} states mid-turn samples of ${perMillion} after the instructions`,

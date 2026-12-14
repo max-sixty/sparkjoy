@@ -22,7 +22,9 @@
 // request before, at the user's `samples_per_million` (`sampleChance` in
 // hooks/decision.ts). The fork goes out before the turn's next request, so it
 // repeats the sampled one and reads it from the cache, and the turn doesn't
-// wait for its answer, which goes to the log alone. The mod acts on none.
+// wait for its answer, which goes to the log alone. The mod acts on none. It
+// samples a turn end below where one is asked the same way, by chance
+// (`turnEndChance`), asking the turn end's own question.
 //
 // While on, the mod sets Claude Code's auto-compact window to the model's whole
 // window where an account or experiment shrank it, as 2.1.334's 400k window for
@@ -99,6 +101,7 @@ import {
   startsClause,
   thousands,
   turnEnd,
+  turnEndChance,
   verdictLine,
   WINDOW,
 } from './decision'
@@ -152,11 +155,12 @@ const FIGURES = 'figures.json'
 //   context window (`window`), the model's whole answer, and what its fork
 //   read. Its `kind` is the line's word for the verdict, and one without
 //   `usage` was reached with no request.
-// - `sample`: each answer to a question in the middle of a turn, with what a
-//   verdict's record carries, its `kind` as in the mode `classify`, the turn
-//   (`turn_id`) and its request (`step`, from 0), the tokens the context
-//   gained since the request before (`grew`) and the chance that drew it
-//   (`chance`).
+// - `sample`: each answer to a question the mod asks only to log, with what a
+//   verdict's record carries, its `kind` as in the mode `classify`, whether
+//   it was asked at a turn end (`turn_end`) rather than in the middle of a
+//   turn, the turn (`turn_id`) and the chance that drew it (`chance`). One in
+//   the middle of a turn also carries its request (`step`, from 0) and the
+//   tokens the context gained since the request before (`grew`).
 // - `compaction`: the start and end of each compaction the mod makes, which
 //   model/fit.py tells from another by the time between them. Its end carries
 //   `error` where the engine refused it, or `skip` where a hook held it off.
@@ -698,8 +702,8 @@ function holds(
 }
 
 // Decides what follows a main-loop turn's end, `turn`, and logs it (LOG):
-// whether to ask at the turn end, and whether to ask again once the session
-// has sat idle.
+// whether to ask at the turn end, or only sample it, and whether to ask again
+// once the session has sat idle.
 async function afterTurn(
   $: EngineInterface,
   settings: Settings,
@@ -779,7 +783,17 @@ async function afterTurn(
       context.window,
       compactsAt,
     )
-    if (skipped !== undefined) return skip(skipped)
+    if (skipped !== undefined) {
+      skip(skipped)
+      // Below where a turn end is asked, sometimes asked anyway, only to log
+      // the answer (`turnEndChance`).
+      const chance = turnEndChance(settings.samples_per_million)
+      if (skipped === 'threshold 0' && Math.random() < chance) {
+        const sampled = { turn_end: true, turn_id: turn.turnId, chance }
+        void runSample($, settings, ask, prompt, sampled, stamp($))
+      }
+      return
+    }
     void writeLog($, { ...facts, skipped: null })
     // The verdict stands while nothing has touched the conversation, which a
     // compaction by another plugin does without a turn start.
@@ -937,7 +951,13 @@ async function sample(
   if (tokens === undefined || step.index === 0 || window < WINDOW) return
   if (!(Math.random() < chance)) return
   const asked = stamp($)
-  const facts = { turn_id: step.turnId, step: step.index - 1, grew, chance }
+  const facts = {
+    turn_end: false,
+    turn_id: step.turnId,
+    step: step.index - 1,
+    grew,
+    chance,
+  }
   try {
     const { figures } = await readFitted($)
     const { ask, prompt } = atTurnEnd(
@@ -973,7 +993,7 @@ async function runSample(
 }
 
 function failSample($: EngineInterface, facts: Facts, asked: Stamp, error: unknown) {
-  $.ui.log(`Failed to sample mid-turn: ${error}`, { to: 'debug' })
+  $.ui.log(`Failed to sample: ${error}`, { to: 'debug' })
   void writeLog(
     $,
     { event: 'sample', kind: 'Failed', reason: `${error}`, ...facts },
