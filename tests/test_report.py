@@ -4153,7 +4153,10 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
         "sparkjoy was on in 1 of these 2 sessions and hasn't checked yet. It checks from 259k at a "
         "turn end, or 164k in a session that sits idle. It reached that default start with "
         "sparkjoy on. If it should have checked, `/sparkjoy bug` drafts a report of it. The other "
-        "session reached that while sparkjoy wasn't running."
+        "session reached that while sparkjoy wasn't running. Simulated in the session it didn't "
+        "run in, sparkjoy would have been 1% less efficient than at the full 1M window and 1% "
+        "less efficient than at Claude Code's 400k default, by the cost model's estimate of work "
+        "done per dollar."
     )
 
     # 2. Unloaded install: 0 lifecycle logs -> idle return surfaces and lead notes plugin check.
@@ -4196,10 +4199,17 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
         in tog_md
     )
     assert tog_json["shortfalls"]["unasked_idle_returns"]["count"] == 0
+    # They have a simulation of sparkjoy of their own instead.
     assert (
-        "3 sessions where sparkjoy was not on are left out of the cost comparison."
+        "3 sessions where sparkjoy was not on are left out of the cost comparison and "
+        '<a href="#simulation">simulated with it</a> instead.'
         in tog_bundle["sections"]["cost"]
     )
+    assert (
+        "sparkjoy didn't run in these 3 sessions"
+        in tog_bundle["sections"]["simulation"]
+    )
+    assert tog_json["simulation"]["sessions"] == 3
     assert "All 2 sessions with sparkjoy on" in tog_bundle["sections"]["sessions"]
     assert "· sparkjoy off" in tog_bundle["sections"]["sessions"]
     # The list's own column is as the sessions ran, as in the cost table, and the list says what
@@ -4361,8 +4371,14 @@ def test_simulates_sparkjoys_verdicts_where_it_never_ran(tmp_path):
                 )
             )
             for b in (0.0, 3.0)
+        } | {
+            "pool": (lambda q: [q.beta, q.weight])(
+                fit.fit_pool([0.1, 0.2, 0.2], fit.Pool((0.5, 1.0), (3.0, 1.0)), 4)
+            ),
         })(fit.compacts_from(p, c)))(*fit.defaults(), __import__("numpy"))""",
     )
+    # The checks' β each count once, and the defaults' as 4 more, shared by their weights.
+    assert runs["pool"] == [[0.1, 0.2, 0.5, 1.0], [1.0, 2.0, 3.0, 1.0]]
     # β 0 compacts at the first turn end whose verdict stands, at 310k; the context after it is
     # below where sparkjoy asks, so nothing judges the last turn.
     compacted, beta = runs["0.0"]

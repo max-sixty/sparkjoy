@@ -2240,9 +2240,9 @@ def compacts_from(p, c, window=WINDOW):
 
 
 # How long after its turn end a check's verdict comes. sparkjoy drops a verdict once the next turn
-# has begun (`stands` in hooks/register.ts), which happens to about half of the checks at turn ends:
-# of my 1,930 from December 4 to 13, a dropped one is one whose next request came within 10 s of
-# the turn end for 98%.
+# has begun (`stands` in hooks/register.ts), as it did for about half of my 1,930 checks at turn
+# ends from December 4 to 13. For 98% of them, whether the next request came within 10 s of the
+# turn end matches whether the verdict was dropped.
 VERDICT_SECONDS = 10
 
 

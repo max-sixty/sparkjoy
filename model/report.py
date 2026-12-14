@@ -701,14 +701,14 @@ class Simulation:
 
 def simulation(rows, p, compacts, betas, checks, h=CLAUDE, draws=SIMULATIONS):
     """How sparkjoy might have done in the sessions of `rows` it didn't run in, before it was
-    installed or while it was off or only classifying, on a model with a price: each simulated
+    installed or while it was off, on a model with a price: each simulated
     `draws` times (`fit.simulated`), with the replay's figures `p`, compacting where `compacts`
     (`fit.compacts_from`) says, with each check's β drawn from the pool of `checks` (`check_pool`)
     and every other turn's from the turn line of `betas` (`beta_lines`), against the arms the rows
     replay, as `Comparison` compares them. Each arm's cost, work done and compactions are the means
     over the simulations. None where no such session reached where sparkjoy would have asked
     (`reached`)."""
-    rows = [r for r in rows if r.s.mode != "on" and r.ran.usd is not None]
+    rows = [r for r in rows if r.s.mode in ("", "off") and r.ran.usd is not None]
     if not any(reached(r.s, h) for r in rows):
         return None
     pool, logged = checks
@@ -2814,7 +2814,7 @@ def cost_section(
             f'<p class="small">{plural(excluded_sessions, "session")} where sparkjoy was not on '
             f"{'is' if excluded_sessions == 1 else 'are'} left out of the cost comparison"
             + (
-                ', and simulated with it in <a href="#simulation">Without sparkjoy</a>'
+                ' and <a href="#simulation">simulated with it</a> instead'
                 if simulated
                 else ""
             )
@@ -2860,7 +2860,7 @@ def simulation_section(sim, h=CLAUDE):
         f"{fitted} gives at the context the turn starts at. Every figure is the mean of "
         f"{sim.draws} such replays.</p>"
     )
-    return section("simulation", "Without sparkjoy", note, out)
+    return section("simulation", "Simulated with sparkjoy", note, out)
 
 
 def against_default(comparison):
@@ -4212,7 +4212,7 @@ def work_mix(S, verdicts, h=CLAUDE):
 
 NAV_SECTIONS = (
     ("cost", "Cost"),
-    ("simulation", "Without sparkjoy"),
+    ("simulation", "Simulated"),
     ("compactions", "Compactions"),
     ("problems", "Fell short"),
     ("mix-of-work", "Mix of work"),
