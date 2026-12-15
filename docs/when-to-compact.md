@@ -6,7 +6,7 @@ Typing `/compact` into Claude Code feels a bit like recycling plastic: I'm doing
 
 Why are we making this call ourselves? Is deciding when to compact coding sessions really the final bastion of carbon-based intelligence??
 
-And then last week, Claude Code [cut its default auto-compact window from 1M to 400k](https://x.com/lydiahallie/status/2127937350835806672). Has the right number been revealed, or can we do better than a fixed threshold? I set out to see whether the decision itself could be automated. That turned into a small open-source plugin, [sparkjoy](https://github.com/max-sixty/sparkjoy), which I think is _great_. Even if you don't want another plugin, I hope you'll find the post useful, and there are [rules of thumb](#compacting-by-hand) near the end.
+And then last week, Claude Code [cut its default auto-compact window from 1M to 400k](https://x.com/lydiahallie/status/2127937350835806672): has the correct number been revealed? I set out to see whether the decision itself could be automated. That turned into a small open-source plugin, [sparkjoy](https://github.com/max-sixty/sparkjoy), which I think is _great_. Even if you don't want another plugin, I hope you'll find the post useful, and there are [rules of thumb](#compacting-by-hand) near the end.
 
 TL;DR:
 
