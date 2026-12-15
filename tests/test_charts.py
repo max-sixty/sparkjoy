@@ -105,8 +105,6 @@ def run_script(tmp_path, code, *args, **env_extra):
             "--with",
             "numpy",
             "--with",
-            "matplotlib",
-            "--with",
             "scipy",
             "python",
             "-c",
@@ -134,7 +132,7 @@ def test_charts_draw_produces_every_svg_with_plain_labels(tmp_path):
     }
     assert {p.name for p in out.glob("*.svg")} == expected
     assert "Lowest cost per request" in (out / "model-cycles-light.svg").read_text()
-    assert "lowest cost per request" in (out / "model-average-light.svg").read_text()
+    assert "lowest:" in (out / "model-average-light.svg").read_text()
 
 
 def test_replay_charts_and_docs_run_on_synthetic_session(tmp_path):

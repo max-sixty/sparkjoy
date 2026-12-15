@@ -30,65 +30,59 @@ draws each of these as model-<name>-{light,dark}.svg, from one read of the sessi
 
 import html
 
-import matplotlib
-
-matplotlib.use("Agg")
 import fit
-import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.offsetbox import AnnotationBbox, DrawingArea, HPacker, TextArea
-from matplotlib.patches import Patch
-from matplotlib.ticker import Formatter
 
-plt.rcParams.update(
-    {
-        "svg.fonttype": "none",
-        "font.family": ["Helvetica", "Arial", "DejaVu Sans"],
-        "svg.hashsalt": "sparkjoy",
-    }
+FONT = (
+    '-apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif'
 )
+WIDTH = 760
 
-# "page" is GitHub's background in each theme. "cost" colours what the charts count in dollars and the
-# work-per-dollar efficiency cue. "beta" is an ordinal ramp from faint to strong against the page for β, an assumption: the dataviz reference
-# palette's blue, validated as an ordinal ramp against its page (validate_palette.js --ordinal). "parts" are the steps, faint to strong, that
-# `parts` takes from the page toward "cost" to colour a cost's parts. "lapse" colours the part a lapse of the
-# cache adds, the cache write of the context, apart from the parts that are there anyway; it uses a muted
-# crimson so the cold-cache penalty reads as a warning. "with" is sparkjoy,
-# in the logo's pink;
-# "full_window" is Claude Code without it at its full window, in Anthropic's orange (#d97757, a step darker
-# on the dark page to stay in its lightness band); and "default" is Claude Code at its 400k default, in the
-# dataviz reference palette's blue; the three validated as categorical colours against each page.
+# "page" is GitHub's background in each theme. "cost" colours what the charts count in dollars and
+# the work-per-dollar efficiency cue. "beta" is an ordinal blue ramp from faint to strong against
+# the page for β (>= 3:1 stroke contrast on light, >= 4:1 on dark). "parts" are the tint steps from
+# the page toward "cost" for stacked cost bands. "lapse" colours the cold-cache write in crimson-
+# terracotta. "with" is sparkjoy's logo pink (lifted on dark to match report.py); "full_window" is
+# Anthropic's terracotta; and "default" is blue for Claude Code's 400k default.
 THEMES = {
     "light": {
-        "ink": "#0b0b0b",
-        "muted": "#52514e",
-        "grid": "#e4e3df",
         "page": "#ffffff",
-        "cost": "#1baf7a",
-        "beta": ("#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"),
-        "parts": (0.14, 0.22, 0.56),
-        "lapse": "#c94a38",
-        "band": 0.14,
+        "ink": "#18181b",
+        "muted": "#5c5a54",
+        "subtle": "#6e6c64",
+        "grid": "#eae8e2",
+        "axis": "#bfbcb3",
+        "cost": "#247e63",
+        "beta": ("#6c96c4", "#4c7eb5", "#2c629c", "#1a4470", "#0e2947"),
+        "parts": (0.10, 0.21, 0.56),
+        "lapse": "#c45845",
+        "band": 0.08,
         "with": "#bf397a",
-        "full_window": "#d97757",
-        "default": "#257de0",
+        "full_window": "#c97452",
+        "default": "#3b78b8",
     },
     "dark": {
-        "ink": "#f0efec",
-        "muted": "#c3c2b7",
-        "grid": "#3a3936",
         "page": "#0d1117",
-        "cost": "#199e70",
-        "beta": ("#256abf", "#3987e5", "#6da7ec", "#9ec5f4", "#cde2fb"),
-        "parts": (0.18, 0.30, 0.68),
-        "lapse": "#b84333",
-        "band": 0.18,
-        "with": "#bf397a",
-        "full_window": "#d57353",
-        "default": "#338ced",
+        "ink": "#ecebe6",
+        "muted": "#9e9c93",
+        "subtle": "#86857d",
+        "grid": "#21262d",
+        "axis": "#3e444e",
+        "cost": "#3cb38d",
+        "beta": ("#4676ab", "#5d90c7", "#7fb1e6", "#a6cef4", "#cee4fb"),
+        "parts": (0.14, 0.26, 0.64),
+        "lapse": "#d66d59",
+        "band": 0.14,
+        "with": "#e05b9c",
+        "full_window": "#dc8766",
+        "default": "#60a0e6",
     },
 }
 RAMP = (0, 0.3, 0.6, 1, 2)  # the β each step of the "beta" ramp stands for
+
+
+def _esc(text):
+    return html.escape(str(text), quote=True)
 
 
 def tint(color, page, share):
@@ -111,166 +105,335 @@ def parts(t):
     return [tint(t["cost"], t["page"], v) for v in t["parts"]]
 
 
-def style(ax, t):
-    ax.set_facecolor("none")
-    for side in ("top", "right", "left"):
-        ax.spines[side].set_visible(False)
-    ax.spines["bottom"].set_color(t["muted"])
-    ax.spines["bottom"].set_linewidth(0.8)
-    ax.tick_params(colors=t["muted"], length=0, labelsize=10)
-    ax.tick_params(
-        axis="x", pad=7
-    )  # clear of the y-axis's lowest label where the two meet
-    ax.grid(axis="y", color=t["grid"], lw=0.8)
-    ax.set_axisbelow(True)
+def cost_ink(t, theme):
+    """Readable green ink for in-plot cost labels, tuned per theme."""
+    return tint(t["cost"], t["ink"], 0.72 if theme == "light" else 0.78)
 
 
-def axis_name(ax, text, t):
-    """Name the y-axis with its own label, set horizontal above the axis rather than rotated beside it;
-    `save` lines it up with the tick labels' left edge once their widths are known. `text` may be a
-    string or a sequence of `(span, colour, weight)` tuples for a multi-styled label."""
-    if isinstance(text, str):
-        ax.set_ylabel(
-            text, rotation=0, ha="left", va="bottom", fontsize=10, color=t["muted"]
-        )
-        return
-    ax.set_ylabel("")
-    children = []
-    for txt, col, wt in text:
-        if txt.startswith(" "):
-            children.append(DrawingArea(3.2, 0))
-        children.append(
-            TextArea(
-                txt.strip(),
-                textprops={"fontsize": 10, "color": col, "fontweight": wt},
-            )
-        )
-        if txt.endswith(" "):
-            children.append(DrawingArea(3.2, 0))
-    box = HPacker(children=children, align="baseline", pad=0, sep=0)
-    ax.add_artist(
-        AnnotationBbox(
-            box,
-            (0, 1.04),
-            xycoords="axes fraction",
-            box_alignment=(0, 0),
-            frameon=False,
-            pad=0,
-            gid="axis-name",
-        )
-    )
-
-
-def header_note(ax, text, t):
-    """Put a muted right-aligned note on the same baseline as `axis_name` so a scrolling reader
-    sees the chart's scope or caveat without needing the surrounding text."""
-    ax.text(
-        1,
-        1.04,
-        text,
-        transform=ax.transAxes,
-        ha="right",
-        va="bottom",
-        fontsize=9,
-        color=t["muted"],
-    )
-
-
-def place_axis_names(fig):
-    """Put each horizontal y-axis label just above its axis, its left edge on the tick labels'."""
-    renderer = fig.canvas.get_renderer()
-    fig.canvas.draw()
-    for ax in fig.axes:
-        rich = next((a for a in ax.artists if a.get_gid() == "axis-name"), None)
-        plain = bool(ax.get_ylabel()) and ax.yaxis.label.get_rotation() == 0
-        if not plain and rich is None:
-            continue
-        lefts = [
-            t.get_window_extent(renderer).x0
-            for t in ax.get_yticklabels()
-            if t.get_text()
-        ]
-        x = min(lefts, default=ax.get_window_extent(renderer).x0)
-        x_ax = ax.transAxes.inverted().transform((x, 0))[0]
-        if rich is not None:
-            rich.xy = rich.xybox = (x_ax, 1.04)
-        else:
-            ax.yaxis.set_label_coords(x_ax, 1.04)
-
-
-def label_ends(ax, items, gap):
-    """Name lines in the margin right of the plot, each beside its line's end: `items` are
-    (y, text, colour). Labels nearer than `gap` in data units are spread apart about their middle,
-    and a label moved off its line's level gets a short leader to the line's end."""
-    items = sorted(items)
-    ys = [y for y, _, _ in items]
-    for _ in range(100):
-        for i in range(1, len(ys)):
-            short = gap - (ys[i] - ys[i - 1])
-            if short > 0:
-                ys[i - 1] -= short / 2
-                ys[i] += short / 2
-    for (y0, text, color), y in zip(items, ys, strict=True):
-        leader = {
-            "arrowstyle": "-",
-            "color": color,
-            "lw": 0.6,
-            "shrinkA": 1,
-            "shrinkB": 1,
-        }
-        ax.annotate(
-            text,
-            (1, y0),
-            xycoords=("axes fraction", "data"),
-            xytext=(1.025, y),
-            textcoords=("axes fraction", "data"),
-            va="center",
-            fontsize=9,
-            color=color,
-            arrowprops=leader if abs(y - y0) > gap * 0.2 else None,
-        )
-
-
-def tokens(v, _=None):
+def tokens(v):
     """A count of tokens: 0, 500k, 1.5M, or "never" for no threshold (inf)."""
     if v == np.inf:
         return "never"
     return "0" if not v else f"{v / 1e6:g}M" if abs(v) >= 1e6 else f"{v / 1e3:.0f}k"
 
 
-class DollarFormatter(Formatter):
-    """Formats dollar y-ticks: $0, $2, $4 when every tick is a whole dollar, and
-    $0, $0.40, $1.20 when any tick has cents."""
-
-    _whole = False
-
-    def set_locs(self, locs):
-        super().set_locs(locs)
-        self._whole = all(abs(v - round(v)) < 1e-9 for v in locs)
-
-    def __call__(self, v, pos=None):
-        if not v:
-            return "$0"
-        return f"${v:.0f}" if self._whole else f"${v:.2f}"
+def dollars(v, *, whole=False):
+    """Format dollar ticks: $0, $2, $4 when whole, else $0, $0.40, $1.20."""
+    if not v:
+        return "$0"
+    return f"${v:.0f}" if whole else f"${v:.2f}"
 
 
-def percent(v, _=None):
+def percent(v):
     return f"{v:.0%}".replace("-", "−")
 
 
-def save(fig, path, labels=None):
-    """Save a drawing. `labels` maps the gid of a part a reader can point at to the words that name it,
-    written as its aria-label, since matplotlib writes none."""
-    place_axis_names(fig)
-    fig.savefig(path, transparent=True, bbox_inches="tight", metadata={"Date": None})
-    plt.close(fig)
-    if labels:
-        s = path.read_text()
-        for gid, label in labels.items():
-            tag = f'<g id="{gid}">'
-            assert s.count(tag) == 1, tag
-            s = s.replace(tag, f'<g id="{gid}" aria-label="{html.escape(label)}">')
-        path.write_text(s)
+def _pts(pairs):
+    return " ".join(f"{x:.1f},{y:.1f}" for x, y in pairs)
+
+
+def _attrs(attrs):
+    return "".join(f' {k}="{_esc(v)}"' for k, v in attrs.items() if v is not None)
+
+
+class Svg:
+    """Standalone fixed-width SVG builder with theme CSS."""
+
+    def __init__(self, width, height, t):
+        self.w = width
+        self.h = height
+        self.t = t
+        self.defs = []
+        self.body = []
+
+    def clip(self, cid, x, y, w, h):
+        self.defs.append(
+            f'<clipPath id="{cid}"><rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}"/></clipPath>'
+        )
+        return f"url(#{cid})"
+
+    def add(self, *items):
+        self.body.extend(s for s in items if s)
+
+    def text(
+        self,
+        x,
+        y,
+        content,
+        *,
+        cls="lbl",
+        anchor=None,
+        color=None,
+        size=None,
+        weight=None,
+        rotate=None,
+        raw=False,
+    ):
+        styles = []
+        if color:
+            styles.append(f"fill:{color}")
+        if size:
+            styles.append(f"font-size:{size}px")
+        if weight:
+            styles.append(f"font-weight:{weight}")
+        attrs = {
+            "class": cls,
+            "x": f"{x:.1f}",
+            "y": f"{y:.1f}",
+            "text-anchor": anchor,
+            "style": ";".join(styles) or None,
+            "transform": f"rotate({rotate} {x:.1f} {y:.1f})" if rotate else None,
+        }
+        body = content if raw else _esc(content)
+        self.body.append(f"<text{_attrs(attrs)}>{body}</text>")
+
+    def header(self, x, y, title, *, note=None, note_x=None, rich=None, note_raw=False):
+        """Draw a panel header on one baseline: title at `x` (or multi-styled `rich` spans)
+        and optional right-aligned note at `note_x`."""
+        if rich is not None:
+            spans = "".join(
+                f'<tspan style="fill:{col};font-weight:{wt}">{_esc(txt)}</tspan>'
+                for txt, col, wt in rich
+            )
+            self.text(x, y, spans, cls="title", raw=True)
+        elif title:
+            self.text(x, y, title, cls="title")
+        if note:
+            self.text(
+                note_x if note_x is not None else self.w - 18,
+                y,
+                note,
+                cls="note",
+                anchor="end",
+                raw=note_raw,
+            )
+
+    def render(self):
+        t = self.t
+        css = (
+            f"text{{font-family:{FONT};fill:{t['ink']};font-variant-numeric:tabular-nums}}"
+            f".title{{font-size:13.5px;font-weight:600;letter-spacing:-0.014em;fill:{t['ink']}}}"
+            f".sub{{font-size:12px;font-weight:600;letter-spacing:-0.01em;fill:{t['ink']}}}"
+            f".note{{font-size:11px;font-weight:400;fill:{t['muted']}}}"
+            f".axis-label{{font-size:11.5px;font-weight:400;fill:{t['muted']}}}"
+            f".tick{{font-size:11px;font-weight:400;fill:{t['subtle']}}}"
+            f".lbl{{font-size:11.5px;font-weight:500;fill:{t['ink']}}}"
+            f".lbl-muted{{font-size:11px;font-weight:400;fill:{t['muted']}}}"
+            f".zone{{font-size:10.5px;font-weight:600;letter-spacing:0.09em}}"
+            f".halo{{paint-order:stroke;stroke:{t['page']};stroke-width:3.5px;stroke-linejoin:round}}"
+            f".grid{{stroke:{t['grid']};stroke-width:0.75;fill:none}}"
+            f".axis{{stroke:{t['axis']};stroke-width:1;fill:none}}"
+        )
+        defs = f"<defs>{''.join(self.defs)}</defs>" if self.defs else ""
+        return (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {self.w} {self.h}" '
+            f'width="{self.w}" height="{self.h}">'
+            f"<style>{css}</style>{defs}{''.join(self.body)}</svg>\n"
+        )
+
+    def save(self, path):
+        path.write_text(self.render(), encoding="utf-8")
+
+
+class Frame:
+    """Linear coordinate box `(x0..x1, y0..y1)` inside an `Svg`."""
+
+    def __init__(self, svg, x0, x1, y0, y1, xlim, ylim):
+        self.svg = svg
+        self.x0, self.x1 = float(x0), float(x1)
+        self.y0, self.y1 = float(y0), float(y1)
+        self.xlim = (float(xlim[0]), float(xlim[1]))
+        self.ylim = (float(ylim[0]), float(ylim[1]))
+
+    def x(self, v):
+        lo, hi = self.xlim
+        return self.x0 + (float(v) - lo) / (hi - lo) * (self.x1 - self.x0)
+
+    def y(self, v):
+        lo, hi = self.ylim
+        return self.y1 - (float(v) - lo) / (hi - lo) * (self.y1 - self.y0)
+
+    def clip(self, cid):
+        return self.svg.clip(
+            cid, self.x0, self.y0, self.x1 - self.x0, self.y1 - self.y0
+        )
+
+    def y_grid(self, ticks, fmt=None, *, labels=None):
+        """Draw horizontal gridlines and optional left y-tick labels."""
+        base = self.ylim[0]
+        for i, v in enumerate(ticks):
+            yy = self.y(v)
+            cls = "axis" if abs(v - base) < 1e-9 else "grid"
+            self.svg.add(
+                f'<line class="{cls}" x1="{self.x0:.1f}" x2="{self.x1:.1f}" y1="{yy:.1f}" y2="{yy:.1f}"/>'
+            )
+            lbl = labels[i] if labels is not None else (fmt(v) if fmt else None)
+            if lbl:
+                self.svg.text(self.x0 - 10, yy + 3.8, lbl, cls="tick", anchor="end")
+
+    def x_grid(self, ticks):
+        for v in ticks:
+            xx = self.x(v)
+            self.svg.add(
+                f'<line class="grid" x1="{xx:.1f}" x2="{xx:.1f}" y1="{self.y0:.1f}" y2="{self.y1:.1f}"/>'
+            )
+
+    def x_ticks(self, ticks, fmt):
+        for v in ticks:
+            xx = self.x(v)
+            self.svg.add(
+                f'<line class="axis" x1="{xx:.1f}" x2="{xx:.1f}" y1="{self.y1:.1f}" y2="{self.y1 + 4:.1f}"/>'
+            )
+            self.svg.text(xx, self.y1 + 17, fmt(v), cls="tick", anchor="middle")
+
+    def baseline(self):
+        self.svg.add(
+            f'<line class="axis" x1="{self.x0:.1f}" x2="{self.x1:.1f}" y1="{self.y1:.1f}" y2="{self.y1:.1f}"/>'
+        )
+
+    def x_label(self, text, dy=37):
+        self.svg.text(
+            (self.x0 + self.x1) / 2,
+            self.y1 + dy,
+            text,
+            cls="axis-label",
+            anchor="middle",
+        )
+
+    def line(self, xs, ys, *, stroke, lw=2.0, dash=None, clip=None):
+        pts = [(self.x(xv), self.y(yv)) for xv, yv in zip(xs, ys, strict=True)]
+        attrs = {
+            "points": _pts(pts),
+            "fill": "none",
+            "stroke": stroke,
+            "stroke-width": f"{lw:g}",
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+            "stroke-dasharray": dash,
+            "clip-path": clip,
+        }
+        self.svg.add(f"<polyline{_attrs(attrs)}/>")
+
+    def area(self, xs, y_lo, y_hi, *, fill, stroke=None, lw=0, clip=None):
+        xs = np.asarray(xs, float)
+        lo = np.full_like(xs, y_lo) if np.ndim(y_lo) == 0 else np.asarray(y_lo, float)
+        hi = np.full_like(xs, y_hi) if np.ndim(y_hi) == 0 else np.asarray(y_hi, float)
+        top_pts = [(self.x(xv), self.y(yv)) for xv, yv in zip(xs, hi, strict=True)]
+        bot_pts = [(self.x(xv), self.y(yv)) for xv, yv in zip(xs, lo, strict=True)]
+        attrs = {
+            "points": _pts([*top_pts, *reversed(bot_pts)]),
+            "fill": fill,
+            "stroke": stroke,
+            "stroke-width": f"{lw:g}" if stroke and lw else None,
+            "stroke-linejoin": "round" if stroke and lw else None,
+            "clip-path": clip,
+        }
+        self.svg.add(f"<polygon{_attrs(attrs)}/>")
+
+    def dot(self, xv, yv, *, fill, r=4.0, stroke=None, sw=1.7):
+        attrs = {
+            "cx": f"{self.x(xv):.1f}",
+            "cy": f"{self.y(yv):.1f}",
+            "r": f"{r:g}",
+            "fill": fill,
+            "stroke": stroke if stroke is not None else self.svg.t["page"],
+            "stroke-width": f"{sw:g}" if sw else None,
+        }
+        self.svg.add(f"<circle{_attrs(attrs)}/>")
+
+    def vline(
+        self, xv, y_lo=None, y_hi=None, *, stroke, lw=1.0, dash=None, opacity=None
+    ):
+        xx = self.x(xv)
+        ya = self.y1 if y_lo is None else self.y(y_lo)
+        yb = self.y0 if y_hi is None else self.y(y_hi)
+        attrs = {
+            "x1": f"{xx:.1f}",
+            "x2": f"{xx:.1f}",
+            "y1": f"{ya:.1f}",
+            "y2": f"{yb:.1f}",
+            "stroke": stroke,
+            "stroke-width": f"{lw:g}",
+            "stroke-dasharray": dash,
+            "opacity": f"{opacity:g}" if opacity is not None else None,
+        }
+        self.svg.add(f"<line{_attrs(attrs)}/>")
+
+    def hline(self, yv, *, stroke, lw=1.0, dash=None, opacity=None):
+        yy = self.y(yv)
+        attrs = {
+            "x1": f"{self.x0:.1f}",
+            "x2": f"{self.x1:.1f}",
+            "y1": f"{yy:.1f}",
+            "y2": f"{yy:.1f}",
+            "stroke": stroke,
+            "stroke-width": f"{lw:g}",
+            "stroke-dasharray": dash,
+            "opacity": f"{opacity:g}" if opacity is not None else None,
+        }
+        self.svg.add(f"<line{_attrs(attrs)}/>")
+
+
+def efficiency_cue(svg, x_tip, y_tip, dx, dy, x_txt, y_txt, t, theme):
+    """Draw an open-chevron direction arrow beside the MORE EFFICIENT label."""
+    col = cost_ink(t, theme)
+    x0, y0 = x_tip - dx, y_tip - dy
+    mag = (dx * dx + dy * dy) ** 0.5
+    ux, uy = dx / mag, dy / mag
+    c, s = 0.866, 0.5
+    lx = x_tip - 5.2 * (ux * c - uy * s)
+    ly = y_tip - 5.2 * (uy * c + ux * s)
+    rx = x_tip - 5.2 * (ux * c + uy * s)
+    ry = y_tip - 5.2 * (uy * c - ux * s)
+    svg.add(
+        f'<path d="M {x0:.1f},{y0:.1f} L {x_tip:.1f},{y_tip:.1f} '
+        f'M {lx:.1f},{ly:.1f} L {x_tip:.1f},{y_tip:.1f} L {rx:.1f},{ry:.1f}" '
+        f'fill="none" stroke="{col}" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>'
+    )
+    svg.text(x_txt, y_txt, "MORE EFFICIENT", cls="zone", color=col)
+
+
+def rounded_hbar(x, y_mid, w, h, fill, r=2.5):
+    """Horizontal bar with a square left edge on the axis and rounded right corners."""
+    y0, y1 = y_mid - h / 2, y_mid + h / 2
+    r = min(r, h / 2, max(w / 2, 0.0))
+    if w <= 0.1:
+        return ""
+    return (
+        f'<path d="M {x:.1f},{y0:.1f} H {x + w - r:.1f} '
+        f"Q {x + w:.1f},{y0:.1f} {x + w:.1f},{y0 + r:.1f} "
+        f"V {y1 - r:.1f} Q {x + w:.1f},{y1:.1f} {x + w - r:.1f},{y1:.1f} "
+        f'H {x:.1f} Z" fill="{fill}"/>'
+    )
+
+
+def right_bracket(x0, x1, y_top, y_bot, color, r=4.0):
+    """Curved right-margin bracket grouping stacked bands."""
+    r = min(r, max((y_bot - y_top) / 2 - 0.5, 0.0))
+    return (
+        f'<path d="M {x0:.1f},{y_top:.1f} Q {x1:.1f},{y_top:.1f} {x1:.1f},{y_top + r:.1f} '
+        f'L {x1:.1f},{y_bot - r:.1f} Q {x1:.1f},{y_bot:.1f} {x0:.1f},{y_bot:.1f}" '
+        f'fill="none" stroke="{color}" stroke-width="1.2" stroke-linecap="round"/>'
+    )
+
+
+def spread_labels(ys, gap, lo, hi):
+    """Push sorted label y-positions (top-to-bottom in pixels) apart by at least `gap` inside
+    `[lo, hi]`."""
+    out = list(ys)
+    for i in range(1, len(out)):
+        out[i] = max(out[i], out[i - 1] + gap)
+    if out:
+        out[-1] = min(out[-1], hi)
+    for i in range(len(out) - 2, -1, -1):
+        out[i] = min(out[i], out[i + 1] - gap)
+    if out and out[0] < lo:
+        shift = lo - out[0]
+        out = [y + shift for y in out]
+    return out
+
+
+# ── Charts ────────────────────────────────────────────────────────────────────────────────────
 
 
 def cycles(out, p, c):
@@ -289,111 +452,121 @@ def cycles(out, p, c):
         f"Lowest cost per request ({tokens(X[1])})",
         f"Full window ({tokens(X[2])})",
     )
+    W, H = WIDTH, 510
+    pl, pr, col_gap = 54, 744, 22
+    col_w = (pr - pl - 2 * col_gap) / 3
+    top_y0, top_y1 = 62, 208
+    low_y0, low_y1 = 258, 434
+
     for theme, t in THEMES.items():
-        fig, axes = plt.subplots(
-            2,
-            len(X),
-            figsize=(9.2, 4.9),
-            sharex=True,
-            sharey="row",
-            gridspec_kw={"hspace": 0.55, "wspace": 0.10},
-        )
-        grey = tint(t["cost"], t["page"], 0.36)
-        share_col = tint(t["cost"], t["page"], 0.75)
+        svg = Svg(W, H, t)
+        own_fill = tint(t["cost"], t["page"], 0.28 if theme == "light" else 0.34)
+        share_fill = tint(t["cost"], t["page"], 0.66 if theme == "light" else 0.72)
+        ctx_fill = tint(t["ink"], t["page"], 0.05 if theme == "light" else 0.08)
+
+        svg.text(10, top_y0 - 12, "Context (tokens)", cls="axis-label")
+        svg.text(10, low_y0 - 12, "Cost per request ($)", cls="axis-label")
+
         for col, (x, (n, cost)) in enumerate(zip(X, rows, strict=True)):
-            # Everything drawn is linear in the request between the context's drops, so the first and
-            # last requests and those either side of each drop draw the same lines as all R + 1.
+            cx0 = pl + col * (col_w + col_gap)
+            cx1 = cx0 + col_w
+            best = col == 1
+
+            svg.text(
+                cx0,
+                22,
+                titles[col],
+                cls="sub",
+                color=t["ink"] if best else t["muted"],
+                weight="600" if best else "500",
+            )
+
             drop = np.flatnonzero(np.diff(np.mod(r, n)) < 0)
             at = np.unique(np.concatenate([[0, R], drop, drop + 1]))
             ctx = p.K + p.g * np.mod(at, n)
-            top, low = axes[:, col]
-            for ax in (top, low):
-                style(ax, t)
-                ax.set_xlim(0, R)
-                ax.set_xticks([])
-            top.plot(at, ctx, color=t["ink"], lw=1.2)
-            top.set_title(
-                titles[col],
-                color=t["ink"],
-                fontsize=10,
-                loc="left",
-                pad=24,
-                fontweight="bold",
+
+            top = Frame(svg, cx0, cx1, top_y0, top_y1, (0, R), (0, 1_080_000))
+            top.y_grid(
+                [0, p.K, fit.AUTO],
+                labels=["0", tokens(p.K), tokens(fit.AUTO)]
+                if col == 0
+                else ["", "", ""],
             )
+            top.area(at, 0, ctx, fill=ctx_fill)
+            top.line(
+                at,
+                ctx,
+                stroke=t["ink"] if best else t["muted"],
+                lw=1.65 if best else 1.25,
+            )
+            top.baseline()
+
             each = (h * ctx + c0) * c.read
             share = ((x + F0) / n) * c.read
             mean_usd = cost * c.read
-            low.fill_between(
-                at, 0, each, color=grey, lw=0, label="the request's own cost"
-            )
-            low.fill_between(
-                at,
-                each,
-                each + share,
-                color=share_col,
-                lw=0,
-                label="its share of the compaction ending its cycle",
-            )
-            low.axhline(
+            low = Frame(svg, cx0, cx1, low_y0, low_y1, (0, R), (0, 0.28))
+            low.y_grid([0, 0.10, 0.20], fmt=dollars if col == 0 else None)
+            low.area(at, 0, each, fill=own_fill)
+            low.area(at, each, each + share, fill=share_fill)
+            low.hline(
                 mean_usd,
-                color=t["ink"] if col == 1 else t["muted"],
-                lw=1.1 if col == 1 else 0.9,
-                label="average over a cycle",
+                stroke=t["ink"] if best else t["muted"],
+                lw=1.5 if best else 1.0,
             )
+            low.baseline()
+
             y_label = (
                 max(mean_usd, float((each + share)[at <= 180].max()))
                 if col < 2
                 else mean_usd
             )
-            low.annotate(
+            svg.text(
+                cx0 + 5,
+                low.y(y_label) - 6,
                 f"avg ${mean_usd:.3f}",
-                xy=(0.02, y_label),
-                xycoords=("axes fraction", "data"),
-                xytext=(0, 4),
-                textcoords="offset points",
-                ha="left",
-                va="bottom",
-                fontsize=8.8,
-                color=t["ink"] if col == 1 else t["muted"],
-                fontweight="bold" if col == 1 else "normal",
+                cls="lbl halo",
+                color=t["ink"] if best else t["muted"],
+                weight="600" if best else "400",
+                size=11,
             )
-        axes[0, 0].set_ylim(0, 1_080_000)
-        axes[0, 0].set_yticks([0, p.K, fit.AUTO], ["0", tokens(p.K), tokens(fit.AUTO)])
-        axes[1, 0].set_ylim(0, 0.28)
-        axes[1, 0].set_yticks([0, 0.10, 0.20])
-        axes[1, 0].yaxis.set_major_formatter(DollarFormatter())
-        for row, text in enumerate(("Context (tokens)", "Cost per request ($)")):
-            axis_name(axes[row, 0], text, t)
-        header_note(
-            axes[0, -1],
-            "cost per request only · Opus 5.5, 1-hour cache",
-            t,
+
+        svg.text(
+            (pl + pr) / 2, low_y1 + 22, "Requests", cls="axis-label", anchor="middle"
         )
-        fig.supxlabel("Requests", color=t["muted"], fontsize=10, y=0.02)
-        handles, labels = axes[1, 0].get_legend_handles_labels()
-        fig.legend(
-            handles,
-            labels,
-            frameon=False,
-            fontsize=9,
-            labelcolor=t["ink"],
-            ncol=1,
-            loc="upper left",
-            bbox_to_anchor=(0.11, -0.01),
-        )
-        save(fig, out / f"model-cycles-{theme}.svg")
+
+        # Generous horizontal spacing so wider fallback fonts (e.g. DejaVu Sans) stay clear.
+        ly = H - 18
+        lx = pl
+        for kind, col, text, advance in (
+            ("rect", own_fill, "the request’s own cost", 180),
+            ("rect", share_fill, "its share of the compaction ending its cycle", 295),
+            ("line", t["ink"], "average over a cycle", 160),
+        ):
+            if kind == "rect":
+                svg.add(
+                    f'<rect x="{lx:.1f}" y="{ly - 8:.1f}" width="11" height="9" rx="1.5" fill="{col}"/>'
+                )
+            else:
+                svg.add(
+                    f'<line x1="{lx:.1f}" x2="{lx + 13:.1f}" y1="{ly - 3.5:.1f}" y2="{ly - 3.5:.1f}" '
+                    f'stroke="{col}" stroke-width="1.5"/>'
+                )
+            svg.text(lx + 18, ly, text, cls="lbl-muted")
+            lx += advance
+
+        svg.save(out / f"model-cycles-{theme}.svg")
+
     return {
         tokens(x): {"mean_usd": cost * c.read}
         for x, (_, cost) in zip(X, rows, strict=True)
     }
 
 
-def written(p, parts):
+def written(p, parts_data):
     """What the cache write after a compaction writes, K - P tokens in all, by where it comes from:
-    each group's mean tokens per compaction in `parts`, context.py's measurement of the same sessions,
-    scaled so the groups sum to K - P. The measurement's first request plus E comes within about 2% of
-    K - P, which takes medians where the measurement takes means."""
-    first = {k: v["mean"]["value"] for k, v in parts["first_request"].items()}
+    each group's mean tokens per compaction in `parts_data`, context.py's measurement of the same
+    sessions, scaled so the groups sum to K - P."""
+    first = {k: v["mean"]["value"] for k, v in parts_data["first_request"].items()}
     groups = {
         "files, re-attached or read again": ("files", "E"),
         "skills, instructions and memory": (
@@ -406,7 +579,7 @@ def written(p, parts):
         ),
     }
     sizes = {
-        what: sum(parts["E_total"] if k == "E" else first[k] for k in keys)
+        what: sum(parts_data["E_total"] if k == "E" else first[k] for k in keys)
         for what, keys in groups.items()
     }
     taken = {k for keys in groups.values() for k in keys}
@@ -418,219 +591,134 @@ def written(p, parts):
     return [(what, (p.K - p.P) * v / total) for what, v in sizes.items()]
 
 
-def compaction_parts(x, p, c, parts):
+def compaction_parts(x, p, c, parts_data):
     """F(x) = x + F0 by part, in reads, as (name, values, colour): the parts that don't grow with
-    the context first, so they stack at the bottom. The colour is a step of the parts ramp, output 0, cache writes 1, the cache read of the context 2, or the
-    name of a theme colour, "lapse" for the cache write a lapse adds."""
+    the context first, so they stack at the bottom."""
     w1 = c.write - 1
     return [
         ("output of the compaction request", np.full_like(x, c.output * p.N), 0),
         *[
-            (f"cache write of {what}", np.full_like(x, w1 * tokens), 1)
-            for what, tokens in written(p, parts)
+            (f"cache write of {what}", np.full_like(x, w1 * tok), 1)
+            for what, tok in written(p, parts_data)
         ],
         ("cache read of the context", x, 2),
     ]
 
 
-def cost_ink(t, theme):
-    """Readable green ink for in-plot cost labels, tuned per theme."""
-    return tint(t["cost"], t["ink"], 0.65 if theme == "light" else 0.72)
-
-
-def efficiency_badge(ax, x, y, tail, head, t, theme, *, zorder=3):
-    """Draw the green MORE EFFICIENT direction badge with its arrow from `tail` to `head`."""
-    cue = cost_ink(t, theme)
-    ax.annotate(
-        "",
-        xy=head,
-        xytext=tail,
-        arrowprops={
-            "arrowstyle": "->,head_width=0.22,head_length=0.26",
-            "color": cue,
-            "lw": 1.15,
-            "shrinkA": 0,
-            "shrinkB": 0,
-        },
-        zorder=zorder,
-    )
-    ax.text(
-        x,
-        y,
-        "MORE EFFICIENT",
-        ha="left",
-        va="center",
-        fontsize=8.8,
-        fontweight="bold",
-        color=cue,
-        bbox={
-            "boxstyle": "round,pad=0.30,rounding_size=0.14",
-            "facecolor": tint(t["cost"], t["page"], 0.10 if theme == "light" else 0.18),
-            "edgecolor": tint(t["cost"], t["page"], 0.42 if theme == "light" else 0.52),
-            "linewidth": 0.9,
-        },
-        zorder=zorder,
-    )
-
-
-def _badge_styles(t, theme):
-    """Matching COMPACT (sparkjoy pink) and KEEP CONTEXT (deep blue) pill styles shared by the
-    turn-end and idle β threshold panels."""
-    keep_color = shade(t, 1.0)
-    compact_style = {
-        "ha": "center",
-        "va": "center",
-        "fontsize": 10,
-        "fontweight": "bold",
-        "color": tint(t["with"], t["ink"], 0.85 if theme == "light" else 0.58),
-        "bbox": {
-            "boxstyle": "round,pad=0.38,rounding_size=0.22",
-            "facecolor": tint(t["with"], t["page"], 0.14 if theme == "light" else 0.22),
-            "edgecolor": tint(t["with"], t["page"], 0.50 if theme == "light" else 0.60),
-            "linewidth": 1.1,
-        },
-        "zorder": 4,
-    }
-    keep_style = {
-        "ha": "center",
-        "va": "center",
-        "fontsize": 10,
-        "fontweight": "bold",
-        "color": keep_color,
-        "bbox": {
-            "boxstyle": "round,pad=0.38,rounding_size=0.22",
-            "facecolor": tint(
-                keep_color, t["page"], 0.08 if theme == "light" else 0.15
-            ),
-            "edgecolor": tint(
-                keep_color, t["page"], 0.38 if theme == "light" else 0.45
-            ),
-            "linewidth": 1.1,
-        },
-        "zorder": 4,
-    }
-    return compact_style, keep_style
-
-
-def bands(ax, x, stack, cap, step, t, c, *, inband_writes=False):
-    """Draw `stack`'s parts as bands stacked from the axis, in dollars, in the colour each part names
-    (compaction_parts), each band parted from the next by the page. The three post-compaction cache
-    write bands (`k == 1`) are grouped under one right-margin bracket (`post-compaction cache write`),
-    with their individual labels drawn inside the bands when `inband_writes` is set (warm compaction)
-    and collapsed into the bracket on the taller lapse scale. Right-margin labels are pushed apart
-    only where thin bands would otherwise collide."""
+def _draw_bands(svg, frame, x, stack, cap, step, t, theme, c, *, inband_writes=False):
+    """Stacked linear dollar bands with a right-margin bracket and non-colliding labels."""
     ramp = parts(t)
-    base = np.zeros_like(x)
+    ticks = list(np.arange(0, cap, step))
+    whole = all(abs(v - round(v)) < 1e-9 for v in ticks)
+    frame.y_grid(ticks, fmt=lambda v: dollars(v, whole=whole))
+
+    base = np.zeros_like(x, dtype=float)
     bounds = []
     for label, v, k in stack:
         vd = v * c.read
-        ax.fill_between(
-            x,
-            base,
-            base + vd,
-            fc=t[k] if isinstance(k, str) else ramp[k],
-            ec=t["page"],
-            lw=1.2,
-            label=label,
-        )
-        bounds.append(
-            (label, float(base[-1]), float(base[-1] + vd[-1]), float(vd[-1]), k)
-        )
+        top = base + vd
+        fill = t[k] if isinstance(k, str) else ramp[k]
+        frame.area(x, base, top, fill=fill, stroke=t["page"], lw=1.1)
+        bounds.append((label, float(base[-1]), float(top[-1]), float(vd[-1]), k))
         if inband_writes and k == 1:
             short = label.removeprefix("cache write of ").removeprefix("the ")
-            ax.text(
-                28_000,
-                float(base[0] + vd[0] / 2),
-                f"{short} (${vd[0]:.2f})",
-                va="center",
-                ha="left",
-                fontsize=8.8,
-                color=t["ink"],
-                parse_math=False,
+            ymid = frame.y(float(base[0] + vd[0] / 2))
+            svg.text(
+                frame.x0 + 12,
+                ymid + 3.8,
+                f'{_esc(short)} <tspan class="lbl-muted">({dollars(vd[0])})</tspan>',
+                cls="lbl",
+                size=11,
+                raw=True,
             )
-        base = base + vd
+        base = top
+    frame.baseline()
+    frame.x_ticks([0, 200_000, 400_000, 600_000, 800_000], tokens)
+    frame.x_label("Context before the compaction (tokens)")
 
-    # Build the right-margin phase items, collapsing all `k == 1` cache-write bands into one bracket.
+    writes = [b for b in bounds if b[4] == 1]
     items = []
-    write_group = [b for b in bounds if b[4] == 1]
     write_added = False
-    for label, y0, y1, vd, k in bounds:
+    for label, y0, y1, vd, k in reversed(bounds):
         if k == 1:
             if write_added:
                 continue
             write_added = True
-            lo = write_group[0][1]
-            hi = write_group[-1][2]
-            total_w = sum(b[3] for b in write_group)
-            text = (
-                f"post-compaction\ncache write (${total_w:.2f})"
+            lo, hi = writes[0][1], writes[-1][2]
+            tot = sum(b[3] for b in writes)
+            by_top, by_bot = frame.y(hi) + 1.5, frame.y(lo) - 1.5
+            mid_px = (by_top + by_bot) / 2
+            lines = (
+                [
+                    ("post-compaction", None),
+                    ("cache write", f"({dollars(tot)})"),
+                ]
                 if inband_writes
-                else f"post-compaction cache write (${total_w:.2f})"
+                else [("post-compaction cache write", f"({dollars(tot)})")]
             )
-            items.append((text, (lo + hi) / 2, (lo, hi)))
+            items.append((mid_px, lines, (by_top, by_bot), t["ink"]))
         elif k == 0:
-            items.append((f"compaction output (${vd:.2f})", (y0 + y1) / 2, None))
+            mid_px = frame.y((y0 + y1) / 2)
+            items.append(
+                (mid_px, [("compaction output", f"({dollars(vd)})")], None, t["ink"])
+            )
         elif k == 2:
-            items.append(("pre-compaction cache read", (y0 + y1) / 2, None))
+            mid_px = frame.y((y0 + y1) / 2)
+            items.append(
+                (
+                    mid_px,
+                    [("pre-compaction cache read", None)],
+                    None,
+                    cost_ink(t, theme),
+                )
+            )
         else:
-            items.append((label, (y0 + y1) / 2, None))
+            mid_px = frame.y((y0 + y1) / 2)
+            col = tint(t["lapse"], t["ink"], 0.8 if theme == "light" else 0.78)
+            items.append((mid_px, [(label, None)], None, col))
 
-    ys = [mid for _, mid, _ in items]
-    gap = 0.1 * cap
-    for i in range(1, len(ys)):
-        ys[i] = max(ys[i], ys[i - 1] + gap)
-    ys[-1] = min(ys[-1], cap - gap / 2)
-    for i in range(len(ys) - 2, -1, -1):
-        ys[i] = min(ys[i], ys[i + 1] - gap)
-
-    bx0, bx1 = fit.AUTO + 14_000, fit.AUTO + 28_000
-    for (text, mid_y, span), y in zip(items, ys, strict=True):
+    ys = spread_labels(
+        [m for m, _, _, _ in items],
+        gap=22 if not inband_writes else 28,
+        lo=frame.y0 + 6,
+        hi=frame.y1 + 2,
+    )
+    bx0, bx1 = frame.x1 + 9, frame.x1 + 17
+    tx = bx1 + 16
+    for (mid_px, lines, span, col), y_px in zip(items, ys, strict=True):
         if span is not None:
-            pad = min(0.012 * cap, 0.08 * (span[1] - span[0]))
-            ax.plot(
-                [bx0, bx1, bx1, bx0],
-                [span[0] + pad, span[0] + pad, span[1] - pad, span[1] - pad],
-                color=t["ink"],
-                lw=1.1,
-                clip_on=False,
+            svg.add(right_bracket(bx0, bx1, span[0], span[1], t["axis"]))
+        if abs(y_px - mid_px) > 5:
+            lx0 = bx1 + 1 if span is not None else frame.x1 + 5
+            svg.add(
+                f'<line x1="{lx0:.1f}" x2="{tx - 5:.1f}" y1="{mid_px:.1f}" y2="{y_px:.1f}" '
+                f'stroke="{t["axis"]}" stroke-width="0.9"/>'
             )
-        moved = abs(y - mid_y) > 0.02 * cap
-        if moved:
-            lead = (
-                (bx1, bx1 + 14_000)
-                if span is not None
-                else (fit.AUTO + 6_000, fit.AUTO + 30_000)
+        if len(lines) == 1:
+            main, sub = lines[0]
+            content = (
+                f'{_esc(main)} <tspan class="lbl-muted">{_esc(sub)}</tspan>'
+                if sub
+                else _esc(main)
             )
-            ax.plot(lead, [mid_y, y], color=t["muted"], lw=0.8, clip_on=False)
-            tx = lead[1] + 8_000
+            svg.text(tx, y_px + 3.8, content, cls="lbl", color=col, raw=True)
         else:
-            tx = bx1 + 14_000
-        ax.text(
-            tx,
-            y,
-            text,
-            va="center",
-            ha="left",
-            fontsize=9,
-            color=t["ink"],
-            linespacing=1.22,
-            parse_math=False,
-            clip_on=False,
-        )
-    ax.set_xlim(0, fit.AUTO)
-    ax.set_ylim(0, cap)
-    ax.set_yticks(np.arange(0, cap, step))
-    ax.yaxis.set_major_formatter(DollarFormatter())
+            for j, (main, sub) in enumerate(lines):
+                dy = -3.5 + j * 14.5
+                content = (
+                    f'{_esc(main)} <tspan class="lbl-muted">{_esc(sub)}</tspan>'
+                    if sub
+                    else _esc(main)
+                )
+                svg.text(tx, y_px + dy, content, cls="lbl", color=col, raw=True)
 
 
-def inputs(out, p, c, parts):
+def inputs(out, p, c, parts_data):
     """What a compaction costs by part while the cache holds the context, against the context x.
     Returns each part's cost in dollars, and the total, at K and 700k."""
     _, _, F0 = fit.terms(p, c)
-    # Every part is linear in x, so the ends draw the same bands as any finer grid; K and 700k are
-    # where the figures below are read.
     x = np.unique([1_000, p.K, 700_000, fit.AUTO])
-    compaction = compaction_parts(x, p, c, parts)
+    compaction = compaction_parts(x, p, c, parts_data)
     assert np.allclose(sum(v for _, v, _ in compaction), x + F0)
     figures = {
         "compaction_usd": {
@@ -645,33 +733,25 @@ def inputs(out, p, c, parts):
         }
     }
 
+    W, H = WIDTH, 258
     for theme, t in THEMES.items():
-        fig, ax = plt.subplots(figsize=(9, 2.8))
-        style(ax, t)
-        bands(ax, x, compaction, 1.3, 0.4, t, c, inband_writes=True)
-        ax.xaxis.set_major_formatter(tokens)
-        ax.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
-        ax.set_xlabel(
-            "Context before the compaction (tokens)",
-            color=t["muted"],
-            fontsize=10,
+        svg = Svg(W, H, t)
+        frame = Frame(svg, 54, 520, 44, 206, (0, fit.AUTO), (0, 1.3))
+        svg.header(
+            10,
+            22,
+            "Cost per compaction with the cache warm",
         )
-        axis_name(
-            ax,
-            "Cost per compaction with the cache warm ($, Opus 5.5, 1-hour cache)",
-            t,
+        _draw_bands(
+            svg, frame, x, compaction, 1.3, 0.4, t, theme, c, inband_writes=True
         )
-        save(fig, out / f"model-inputs-{theme}.svg")
+        svg.save(out / f"model-inputs-{theme}.svg")
     return figures
 
 
 def payback(out, p, c):
-    """How many later requests a compaction takes to offset its cost, against the context x it compacts:
-    its cost, x + F0 cached reads, over what each later request saves, h (x - K), with every request
-    alike (β = 0). Each later request reads x - K less, so the curve rises without bound as x falls to
-    K, which a line marks. Dots mark the three sizes the cost model's Costs section names. Returns, for each
-    size the docs name, the requests a compaction there takes to offset its cost, what it costs, how much
-    less each later request reads, and how many requests the context takes to grow back."""
+    """How many later requests a compaction takes to offset its cost, against the context x it
+    compacts, with every request alike (β = 0)."""
     _, _, F0 = fit.terms(p, c)
     X = np.arange(p.K + 1_000, fit.AUTO + 1, 1_000.0)
     N = fit.payback(p, c, X)
@@ -688,66 +768,56 @@ def payback(out, p, c):
         for x in sizes
     }
     top = 100
+    W, H = WIDTH, 320
     for theme, t in THEMES.items():
-        fig, ax = plt.subplots(figsize=(9, 3))
-        style(ax, t)
-        ax.axvline(p.K, color=t["grid"], lw=1.2, zorder=1)
-        ax.text(
-            p.K + 12_000,
-            3,
+        svg = Svg(W, H, t)
+        frame = Frame(svg, 48, 742, 44, 268, (0, fit.AUTO), (0, top))
+        svg.header(
+            10,
+            22,
+            "Later requests to offset the compaction cost",
+            note="warm cache",
+            note_x=frame.x1,
+        )
+        frame.y_grid([0, 25, 50, 75, 100], fmt=lambda v: f"{v:g}")
+        clip = frame.clip("clip-payback")
+        frame.vline(p.K, stroke=t["axis"], lw=1.0, dash="3 3")
+        frame.line(X[::4], N[::4], stroke=t["ink"], lw=2.2, clip=clip)
+        frame.baseline()
+        svg.text(
+            frame.x(p.K) + 9,
+            frame.y(6),
             f"{tokens(p.K)}, the context after a compaction",
-            ha="left",
-            va="bottom",
-            fontsize=9,
-            color=t["muted"],
+            cls="lbl-muted",
         )
-        ax.plot(X, N, color=t["ink"], lw=2, zorder=2)
         for x in marks:
-            ax.plot(
-                [x],
-                [each[x]],
-                "o",
-                ms=7,
-                mfc=t["ink"],
-                mec=t["page"],
-                mew=1.5,
-                zorder=3,
+            frame.dot(x, each[x], fill=t["ink"], r=4.2, sw=1.8)
+            tx = frame.x(x) + 11
+            ty = frame.y(each[x]) - 18
+            svg.text(
+                tx,
+                ty,
+                f'{each[x]} requests <tspan class="lbl-muted">at {tokens(x)},</tspan>',
+                cls="lbl halo",
+                raw=True,
             )
-            ax.text(
-                x + 14_000,
-                each[x] + 4,
-                f"{each[x]} requests at {tokens(x)},\neach reading "
-                f"{tokens(x - p.K)} less",
-                ha="left",
-                va="bottom",
-                fontsize=9,
-                color=t["ink"],
+            svg.text(
+                tx,
+                ty + 14,
+                f"each reading {tokens(x - p.K)} less",
+                cls="lbl-muted halo",
             )
-        ax.set_xlim(0, fit.AUTO)
-        ax.set_ylim(0, top)
-        ax.xaxis.set_major_formatter(tokens)
-        ax.set_xticks([0, 250_000, 500_000, 750_000])
-        ax.set_yticks([0, 25, 50, 75, 100])
-        ax.set_xlabel(
-            "Context compacted at a turn end (tokens)", color=t["muted"], fontsize=10
-        )
-        axis_name(ax, "Later requests to offset the compaction cost", t)
-        header_note(ax, "cost per request only · warm cache", t)
-        save(fig, out / f"model-payback-{theme}.svg")
+        frame.x_ticks([0, 250_000, 500_000, 750_000], tokens)
+        frame.x_label("Context compacted at a turn end (tokens)")
+        svg.save(out / f"model-payback-{theme}.svg")
     return figures
 
 
-def lapse(out, p, c, parts):
-    """What a compaction costs after the prompt cache lapses, as in a session left idle past the cache's
-    lifetime, by part, in the form of inputs. The compaction request first writes all of
-    the context but the shared prefix P to the cache, so on top of F(x)'s parts it costs what a lapse adds
-    to any request, the cache write of the context, (w - 1)(x - P) reads. Returns, at each size it
-    marks, the compaction's cost while the cache holds the context and after it lapses, and how many
-    tokens may follow the first part of a context that is dropped in place of compacting it, such as old
-    tool results, before the next request's cache write of them costs as much as the compaction."""
+def lapse(out, p, c, parts_data):
+    """What a compaction costs after the prompt cache lapses, by part, in the form of inputs."""
     marks = (200_000, 500_000, fit.AUTO)
     x = np.unique([1_000, p.P, p.K, *marks, fit.AUTO])
-    held = compaction_parts(x, p, c, parts)
+    held = compaction_parts(x, p, c, parts_data)
     lapse_write = (c.write - 1) * np.maximum(x - p.P, 0)
     stack = [
         *held[:-1],
@@ -766,21 +836,18 @@ def lapse(out, p, c, parts):
             "lapsed_usd": total[j] * c.read,
             "drop_break_even": (v + F0) / (c.write - 1),
         }
+
+    W, H = WIDTH, 258
     for theme, t in THEMES.items():
-        fig, ax = plt.subplots(figsize=(9, 2.8))
-        style(ax, t)
-        bands(ax, x, stack, 9, 2, t, c)
-        ax.xaxis.set_major_formatter(tokens)
-        ax.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
-        ax.set_xlabel(
-            "Context before the compaction (tokens)", color=t["muted"], fontsize=10
+        svg = Svg(W, H, t)
+        frame = Frame(svg, 54, 520, 44, 206, (0, fit.AUTO), (0, 9.0))
+        svg.header(
+            10,
+            22,
+            "Cost per compaction after the cache expires",
         )
-        axis_name(
-            ax,
-            "Cost per compaction after the cache expires ($, Opus 5.5, 1-hour cache)",
-            t,
-        )
-        save(fig, out / f"model-lapse-{theme}.svg")
+        _draw_bands(svg, frame, x, stack, 9.0, 2.0, t, theme, c, inband_writes=False)
+        svg.save(out / f"model-lapse-{theme}.svg")
     return figures
 
 
@@ -790,13 +857,7 @@ IDLE_BETAS = (0, 0.25, fit.BASE, 1)
 
 def idle(out, p, c):
     """The model of an idle session as a two-panel stacked twin of `beta_threshold`, sharing the
-    context x-axis (`0` to `fit.AUTO`). Top: what compacting an idle session gives up at each of
-    `IDLE_BETAS` (`fit.gives_up`, in dollars) against the expected cost of a cold write if the
-    session keeps its context (`ℓ (w - 1)(x - P)`), with dotted vertical drop lines from each
-    crossing where a β curve falls below the green line. Bottom: the resulting idle β threshold
-    (`fit.idle_beta`) shaded in sparkjoy pink (`COMPACT`) vs. `KEEP CONTEXT`, alongside the active
-    turn-end threshold (`fit.beta_below`) as a dashed reference line so the active-to-idle shift reads
-    at a glance. Returns the crossings, by β."""
+    context x-axis (`0` to `fit.AUTO`)."""
     x_all = np.append(np.arange(p.K, fit.AUTO, 4_000.0), fit.AUTO)
     risk = lambda v: fit.idle_cache_write(p, c, v) * c.read
     worth = {
@@ -830,178 +891,155 @@ def idle(out, p, c):
         float(risk(fit.AUTO)), *(float(w.max()) for w in worth.values())
     )
 
+    W, H = WIDTH, 564
     for theme, t in THEMES.items():
-        fig, (top, low) = plt.subplots(
-            2,
-            1,
-            figsize=(9, 6.2),
-            sharex=True,
-            gridspec_kw={"height_ratios": (1.10, 1.10), "hspace": 0.32},
+        svg = Svg(W, H, t)
+        top = Frame(svg, 52, 742, 44, 246, (0, fit.AUTO), (0, top_cap))
+        low = Frame(svg, 52, 742, 304, 512, (0, fit.AUTO), (0, ytop))
+
+        svg.header(
+            10,
+            22,
+            "What compacting gives up vs. cold-write cost ($)",
+            note="each dot marks where a β curve drops below the cold-write line",
+            note_x=top.x1,
         )
-        # Top panel: dollar crossings with drop lines down to the bottom spine.
-        style(top, t)
-        top.plot(x_all, risk(x_all), color=t["cost"], lw=2.2, zorder=4)
+        top.y_grid([0, 1, 2, 3, 4], fmt=lambda v: dollars(v, whole=True))
+
+        # Dotted vertical drop lines connecting each crossing to the bottom panel.
         for b in IDLE_BETAS:
-            color = shade(t, b)
-            top.plot(
-                x_all,
-                worth[b],
-                color=color,
-                lw=2.6 if b == fit.BASE else 1.6,
-                zorder=3,
+            if start[b] >= np.inf:
+                continue
+            col = shade(t, b)
+            yr = float(risk(start[b]))
+            top.vline(start[b], 0, yr, stroke=col, lw=0.95, dash="2 3", opacity=0.65)
+            low.vline(start[b], b, ytop, stroke=col, lw=0.95, dash="2 3", opacity=0.65)
+
+        for b in IDLE_BETAS:
+            top.line(
+                x_all, worth[b], stroke=shade(t, b), lw=2.4 if b == fit.BASE else 1.5
             )
-            if start[b] < np.inf:
-                yr = float(risk(start[b]))
-                top.vlines(
-                    start[b], 0, yr, color=color, lw=1.2, ls=":", alpha=0.85, zorder=2
-                )
-                top.plot(
-                    [start[b]],
-                    [yr],
-                    "o",
-                    ms=7,
-                    mfc=color,
-                    mec=t["page"],
-                    mew=1.6,
-                    zorder=5,
-                )
-        top.text(
-            310_000,
-            1.08,
+        top.line(x_all, risk(x_all), stroke=t["cost"], lw=2.2)
+        top.baseline()
+
+        for b in IDLE_BETAS:
+            if start[b] >= np.inf:
+                continue
+            top.dot(start[b], float(risk(start[b])), fill=shade(t, b), r=3.7, sw=1.5)
+
+        svg.text(
+            top.x(335_000),
+            top.y(1.06),
             "expected cold-write cost",
-            ha="left",
-            va="top",
-            fontsize=8.8,
+            cls="lbl halo",
             color=cost_ink(t, theme),
         )
-        top.text(
-            peak_x,
-            peak_usd + 0.14,
-            f"β = 1 (gives up ${peak_usd:.2f} at {tokens(peak_x)})",
-            ha="center",
-            va="bottom",
-            fontsize=8.8,
-            color=t["ink"],
-            parse_math=False,
+        svg.text(
+            top.x(peak_x),
+            top.y(peak_usd) - 10,
+            f'β = 1 <tspan class="lbl-muted">(gives up ${peak_usd:.2f} at {tokens(peak_x)})</tspan>',
+            cls="lbl halo",
+            anchor="middle",
+            raw=True,
         )
-        top.text(
-            240_000,
-            0.36,
-            "β = 0, 0.25, 0.5",
-            ha="left",
-            va="bottom",
-            fontsize=8.5,
-            color=t["muted"],
-        )
-        top.set_ylim(0, top_cap)
-        top.set_yticks([0, 1, 2, 3, 4])
-        top.yaxis.set_major_formatter(DollarFormatter())
-        axis_name(top, "What compacting gives up vs. cold-write cost ($)", t)
-        header_note(
-            top, "each dot marks where a β curve drops below the cold-write line", t
-        )
+        svg.text(top.x(268_000), top.y(0.36), "β = 0, 0.25, 0.5", cls="lbl-muted halo")
 
-        # Bottom panel: idle β threshold with active turn-end threshold dashed underneath.
-        style(low, t)
-        low.fill_between(
-            xs_fill,
-            0,
-            bs_fill,
-            color=tint(t["with"], t["page"], 0.09 if theme == "light" else 0.14),
-            lw=0,
-            zorder=1,
+        # Bottom panel
+        svg.header(
+            10,
+            low.y0 - 16,
+            "Idle β threshold: compact when the task’s β is below this",
+            note="1-hour cache",
+            note_x=low.x1,
         )
-        low.plot(xs_idle, bs_idle, color=t["ink"], lw=2.2, zorder=3)
-        low.plot(xs_turn, bs_turn, color=t["muted"], lw=1.4, ls="--", zorder=2.5)
-        low.text(
-            955_000,
-            0.69,
+        low.y_grid([0, 0.25, 0.5, 0.75, 1, 1.25, 1.5], fmt=lambda v: f"{v:g}")
+        clip_low = low.clip("clip-idle-low")
+        zone_fill = tint(t["with"], t["page"], 0.075 if theme == "light" else 0.13)
+        low.area(xs_fill, 0, bs_fill, fill=zone_fill, clip=clip_low)
+        low.line(
+            xs_turn, bs_turn, stroke=t["muted"], lw=1.35, dash="5 4", clip=clip_low
+        )
+        low.line(xs_idle, bs_idle, stroke=t["ink"], lw=2.2, clip=clip_low)
+        low.baseline()
+
+        svg.text(
+            low.x(955_000),
+            low.y(0.67),
             "active turn-end threshold",
-            ha="right",
-            va="top",
-            fontsize=8.5,
-            color=t["muted"],
+            cls="lbl-muted",
+            anchor="end",
         )
         for b in IDLE_BETAS:
             if start[b] >= np.inf:
                 continue
-            color = shade(t, b)
-            low.vlines(
-                start[b], b, ytop, color=color, lw=1.2, ls=":", alpha=0.85, zorder=2
-            )
-            low.plot(
-                [start[b]],
-                [b],
-                "o",
-                ms=7,
-                mfc=color,
-                mec=t["page"],
-                mew=1.6,
-                zorder=5,
-                clip_on=False,
-            )
-        low.text(
-            start[0] - 12_000,
-            0.04,
-            f"{tokens(start[0])}: β = 0",
-            ha="right",
-            va="bottom",
-            fontsize=8.5,
-            color=t["ink"],
+            low.dot(start[b], b, fill=shade(t, b), r=3.7, sw=1.5)
+
+        svg.text(
+            low.x(start[0]) - 9,
+            low.y(0.05),
+            f'{tokens(start[0])}: <tspan class="lbl-muted">β = 0</tspan>',
+            cls="lbl halo",
+            anchor="end",
+            raw=True,
         )
-        low.annotate(
-            f"{tokens(start[fit.BASE])}: β = {fit.BASE:.2f}\n(base case)",
-            (start[fit.BASE], fit.BASE),
-            xytext=(start[fit.BASE] + 35_000, fit.BASE - 0.02),
-            ha="left",
-            va="center",
-            fontsize=8.5,
-            color=t["ink"],
-            linespacing=1.18,
-            arrowprops={"arrowstyle": "-", "color": t["muted"], "lw": 0.7},
+        bx, by = low.x(start[fit.BASE]), low.y(fit.BASE)
+        svg.add(
+            f'<line x1="{bx + 6:.1f}" x2="{bx + 24:.1f}" y1="{by:.1f}" y2="{by:.1f}" '
+            f'stroke="{t["axis"]}" stroke-width="0.9"/>'
         )
-        low.text(
-            start[1] + 14_000,
-            0.94,
-            f"{tokens(start[1])}: β = 1",
-            ha="left",
-            va="top",
-            fontsize=8.5,
-            color=t["ink"],
+        svg.text(
+            bx + 28,
+            by - 1,
+            f'{tokens(start[fit.BASE])}: <tspan class="lbl-muted">β = {fit.BASE:.2f}</tspan>',
+            cls="lbl",
+            raw=True,
         )
-        compact_style, keep_style = _badge_styles(t, theme)
-        low.text(540_000, 0.35, "COMPACT", **compact_style)
-        low.text(350_000, 1.24, "KEEP CONTEXT", **keep_style)
-        low.set_xlim(0, fit.AUTO)
-        low.set_ylim(0, ytop)
-        low.xaxis.set_major_formatter(tokens)
-        low.set_xticks([0, 250_000, 500_000, 750_000])
-        low.set_yticks([0, 0.25, 0.5, 0.75, 1, 1.25, 1.5])
-        low.yaxis.set_major_formatter(lambda v, _: f"{v:g}")
-        low.set_xlabel(
-            "Context when the session goes idle (tokens)", color=t["muted"], fontsize=10
+        svg.text(bx + 28, by + 13, "(base case)", cls="lbl-muted")
+
+        svg.text(
+            low.x(start[1]) + 10,
+            low.y(0.92),
+            f'{tokens(start[1])}: <tspan class="lbl-muted">β = 1</tspan>',
+            cls="lbl",
+            raw=True,
         )
-        axis_name(low, "Idle β threshold: compact when the task's β is below this", t)
-        header_note(low, "1-hour cache", t)
-        save(fig, out / f"model-idle-{theme}.svg")
+
+        compact_col = tint(t["with"], t["ink"], 0.85 if theme == "light" else 0.72)
+        keep_col = shade(t, 1.0)
+        svg.text(
+            low.x(550_000),
+            low.y(0.32),
+            "COMPACT",
+            cls="zone",
+            anchor="middle",
+            color=compact_col,
+        )
+        svg.text(
+            low.x(370_000),
+            low.y(1.26),
+            "KEEP CONTEXT",
+            cls="zone",
+            anchor="middle",
+            color=keep_col,
+        )
+
+        low.x_ticks([0, 250_000, 500_000, 750_000], tokens)
+        low.x_label("Context when the session goes idle (tokens)")
+        svg.save(out / f"model-idle-{theme}.svg")
+
     return {f"beta_{b:g}": start[b] if start[b] < np.inf else None for b in IDLE_BETAS}
 
 
 def average(out, p, c):
-    """Why the minimum cost per request sits where it does when every request counts as equal: against
-    the compaction threshold, a request's cost averaged over the cycle (its share of the compaction
-    included) and the marginal cost of one more request before compacting. The average is least where
-    they cross, which a dot marks."""
-    X, A = fit.curve(
-        p, c, 0
-    )  # with every request alike, cost per unit of effectiveness is cost per request
+    """Why the minimum cost per request sits where it does when every request counts as equal:
+    average cost over a cycle and marginal cost of one more request before compacting."""
+    X, A = fit.curve(p, c, 0)
     M = fit.marginal_cost(p, c, X)
     j = A.argmin()
     cross = np.abs(M - A)[: len(X) - 1].argmin()
     best = fit.points(p, c)[1]
-    # Exactly, as the cycles chart computes it, rather than off the 1k grid.
     least = fit.per_unit(p, c, best, 0)
-    default = fit.per_unit(p, c, fit.AUTO, 0)  # the full window, compacting at its end
+    default = fit.per_unit(p, c, fit.AUTO, 0)
     figures = {
         "least_at": X[j],
         "least_usd": A[j] * c.read,
@@ -1009,358 +1047,341 @@ def average(out, p, c):
         "full_window_usd": default * c.read,
     }
 
+    W, H = WIDTH, 304
     for theme, t in THEMES.items():
-        fig, ax = plt.subplots(figsize=(9, 3.4))
-        style(ax, t)
+        svg = Svg(W, H, t)
+        frame = Frame(svg, 54, 646, 44, 252, (0, fit.AUTO), (0, 0.28))
+        svg.header(
+            10,
+            22,
+            "Cost per request",
+        )
         A_usd, M_usd = A * c.read, M * c.read
         least_usd, default_usd = least * c.read, default * c.read
-        ax.axvline(p.K, color=t["grid"], lw=1.2, zorder=1)
-        ax.text(
-            p.K + 12_000,
-            0.008,
-            f"{tokens(p.K)}, the context after a compaction",
-            ha="left",
-            va="bottom",
-            fontsize=9,
+
+        frame.y_grid([0, 0.10, 0.20], fmt=dollars)
+        frame.vline(p.K, stroke=t["axis"], lw=1.0, dash="3 3")
+        svg.text(
+            frame.x(p.K) + 8,
+            frame.y(0.015),
+            "after compaction",
+            cls="lbl-muted halo",
+        )
+        clip = frame.clip("clip-avg")
+        frame.line(X[::4], M_usd[::4], stroke=t["muted"], lw=1.6, clip=clip)
+        frame.line(X[::4], A_usd[::4], stroke=t["cost"], lw=2.3, clip=clip)
+        frame.baseline()
+
+        svg.text(
+            frame.x1 + 10,
+            frame.y(M_usd[-1]) + 3.8,
+            "marginal cost",
+            cls="lbl",
             color=t["muted"],
         )
-        ax.plot(X, A_usd, color=t["cost"], lw=2.2)
-        ax.plot(X, M_usd, color=t["muted"], lw=1.6)
-        label_ends(
-            ax,
-            [
-                (M_usd[-1], "marginal cost", t["ink"]),
-                (A_usd[-1], "average cost", t["ink"]),
-            ],
-            gap=0.018,
+        svg.text(
+            frame.x1 + 10,
+            frame.y(A_usd[-1]) + 3.8,
+            "average cost",
+            cls="lbl",
+            color=cost_ink(t, theme),
         )
-        ax.plot(
-            [best],
-            [least_usd],
-            "o",
-            ms=7,
-            mfc=t["cost"],
-            mec=t["page"],
-            mew=1.5,
-            zorder=3,
+
+        frame.dot(best, least_usd, fill=t["cost"], r=4.4, sw=1.8)
+        svg.text(
+            frame.x(best) + 10,
+            frame.y(least_usd) + 18,
+            f"lowest: {tokens(best)}",
+            cls="lbl halo",
         )
-        ax.text(
-            best + 18_000,
-            least_usd - 0.014,
-            f"lowest cost per request: {tokens(best)} (${least_usd:.3f})",
-            ha="left",
-            va="top",
-            fontsize=9,
-            color=t["ink"],
+
+        frame.dot(
+            fit.AUTO, default_usd, fill=t["page"], stroke=t["cost"], r=4.2, sw=1.9
         )
-        # Unclipped, so the dot on the plot's right edge draws whole.
-        ax.plot(
-            [fit.AUTO],
-            [default_usd],
-            "o",
-            ms=6,
-            mfc=t["page"],
-            mec=t["cost"],
-            mew=1.5,
-            zorder=3,
-            clip_on=False,
+        svg.text(
+            frame.x(fit.AUTO) - 8,
+            frame.y(default_usd) + 22,
+            "full window",
+            cls="lbl-muted halo",
+            anchor="end",
         )
-        ax.text(
-            fit.AUTO - 10_000,
-            default_usd - 0.020,
-            f"full window: {tokens(fit.AUTO)}\n(${default_usd:.3f} per request)",
-            ha="right",
-            va="top",
-            fontsize=9,
-            color=t["ink"],
-        )
-        ax.set_xlim(0, fit.AUTO)
-        ax.xaxis.set_major_formatter(tokens)
-        ax.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
-        ax.set_ylim(0, 0.28)
-        ax.set_yticks([0, 0.10, 0.20])
-        ax.yaxis.set_major_formatter(DollarFormatter())
-        ax.set_xlabel("Compaction threshold (tokens)", color=t["muted"], fontsize=10)
-        axis_name(ax, "Cost per request ($)", t)
-        header_note(
-            ax,
-            "cost per request only · Opus 5.5, 1-hour cache",
-            t,
-        )
-        save(fig, out / f"model-average-{theme}.svg")
+
+        frame.x_ticks([0, 250_000, 500_000, 750_000], tokens)
+        frame.x_label("Compaction threshold (tokens)")
+        svg.save(out / f"model-average-{theme}.svg")
     return figures
 
 
 def effectiveness_curve(out):
-    """A request's effectiveness against its context, (x / 1M)^β, at the base case and at the β the
-    sensitivity chart takes it to (halved and doubled), with β = 0 for reference, each curve named beside it.
-    The base case is marked by its thicker line alone: "the base case" fits beside its curve nowhere that the
-    curve below leaves clear."""
-    x = np.linspace(0, fit.WINDOW, 1_000)
+    """A request's effectiveness against its context, (x / 1M)^β, at the base case and at halved
+    and doubled β, with β = 0 for reference."""
+    x = np.linspace(0, fit.WINDOW, 200)
     betas = (0, fit.BASE / 2, fit.BASE, fit.BASE * 2)
+    W, H = WIDTH, 372
     for theme, t in THEMES.items():
-        fig, ax = plt.subplots(figsize=(9, 3.8))
-        style(ax, t)
+        svg = Svg(W, H, t)
+        frame = Frame(svg, 52, 742, 44, 320, (0, fit.WINDOW), (0, 1.04))
+        svg.header(
+            10,
+            22,
+            "Request effectiveness relative to 1M context",
+            note='doubling context multiplies effectiveness by 2<tspan dy="-4" font-size="8.5">β</tspan><tspan dy="4"></tspan>',
+            note_x=frame.x1,
+            note_raw=True,
+        )
+        frame.y_grid([0, 0.25, 0.5, 0.75, 1.0], fmt=percent)
+        # Draw all curves before all labels so no later curve paints over a label's halo.
         for b in betas:
-            color = shade(t, b)
             base = b == fit.BASE
-            # Unclipped: each curve starts on the plot's left edge, where clipping would halve its line.
-            # Draw β = 0 rising from (0, 0) to (0, 1) so all four curves fan out from the origin as β → 0⁺.
             xs = np.concatenate(([0.0], x)) if b == 0 else x
             ys = np.concatenate(([0.0], fit.eta(x, b))) if b == 0 else fit.eta(x, b)
-            ax.plot(
-                xs,
-                ys,
-                color=color,
-                lw=2.6 if base else 1.6,
-                clip_on=False,
-                zorder=3 if base else 2,
+            frame.line(xs, ys, stroke=shade(t, b), lw=2.6 if base else 1.55)
+        frame.baseline()
+        for b in betas:
+            base = b == fit.BASE
+            pos_x = 225_000 if base else 164_000
+            ly = frame.y(float(fit.eta(pos_x if base else pos_x - 14_000, b))) + 16
+            gloss = {
+                0: "extra context adds nothing",
+                fit.BASE: "base case",
+                1: "scales linearly",
+            }.get(b)
+            content = (
+                f'β = {b:g} <tspan class="lbl-muted">({gloss})</tspan>'
+                if gloss
+                else f"β = {b:g}"
             )
-            # Each name below its curve at 164k, the base case's at 240k, where no other curve crosses it.
-            pos_x = 240_000 if b == fit.BASE else 164_000
-            note = {
-                0: "β = 0 (extra context adds nothing)",
-                fit.BASE: f"β = {b:g} (base case)",
-                1: "β = 1 (scales linearly)",
-            }.get(b, f"β = {b:g}")
-            ax.text(
-                pos_x,
-                float(fit.eta(pos_x - 14_000, b)) - 0.03,
-                note,
-                ha="left",
-                va="top",
-                fontsize=9,
-                color=t["ink"],
+            svg.text(
+                frame.x(pos_x),
+                ly,
+                content,
+                cls="lbl halo",
+                weight="600" if base else "500",
+                raw=True,
             )
-        ax.set_xlim(0, fit.WINDOW)
-        ax.xaxis.set_major_formatter(tokens)
-        ax.set_xticks([0, 250_000, 500_000, 750_000, 1_000_000])
-        ax.yaxis.set_major_formatter(percent)
-        ax.set_yticks([0, 0.25, 0.5, 0.75, 1])
-        ax.set_ylim(0, 1.04)
-        ax.set_xlabel("Context (tokens)", color=t["muted"], fontsize=10)
-        axis_name(ax, "Request effectiveness relative to 1M context", t)
-        header_note(ax, r"doubling context multiplies effectiveness by $2^\beta$", t)
-        save(fig, out / f"model-effectiveness-{theme}.svg")
+        frame.x_ticks([0, 250_000, 500_000, 750_000, 1_000_000], tokens)
+        frame.x_label("Context (tokens)")
+        svg.save(out / f"model-effectiveness-{theme}.svg")
 
 
 COST_BETAS = (0, fit.BASE / 2, fit.BASE, fit.BASE * 2)
 
 
-def _draw_cost_ratio(ax, p, c, t, theme, *, drop_lines=False):
+def _draw_cost_ratio(svg, frame, p, c, t, theme, *, note, clip_id, drop_frame=None):
     """Draw the cost-per-effectiveness curves (relative to the full window) for COST_BETAS, marking
-    each interior minimum with a dot and optional vertical drop line to the bottom spine. Shared by
-    `cost_curve` and `beta_threshold` so the two charts stay in step. Returns `(b, best, least)` for
-    each β whose minimum lies short of `fit.AUTO`."""
+    each interior minimum with a dot and optional vertical drop lines into `drop_frame`."""
+    c_cost = cost_ink(t, theme)
+    c_eff = shade(t, 0.8)
+    svg.header(
+        10,
+        frame.y0 - 18,
+        None,
+        rich=[
+            ("Ratio: ", t["ink"], "600"),
+            ("average cost", c_cost, "600"),
+            (" / ", t["muted"], "400"),
+            ("average effectiveness", c_eff, "600"),
+            (", relative to the full window", t["muted"], "400"),
+        ],
+        note=note,
+        note_x=frame.x1,
+    )
+    frame.y_grid([0.4, 0.6, 0.8, 1.0, 1.2], fmt=percent)
+    clip = frame.clip(clip_id)
+
     minima = []
-    # Pad at zorder 1.5 masks zorder-1 vertical reference/drop lines behind a label without ever
-    # covering zorder-2+ curves.
-    halo = {"facecolor": t["page"], "edgecolor": "none", "pad": 1.2}
+    curves = []
     for b in COST_BETAS:
-        color = shade(t, b)
+        col = shade(t, b)
         base = b == fit.BASE
         X, J = fit.curve(p, c, b)
         y = J / J[-1]
-        ax.plot(X, y, color=color, lw=2.6 if base else 1.6, zorder=3 if base else 2)
+        curves.append((b, col, base, X, y))
         best = fit.steady(p, c, b)
-        if best >= fit.AUTO:
-            x_lbl = 600_000
-            ax.text(
-                x_lbl,
-                float(np.interp(x_lbl, X, y)) + 0.03,
-                f"β = {b:g}",
-                ha="left",
-                va="bottom",
-                fontsize=9,
-                color=t["ink"],
+        if best < fit.AUTO:
+            least = float(J[X >= best][0] / J[-1])
+            minima.append((b, best, least))
+
+    if drop_frame is not None:
+        for b, best, least in minima:
+            col = shade(t, b)
+            frame.vline(best, 0.4, least, stroke=col, lw=0.95, dash="2 3", opacity=0.65)
+            drop_frame.vline(
+                best,
+                b,
+                drop_frame.ylim[1],
+                stroke=col,
+                lw=0.95,
+                dash="2 3",
+                opacity=0.65,
             )
-            continue
-        least = float(J[X >= best][0] / J[-1])
-        minima.append((b, best, least))
-        if drop_lines:
-            ax.vlines(
-                best, 0.4, least, color=color, lw=1.2, ls=":", alpha=0.85, zorder=1
+
+    for b, col, base, X, y in curves:
+        xs = np.append(X[::4], X[-1])
+        ys = np.append(y[::4], y[-1])
+        frame.line(xs, ys, stroke=col, lw=2.6 if base else 1.55, clip=clip)
+        if fit.steady(p, c, b) >= fit.AUTO:
+            xl = 605_000
+            yl = float(np.interp(xl, X, y))
+            svg.text(
+                frame.x(xl), frame.y(yl) - 8, f"β = {b:g}", cls="lbl halo", color=col
             )
-        ax.plot(
-            [best],
-            [least],
-            "o",
-            ms=6.5,
-            mfc=color,
-            mec=t["page"],
-            mew=1.5,
-            zorder=4,
-        )
-        if base:
-            ax.text(
-                best + 10_000,
-                least + 0.04,
-                f"β = {b:g}, base case ({tokens(best)})",
-                ha="left",
-                va="bottom",
-                fontsize=9,
-                color=t["ink"],
+
+    frame.baseline()
+
+    for b, best, least in minima:
+        col = shade(t, b)
+        frame.dot(best, least, fill=col, r=4.2, sw=1.8)
+        bx, by = frame.x(best), frame.y(least)
+        if b == fit.BASE:
+            svg.text(
+                bx + 8,
+                by - 12,
+                f'β = {b:g}, base case <tspan class="lbl-muted">({tokens(best)})</tspan>',
+                cls="lbl halo",
+                weight="600",
+                raw=True,
             )
         elif b == 0:
-            ax.text(
-                best - 14_000,
-                least - 0.045,
-                f"β = {b:g} ({tokens(best)})",
-                ha="right",
-                va="top",
-                fontsize=9,
-                color=t["ink"],
+            svg.text(
+                bx - 8,
+                by + 16,
+                f'β = {b:g} <tspan class="lbl-muted">({tokens(best)})</tspan>',
+                cls="lbl halo",
+                anchor="end",
+                raw=True,
             )
         else:
-            ax.text(
-                best + 14_000,
-                least - 0.015,
-                f"β = {b:g} ({tokens(best)})",
-                ha="left",
-                va="top",
-                fontsize=9,
-                color=t["ink"],
-                bbox=halo,
-                zorder=1.5,
+            svg.text(
+                bx + 8,
+                by + 11,
+                f'β = {b:g} <tspan class="lbl-muted">({tokens(best)})</tspan>',
+                cls="lbl halo",
+                raw=True,
             )
-    ax.set_xlim(0, fit.AUTO)
-    ax.set_ylim(0.4, 1.3)
-    ax.set_yticks([0.4, 0.6, 0.8, 1, 1.2])
-    ax.yaxis.set_major_formatter(percent)
-    axis_name(
-        ax,
-        [
-            ("Ratio: ", t["muted"], "normal"),
-            ("average cost", cost_ink(t, theme), "bold"),
-            (" / ", t["muted"], "normal"),
-            ("average effectiveness", shade(t, 0.8), "bold"),
-            (", relative to the full window", t["muted"], "normal"),
-        ],
+
+    efficiency_cue(
+        svg,
+        frame.x1 - 118,
+        frame.y1 - 14,
+        0,
+        18,
+        frame.x1 - 108,
+        frame.y1 - 20,
         t,
-    )
-    efficiency_badge(
-        ax, 770_000, 0.52, (752_000, 0.556), (752_000, 0.484), t, theme, zorder=4
+        theme,
     )
     return minima
 
 
 def beta_threshold(out, p, c):
-    """The turn-end β threshold β*(x) against the context x: the largest β for which compacting at x
-    costs no more per unit of work than any later compaction up to the end of the 1M window
-    (`fit.beta_below`). Stacked directly beneath the cost-per-effectiveness curves (`_draw_cost_ratio`)
-    on a shared x-axis, with vertical dotted drop lines showing that β*(x) is those curves' minima
-    joined together, with β = 1 above the threshold across the whole window. Below X*(0), sparkjoy
-    doesn't ask. Returns the marked thresholds."""
+    """The turn-end β threshold β*(x) against the context x, stacked directly beneath the
+    cost-per-effectiveness curves on a shared x-axis."""
     x0 = fit.asks_from(p, c)
-    xs = np.append(np.arange(x0, fit.AUTO, 2_000.0), fit.AUTO)
+    xs = np.append(np.arange(x0, fit.AUTO, 4_000.0), fit.AUTO)
     bs = np.array([fit.beta_below(p, c, v) for v in xs])
     x_base = fit.steady(p, c, fit.BASE)
     b_base, b_500, b_auto = (
         fit.beta_below(p, c, v) for v in (x_base, 500_000, fit.AUTO)
     )
 
+    W, H = WIDTH, 560
     for theme, t in THEMES.items():
-        fig, (top, low) = plt.subplots(
-            2,
-            1,
-            figsize=(9, 6.2),
-            sharex=True,
-            gridspec_kw={"height_ratios": (1.15, 1.05), "hspace": 0.30},
-        )
-        style(top, t)
-        minima = _draw_cost_ratio(top, p, c, t, theme, drop_lines=True)
-        header_note(top, "each dot marks a curve's minimum", t)
+        svg = Svg(W, H, t)
+        top = Frame(svg, 52, 742, 42, 250, (0, fit.AUTO), (0.4, 1.3))
+        low = Frame(svg, 52, 742, 306, 508, (0, fit.AUTO), (0, 1.06))
 
-        # Bottom panel: the minima joined into the turn-end β threshold.
-        style(low, t)
-        low.fill_between(
-            xs,
-            0,
-            bs,
-            color=tint(t["with"], t["page"], 0.09 if theme == "light" else 0.14),
-            lw=0,
-            zorder=1,
+        minima = _draw_cost_ratio(
+            svg,
+            top,
+            p,
+            c,
+            t,
+            theme,
+            note="each dot marks a curve’s minimum",
+            clip_id="clip-bt-top",
+            drop_frame=low,
         )
-        low.plot(xs, bs, color=t["ink"], lw=2.2, zorder=3, clip_on=False)
+
+        svg.header(
+            10,
+            low.y0 - 16,
+            "Compact when the task’s β is below this",
+            note="those minima joined into a β threshold",
+            note_x=low.x1,
+        )
+        low.y_grid([0, 0.25, 0.5, 0.75, 1.0], fmt=lambda v: f"{v:g}")
+        zone_fill = tint(t["with"], t["page"], 0.075 if theme == "light" else 0.13)
+        low.area(xs, 0, bs, fill=zone_fill)
+        low.line(xs, bs, stroke=t["ink"], lw=2.2)
+        low.baseline()
+
         for b, best, _ in minima:
-            color = shade(t, b)
-            low.vlines(best, b, 1.06, color=color, lw=1.2, ls=":", alpha=0.85, zorder=2)
-            low.plot(
-                [best],
-                [b],
-                "o",
-                ms=7,
-                mfc=color,
-                mec=t["page"],
-                mew=1.6,
-                zorder=5,
-                clip_on=False,
-            )
+            low.dot(best, b, fill=shade(t, b), r=4.2, sw=1.8)
         for xm, ym in ((500_000, b_500), (fit.AUTO, b_auto)):
-            low.plot(
-                [xm],
-                [ym],
-                "o",
-                ms=6.5,
-                mfc=t["ink"],
-                mec=t["page"],
-                mew=1.5,
-                zorder=5,
-                clip_on=False,
-            )
-        low.annotate(
-            f"{tokens(minima[1][1])}: β = {minima[1][0]:.2f}",
-            (minima[1][1], minima[1][0]),
-            xytext=(12, -5),
-            textcoords="offset points",
-            ha="left",
-            va="top",
-            fontsize=8.8,
-            color=t["ink"],
+            low.dot(xm, ym, fill=t["ink"], r=3.8, sw=1.7)
+
+        svg.text(
+            low.x(minima[1][1]) + 10,
+            low.y(minima[1][0]) + 13,
+            f'{tokens(minima[1][1])}: <tspan class="lbl-muted">β = {minima[1][0]:.2f}</tspan>',
+            cls="lbl",
+            raw=True,
         )
-        low.annotate(
-            f"{tokens(x_base)}: β = {b_base:.2f}",
-            (x_base, b_base),
-            xytext=(12, -5),
-            textcoords="offset points",
-            ha="left",
-            va="top",
-            fontsize=8.8,
-            color=t["ink"],
+        svg.text(
+            low.x(x_base) + 10,
+            low.y(b_base) + 13,
+            f'{tokens(x_base)}: <tspan class="lbl-muted">β = {b_base:.2f}</tspan>',
+            cls="lbl",
+            raw=True,
         )
-        low.annotate(
-            f"500k: β = {b_500:.2f}",
-            (500_000, b_500),
-            xytext=(0, 10),
-            textcoords="offset points",
-            ha="center",
-            va="bottom",
-            fontsize=8.8,
-            color=t["ink"],
+        svg.text(
+            low.x(500_000),
+            low.y(b_500) - 11,
+            f'500k: <tspan class="lbl-muted">β = {b_500:.2f}</tspan>',
+            cls="lbl halo",
+            anchor="middle",
+            raw=True,
         )
-        low.annotate(
-            f"{tokens(fit.AUTO)}: β = {b_auto:.2f}\n(end of window)",
-            (fit.AUTO, b_auto),
-            xytext=(-10, -12),
-            textcoords="offset points",
-            ha="right",
-            va="top",
-            fontsize=8.8,
-            color=t["ink"],
+        svg.text(
+            low.x(fit.AUTO) - 8,
+            low.y(b_auto) + 18,
+            f'{tokens(fit.AUTO)}: <tspan class="lbl-muted">β = {b_auto:.2f}</tspan>',
+            cls="lbl",
+            anchor="end",
+            raw=True,
         )
-        compact_style, keep_style = _badge_styles(t, theme)
-        low.text(685_000, 0.27, "COMPACT", **compact_style)
-        low.text(685_000, 0.90, "KEEP CONTEXT", **keep_style)
-        low.set_xlim(0, fit.AUTO)
-        low.set_ylim(0, 1.06)
-        low.xaxis.set_major_formatter(tokens)
-        low.set_xticks([0, 250_000, 500_000, 750_000])
-        low.set_yticks([0, 0.25, 0.5, 0.75, 1])
-        low.yaxis.set_major_formatter(lambda v, _: f"{v:g}")
-        low.set_xlabel("Context at a turn end (tokens)", color=t["muted"], fontsize=10)
-        axis_name(low, "Compact when the task's β is below this", t)
-        header_note(low, "those minima joined into a β threshold", t)
-        save(fig, out / f"model-beta-threshold-{theme}.svg")
+        svg.text(
+            low.x(fit.AUTO) - 8,
+            low.y(b_auto) + 32,
+            "(end of window)",
+            cls="lbl-muted",
+            anchor="end",
+        )
+
+        compact_col = tint(t["with"], t["ink"], 0.85 if theme == "light" else 0.72)
+        keep_col = shade(t, 1.0)
+        svg.text(
+            low.x(690_000),
+            low.y(0.24),
+            "COMPACT",
+            cls="zone",
+            anchor="middle",
+            color=compact_col,
+        )
+        svg.text(
+            low.x(690_000),
+            low.y(0.91),
+            "KEEP CONTEXT",
+            cls="zone",
+            anchor="middle",
+            color=keep_col,
+        )
+
+        low.x_ticks([0, 250_000, 500_000, 750_000], tokens)
+        low.x_label("Context at a turn end (tokens)")
+        svg.save(out / f"model-beta-threshold-{theme}.svg")
+
     return {
         tokens(x0): 0.0,
         tokens(x_base): round(b_base, 2),
@@ -1370,16 +1391,8 @@ def beta_threshold(out, p, c):
 
 
 def cost_curve(out, p, c):
-    """The steady state's cost per unit of effectiveness against the compaction threshold, relative to the full
-    window, at the β the effectiveness chart draws, the base case thicker, under the two averages it is
-    the ratio of, on one panel and relative to the full window too: a request's mean cost over a cycle, its
-    share of the compaction included, which no β changes, and its mean effectiveness, at each β. Dividing
-    both by the full window compares an average with an average, and puts the cost line below a β's line
-    wherever compacting there costs less per unit than the full window. A dot marks the lowest point of
-    each β's cost per unit (fit.steady), labelled with its β and threshold. Returns, relative to the
-    full window, the cost's lowest point, and for each β the effectiveness at K, the threshold from which the cost line is below the effectiveness line, and
-    the lowest cost per unit, or None where no threshold short of fit.AUTO costs less per unit than
-    compacting at fit.AUTO."""
+    """The steady state's cost per unit of effectiveness against the compaction threshold, relative
+    to the full window, under the two cycle averages it is the ratio of."""
     betas = COST_BETAS
     X, A = fit.curve(p, c, 0)
     cost = A / A[-1]
@@ -1396,110 +1409,125 @@ def cost_curve(out, p, c):
             if best >= fit.AUTO
             else {"at": best, "relative": J[Xb >= best][0] / J[-1]},
         }
-    for theme, t in THEMES.items():
-        fig, (top, low) = plt.subplots(
-            2,
-            1,
-            figsize=(9, 6.8),
-            sharex=True,
-            gridspec_kw={"height_ratios": (1.3, 1.4), "hspace": 0.3},
-        )
-        default_line = tint(
-            t["full_window"], t["page"], 0.55 if theme == "light" else 0.50
-        )
-        default_label = tint(
-            t["full_window"], t["ink"], 0.82 if theme == "light" else 0.85
-        )
-        for ax in (top, low):
-            style(ax, t)
-            ax.axvline(fit.DEFAULT, color=default_line, lw=1.1, ls="--", zorder=1)
 
-        # A request's mean effectiveness at each β, the cycle's effectiveness over its requests, and its mean
-        # cost, the same at every β, each relative to the full window.
-        halo = {"facecolor": t["page"], "edgecolor": "none", "pad": 1.2}
+    W, H = WIDTH, 596
+    for theme, t in THEMES.items():
+        svg = Svg(W, H, t)
+        top = Frame(svg, 54, 742, 42, 260, (0, fit.AUTO), (0, 1.32))
+        low = Frame(svg, 54, 742, 320, 544, (0, fit.AUTO), (0.4, 1.3))
+        default_line = tint(
+            t["full_window"], t["page"], 0.65 if theme == "light" else 0.60
+        )
+        default_label = tint(t["full_window"], t["ink"], 0.85)
+
+        svg.header(
+            10,
+            22,
+            "Cycle averages per request, relative to the full window",
+            note="averaged over each compaction cycle",
+            note_x=top.x1,
+        )
+        top.y_grid([0, 0.25, 0.5, 0.75, 1.0, 1.25], fmt=percent)
+        top.vline(fit.DEFAULT, stroke=default_line, lw=1.1, dash="4 3")
+        low.vline(fit.DEFAULT, stroke=default_line, lw=1.1, dash="4 3")
+
+        clip_top = top.clip("clip-cost-top")
+        xs = np.append(X[::4], X[-1])
         for b in betas:
             base = b == fit.BASE
             mean = fit.cycle(p, c, X, b)[1] / (X - p.K)
-            top.plot(
-                X,
-                mean / mean[-1],
-                color=shade(t, b),
-                lw=2.6 if base else 1.6,
-                zorder=3 if base else 2,
+            rel = mean / mean[-1]
+            top.line(
+                xs,
+                np.append(rel[::4], rel[-1]),
+                stroke=shade(t, b),
+                lw=2.5 if base else 1.55,
+                clip=clip_top,
             )
-            # Each name left of its line's start, where the lines are furthest apart; they all end at 100%.
-            top.text(
-                X[0] - 10_000,
-                float(mean[0] / mean[-1]),
+            svg.text(
+                top.x(X[0]) - 8,
+                top.y(float(rel[0])) + 3.6,
                 f"β = {b:g}",
-                ha="right",
-                va="center",
-                fontsize=9,
-                color=t["ink"],
+                cls="lbl halo",
+                anchor="end",
+                size=11,
+                weight="600" if base else "400",
             )
-        top.text(
-            X[0] - 10_000,
-            1.18,
-            "average\neffectiveness",
-            ha="right",
-            va="center",
-            fontsize=8.5,
-            fontweight="bold",
+        svg.text(
+            top.x(X[0]) - 8,
+            top.y(1.22),
+            "average",
+            cls="lbl halo",
+            anchor="end",
             color=shade(t, 0.8),
-            linespacing=1.18,
-            bbox=halo,
-            zorder=2,
+            size=10.5,
+            weight="600",
         )
-        top.plot(X, A / A[-1], color=t["cost"], lw=2.6, zorder=4)
-        # The name right of the cost line's steep fall, level with the effectiveness header.
-        top.text(
-            172_000,
-            1.18,
-            "average cost\nover cycle",
-            ha="left",
-            va="center",
-            fontsize=8.5,
-            fontweight="bold",
+        svg.text(
+            top.x(X[0]) - 8,
+            top.y(1.22) + 12.5,
+            "effectiveness",
+            cls="lbl halo",
+            anchor="end",
+            color=shade(t, 0.8),
+            size=10.5,
+            weight="600",
+        )
+        top.line(
+            xs,
+            np.append(cost[::4], cost[-1]),
+            stroke=t["cost"],
+            lw=2.5,
+            clip=clip_top,
+        )
+        svg.text(
+            top.x(172_000),
+            top.y(1.22),
+            "average cost",
+            cls="lbl halo",
             color=cost_ink(t, theme),
-            linespacing=1.18,
-            bbox=halo,
-            zorder=2,
+            size=10.5,
+            weight="600",
         )
-        top.yaxis.set_major_formatter(percent)
-        top.set_ylim(0, 1.32)
-        top.set_yticks([0, 0.25, 0.5, 0.75, 1, 1.25])
-        axis_name(
-            top,
-            "Cycle averages per request, relative to the full window",
-            t,
+        svg.text(
+            top.x(172_000),
+            top.y(1.22) + 12.5,
+            "over cycle",
+            cls="lbl halo",
+            color=cost_ink(t, theme),
+            size=10.5,
+            weight="600",
         )
-        header_note(top, "averaged over each compaction cycle", t)
+        top.baseline()
 
-        # Their ratio, relative to the full window.
-        _draw_cost_ratio(low, p, c, t, theme)
-        low.text(
-            fit.DEFAULT + 12_000,
-            0.43,
-            f"Claude Code 400k default ({tokens(fit.DEFAULT)})",
-            ha="left",
-            va="bottom",
-            fontsize=9,
-            color=default_label,
+        _draw_cost_ratio(
+            svg,
+            low,
+            p,
+            c,
+            t,
+            theme,
+            note="β: how much extra context helps",
+            clip_id="clip-cost-low",
         )
-        low.xaxis.set_major_formatter(tokens)
-        low.set_xticks([0, 200_000, 400_000, 600_000, 800_000])
-        low.set_xlabel("Compaction threshold (tokens)", color=t["muted"], fontsize=10)
-        header_note(low, "β: how much extra context helps", t)
-        save(fig, out / f"model-cost-{theme}.svg")
+        svg.text(
+            low.x(fit.DEFAULT) + 8,
+            low.y(0.435),
+            f"Claude Code 400k default ({tokens(fit.DEFAULT)})",
+            cls="lbl halo",
+            color=default_label,
+            size=11,
+        )
+        low.x_ticks([0, 200_000, 400_000, 600_000, 800_000], tokens)
+        low.x_label("Compaction threshold (tokens)")
+        svg.save(out / f"model-cost-{theme}.svg")
+
     return figures
 
 
 def sensitivity(out, p, c, boot):
-    """How far the most efficient threshold moves at the base case for β when each parameter measured in the
-    sessions is half or twice its value, and across its 90% interval over `boot`, the sessions resampled,
-    and when β is half or twice the base case (fit.sensitivity), with a line at the most efficient threshold
-    with every parameter as measured. β, which isn't measured, has no interval. Each bar is labelled for a reader to
-    point at."""
+    """How far the most efficient threshold moves at the base case for β when each parameter is
+    halved or doubled, and across its 90% interval over `boot`."""
     b = fit.BASE
     names = {
         "K": f"context after a compaction ({tokens(p.K)})",
@@ -1512,7 +1540,6 @@ def sensitivity(out, p, c, boot):
     symbols = {**fit.MEASURED, "β": "β"}
     rows = fit.sensitivity(p, c, boot, b)
     base = fit.steady(p, c, b)
-    # The measured parameters from the bottom up by how far halving and doubling them moves the point, then β.
     order = [*sorted(fit.MEASURED, key=lambda f: abs(rows[f][1] - rows[f][0])), "β"]
     labels = {
         f"sens-{f}": f"{symbols[f]}, {names[f]}: {tokens(rows[f][0])} at half, {tokens(rows[f][1])} at twice"
@@ -1524,247 +1551,213 @@ def sensitivity(out, p, c, boot):
         for f in order
     }
 
+    W, H = WIDTH, 454
     for theme, t in THEMES.items():
-        # Each bar's name sits above it rather than as a tick label beside it, so the drawing is no wider
-        # than the plot and its text keeps the size of the other charts' where the doc scales it to the column.
-        fig, ax = plt.subplots(figsize=(9, 4.6))
-        style(ax, t)
-        ax.grid(False)
-        ax.grid(axis="x", color=t["grid"], lw=0.8)
-        # The bars in the base case's blue, the colour the effectiveness and cost charts give it; the line
-        # at the measured point a tint of it, so the names it passes stay legible.
-        ink = shade(t, b)
-        ax.axvline(base, color=tint(ink, t["page"], 0.6), lw=1, zorder=1)
-        ax.text(
-            base + 8_000,
-            len(order) - 0.3,
-            f"{tokens(base)}, with every parameter as measured",
-            ha="left",
-            va="bottom",
-            fontsize=9,
-            color=t["ink"],
+        svg = Svg(W, H, t)
+        frame = Frame(
+            svg, 22, 742, 54, 400, (100_000, fit.AUTO), (-0.45, len(order) - 0.15)
         )
+        ink = shade(t, b)
+        base_line_col = tint(ink, t["page"], 0.45 if theme == "light" else 0.55)
+
+        svg.header(10, 22, f"Most efficient threshold at β = {b:g}")
+
+        # Inline legend right-aligned on the title row, with wide spacing for fallback fonts.
+        ly = 22
+        lx = 418
+        svg.add(
+            f'<circle cx="{lx}" cy="{ly - 3.5}" r="3.8" fill="{t["page"]}" stroke="{ink}" stroke-width="1.7"/>'
+        )
+        svg.text(lx + 9, ly, "halved", cls="lbl-muted")
+        lx += 72
+        svg.add(f'<circle cx="{lx}" cy="{ly - 3.5}" r="3.8" fill="{ink}"/>')
+        svg.text(lx + 9, ly, "doubled", cls="lbl-muted")
+        lx += 82
+        svg.add(
+            f'<rect x="{lx - 4}" y="{ly - 6.8}" width="14" height="6.5" rx="1.5" fill="{ink}"/>'
+        )
+        svg.text(lx + 15, ly, "across its 90% interval", cls="lbl-muted")
+
+        frame.x_grid(range(200_000, 900_001, 200_000))
+        frame.vline(base, stroke=base_line_col, lw=1.1, dash="3 3")
+        svg.text(
+            frame.x(base) + 7,
+            frame.y0 + 10,
+            f"{tokens(base)}, with every parameter as measured",
+            cls="lbl-muted halo",
+        )
+
         for y, f in enumerate(order):
             lo, hi, ends = rows[f]
-            # The line at the measured point is a tint light enough to pass behind a name.
-            ax.text(
-                0,
-                y + 0.24,
-                f"{symbols[f]}, {names[f]}",
-                transform=ax.get_yaxis_transform(),
-                ha="left",
-                va="bottom",
-                fontsize=9,
-                color=t["ink"],
-                zorder=4,
+            yy = frame.y(y)
+            svg.text(
+                frame.x0,
+                yy - 13,
+                f'{_esc(symbols[f])}, <tspan class="lbl-muted">{_esc(names[f])}</tspan>',
+                cls="lbl halo",
+                weight="600",
+                raw=True,
             )
-            # A thin line from halved to doubled, thick across the interval.
-            ax.plot(
-                [lo, hi],
-                [y, y],
-                color=ink,
-                lw=1.6,
-                solid_capstyle="butt",
-                zorder=2,
-                gid=f"sens-{f}",
-            )
+            x_lo, x_hi = frame.x(lo), frame.x(hi)
+            track = [
+                f'<g id="sens-{f}" aria-label="{_esc(labels[f"sens-{f}"])}">',
+                f'<line x1="{x_lo:.1f}" x2="{x_hi:.1f}" y1="{yy:.1f}" y2="{yy:.1f}" '
+                f'stroke="{ink}" stroke-width="1.8" stroke-linecap="round"/>',
+            ]
             if ends is not None:
-                ax.plot(ends, [y, y], color=ink, lw=6, solid_capstyle="butt", zorder=2)
-            # Unclipped, so a dot on the plot's right edge, at the end of the context window, draws
-            # whole.
-            ax.plot(
-                [lo],
-                [y],
-                "o",
-                ms=6,
-                mfc=t["page"],
-                mec=ink,
-                mew=1.6,
-                zorder=3,
-                clip_on=False,
+                e0, e1 = frame.x(ends[0]), frame.x(ends[1])
+                bw = max(e1 - e0, 4.5)
+                ex = (e0 + e1) / 2 - bw / 2
+                track.append(
+                    f'<rect x="{ex:.1f}" y="{yy - 3.25:.1f}" width="{bw:.1f}" height="6.5" '
+                    f'rx="1.5" fill="{ink}"/>'
+                )
+            track.append(
+                f'<circle cx="{x_lo:.1f}" cy="{yy:.1f}" r="4.2" fill="{t["page"]}" stroke="{ink}" stroke-width="1.8"/>'
             )
-            ax.plot(
-                [hi],
-                [y],
-                "o",
-                ms=6,
-                mfc=ink,
-                mec=t["page"],
-                mew=1,
-                zorder=3,
-                clip_on=False,
+            track.append(
+                f'<circle cx="{x_hi:.1f}" cy="{yy:.1f}" r="4.2" fill="{ink}" stroke="{t["page"]}" stroke-width="1.4"/>'
             )
-            ax.text(
-                min(lo, hi) - 9_000,
-                y,
-                tokens(min(lo, hi)),
-                ha="right",
-                va="center",
-                fontsize=9,
-                color=t["ink"],
+            track.append("</g>")
+            svg.add("".join(track))
+
+            left_v, right_v = min(lo, hi), max(lo, hi)
+            svg.text(
+                frame.x(left_v) - 9,
+                yy + 3.8,
+                tokens(left_v),
+                cls="lbl halo",
+                anchor="end",
+                size=11,
             )
-            right = max(lo, hi)
-            if right >= fit.AUTO:
-                # At the plot's right edge, so named below the line's end rather than beside it.
-                ax.text(
-                    right,
-                    y - 0.2,
-                    f"{tokens(right)}, the end of the context window",
-                    ha="right",
-                    va="top",
-                    fontsize=9,
-                    color=t["ink"],
+            if right_v >= fit.AUTO:
+                svg.text(
+                    frame.x(right_v),
+                    yy + 18,
+                    f'{tokens(right_v)}, <tspan class="lbl-muted">the end of the context window</tspan>',
+                    cls="lbl halo",
+                    anchor="end",
+                    size=11,
+                    raw=True,
                 )
             else:
-                ax.text(
-                    right + 9_000,
-                    y,
-                    tokens(right),
-                    ha="left",
-                    va="center",
-                    fontsize=9,
-                    color=t["ink"],
+                svg.text(
+                    frame.x(right_v) + 9,
+                    yy + 3.8,
+                    tokens(right_v),
+                    cls="lbl halo",
+                    size=11,
                 )
-        ax.set_yticks([])
-        ax.set_ylim(-0.4, len(order))
-        ax.set_xlim(100_000, fit.AUTO)
-        ax.set_xticks(range(200_000, 900_001, 200_000))
-        ax.xaxis.set_major_formatter(tokens)
-        keys = [
-            plt.Line2D(
-                [], [], ls="", marker="o", ms=6, mfc=t["page"], mec=ink, mew=1.6
-            ),
-            plt.Line2D([], [], ls="", marker="o", ms=6, mfc=ink, mec=t["page"], mew=1),
-            Patch(color=ink, lw=0),
-        ]
-        ax.legend(
-            keys,
-            ["halved", "doubled", "across its 90% interval"],
-            frameon=False,
-            fontsize=9,
-            labelcolor=t["ink"],
-            ncol=3,
-            loc="lower right",
-            bbox_to_anchor=(1, 1.0),
-            handletextpad=0.4,
-            columnspacing=1.0,
-            handlelength=1.2,
-        )
-        ax.set_xlabel(
-            f"Most efficient threshold at β = {b:g} (tokens)",
-            color=t["muted"],
-            fontsize=10,
-        )
-        save(fig, out / f"model-sensitivity-{theme}.svg", labels)
+
+        frame.baseline()
+        frame.x_ticks(range(200_000, 900_001, 200_000), tokens)
+        frame.x_label("Compaction threshold (tokens)")
+        svg.save(out / f"model-sensitivity-{theme}.svg")
 
 
 def thresholds(out, cost, effectiveness, BT, BX, p, c):
-    """The most efficient threshold against β: the steady-state model and the turn-end replay, with 90%
-    bands, and a line where sparkjoy starts asking at a turn end."""
+    """The most efficient threshold against β: the steady-state model and the turn-end replay, with
+    90% bands, and reference lines."""
     bs = np.array(fit.CHART_BETAS)
     X = [fit.steady(p, c, b) for b in bs]
     start = min(fit.asks_from(p, c), fit.AUTO)
-    # Never compacting short of the end of the context window is drawn at it.
     T, BT = (np.minimum(v, fit.AUTO) for v in (fit.best(cost, effectiveness)[0], BT))
+
+    W, H = WIDTH, 364
     for theme, t in THEMES.items():
-        fig, ax = plt.subplots(figsize=(9, 3.6))
-        style(ax, t)
-        ax.axhline(fit.AUTO, color=t["muted"], lw=0.8)
-        ax.text(
-            bs[0] + 0.01,
-            fit.AUTO + 15_000,
-            f"{tokens(fit.AUTO)}, the end of the context window",
-            ha="left",
-            fontsize=9,
-            color=t["muted"],
+        svg = Svg(W, H, t)
+        frame = Frame(svg, 54, 742, 68, 312, (bs[0], bs[-1]), (0, 1_050_000))
+        steady_col = tint(t["muted"], t["page"], 0.72 if theme == "light" else 0.78)
+        steady_band = tint(steady_col, t["page"], 0.22 if theme == "light" else 0.28)
+        replay_band = tint(t["ink"], t["page"], 0.11 if theme == "light" else 0.16)
+
+        svg.header(10, 22, "Most efficient threshold (tokens)")
+
+        ly = 42
+        lx = 10
+        svg.add(
+            f'<line x1="{lx}" x2="{lx + 15}" y1="{ly - 3.5}" y2="{ly - 3.5}" '
+            f'stroke="{t["ink"]}" stroke-width="2.2" stroke-linecap="round"/>'
         )
-        ax.axvline(fit.BASE, color=t["muted"], lw=0.8)
-        ax.text(
-            fit.BASE + 0.01,
-            60_000,
-            f"base case, β = {fit.BASE:g}",
-            ha="left",
-            fontsize=9,
-            color=t["muted"],
+        svg.text(
+            lx + 21,
+            ly,
+            "replay of the sessions, compacting at turn ends",
+            cls="lbl-muted",
         )
-        ax.axhline(start, color=t["muted"], lw=0.8)
-        ax.text(
-            bs[-1],
-            start + 15_000,
-            f"sparkjoy checks at turn ends from {tokens(start)}",
-            ha="right",
-            fontsize=9,
-            color=t["muted"],
+        lx += 296
+        svg.add(
+            f'<line x1="{lx}" x2="{lx + 15}" y1="{ly - 3.5}" y2="{ly - 3.5}" '
+            f'stroke="{steady_col}" stroke-width="1.8" stroke-linecap="round"/>'
         )
-        ax.axhline(fit.DEFAULT, color=t["default"], lw=1.1, ls="--")
-        ax.text(
-            bs[-1],
-            fit.DEFAULT + 15_000,
-            f"Claude Code 400k default ({tokens(fit.DEFAULT)})",
-            ha="right",
-            fontsize=9,
-            color=t["default"],
+        svg.text(
+            lx + 21, ly, "steady state, compacting at any request", cls="lbl-muted"
         )
-        # The steady state in a grey halfway to the page, so it reads apart from the replay's ink; each
-        # band a tint of its line, the lighter line's tinted less so its band still shows.
-        for y, band, color, share, label in (
-            (
-                X,
-                BX,
-                tint(t["muted"], t["page"], 0.55),
-                2.2 * t["band"],
-                "steady state, compacting at any request",
-            ),
-            (
-                T,
-                BT,
-                t["ink"],
-                t["band"],
-                "replay of the sessions, compacting at turn ends",
-            ),
-        ):
+        lx += 256
+        svg.add(
+            f'<rect x="{lx}" y="{ly - 8}" width="14" height="9" rx="1.5" fill="{replay_band}"/>'
+        )
+        svg.text(lx + 20, ly, "90% intervals", cls="lbl-muted")
+
+        frame.y_grid([0, 250_000, 500_000, 750_000], fmt=tokens)
+
+        # Draw 90% bands before reference lines so reference lines stay visible across the bands.
+        for band, band_col in ((BX, steady_band), (BT, replay_band)):
             lo, hi = np.percentile(band, [5, 95], axis=0)
-            ax.fill_between(bs, lo, hi, color=tint(color, t["page"], share), lw=0)
-            ax.plot(bs, y, color=color, lw=2, label=label)
-        ax.fill_between(
-            [],
-            [],
-            color=tint(t["ink"], t["page"], t["band"]),
-            lw=0,
-            label="shaded, their 90% intervals",
+            frame.area(bs, lo, hi, fill=band_col)
+
+        frame.hline(fit.AUTO, stroke=t["axis"], lw=0.9)
+        frame.vline(fit.BASE, stroke=t["axis"], lw=0.9, dash="3 3")
+        frame.hline(start, stroke=t["axis"], lw=0.9, dash="2 3")
+        frame.hline(fit.DEFAULT, stroke=t["default"], lw=1.1, dash="4 3", opacity=0.85)
+
+        for y, col, lw in ((X, steady_col, 1.8), (T, t["ink"], 2.3)):
+            frame.line(bs, y, stroke=col, lw=lw)
+
+        svg.text(
+            frame.x0 + 6,
+            frame.y(fit.AUTO) - 6,
+            f"{tokens(fit.AUTO)}, the end of the context window",
+            cls="lbl-muted",
         )
-        ax.set_xlim(bs[0], bs[-1])
-        ax.xaxis.set_major_formatter(lambda v, _: f"{v:g}")
-        ax.set_ylim(0, 1_050_000)
-        ax.yaxis.set_major_formatter(tokens)
-        ax.set_yticks([0, 250_000, 500_000, 750_000])
-        ax.set_xlabel(
-            "β, how much extra context helps (0 = not at all, 1 = linearly)",
-            color=t["muted"],
-            fontsize=10,
+        svg.text(
+            frame.x(fit.BASE) + 7,
+            frame.y(55_000),
+            f"base case, β = {fit.BASE:g}",
+            cls="lbl-muted halo",
         )
-        axis_name(ax, "Most efficient threshold (tokens)", t)
-        ax.legend(
-            frameon=False,
-            fontsize=9,
-            labelcolor=t["ink"],
-            loc="upper left",
-            bbox_to_anchor=(0, 0.88),
+        svg.text(
+            frame.x1 - 4,
+            frame.y(start) - 6,
+            f"sparkjoy checks at turn ends from {tokens(start)}",
+            cls="lbl-muted halo",
+            anchor="end",
         )
-        save(fig, out / f"model-threshold-{theme}.svg")
+        svg.text(
+            frame.x1 - 4,
+            frame.y(fit.DEFAULT) - 6,
+            f"Claude Code 400k default ({tokens(fit.DEFAULT)})",
+            cls="lbl halo",
+            anchor="end",
+            color=t["default"],
+            size=11,
+        )
+
+        frame.baseline()
+        frame.x_ticks([0, 0.2, 0.4, 0.6, 0.8, 1.0], lambda v: f"{v:g}")
+        frame.x_label("β, how much extra context helps (0 = not at all, 1 = linearly)")
+        svg.save(out / f"model-threshold-{theme}.svg")
 
 
-def draw(out, p, c, boot, cost, effectiveness, BT, BX, parts):
-    """Draw each chart the docstring lists into `out`, and return the figures the doc quotes from them,
-    by chart, from the parameters p of the sessions and `boot`, the parameters of each resample of them,
-    the prices c, the replay's cost and effectiveness with BT and BX, the most efficient turn-end
-    threshold and steady-state threshold of each resample, and `parts`, context.py's measurement."""
+def draw(out, p, c, boot, cost, effectiveness, BT, BX, parts_data):
+    """Draw each chart the docstring lists into `out`, and return the figures the doc quotes from
+    them, by chart."""
     out.mkdir(parents=True, exist_ok=True)
     figures = {
         "cycles": cycles(out, p, c),
-        "inputs": inputs(out, p, c, parts),
+        "inputs": inputs(out, p, c, parts_data),
         "payback": payback(out, p, c),
-        "lapse": lapse(out, p, c, parts),
+        "lapse": lapse(out, p, c, parts_data),
         "average": average(out, p, c),
         "idle": idle(out, p, c),
     }
