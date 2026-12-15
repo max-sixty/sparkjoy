@@ -1738,9 +1738,10 @@ def work_scatter(
 ):
     """Square work-done-against-cost SVG scatter shared by `/sparkjoy report` and the README's
     `work.svg`. Each entry in `points` is `(arm, cost_pct, work_pct, lines, place, title)`, where
-    `place` is `"above"`, `"left"`, `"top-left"`, or `"bottom-left"` and `lines` is one or two
-    label strings. `goal`, when set, is `(cost_pct, lines, title)` for the dashed hollow
-    upper-bound point. Passing `palette` (CSS custom-property values) emits a standalone SVG."""
+    `place` is `"above"`, `"left"`, `"top-left"`, `"bottom-left"`, or `"below-right"` and `lines`
+    is one or two label strings. `goal`, when set, is `(cost_pct, lines, title)` for the dashed
+    hollow upper-bound point. Passing `palette` (CSS custom-property values) emits a standalone
+    SVG."""
     side, left, top, right, bottom = 376, 56, 44, 28, 50
     W, H = left + side + right, top + side + bottom
     span = hi - lo
@@ -1813,6 +1814,8 @@ def work_scatter(
             lx, ly, anchor = px - (r + 7), py + 4, "end"
         elif place == "bottom-left":
             lx, ly, anchor = px - 10, py + 15, "end"
+        elif place == "below-right":
+            lx, ly, anchor = min(px + 10, left + side - 84), py + 16, "start"
         else:  # "top-left"
             lx, ly, anchor = px + 4, py - 22, "end"
         for i, line in enumerate(lines):
@@ -1867,9 +1870,14 @@ def work_against_cost(a, e, h=CLAUDE):
             ),
             "The 400k default's cost with the full window's work",
         )
-    # Place sparkjoy centered above its point (as in the README), the 400k default below-left so
-    # it clears the diagonal, and the baseline above-left of (100%, 100%).
-    place_for = {"ran": "above", "default": "bottom-left", "full": "top-left"}
+    # Place sparkjoy centered above its point when above the diagonal (matching the README) and
+    # below-right when on or below it so the diagonal stays clear; the 400k default sits below-left
+    # and the baseline above-left of (100%, 100%).
+    place_for = {
+        "ran": "above" if point["ran"][1] > point["ran"][0] else "below-right",
+        "default": "bottom-left",
+        "full": "top-left",
+    }
     points = [
         (
             name,
