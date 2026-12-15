@@ -18,6 +18,8 @@ fit.CC_IDLE. The charts:
                        compactions, from `recent_report["as_ran"]`
 """
 
+import html
+
 import charts
 import fit
 import numpy as np
@@ -41,7 +43,7 @@ def session_chart(traces, checks, made, t, path, theme="light"):
     (request, whether it compacted), and a hollow dot at each request after which the session
     compacted without sparkjoy, `made` by baseline. Only sparkjoy is shaded so the two traces stay
     distinct without overlapping fills."""
-    W, H = charts.WIDTH, 556
+    W, H = charts.WIDTH, 614
     svg = charts.Svg(W, H, t)
     ys = traces["with"]
     n = len(ys)
@@ -52,13 +54,13 @@ def session_chart(traces, checks, made, t, path, theme="light"):
     }
     spark_wash = charts.tint(t["with"], t["page"], 0.065 if theme == "light" else 0.11)
 
-    panel_bounds = ((38, 232), (278, 472))
+    panel_bounds = ((42, 246), (294, 498))
     xticks = list(range(0, n, 200))
 
     for idx, ((y0, y1), (base, name)) in enumerate(
         zip(panel_bounds, BASELINES, strict=True)
     ):
-        frame = charts.Frame(svg, 54, 742, y0, y1, (0, n - 1), (0, 1_020_000))
+        frame = charts.Frame(svg, 54, W - 14, y0, y1, (0, n - 1), (0, 1_020_000))
         bline = traces[base]
         base_col = soft[base]
         title_col = charts.tint(t[base], t["ink"], 0.78 if theme == "light" else 0.85)
@@ -84,47 +86,39 @@ def session_chart(traces, checks, made, t, path, theme="light"):
             if compacted:
                 frame.dot(i, ys[i], fill=t["with"], r=4.2, sw=1.6)
             else:
-                frame.dot(i, ys[i], fill=t["with"], r=2.1, sw=0.9)
+                frame.dot(i, ys[i], fill=t["with"], r=2.5, sw=0.9)
 
         frame.baseline()
         if idx == 1:
             frame.x_ticks(xticks, lambda v: f"{v:g}")
-            frame.x_label("Requests", dy=34)
+            frame.x_label("Requests")
 
-    # Wide column gaps so wider fallback fonts stay separated.
-    cols_x = (64, 346, 546)
-    row1, row2 = 530, 546
-
-    svg.add(
-        f'<line x1="{cols_x[0]}" x2="{cols_x[0] + 16}" y1="{row1 - 3.5}" y2="{row1 - 3.5}" '
-        f'stroke="{t["with"]}" stroke-width="2.2" stroke-linecap="round"/>'
+    # The lines in the first column, the marks on them in the second.
+    keys = (
+        (
+            charts.swatch("line", t["with"], lw=2.2),
+            f"with {PLUGIN} (same in both panels)",
+            charts.swatch("dot", t["with"], r=4.2),
+            f"{PLUGIN} compacted",
+        ),
+        (
+            charts.swatch("line", soft["default"], lw=1.6),
+            "400k default, replayed",
+            charts.swatch("dot", t["with"], r=2.5),
+            "checked, kept going",
+        ),
+        (
+            charts.swatch("line", soft["full_window"], lw=1.6),
+            "Full 1M window, replayed",
+            charts.swatch("ring", t["muted"], lw=1.5, r=3.5, page=t["page"]),
+            "replayed compaction",
+        ),
     )
-    svg.text(
-        cols_x[0] + 23, row1, f"with {PLUGIN} (same in both panels)", cls="lbl-muted"
-    )
-    svg.add(
-        f'<circle cx="{cols_x[1] + 5}" cy="{row1 - 3.5}" r="4.2" fill="{t["with"]}" stroke="{t["page"]}" stroke-width="1.2"/>'
-    )
-    svg.text(cols_x[1] + 16, row1, f"{PLUGIN} compacted", cls="lbl-muted")
-    svg.add(
-        f'<circle cx="{cols_x[2] + 5}" cy="{row1 - 3.5}" r="2.3" fill="{t["with"]}"/>'
-    )
-    svg.text(cols_x[2] + 16, row1, "checked, kept going", cls="lbl-muted")
-
-    svg.add(
-        f'<line x1="{cols_x[0]}" x2="{cols_x[0] + 16}" y1="{row2 - 3.5}" y2="{row2 - 3.5}" '
-        f'stroke="{soft["default"]}" stroke-width="1.6" stroke-linecap="round"/>'
-    )
-    svg.text(cols_x[0] + 23, row2, "400k default, replayed", cls="lbl-muted")
-    svg.add(
-        f'<line x1="{cols_x[1]}" x2="{cols_x[1] + 16}" y1="{row2 - 3.5}" y2="{row2 - 3.5}" '
-        f'stroke="{soft["full_window"]}" stroke-width="1.6" stroke-linecap="round"/>'
-    )
-    svg.text(cols_x[1] + 23, row2, "Full 1M window, replayed", cls="lbl-muted")
-    svg.add(
-        f'<circle cx="{cols_x[2] + 5}" cy="{row2 - 3.5}" r="3.5" fill="{t["page"]}" stroke="{t["muted"]}" stroke-width="1.5"/>'
-    )
-    svg.text(cols_x[2] + 16, row2, "replayed compaction", cls="lbl-muted")
+    for row, (line_key, line_text, mark_key, mark_text) in enumerate(keys):
+        y = 558 + row * (charts.LEAD + 4)
+        for x, key, text in ((54, line_key, line_text), (316, mark_key, mark_text)):
+            key(svg, x, y - charts.MID)
+            svg.text(x + 20, y, text, cls="lbl-muted")
 
     svg.save(path)
 
@@ -182,130 +176,108 @@ def _dollar_tick(v):
 
 
 def summary_chart(as_ran, t, path):
-    """Three-panel horizontal strip comparing sparkjoy, 400k default, and Full 1M across the 14-day
-    replay (`recent_report["as_ran"]`) on shared policy rows."""
+    """Three stacked panels comparing sparkjoy, the 400k default and the full 1M window across the
+    14-day replay (`recent_report["as_ran"]`): efficiency, 2-week cost and mid-turn compactions, a
+    bar for each."""
     arms = as_ran["arms"]
     keys = ("sparkjoy", *(k for k, _ in BASELINES))
     policies = [PLUGIN, *(name for _, name in BASELINES)]
     colors = [t["with"], *(t[k] for k, _ in BASELINES)]
 
-    W, H = charts.WIDTH, 236
-    svg = charts.Svg(W, H, t)
-    row_ys = (84, 126, 168)
-    bar_h = 22
-    y_top, y_bot = 62, 192
-
-    for i, (ry, name) in enumerate(zip(row_ys, policies, strict=True)):
-        svg.text(
-            104,
-            ry + 4,
-            name,
-            cls="lbl",
-            anchor="end",
-            color=t["ink"] if i == 0 else t["muted"],
-            weight="600" if i == 0 else "400",
-            size=12,
-        )
-
-    # Panel 0: Efficiency
-    x0, x1 = 116, 304
     wpd = [arms[k]["work_per_dollar"] * 100 for k in keys]
     gain = as_ran["sparkjoy_vs"]["default"]["work_per_dollar"]
-    max0 = max(wpd) * 2.25
-    s0 = lambda v: x0 + (v / max0) * (x1 - x0)
-    svg.text(x0, 26, "Efficiency", cls="title")
-    svg.text(x0, 42, "work done per dollar", cls="note")
-    for tv in (0, 100):
-        xx = s0(tv)
-        if tv == 0:
-            svg.add(
-                f'<line class="axis" x1="{xx:.1f}" x2="{xx:.1f}" y1="{y_top}" y2="{y_bot}"/>'
-            )
-        else:
-            svg.add(
-                f'<line x1="{xx:.1f}" x2="{xx:.1f}" y1="{y_top}" y2="{y_bot}" '
-                f'stroke="{t["muted"]}" stroke-width="0.9" stroke-dasharray="3 3" opacity="0.65"/>'
-            )
-        svg.text(xx, y_bot + 16, f"{tv}%", cls="tick", anchor="middle")
-    for i, (ry, v, col) in enumerate(zip(row_ys, wpd, colors, strict=True)):
-        bw = max(s0(v) - x0, 2.0)
-        svg.add(charts.rounded_hbar(x0, ry, bw, bar_h, col))
-        if i == 0:
-            svg.text(
-                x0 + bw + 7,
-                ry + 4,
-                f'{v:.0f}% <tspan class="lbl-muted">({gain:+.0%} vs. 400k)</tspan>',
-                cls="lbl",
-                weight="600",
-                raw=True,
-            )
-        else:
-            svg.text(x0 + bw + 7, ry + 4, f"{v:.0f}%", cls="lbl-muted")
-
-    # Panel 1: 2-week cost
-    x0, x1 = 358, 560
     usds = [arms[k]["usd"] for k in keys]
     usd_top = max(usds) or 1
     usd_ticks = report.ticks(usd_top, n=2)
     pcts = [round(arms[k]["cost"] * 100) for k in keys]
-    max1 = max(usd_top * 1.98, usd_ticks[-1] * 1.15)
-    s1 = lambda v: x0 + (v / max1) * (x1 - x0)
-    svg.text(x0, 26, "2-week cost", cls="title")
-    svg.text(
-        x0,
-        42,
-        f"sparkjoy includes ${as_ran['checks_usd']:,.0f} ({as_ran['checks_share']:.1%}) for checks",
-        cls="note",
-    )
-    for tv in usd_ticks:
-        xx = s1(tv)
-        cls = "axis" if tv == 0 else "grid"
-        svg.add(
-            f'<line class="{cls}" x1="{xx:.1f}" x2="{xx:.1f}" y1="{y_top}" y2="{y_bot}"/>'
-        )
-        svg.text(xx, y_bot + 16, _dollar_tick(tv), cls="tick", anchor="middle")
-    for i, (ry, usd, pct, col) in enumerate(
-        zip(row_ys, usds, pcts, colors, strict=True)
-    ):
-        bw = max(s1(usd) - x0, 2.0)
-        svg.add(charts.rounded_hbar(x0, ry, bw, bar_h, col))
-        svg.text(
-            x0 + bw + 7,
-            ry + 4,
-            f'${usd:,.0f} <tspan class="lbl-muted">({pct}%)</tspan>',
-            cls="lbl",
-            color=t["ink"] if i == 0 else t["muted"],
-            weight="600" if i == 0 else "400",
-            raw=True,
-        )
-
-    # Panel 2: Mid-turn compactions
-    x0, x1 = 608, 744
     mids = [arms[k]["mid_turn_compactions"] for k in keys]
     mid_top = max(mids) or 1
     mid_ticks = report.ticks(mid_top, n=2, integer=True)
-    max2 = max(mid_top * 1.38, mid_ticks[-1] * 1.1)
-    s2 = lambda v: x0 + (v / max2) * (x1 - x0)
-    svg.text(x0, 26, "Mid-turn compactions", cls="title")
-    svg.text(x0, 42, "fewer is better", cls="note")
-    for tv in mid_ticks:
-        xx = s2(tv)
-        cls = "axis" if tv == 0 else "grid"
-        svg.add(
-            f'<line class="{cls}" x1="{xx:.1f}" x2="{xx:.1f}" y1="{y_top}" y2="{y_bot}"/>'
-        )
-        svg.text(xx, y_bot + 16, f"{tv:,.0f}", cls="tick", anchor="middle")
-    for i, (ry, v, col) in enumerate(zip(row_ys, mids, colors, strict=True)):
-        bw = max(s2(v) - x0, 2.5 if v > 0 else 0.0)
-        svg.add(charts.rounded_hbar(x0, ry, bw, bar_h, col))
+    # Each panel: title, note, values, the right end of its scale, ticks and how to write them,
+    # each bar's label, and a bar's least width.
+    panels = (
+        (
+            "Efficiency",
+            "work done per dollar",
+            wpd,
+            max(wpd) * 1.8,
+            (0, 100),
+            lambda v: f"{v}%",
+            [
+                (f"{v:.0f}%", f"({gain:+.0%} vs. 400k)" if i == 0 else None)
+                for i, v in enumerate(wpd)
+            ],
+            2.0,
+        ),
+        (
+            "2-week cost",
+            f"sparkjoy includes ${as_ran['checks_usd']:,.0f} ({as_ran['checks_share']:.1%}) for checks",
+            usds,
+            max(usd_top * 1.6, usd_ticks[-1] * 1.15),
+            usd_ticks,
+            _dollar_tick,
+            [(f"${u:,.0f}", f"({pct}%)") for u, pct in zip(usds, pcts, strict=True)],
+            2.0,
+        ),
+        (
+            "Mid-turn compactions",
+            "fewer is better",
+            mids,
+            max(mid_top * 1.38, mid_ticks[-1] * 1.1),
+            mid_ticks,
+            lambda v: f"{v:,.0f}",
+            [(f"{v:,}", None) for v in mids],
+            2.5,
+        ),
+    )
+
+    W, H = charts.WIDTH, 472
+    svg = charts.Svg(W, H, t)
+    x0, x1, bar_h = 124, W - 14, 18
+    for p, (title, note, values, top, ticks, fmt, labels, least) in enumerate(panels):
+        y = 22 + p * 160
         svg.text(
-            x0 + bw + 7,
-            ry + 4,
-            f"{v:,}",
-            cls="lbl",
-            color=t["ink"] if i == 0 else t["muted"],
-            weight="600" if i == 0 else "400",
+            10,
+            y,
+            f'{html.escape(title)}<tspan class="note" dx="8">{html.escape(note)}</tspan>',
+            cls="title",
+            raw=True,
         )
+        y_top, y_bot = y + 12, y + 102
+        scale = lambda v: x0 + v / top * (x1 - x0)  # noqa: B023
+        for tv in ticks:
+            xx = scale(tv)
+            if tv == 0:
+                attrs = 'class="axis"'
+            elif p == 0:
+                attrs = (
+                    f'stroke="{t["muted"]}" stroke-width="0.9" stroke-dasharray="3 3" '
+                    'opacity="0.65"'
+                )
+            else:
+                attrs = 'class="grid"'
+            svg.add(
+                f'<line {attrs} x1="{xx:.1f}" x2="{xx:.1f}" y1="{y_top}" y2="{y_bot}"/>'
+            )
+            svg.text(xx, y_bot + 18, fmt(tv), cls="tick", anchor="middle")
+        for i, (v, name, col, label) in enumerate(
+            zip(values, policies, colors, labels, strict=True)
+        ):
+            ry = y_top + 18 + i * 28
+            ink = t["ink"] if i == 0 else t["muted"]
+            weight = "600" if i == 0 else "400"
+            svg.text(
+                x0 - 12,
+                ry + charts.MID,
+                name,
+                cls="lbl",
+                anchor="end",
+                color=ink,
+                weight=weight,
+            )
+            bw = max(scale(v) - x0, least if v > 0 else 0.0)
+            svg.add(charts.rounded_hbar(x0, ry, bw, bar_h, col))
+            svg.lines(x0 + bw + 7, ry + charts.MID, [label], color=ink, weight=weight)
 
     svg.save(path)
 
