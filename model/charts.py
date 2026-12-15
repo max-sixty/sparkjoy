@@ -449,8 +449,8 @@ def spread_labels(ys, gap, lo, hi):
 def text_width(text):
     """How wide `text` sets at TEXT at most, in whichever font of FONT the reader's machine
     falls back to, to lay out labels. Each character class takes the widest advance any of them
-    gives its members, which is DejaVu Sans's for most: Arial and Helvetica set about 15% narrower,
-    and the system fonts narrower still."""
+    gives its members, which is DejaVu Sans's for most: Arial and Helvetica set the charts' labels
+    about 17% narrower, and Apple's system font narrower still."""
     em = dict.fromkeys("'ijlI", 0.30) | dict.fromkeys(" ,.’/:;|", 0.34)
     em |= dict.fromkeys("frt()[]!-", 0.43) | dict.fromkeys("w=+<>~&", 0.84)
     em |= dict.fromkeys("mMW%", 0.99)
