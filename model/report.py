@@ -1653,11 +1653,15 @@ def daily(rows, since, until, h=CLAUDE):
     return [(d, v, d in partial) for d, v in out.items()]
 
 
-def ticks(top, n=4):
+def ticks(top, n=4, *, integer=False):
     """Round steps from 0 that reach `top` in about `n` of them."""
-    raw = max(top, 1e-9) / n
-    step = 10 ** np.floor(np.log10(raw))
-    step *= next(m for m in (1, 2, 2.5, 5, 10) if m * step >= raw)
+    raw = max(float(top) / n, 1.0 if integer else 1e-9 / n)
+    base = 10 ** np.floor(np.log10(raw))
+    step = next(
+        m * base
+        for m in (1, 2, 2.5, 5, 10)
+        if m * base >= raw and (not integer or float(m * base).is_integer())
+    )
     return np.arange(0, top + step, step)
 
 
@@ -1763,12 +1767,11 @@ def work_against_cost(a, e, h=CLAUDE):
     # The direction cue in the open space at the upper left, between the hollow point and the
     # arms, pointing up and left, toward more work for less cost.
     tail = (x(lo + 0.17 * (hi - lo)), y(lo + 0.69 * (hi - lo)))
-    head = (tail[0] - 26, tail[1] - 26)
+    head = (tail[0] - 20, tail[1] - 20)
     parts.append(
         f'<line class="cue" x1="{tail[0]:.1f}" y1="{tail[1]:.1f}" x2="{head[0]:.1f}" '
         f'y2="{head[1]:.1f}" marker-end="url(#head)"/>'
-        f'<rect class="pill" x="{tail[0] + 4:.1f}" y="{tail[1] - 18:.1f}" width="92" height="18" rx="4"/>'
-        f'<text class="pill-text" x="{tail[0] + 50:.1f}" y="{tail[1] - 6:.1f}" text-anchor="middle">MORE EFFICIENT</text>'
+        f'<text class="cue-text" x="{tail[0] + 6:.1f}" y="{tail[1] - 5:.1f}" text-anchor="start">MORE EFFICIENT</text>'
     )
     if "default" in point:
         cost, _, _ = point["default"]
@@ -2144,14 +2147,13 @@ def sessions_list(
 
 
 CSS = """
-:root { color-scheme: light dark; --page: #ffffff; --ink: #16161a; --muted: #5d5c57; --faint: #8a8983;
-  --rule: #e6e4df; --tile: #f6f5f2; --ran: #bf397a; --default: #257de0; --full: #d97757;
-  --keep: #e9b3cc; --other: #a3a9b3; --bad: #d23b3c; --good: #1a7f37; --good-bg: #e6f6ec;
-  --good-border: #8fd3a4; --good-ink: #1a7f37; --link: #b0306e; --hover: #faf9f7; }
-@media (prefers-color-scheme: dark) { :root { --page: #0d1117; --ink: #f0efec; --muted: #a9a89f;
-  --faint: #7d7c75; --rule: #2a2c31; --tile: #161b22; --ran: #e0569a; --default: #338ced;
-  --full: #d57353; --keep: #f0b8d2; --other: #8d97a6; --bad: #eb6263; --good: #3fb950;
-  --good-bg: #12281c; --good-border: #235935; --good-ink: #56d364; --link: #ec6da9; --hover: #12171e; } }
+:root { color-scheme: light dark; --page: #ffffff; --ink: #18181b; --muted: #62605a; --faint: #8a8983;
+  --rule: #eae8e2; --tile: #f6f5f2; --ran: #bf397a; --default: #3b78b8; --full: #c97452;
+  --keep: #e9b3cc; --other: #a3a9b3; --bad: #d23b3c; --good: #247e63; --link: #b0306e; --hover: #faf9f7; }
+@media (prefers-color-scheme: dark) { :root { --page: #0d1117; --ink: #ecebe6; --muted: #9e9c93;
+  --faint: #7d7c74; --rule: #21262d; --tile: #161b22; --ran: #e05b9c; --default: #60a0e6;
+  --full: #dc8766; --keep: #f0b8d2; --other: #8d97a6; --bad: #eb6263; --good: #3cb38d;
+  --link: #ec6da9; --hover: #12171e; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
@@ -2363,9 +2365,8 @@ svg .d.k { fill: var(--page); stroke: var(--ran); } svg .d.o, svg .d.x { fill: v
 .detail > .legend { margin: 6px 0 0; }
 svg .g { stroke: var(--rule); }
 .chart.square { max-width: 464px; }
-.chart .cue, .chart .head { stroke: var(--good); stroke-width: 1.4; }
-.chart .pill { fill: var(--good-bg); stroke: var(--good-border); stroke-width: 0.8; }
-.chart .pill-text { fill: var(--good-ink); font-size: 9px; font-weight: 700; letter-spacing: 0.04em; }
+.chart .cue, .chart .head { stroke: var(--good); stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+.chart .cue-text { fill: var(--good); font-size: 9.5px; font-weight: 600; letter-spacing: 0.08em; }
 .chart .iso { fill: none; stroke: var(--muted); stroke-width: 1.2; } .chart .iso.mine { stroke: var(--ink); stroke-width: 2; } .chart text.mine { fill: var(--ink); }
 .chart circle.goal { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 2; }
 .chart .l { stroke-width: 2; } .chart .pt { stroke: var(--page); stroke-width: 1.5; }

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["numpy>=2.1", "matplotlib>=3.9", "scipy>=1.14", "playwright>=1.49"]
+# dependencies = ["numpy>=2.1", "scipy>=1.14", "playwright>=1.49"]
 # ///
 """Regenerates the figures and charts the README and docs/cost-model.md quote, from my sessions
 over the cost model's window (SINCE to UNTIL), the 14-day actual-run report window
