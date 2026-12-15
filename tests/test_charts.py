@@ -4,6 +4,7 @@ transcripts: `uvx pytest tests`. It needs uv."""
 import hashlib
 import json
 import subprocess
+import xml.etree.ElementTree as ET
 
 import pytest
 from test_report import (
@@ -121,8 +122,43 @@ def run_script(tmp_path, code, *args, **env_extra):
     return run.stdout
 
 
+def _point_in_polygon(px, py, pts):
+    """Ray-casting check for whether `(px, py)` lies strictly inside the polygon `pts`."""
+    inside = False
+    for (x1, y1), (x2, y2) in zip(pts, [*pts[1:], pts[0]], strict=True):
+        if (y1 > py) != (y2 > py) and px < (x2 - x1) * (py - y1) / (y2 - y1) + x1:
+            inside = not inside
+    return inside
+
+
+def _halos_over_fills(svg_text):
+    """Return every `.halo` text label whose span hits a filled `<polygon>` (where the
+    page-coloured halo would paint a visible outline over the fill)."""
+    ns = "{http://www.w3.org/2000/svg}"
+    root = ET.fromstring(svg_text)
+    polygons = [
+        [tuple(map(float, pair.split(","))) for pair in el.attrib["points"].split()]
+        for el in root.iter(f"{ns}polygon")
+        if el.attrib.get("fill") not in (None, "none")
+    ]
+    hits = []
+    for el in root.iter(f"{ns}text"):
+        if "halo" not in el.attrib.get("class", "").split():
+            continue
+        label = "".join(el.itertext()).strip()
+        x, y = float(el.attrib["x"]), float(el.attrib["y"]) - 5.0
+        w = max(len(label) * 7.0, 10.0)
+        anchor = el.attrib.get("text-anchor", "start")
+        x0 = x - w if anchor == "end" else x - w / 2 if anchor == "middle" else x
+        xs = (x0, x0 + w / 2, x0 + w)
+        if any(_point_in_polygon(px, y, poly) for poly in polygons for px in xs):
+            hits.append(label)
+    return hits
+
+
 def test_charts_draw_produces_every_svg_with_plain_labels(tmp_path):
-    """charts.draw renders every cost-model SVG in both themes with plain labels."""
+    """charts.draw renders every cost-model SVG in both themes with plain labels and no
+    page-colour halos painted over filled areas."""
     out = tmp_path / "charts"
     run_script(tmp_path, DRAW_CHARTS, out)
     expected = {
@@ -133,6 +169,8 @@ def test_charts_draw_produces_every_svg_with_plain_labels(tmp_path):
     assert {p.name for p in out.glob("*.svg")} == expected
     assert "Lowest cost per request" in (out / "model-cycles-light.svg").read_text()
     assert "lowest:" in (out / "model-average-light.svg").read_text()
+    for path in sorted(out.glob("*-light.svg")):
+        assert _halos_over_fills(path.read_text()) == [], path.name
 
 
 def test_replay_charts_and_docs_run_on_synthetic_session(tmp_path):
