@@ -447,13 +447,14 @@ def spread_labels(ys, gap, lo, hi):
 
 
 def text_width(text):
-    """About how wide `text` sets at TEXT in the system sans, erring wide, to lay out labels."""
-    em = {" ": 0.28, **dict.fromkeys("il.,:;'’|!", 0.26)}
-    em |= dict.fromkeys("fjrt()[]-", 0.36) | dict.fromkeys("mwMW", 0.86)
-    return TEXT * sum(
-        em.get(ch, 0.62 if ch.isdigit() else 0.68 if ch.isupper() else 0.55)
-        for ch in text
-    )
+    """How wide `text` sets at TEXT at most, in whichever font of FONT the reader's machine
+    falls back to, to lay out labels. Each character class takes the widest advance any of them
+    gives its members, which is DejaVu Sans's for most: Arial and Helvetica set about 15% narrower,
+    and the system fonts narrower still."""
+    em = dict.fromkeys("'ijlI", 0.30) | dict.fromkeys(" ,.’/:;|", 0.34)
+    em |= dict.fromkeys("frt()[]!-", 0.43) | dict.fromkeys("w=+<>~&", 0.84)
+    em |= dict.fromkeys("mMW%", 0.99)
+    return TEXT * sum(em.get(ch, 0.79 if ch.isupper() else 0.64) for ch in text)
 
 
 def swatch(kind, color, *, lw=2.0, r=4.2, page=None):
@@ -1125,13 +1126,12 @@ def average(out, p, c):
         frame.dot(
             fit.AUTO, default_usd, fill=t["page"], stroke=t["cost"], r=4.2, sw=1.9
         )
-        svg.text(
-            frame.x(fit.AUTO) - 8,
-            frame.y(default_usd) + 27,
-            "full window",
-            cls="lbl-muted halo",
-            anchor="end",
+        # Under the curve, ending just left of the hollow dot.
+        end, width = frame.x(fit.AUTO) - 8, text_width("full window")
+        _, ly = in_band(
+            frame, [end - width], width, 1, (X, A_usd), (X, np.zeros_like(X)), gap=8
         )
+        svg.text(end, ly, "full window", cls="lbl-muted halo", anchor="end")
 
         frame.x_ticks([0, 250_000, 500_000, 750_000], tokens)
         frame.x_label("Compaction threshold (tokens)")
@@ -1170,12 +1170,13 @@ def effectiveness_curve(out):
             frame.line(xs, ys, stroke=shade(t, b), lw=2.6 if base else 1.55)
         frame.baseline()
         # Each curve's label sits under it, above the next curve down, as far left as it fits; the
-        # base case's gloss takes a line of its own so that the label fits its narrow band.
+        # base case's gloss takes a line of its own, unbracketed, so that the label fits its narrow
+        # band in the widest fallback font.
         for b, below in zip(betas, [*betas[1:], None], strict=True):
             gloss = glosses.get(b)
             lines = [(f"β = {b:g}", f"({gloss})" if gloss and b != fit.BASE else None)]
             if b == fit.BASE:
-                lines.append((None, f"({gloss})"))
+                lines.append((None, gloss))
             width = max(text_width(" ".join(filter(None, line))) for line in lines)
             lx, y = in_band(
                 frame,
