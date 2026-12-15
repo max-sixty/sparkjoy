@@ -131,82 +131,46 @@ def session_chart(traces, checks, made, t, path, theme="light"):
 
 def work_chart(against, t, path, theme):
     """The work the sessions get done against what they cost as they ran, each a share of the full
-    window's, on square equal-aspect axes so the two shares read alike."""
-    side = 372
-    pl, pt = 56, 44
-    pr, pb = pl + side, pt + side
-    W, H = pr + 32, pb + 54
-    lo, hi = 0.50, 1.00
-
-    svg = charts.Svg(W, H, t)
-    frame = charts.Frame(svg, pl, pr, pt, pb, (lo, hi), (lo, hi))
-    svg.header(10, 22, "Work done (% of full window)")
-
-    above = charts.tint(t["cost"], t["page"], 0.035 if theme == "light" else 0.055)
-    svg.add(f'<polygon points="{pl},{pt} {pr},{pt} {pl},{pb}" fill="{above}"/>')
-
-    ticks = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
-    frame.y_grid(ticks, fmt=charts.percent)
-    frame.x_grid(ticks[1:])
-
-    svg.add(
-        f'<line x1="{pl}" y1="{pb}" x2="{pr}" y2="{pt}" '
-        f'stroke="{t["axis"]}" stroke-width="1" stroke-dasharray="4 3"/>'
-    )
-    dx, dy = frame.x(0.845), frame.y(0.845)
-    svg.text(
-        dx + 10,
-        dy + 10,
-        "equal efficiency",
-        cls="lbl-muted",
-        anchor="middle",
-        rotate=-45,
-    )
-
-    charts.efficiency_cue(
-        svg,
-        frame.x(0.532),
-        frame.y(0.966),
-        -15,
-        -15,
-        frame.x(0.565),
-        frame.y(0.946),
-        t,
-        theme,
-    )
-
+    window's, on square equal-aspect axes, delegating SVG construction to `report.work_scatter`."""
     per_dollar = {key: v["work"] / v["cost"] for key, v in against.items()}
     gain = per_dollar["sparkjoy"] / per_dollar["default"] - 1
     signed = ("+" if gain > 0 else "") + charts.percent(gain)
-
-    arms = (
-        ("full_window", "Full 1M window", t["full_window"]),
-        ("default", "400k default", t["default"]),
-        ("sparkjoy", PLUGIN, t["with"]),
-    )
-    for key, name, col in arms:
-        xv, yv = against[key]["cost"], against[key]["work"]
-        hero = key == "sparkjoy"
-        frame.dot(xv, yv, fill=col, r=6.2 if hero else 5.0, sw=1.8)
-        px, py = frame.x(xv), frame.y(yv)
-        if hero:
-            svg.text(px, py - 24, name, cls="sub", anchor="middle", size=12.5)
-            svg.text(
-                px,
-                py - 10,
-                f"{signed} efficiency vs. 400k",
-                cls="lbl-muted",
-                anchor="middle",
-            )
-        elif key == "default":
-            svg.text(px - 11, py + 4, name, cls="lbl", anchor="end")
-        else:
-            svg.text(px - 12, py + 4, name, cls="lbl", anchor="end")
-
-    frame.baseline()
-    frame.x_ticks(ticks, charts.percent)
-    frame.x_label("Cost (% of full window)")
-    svg.save(path)
+    points = [
+        (
+            "full",
+            100 * against["full_window"]["cost"],
+            100 * against["full_window"]["work"],
+            ("Full 1M window",),
+            "left",
+            "",
+        ),
+        (
+            "default",
+            100 * against["default"]["cost"],
+            100 * against["default"]["work"],
+            ("400k default",),
+            "left",
+            "",
+        ),
+        (
+            "ran",
+            100 * against["sparkjoy"]["cost"],
+            100 * against["sparkjoy"]["work"],
+            (PLUGIN, f"{signed} efficiency vs. 400k"),
+            "above",
+            "",
+        ),
+    ]
+    palette = {
+        **{k: t[k] for k in ("page", "ink", "muted", "axis", "default")},
+        "rule": t["grid"],
+        "ran": t["with"],
+        "full": t["full_window"],
+        "good": charts.cost_ink(t, theme),
+        "wash": "0.035" if theme == "light" else "0.055",
+    }
+    svg = report.work_scatter(points, palette=palette)
+    path.write_text(svg + "\n", encoding="utf-8")
 
 
 def _dollar_tick(v):

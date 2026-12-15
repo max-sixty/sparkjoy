@@ -1709,6 +1709,141 @@ def lines(days, h=CLAUDE):
     )
 
 
+WORK_SCATTER_CSS = """
+.square text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; font-variant-numeric: tabular-nums; }
+.square .title { fill: var(--ink); font-size: 13.5px; font-weight: 600; letter-spacing: -0.012em; }
+.square .axis { fill: var(--muted); font-size: 11.5px; } .square .tick { fill: var(--muted); font-size: 11px; }
+.square .grid { stroke: var(--rule); stroke-width: 0.8; }
+.square .axis-line, .square .ref { stroke: var(--axis); stroke-width: 1; stroke-opacity: 1; }
+.square .wash { fill: var(--good); fill-opacity: var(--wash); }
+.square .cue { stroke: var(--good); stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+.square .cue-text { fill: var(--good); font-size: 9.5px; font-weight: 600; letter-spacing: 0.08em; }
+.square .pt { stroke: var(--page); stroke-width: 1.8; }
+.square .pt.ran { fill: var(--ran); } .square .pt.default { fill: var(--default); } .square .pt.full { fill: var(--full); }
+.square .goal { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.square .pt-name { fill: var(--ink); font-size: 11.5px; font-weight: 500; }
+.square .pt-name.ran { font-size: 12.5px; font-weight: 600; } .square .pt-sub { fill: var(--muted); font-size: 11px; }
+""".strip()
+
+
+def work_scatter(
+    points,
+    *,
+    lo=50,
+    hi=100,
+    step=10,
+    base="full window",
+    goal=None,
+    palette=None,
+):
+    """Square work-done-against-cost SVG scatter shared by `/sparkjoy report` and the README's
+    `work.svg`. Each entry in `points` is `(arm, cost_pct, work_pct, lines, place, title)`, where
+    `place` is `"above"`, `"left"`, `"top-left"`, `"bottom-left"`, or `"below-right"` and `lines`
+    is one or two label strings. `goal`, when set, is `(cost_pct, lines, title)` for the dashed
+    hollow upper-bound point. Passing `palette` (CSS custom-property values) emits a standalone
+    SVG."""
+    side, left, top, right, bottom = 376, 56, 44, 28, 50
+    W, H = left + side + right, top + side + bottom
+    span = hi - lo
+    x = lambda v: left + (v - lo) / span * side
+    y = lambda v: top + (hi - v) / span * side
+
+    parts = []
+    if palette is not None:
+        tokens = ";".join(f"--{k}:{v}" for k, v in palette.items())
+        parts.append(f"<style>.square{{{tokens}}}{WORK_SCATTER_CSS}</style>")
+    parts.append(
+        f'<text class="title" x="10" y="22">Work done (% of {esc(base)})</text>'
+        f'<polygon class="wash" points="{left},{top} {left + side},{top} {left},{top + side}"/>'
+    )
+
+    first_tick = step * np.ceil(lo / step)
+    for v in np.arange(first_tick, hi + 1e-9, step):
+        if v > lo + 1e-9:
+            parts.append(
+                f'<line class="grid" x1="{left}" x2="{left + side}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
+                f'<line class="grid" x1="{x(v):.1f}" x2="{x(v):.1f}" y1="{top}" y2="{top + side}"/>'
+            )
+        parts.append(
+            f'<text class="tick" x="{left - 8}" y="{y(v) + 3.8:.1f}" text-anchor="end">{v:.0f}%</text>'
+            f'<text class="tick" x="{x(v):.1f}" y="{top + side + 18}" text-anchor="middle">{v:.0f}%</text>'
+        )
+
+    # Equal-efficiency diagonal labelled in the open lower-right triangle below it.
+    at = lo + 0.69 * span
+    dx, dy = x(at) + 10, y(at) + 10
+    parts.append(
+        f'<line class="ref" x1="{left}" y1="{top + side}" x2="{left + side}" y2="{top}" stroke-dasharray="4 3"/>'
+        f'<text class="tick" x="{dx:.1f}" y="{dy:.1f}" text-anchor="middle" '
+        f'transform="rotate(-45 {dx:.1f} {dy:.1f})">equal efficiency</text>'
+    )
+
+    # Open-chevron arrow toward more work for less cost; sits lower when `goal` occupies the top.
+    cx, cy = (0.17, 0.72) if goal is not None else (0.075, 0.935)
+    tx, ty = x(lo + cx * span), y(lo + cy * span)
+    hx, hy = tx - 15, ty - 15
+    parts.append(
+        f'<line class="cue" x1="{tx:.1f}" y1="{ty:.1f}" x2="{hx:.1f}" y2="{hy:.1f}"/>'
+        f'<polyline class="cue" fill="none" '
+        f'points="{hx + 7.1:.1f},{hy + 2.1:.1f} {hx:.1f},{hy:.1f} {hx + 2.1:.1f},{hy + 7.1:.1f}"/>'
+        f'<text class="cue-text" x="{tx + 8:.1f}" y="{ty - 3:.1f}">MORE EFFICIENT</text>'
+    )
+
+    if goal is not None:
+        gcost, glines, gtitle = goal
+        gx, gy = x(gcost), y(100)
+        parts.append(
+            f'<circle class="goal" cx="{gx:.1f}" cy="{gy:.1f}" r="5"><title>{esc(gtitle)}</title></circle>'
+            + "".join(
+                f'<text class="tick" x="{gx + 10:.1f}" y="{gy + 4 + 13 * i:.1f}" text-anchor="start">'
+                f"{esc(line)}</text>"
+                for i, line in enumerate(glines)
+            )
+        )
+
+    for arm, cost_pct, work_pct, lines, place, title in points:
+        px, py = x(cost_pct), y(work_pct)
+        r = 6 if arm == "ran" else 5
+        parts.append(
+            f'<circle class="pt {arm}" cx="{px:.1f}" cy="{py:.1f}" r="{r}"'
+            + (f"><title>{esc(title)}</title></circle>" if title else "/>")
+        )
+        if place == "above":
+            lx, ly, anchor = max(px, left + 52), py - 24, "middle"
+        elif place == "left":
+            lx, ly, anchor = px - (r + 7), py + 4, "end"
+        elif place == "bottom-left":
+            lx, ly, anchor = px - 10, py + 15, "end"
+        elif place == "below-right":
+            lx, ly, anchor = min(px + 10, left + side - 84), py + 16, "start"
+        else:  # "top-left"
+            lx, ly, anchor = px + 4, py - 22, "end"
+        for i, line in enumerate(lines):
+            cls = f"pt-name {arm}" if i == 0 else "pt-sub"
+            parts.append(
+                f'<text class="{cls}" x="{lx:.1f}" y="{ly + 14 * i:.1f}" text-anchor="{anchor}">'
+                f"{esc(line)}</text>"
+            )
+
+    parts.append(
+        f'<line class="axis-line" x1="{left}" x2="{left + side}" y1="{top + side}" y2="{top + side}"/>'
+        f'<text class="axis" x="{left + side / 2:.1f}" y="{H - 8}" text-anchor="middle">'
+        f"Cost (% of {esc(base)})</text>"
+    )
+    has_default = any(arm == "default" for arm, *_ in points)
+    aria = (
+        "Work done against cost with sparkjoy, at the 400k default and at the full window"
+        if has_default
+        else "Work done against cost with sparkjoy and without sparkjoy"
+    )
+    attrs = (
+        f'class="square" xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}"'
+        if palette is not None
+        else f'class="chart square" viewBox="0 0 {W} {H}"'
+    )
+    return f'<svg {attrs} role="img" aria-label="{aria}">{"".join(parts)}</svg>'
+
+
 def work_against_cost(a, e, h=CLAUDE):
     """Each of `h.arms`' work done against its cost, both in percent of the baseline arm's, as a
     square SVG scatter, so that the two shares read alike, as the README's chart draws them: the
@@ -1719,98 +1854,50 @@ def work_against_cost(a, e, h=CLAUDE):
         name: (100 * as_shown(x.usd) / full, e[name][0], e[name][1])
         for name, x in a.items()
     }
-    side, left, bottom, top, right = 400, 52, 40, 30, 12
-    W, H = left + side + right, top + side + bottom
-    lo = 10 * np.floor(min(min(c, w) for c, w, _ in point.values()) / 10 - 0.5)
+    lo = max(0, 10 * np.floor(min(min(c, w) for c, w, _ in point.values()) / 10 - 0.5))
     peak = max(max(c, w) for c, w, _ in point.values())
     hi = 105 if peak <= 105 else 10 * np.ceil(peak / 10 + 0.5)
     span = hi - lo
     step = 10 if span <= 80 else 20 if span <= 160 else 50
-    x = lambda v: left + (v - lo) / (hi - lo) * side
-    y = lambda v: top + (hi - v) / (hi - lo) * side
-    parts = [
-        '<defs><marker id="head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" '
-        'markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8" fill="none" '
-        'class="head"/></marker></defs>'
-    ]
-    first_tick = step * np.ceil(lo / step)
-    for v in np.arange(first_tick, hi, step):
-        parts.append(
-            f'<line class="grid" x1="{left}" x2="{left + side}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
-            f'<line class="grid" x1="{x(v):.1f}" x2="{x(v):.1f}" y1="{top}" y2="{top + side}"/>'
-            f'<text class="tick" x="{left - 6}" y="{y(v) + 4:.1f}" text-anchor="end">{v:.0f}%</text>'
-            f'<text class="tick" x="{x(v):.1f}" y="{top + side + 16}" text-anchor="middle">'
-            f"{v:.0f}%</text>"
-        )
-    # The diagonal, labelled along it below its middle, clear of the points above it.
-    at = lo + 0.3 * (hi - lo)
-    base_label = "the full window's" if h.has_default else "running without sparkjoy"
-    parts.append(
-        f'<line class="ref" x1="{x(lo):.1f}" y1="{y(lo):.1f}" x2="{x(hi):.1f}" y2="{y(hi):.1f}" '
-        'stroke-dasharray="4 4"/>'
-        f'<text class="tick" x="{x(at) + 5:.1f}" y="{y(at) + 5:.1f}" text-anchor="middle" '
-        f'dominant-baseline="hanging" transform="rotate(-45 {x(at) + 5:.1f} {y(at) + 5:.1f})">'
-        "equal efficiency</text>"
-        f'<text class="axis" x="{left + side / 2:.0f}" y="{H - 4}" text-anchor="middle">'
-        f"cost, % of {base_label}</text>"
-        f'<text class="axis" x="8" y="{top - 14}">work done, % of {base_label}</text>'
-    )
-
-    def label(cx, cy, anchor, first, second, cls="tick"):
-        """Two lines of text, their baselines from `cy` down, anchored at `cx`."""
-        return "".join(
-            f'<text class="{cls}" x="{cx:.1f}" y="{cy + 13 * i:.1f}" text-anchor="{anchor}">'
-            f"{line}</text>"
-            for i, line in enumerate((first, second))
-        )
-
-    # The direction cue in the open space at the upper left, between the hollow point and the
-    # arms, pointing up and left, toward more work for less cost.
-    tail = (x(lo + 0.17 * (hi - lo)), y(lo + 0.69 * (hi - lo)))
-    head = (tail[0] - 20, tail[1] - 20)
-    parts.append(
-        f'<line class="cue" x1="{tail[0]:.1f}" y1="{tail[1]:.1f}" x2="{head[0]:.1f}" '
-        f'y2="{head[1]:.1f}" marker-end="url(#head)"/>'
-        f'<text class="cue-text" x="{tail[0] + 6:.1f}" y="{tail[1] - 5:.1f}" text-anchor="start">MORE EFFICIENT</text>'
-    )
+    goal = None
     if "default" in point:
-        cost, _, _ = point["default"]
-        parts.append(
-            f'<circle class="goal" cx="{x(cost):.1f}" cy="{y(100):.1f}" r="5">'
-            "<title>The 400k default's cost with the full window's work</title></circle>"
-            + label(
-                x(cost) + 10,
-                y(100) + 4,
-                "start",
+        cost = point["default"][0]
+        goal = (
+            cost,
+            (
                 "the 400k default's cost with the full",
                 f"window's work, {100 * 100 / cost:.1f}% efficiency",
-            )
+            ),
+            "The 400k default's cost with the full window's work",
         )
-    # Each arm's label left of its point, clear of the diagonal right of and below them: the
-    # default's below its point, sparkjoy's and the full window's above theirs.
-    for name, (c, w, per) in point.items():
-        parts.append(
-            f'<circle class="pt {name}" cx="{x(c):.1f}" cy="{y(w):.1f}" r="5">'
-            f"<title>{h.arms[name]}: cost {c:.1f}%, work done {w:.1f}%, efficiency "
-            f"{per:.1f}%</title></circle>"
-            + label(
-                x(c) - (10 if name != "full" else -4),
-                y(w) + (16 if name == "default" else -22),
-                "end",
-                h.arms[name],
-                f"{per:.1f}% efficiency",
-                "ref-label",
-            )
+    # Place sparkjoy centered above its point when above the diagonal (matching the README) and
+    # below-right when on or below it so the diagonal stays clear; the 400k default sits below-left
+    # and the baseline above-left of (100%, 100%).
+    place_for = {
+        "ran": "above" if point["ran"][1] > point["ran"][0] else "below-right",
+        "default": "bottom-left",
+        "full": "top-left",
+    }
+    points = [
+        (
+            name,
+            c,
+            w,
+            (h.arms[name], f"{per:.1f}% efficiency"),
+            place_for[name],
+            f"{h.arms[name]}: cost {c:.1f}%, work done {w:.1f}%, efficiency {per:.1f}%",
         )
-    aria = (
-        "Work done against cost with sparkjoy, at the 400k default and at the full window"
-        if h.has_default
-        else "Work done against cost with sparkjoy and without sparkjoy"
+        for name, (c, w, per) in point.items()
+    ]
+    svg = work_scatter(
+        points,
+        lo=lo,
+        hi=hi,
+        step=step,
+        base="full window" if h.has_default else "running without sparkjoy",
+        goal=goal,
     )
-    return (
-        f'<div class="chart-box"><svg class="chart square" viewBox="0 0 {W} {H}" role="img" '
-        f'aria-label="{aria}">{"".join(parts)}</svg></div>'
-    )
+    return f'<div class="chart-box">{svg}</div>'
 
 
 def squeeze(trace, n=180):
@@ -2146,13 +2233,14 @@ def sessions_list(
     )
 
 
-CSS = """
+CSS = (
+    """
 :root { color-scheme: light dark; --page: #ffffff; --ink: #18181b; --muted: #62605a; --faint: #8a8983;
-  --rule: #eae8e2; --tile: #f6f5f2; --ran: #bf397a; --default: #3b78b8; --full: #c97452;
-  --keep: #e9b3cc; --other: #a3a9b3; --bad: #d23b3c; --good: #247e63; --link: #b0306e; --hover: #faf9f7; }
+  --rule: #eae8e2; --axis: #b8b5ab; --tile: #f6f5f2; --ran: #bf397a; --default: #3b78b8; --full: #c97452;
+  --keep: #e9b3cc; --other: #a3a9b3; --bad: #d23b3c; --good: #247e63; --wash: 0.035; --link: #b0306e; --hover: #faf9f7; }
 @media (prefers-color-scheme: dark) { :root { --page: #0d1117; --ink: #ecebe6; --muted: #9e9c93;
-  --faint: #7d7c74; --rule: #21262d; --tile: #161b22; --ran: #e05b9c; --default: #60a0e6;
-  --full: #dc8766; --keep: #f0b8d2; --other: #8d97a6; --bad: #eb6263; --good: #3cb38d;
+  --faint: #7d7c74; --rule: #21262d; --axis: #4a4e57; --tile: #161b22; --ran: #e05b9c; --default: #60a0e6;
+  --full: #dc8766; --keep: #f0b8d2; --other: #8d97a6; --bad: #eb6263; --good: #3cb38d; --wash: 0.055;
   --link: #ec6da9; --hover: #12171e; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink);
@@ -2364,11 +2452,9 @@ svg .d { stroke: var(--page); stroke-width: 1.5; } svg .d.c { fill: var(--ran); 
 svg .d.k { fill: var(--page); stroke: var(--ran); } svg .d.o, svg .d.x { fill: var(--other); } svg .d.f { fill: var(--bad); }
 .detail > .legend { margin: 6px 0 0; }
 svg .g { stroke: var(--rule); }
-.chart.square { max-width: 464px; }
-.chart .cue, .chart .head { stroke: var(--good); stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
-.chart .cue-text { fill: var(--good); font-size: 9.5px; font-weight: 600; letter-spacing: 0.08em; }
+.chart.square { max-width: 460px; }
+.chart.square .title { fill: var(--muted); font-size: 11.5px; font-weight: 400; letter-spacing: 0; }
 .chart .iso { fill: none; stroke: var(--muted); stroke-width: 1.2; } .chart .iso.mine { stroke: var(--ink); stroke-width: 2; } .chart text.mine { fill: var(--ink); }
-.chart circle.goal { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 2; }
 .chart .l { stroke-width: 2; } .chart .pt { stroke: var(--page); stroke-width: 1.5; }
 .chart .pt.ran { fill: var(--ran); } .chart .pt.default { fill: var(--default); } .chart .pt.full { fill: var(--full); }
 .chart .pt.partial { fill: var(--page); stroke-width: 1.5; } .chart .pt.partial.ran { stroke: var(--ran); }
@@ -2376,6 +2462,10 @@ svg .g { stroke: var(--rule); }
 footer { margin-top: 48px; border-top: 1px solid var(--rule); padding-top: 12px; color: var(--muted); font-size: 12.5px; }
 footer li { margin: 4px 0; }
 """
+    + "\n"
+    + WORK_SCATTER_CSS
+    + "\n"
+)
 
 # Draws each session's charts from the data the page embeds, sorts and filters the sessions, and
 # shows the rest of them on request.
