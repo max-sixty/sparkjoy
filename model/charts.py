@@ -36,10 +36,13 @@ import numpy as np
 FONT = (
     '-apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif'
 )
-# GitHub shows a chart at its own width on a desktop and shrinks it to the page's width on a phone,
-# about 324 px on an iPhone, so text there is 324 / WIDTH of its size here: 7.8 px for TEXT. The
-# narrower the chart, the larger its text reads on a phone.
+# GitHub shows a chart at its declared width on a desktop (838 px in the README, 1012 px in docs/)
+# and shrinks it to the page's width on a phone, about 324 px on an iPhone. Drawing in a 540 px
+# viewBox with 13 px TEXT keeps phone text at 7.8 px (324 / WIDTH * TEXT); SCALE enlarges only the
+# SVG's declared width and height so desktop charts display at 648 px (15.6 px text, just under
+# GitHub's 16 px prose) without shrinking them on a phone.
 WIDTH = 540
+SCALE = 1.2
 TEXT = 13  # labels, ticks, axis names and notes
 MID = 4.5  # how far below a y a line of TEXT sits so that it centres on that y
 LEAD = 16  # from one line of TEXT to the next
@@ -240,7 +243,7 @@ class Svg:
         defs = f"<defs>{''.join(self.defs)}</defs>" if self.defs else ""
         return (
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {self.w} {self.h}" '
-            f'width="{self.w}" height="{self.h}">'
+            f'width="{round(self.w * SCALE)}" height="{round(self.h * SCALE)}">'
             f"<style>{css}</style>{defs}{''.join(self.body)}</svg>\n"
         )
 
@@ -995,7 +998,7 @@ def idle(out, p, c):
             [low.x(v) for v in xs_turn],
             [low.y(v) for v in bs_turn],
         )
-        svg.text(x_end, over.max() + 15, label, cls="lbl-muted halo", anchor="end")
+        svg.text(x_end, over.max() + 15, label, cls="lbl-muted", anchor="end")
         for b in IDLE_BETAS:
             if start[b] >= np.inf:
                 continue
@@ -1376,7 +1379,7 @@ def beta_threshold(out, p, c):
             low.x(500_000) + 10,
             low.y(b_500) + 18,
             f'500k: <tspan class="lbl-muted">β = {b_500:.2f}</tspan>',
-            cls="lbl halo",
+            cls="lbl",
             raw=True,
         )
         svg.lines(

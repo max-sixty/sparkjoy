@@ -163,7 +163,7 @@ def work_chart(against, t, path, theme):
         "good": charts.cost_ink(t, theme),
         "wash": "0.035" if theme == "light" else "0.055",
     }
-    svg = report.work_scatter(points, palette=palette)
+    svg = report.work_scatter(points, palette=palette, scale=charts.SCALE)
     path.write_text(svg + "\n", encoding="utf-8")
 
 

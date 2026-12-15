@@ -1735,13 +1735,14 @@ def work_scatter(
     base="full window",
     goal=None,
     palette=None,
+    scale=1,
 ):
     """Square work-done-against-cost SVG scatter shared by `/sparkjoy report` and the README's
     `work.svg`. Each entry in `points` is `(arm, cost_pct, work_pct, lines, place, title)`, where
     `place` is `"above"`, `"left"`, `"top-left"`, `"bottom-left"`, or `"below-right"` and `lines`
     is one or two label strings. `goal`, when set, is `(cost_pct, lines, title)` for the dashed
     hollow upper-bound point. Passing `palette` (CSS custom-property values) emits a standalone
-    SVG."""
+    SVG whose declared width and height are scaled by `scale`."""
     side, left, top, right, bottom = 376, 56, 44, 28, 50
     W, H = left + side + right, top + side + bottom
     span = hi - lo
@@ -1837,7 +1838,8 @@ def work_scatter(
         else "Work done against cost with sparkjoy and without sparkjoy"
     )
     attrs = (
-        f'class="square" xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}"'
+        f'class="square" xmlns="http://www.w3.org/2000/svg" '
+        f'width="{round(W * scale)}" height="{round(H * scale)}" viewBox="0 0 {W} {H}"'
         if palette is not None
         else f'class="chart square" viewBox="0 0 {W} {H}"'
     )
