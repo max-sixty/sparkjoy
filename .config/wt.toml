@@ -2,11 +2,12 @@
 # the tree they check is the one that becomes main. A hook that rewrites (ruff,
 # oxfmt, the whitespace fixers) fails the merge and leaves the rewrite uncommitted
 # in the worktree; `wt merge` again sweeps it in. Since a rewrite fails the merge
-# whatever the other checks find, the three run at once rather than lint first.
+# whatever the other checks find, the four run at once rather than lint first.
 [pre-merge]
 lint = "pre-commit run --all-files"
 pytest = "uvx pytest tests"
 plugin = "claude plugin validate . && claude plugin test"
+pi = "bun install && bun run build && bun test pi/"
 
 [aliases]
 # The pre-merge checks, on the worktree as it stands.
