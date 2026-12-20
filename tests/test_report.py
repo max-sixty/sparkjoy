@@ -1664,6 +1664,22 @@ def test_a_session_below_where_sparkjoy_asks_had_nothing_to_ask(tmp_path):
     ]
 
 
+def test_counts_one_of_a_kind_in_the_singular(tmp_path):
+    """One verdict to compact that no compaction followed: the note under the checks counts it in
+    the singular."""
+    _, page = full(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "fix the parser"),
+            request("10:00:10Z", 290_000, 10_000),
+            line("10:00:20Z", "sparkjoy: Compacting at 300k tokens: the fix landed"),
+            prompt("10:30:00Z", "next"),
+            request("10:30:10Z", 290_000, 20_000),
+        ],
+    )
+    assert "1 verdict said to compact and 0 compactions followed" in page
+
+
 def test_prices_each_session_of_a_window_with_no_compaction(tmp_path):
     """A window with no compaction measures none of the figures a replay takes, so its sessions
     replay at sparkjoy's defaults: each shows what it cost, at $8 a million for its one-hour cache
