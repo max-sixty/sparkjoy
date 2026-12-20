@@ -2660,7 +2660,7 @@ def glance(comparison, misses_, verdicts, h=CLAUDE):
             tile(
                 pct(len(logged) / measured, sign=False),
                 "Missed the prompt cache",
-                f"{len(logged):,} of the {measured:,} checks whose cache use was logged"
+                f"{len(logged):,} of the {plural(measured, 'check')} whose cache use was logged"
                 + (
                     f", {'all' if shared == len(logged) else shared} while other sessions lost "
                     "their cache too"
@@ -2682,7 +2682,7 @@ def arms_table(rows, a, e, labels, h=CLAUDE):
     covers = (
         ""
         if len(subs) == len(rows)
-        else f", in the {len(subs):,} sessions with a price"
+        else f", in the {plural(len(subs), 'session')} with a price"
     )
     # The compactions every arm keeps, as the session ran: a typed /compact, or another tool's.
     kept = Counter(
@@ -3210,7 +3210,8 @@ def compactions_section(
         "the model's reply was missing or not in the form the check asks for."
         if any(given[kind] for kind in ANSWERS[-1][1])
         else "",
-        f"{said:,} verdicts said to compact and {ran:,} compactions followed: {h.refusal_hint}"
+        f"{plural(said, 'verdict')} said to compact and {plural(ran, 'compaction')} followed: "
+        f"{h.refusal_hint}"
         if said > ran
         else "",
     ]
@@ -3377,7 +3378,7 @@ def problems_section(S, verdicts, missed, unasked, floor, h=CLAUDE):
             "The cost is what reading the "
             "rest of the context from a cache write cost over reading it from the cache.</p>"
             + (
-                f'<p class="small">For comparison, {lost:,} of the {due:,} requests these '
+                f'<p class="small">For comparison, {lost:,} of the {plural(due, "request")} these '
                 "sessions made in their own conversations within the cache's lifetime "
                 f"({pct(lost / due, False)}) found it gone and wrote their whole context to it "
                 "again.</p>"
