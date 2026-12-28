@@ -8,8 +8,9 @@ compact, and compacts if it says to.
 pi-roam plugin install npm:@max-sixty/sparkjoy
 ```
 
-The Pi Roam apps don't install from npm yet. There, fetch the package and add its
-folder, with this command or **Add plugin** on the Plugins page:
+The Pi Roam apps don't install from npm yet. To install sparkjoy in an app, fetch
+the package and add its folder, with this command or **Add plugin** on the Plugins
+page:
 
 ```bash
 npm install --prefix ~/.config/sparkjoy @max-sixty/sparkjoy
