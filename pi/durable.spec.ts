@@ -26,6 +26,7 @@ import {
   CompactionEntry,
   type CompactionSettings,
   createRegistry,
+  defineEntry,
   Harness,
   LiveDoc,
   MemoryStorage,
@@ -875,6 +876,64 @@ describe('pi/durable', () => {
       await root.waitForIdle(BACKGROUND_CONTEXT)
       expect(verdicts.length).toBe(2)
       expect(verdicts[1]?.idleMinutes).toBe(55)
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT)
+    }
+  })
+
+  test('adds each verdict to the conversation as an entry the model never sees, and still asks once it sits idle', async () => {
+    const verdictEntry = defineEntry<{ text: string }>('host.verdict')
+    const { harness, root, calls, clock } = await setupDurable({
+      sparkjoy: { verdictEntry },
+      // Too much kept for the compaction the first verdict asks for.
+      keepRecentTokens: 20_000,
+      replies: [
+        {
+          text: 'Only turn.',
+          usage: {
+            input: 5_000,
+            cacheRead: 295_000,
+            cacheWrite: 3_000,
+            cacheWrite1h: 3_000,
+          },
+        },
+        {
+          text: '{"beta":0.1,"compact":true,"reason":"done"}',
+          usage: { input: 200, cacheRead: 300_000 },
+        },
+        {
+          text: '{"beta":1.5,"compact":false,"reason":"keep on idle"}',
+          usage: { input: 200, cacheRead: 300_000 },
+        },
+        { text: 'Welcome back.', usage: { cacheRead: 40_000 } },
+      ],
+    })
+    try {
+      const say = async (content: string) => {
+        const sub = await root.submit({ type: 'input', content }, BACKGROUND_CONTEXT)
+        await sub.wait(BACKGROUND_CONTEXT)
+        await root.waitForIdle(BACKGROUND_CONTEXT)
+      }
+      await say('Hi.')
+      await clock.advance(55 * 60_000)
+      await settleDueIdleTasks(harness, clock.now())
+      await say('Back.')
+
+      const { entries } = await root.context(BACKGROUND_CONTEXT)
+      const lines = entries.flatMap(e => (verdictEntry.is(e) ? [e.data.text] : []))
+      expect(lines).toEqual([
+        expect.stringMatching(
+          /^Compacting at 303k tokens · done · value of context 0\.10 < 0\.\d\d threshold$/,
+        ),
+        "Didn't compact at 303k tokens · Nothing to compact",
+        expect.stringMatching(
+          /^Kept at 303k tokens, idle 55 minutes · keep on idle · value of context 1\.50 > \d\.\d\d threshold$/,
+        ),
+      ])
+      // The next turn sends what the first check did, up to its question.
+      const [, check, idle, next] = calls.map(call => call.context.messages)
+      expect(idle!.slice(0, -1)).toEqual(check!.slice(0, -1))
+      expect(next!.slice(0, -1)).toEqual(check!.slice(0, -1))
     } finally {
       await harness.close(BACKGROUND_CONTEXT)
     }
