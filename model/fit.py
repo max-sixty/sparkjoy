@@ -214,6 +214,9 @@ class Session:
     lines: list  # every line in `LINE`, as (seconds since the epoch, text)
     t: np.ndarray  # when each request started, in seconds since the epoch
     done: np.ndarray  # when the last block of each request's reply was logged
+    # When the prompt cache was last used after each request: its reply, or the last refresh Pi sent
+    # before the next to keep the cache warm.
+    used: np.ndarray
     made: np.ndarray  # who made the compaction just before the request (`origin`), or "" where none did
     # When that compaction started, in seconds since the epoch, or NaN where none did.
     began: np.ndarray
@@ -227,7 +230,9 @@ class Session:
     out: np.ndarray  # output tokens
     grew: np.ndarray  # tokens the context gained since the request before
     recent: np.ndarray  # among the SPAN requests after a compaction
-    gap: np.ndarray  # seconds since the request before
+    gap: (
+        np.ndarray
+    )  # seconds since the request before, or since Pi last refreshed the cache after it
     # Seconds sparkjoy's idle timer could run after the turn end before this request: from that
     # reply to what started this request's turn, or to the session's end (`exited`) if sooner; or 0.
     idle: np.ndarray
@@ -1033,15 +1038,31 @@ def origin(start, end, trigger, marks, made=()):
     return "other"
 
 
-def session(reqs, comps, prompts, failed, prompted=None, exits=(), ttl=None, **meta):
+def session(
+    reqs,
+    comps,
+    prompts,
+    failed,
+    prompted=None,
+    exits=(),
+    ttl=None,
+    refreshes=(),
+    **meta,
+):
     n = len(reqs)
     t = np.array([q[0] for q in reqs])
+    done = np.array([q[4] for q in reqs])
+    last = t.copy()  # each request, or the last refresh of the cache before the next
+    for r in refreshes:
+        j = np.searchsorted(t, r) - 1
+        if j >= 0:
+            last[j] = max(last[j], r)
     k = np.searchsorted(prompts, reqs[-1][4], side="right")
     later = [x for x in (prompted, meta.get("resumed")) if x is not None]
     returned = prompts[k] if k < len(prompts) else min(later, default=None)
 
-    def exit_after(done):
-        k = np.searchsorted(exits, done)
+    def exit_after(reply):
+        k = np.searchsorted(exits, reply)
         return exits[k] if k < len(exits) else None
 
     # After a turn ends, the session sits idle until the next message arrives (the user's,
@@ -1050,10 +1071,10 @@ def session(reqs, comps, prompts, failed, prompted=None, exits=(), ttl=None, **m
     idle = np.zeros(n)
     for j in range(1, n):
         if reqs[j - 1][2]:
-            done = reqs[j - 1][4]
-            k = np.searchsorted(prompts, done, side="right")
+            reply = done[j - 1]
+            k = np.searchsorted(prompts, reply, side="right")
             stop = prompts[k] if k < len(prompts) and prompts[k] <= t[j] else t[j]
-            idle[j] = min(stop, exit_after(done) or stop) - done
+            idle[j] = min(stop, exit_after(reply) or stop) - reply
     inp, read, write, write5, out, write1h = (
         np.array([q[1][k] for q in reqs]) for k in range(6)
     )
@@ -1087,7 +1108,8 @@ def session(reqs, comps, prompts, failed, prompted=None, exits=(), ttl=None, **m
     return Session(
         **meta,
         t=t,
-        done=np.array([q[4] for q in reqs]),
+        done=done,
+        used=np.maximum(done, last),
         made=made,
         began=began,
         kind=kind,
@@ -1100,7 +1122,7 @@ def session(reqs, comps, prompts, failed, prompted=None, exits=(), ttl=None, **m
         out=out,
         grew=grew,
         recent=recent,
-        gap=np.diff(t, prepend=t[0]),
+        gap=np.append(0, t[1:] - last[:-1]),
         idle=idle,
         rewrote=rewrote,
         end=end,
@@ -1838,16 +1860,24 @@ def idle_after(s, j):
     return min(stop, s.exited or stop) - s.done[j]
 
 
+def idle_wait(s, j, ttl):
+    """How long after the turn end at request `j` sparkjoy asks its idle question, for a cache that
+    lives `ttl`: IDLE[ttl] after the cache was last used, which is later than the turn end where Pi
+    kept it warm (`Session.used`)."""
+    return s.used[j] - s.done[j] + IDLE[ttl]
+
+
 def idle_asked(s, j, ttl):
     """sparkjoy's idle question came after the turn end at request `j`, within the window: the
-    session sat idle (`idle_after`) past the wait for a cache that lives `ttl`, and the wait ended
-    before the window did."""
-    return idle_after(s, j) > IDLE[ttl] and s.done[j] + IDLE[ttl] < s.until
+    session sat idle (`idle_after`) past the wait for a cache that lives `ttl` (`idle_wait`), and
+    the wait ended before the window did."""
+    wait = idle_wait(s, j, ttl)
+    return idle_after(s, j) > wait and s.done[j] + wait < s.until
 
 
 def idle_returns(S, ttl, floor):
     """Of the turn ends at which sparkjoy would set its idle question's timer (`idle_turn_ends`),
-    after which a session sat idle long enough for that question (IDLE[ttl]), the shares where the
+    after which a session sat idle long enough for that question (`idle_wait`), the shares where the
     next request came within `ttl` of the question, while the cache it refreshed still held, after
     that, and never. The question refreshes the cache by reading
     it, so keeping the context costs a cache write only in the second share. After a session's
@@ -1859,8 +1889,9 @@ def idle_returns(S, ttl, floor):
     now = time.time()
     for s in S:
         for j, _ in idle_turn_ends(s, floor):
-            # The question comes IDLE[ttl] after the turn end, and the cache it refreshes lives `ttl`.
-            if idle_after(s, j) <= IDLE[ttl]:
+            # The question comes `wait` after the turn end, and the cache it refreshes lives `ttl`.
+            wait = idle_wait(s, j, ttl)
+            if idle_after(s, j) <= wait:
                 continue
             if j < len(s.size) - 1:
                 back = s.t[j + 1] - s.done[j]
@@ -1871,7 +1902,7 @@ def idle_returns(S, ttl, floor):
                 continue  # the user has typed, and no request has come yet
             else:
                 back = s.resumed - s.done[j]
-            if back <= IDLE[ttl] + ttl:
+            if back <= wait + ttl:
                 within += 1
             else:
                 after += 1
@@ -1913,7 +1944,7 @@ def replay(s, p, c, threshold, ttl, anywhere=np.inf, idle=None, asks=None, auto=
     The policy compacts at the end of any turn whose context reaches `threshold` (while the cache
     is warm), before sending the next request after any request whose input plus output reaches
     `anywhere` (paying a cold cache write if the cache lapsed), and with `idle`, at any turn end
-    from that size after which the session sits idle for IDLE[ttl] seconds, as sparkjoy's timer
+    from that size after which the session sits idle for `idle_wait` seconds, as sparkjoy's timer
     does. `threshold`, `anywhere` and `idle` can instead hold one value per request. With `asks`, where
     sparkjoy starts asking at a turn end and in an idle session (None for no idle question), each
     request's cost also counts the `question` sparkjoy asks after it: at a turn end from the first,
@@ -1964,10 +1995,10 @@ def replay(s, p, c, threshold, ttl, anywhere=np.inf, idle=None, asks=None, auto=
             if asked:
                 cost += question(ctx, c)
             # An idle question that keeps the context refreshes the cache, which then lives `ttl`
-            # from the question, IDLE[ttl] after the turn end. A rewrite the log shows within `ttl`
+            # from the question, `idle_wait` after the turn end. A rewrite the log shows within `ttl`
             # had another cause, which the question doesn't prevent.
             cold = lapse[j] and not (
-                asked and ttl < s.gap[j] and s.t[j] - s.done[j - 1] <= IDLE[ttl] + ttl
+                asked and ttl < s.gap[j] and s.t[j] - s.used[j - 1] <= IDLE[ttl] + ttl
             )
             idle_hit = idle_at is not None and ctx >= idle_at[j - 1] and idled
             if pending_turn or idle_hit or pending_any:
@@ -2526,6 +2557,7 @@ def estimate(
             lines=[],
             t=t,
             done=t,
+            used=t,
             made=np.full(n, "", dtype=object),
             began=np.full(n, np.nan),
             kind=kind,

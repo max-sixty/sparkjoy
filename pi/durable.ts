@@ -39,6 +39,7 @@ import {
   type TaskRuntime,
   type Tx,
   UsageDoc,
+  type UsageState,
 } from '@earendil-works/pi-durable'
 import {
   askedAt,
@@ -47,6 +48,7 @@ import {
   idleDue,
   idleStart,
   LATE_MS,
+  MISSED,
   type Mode,
   question,
   resolveFigures,
@@ -60,10 +62,13 @@ import {
   contextTokensOf,
   effectiveWindow,
   extractText,
-  idleWaitMs,
+  type IdlePlan,
+  idleAt,
+  idlePlan,
   judgeStreamOptions,
   missedCache,
   modelFigures,
+  promptTokens,
   type TurnEnd,
 } from './shared.js'
 
@@ -127,6 +132,12 @@ export interface SparkjoyDurableOptions {
   instructions?: string
   /** Fitted figures (or loader, e.g. `() => readFiguresFile(path)`) overriding defaults. */
   figures?: Record<string, unknown> | (() => Record<string, unknown> | undefined)
+  /**
+   * Whether the host keeps an idle conversation's prompt cache warm on this
+   * model provider, recording each refresh in the conversation's usage, as Pi
+   * Roam does. Pi Durable itself doesn't.
+   */
+  keepsWarm?: (provider: string) => boolean
   /** Optional observer invoked whenever a verdict is recorded. */
   onVerdict?: (record: SparkjoyVerdictRecord) => void
   /**
@@ -147,6 +158,9 @@ type IdleInput = {
   tokens: number
   due: number
   idleMinutes: number
+  // The cache reads the conversation will have spent by then, where the host
+  // keeps its cache warm until then.
+  cacheReads: number
   // The usage of the turn end's last request, which prices the figures the
   // idle question takes, as it priced those that set where it starts.
   usage?: Usage
@@ -159,9 +173,10 @@ type IdleInput = {
   agentThinkingLevel?: ModelThinkingLevel | 'off'
 }
 
-type IdleDraft = Omit<IdleInput, 'tailEntryId' | 'due' | 'idleMinutes'> & {
-  wait: number
-}
+type IdleDraft = Omit<
+  IdleInput,
+  'tailEntryId' | 'due' | 'idleMinutes' | 'cacheReads'
+> & { plan: IdlePlan }
 
 type JudgeCheckpoint =
   | { phase: 'judge' }
@@ -306,12 +321,13 @@ function finalizeVerdict(
   }
 }
 
-function totalOutputTokens(
-  doc: { readonly models: Record<string, { readonly output?: number }> } | undefined,
+function totalTokens(
+  doc: Pick<UsageState, 'models'> | undefined,
+  kind: 'output' | 'cacheRead',
 ): number {
   if (!doc) return 0
   let sum = 0
-  for (const usage of Object.values(doc.models)) sum += usage.output ?? 0
+  for (const usage of Object.values(doc.models)) sum += usage[kind] ?? 0
   return sum
 }
 
@@ -591,6 +607,7 @@ export function createSparkjoyDurableExtension(
           tokens,
           due,
           idleMinutes,
+          cacheReads,
           usage,
           provider,
           modelId,
@@ -640,6 +657,9 @@ export function createSparkjoyDurableExtension(
           return
         }
 
+        const spent = await runtime.snapshot(UsageDoc, conversationId, context)
+        const cooled = totalTokens(spent, 'cacheRead') < cacheReads
+
         const doc = await runtime.snapshot(SparkjoyDoc, conversationId, context)
         const settings = effectiveSettings(defaultSettings(), doc)
         const agent = await runtime.agent(context)
@@ -667,7 +687,13 @@ export function createSparkjoyDurableExtension(
           return undefined
         }, context)
 
-        if (!untouched || !agentUnchanged || settings.mode === 'off' || !model) {
+        if (
+          !untouched ||
+          cooled ||
+          !agentUnchanged ||
+          settings.mode === 'off' ||
+          !model
+        ) {
           await runtime.commit(
             () => ({
               status: 'terminal',
@@ -748,8 +774,9 @@ export function createSparkjoyDurableExtension(
           }
 
           if (stillUntouched && evaluated.shouldCompact) {
-            const usageOutputBefore = totalOutputTokens(
+            const usageOutputBefore = totalTokens(
               await tx.doc(UsageDoc, conversationId),
+              'output',
             )
             const compactionTaskId = await scheduleCompaction(tx, conversationId)
             const pendingRecord = buildVerdictRecord(
@@ -819,14 +846,19 @@ export function createSparkjoyDurableExtension(
     draft: IdleDraft | undefined,
   ) => {
     if (!draft) return
-    const { wait, ...rest } = draft
+    const { plan, ...rest } = draft
+    const { due, refreshes } = idleAt(plan, nowMs)
+    const { usage } = rest
+    const spent = totalTokens(await tx.doc(UsageDoc, conversationId), 'cacheRead')
+    const refreshed = usage ? refreshes * (1 - MISSED) * promptTokens(usage) : 0
     await tx.createTask(
       SparkjoyIdleTask,
       {
         ...rest,
         tailEntryId,
-        due: nowMs + wait,
-        idleMinutes: Math.max(1, Math.round(wait / 60_000)),
+        due,
+        idleMinutes: Math.max(1, Math.round((due - nowMs) / 60_000)),
+        cacheReads: spent + refreshed,
       },
       {
         ownership: { kind: 'conversation' },
@@ -872,7 +904,7 @@ export function createSparkjoyDurableExtension(
         )
         if (!after.items.some(e => e.kind === 'pi.assistant')) {
           const delta =
-            totalOutputTokens(await tx.doc(UsageDoc, conversationId)) -
+            totalTokens(await tx.doc(UsageDoc, conversationId), 'output') -
             usageOutputBefore
           if (delta > 0) summaryTokens = delta
         }
@@ -1031,9 +1063,16 @@ export function createSparkjoyDurableExtension(
           readSavedFigures(),
         )
         const { figures } = resolved
-        const wait = idleWaitMs(usage, model, runtime.settings.stream)
+        const plan = idlePlan(
+          answerMsg?.timestamp ?? runtime.now(),
+          usage,
+          model,
+          runtime.settings.stream,
+          thinkingLevel,
+          options.keepsWarm?.(model.provider) ?? false,
+        )
         const pendingIdle: IdleDraft | undefined =
-          wait !== undefined &&
+          plan !== undefined &&
           tokens >=
             (idleStart(
               figures,
@@ -1043,7 +1082,7 @@ export function createSparkjoyDurableExtension(
             ? {
                 tokens,
                 usage,
-                wait,
+                plan,
                 provider: model.provider,
                 modelId: model.id,
                 thinkingLevel,
@@ -1104,8 +1143,9 @@ export function createSparkjoyDurableExtension(
               : anchorEntryId
 
           if (evaluated && stillCurrent && evaluated.shouldCompact) {
-            const usageOutputBefore = totalOutputTokens(
+            const usageOutputBefore = totalTokens(
               await tx.doc(UsageDoc, conversationId),
+              'output',
             )
             const compactionTaskId = await scheduleCompaction(
               tx,

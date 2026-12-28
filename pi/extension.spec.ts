@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, jest, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import {
   existsSync,
@@ -133,6 +133,7 @@ async function setupPi({
   keepRecentTokens = 100,
   reserveTokens,
   router = false,
+  cacheWarming = 'off',
 }: {
   replies: ScriptReply[]
   sparkjoy?: SparkjoyPiOptions
@@ -145,6 +146,7 @@ async function setupPi({
   // Selects a router (virtual) model with no declared window, which routes
   // every request to the test model.
   router?: boolean
+  cacheWarming?: 'off' | 'idle'
 }) {
   const dir = mkdtempSync(join(tmpdir(), 'sparkjoy-pi-'))
   const dataDir = join(dir, 'data')
@@ -251,7 +253,7 @@ async function setupPi({
       keepRecentTokens,
       ...(reserveTokens !== undefined && { reserveTokens }),
     },
-    cacheWarming: 'off',
+    cacheWarming,
   })
 
   const extension = createSparkjoyExtension({
@@ -990,6 +992,61 @@ describe('pi/extension', () => {
       expect(sleepCtx.events.length).toBe(0)
     } finally {
       sleepCtx.cleanup()
+    }
+  })
+
+  // Pi's own cache warmer runs here on fake timers, as sparkjoy does.
+  test.each([
+    { failed: false, asks: 'once Pi stops keeping the cache warm' },
+    { failed: true, asks: 'nothing where the last refresh failed' },
+  ])('asks an idle session $asks', async ({ failed }) => {
+    const refresh: ScriptReply = {
+      text: 'Done',
+      usage: { cacheRead: 303_000, output: 1 },
+    }
+    const answer: ScriptReply = {
+      text: '{"compact":false,"reason":"keep on idle"}',
+      usage: { input: 200, cacheRead: 303_000 },
+    }
+    jest.useFakeTimers({ now: 1_700_000_000_000 })
+    const ctx = await setupPi({
+      cacheWarming: 'idle',
+      promptCache: { short: 300, long: 3_600 },
+      sparkjoy: {
+        now: Date.now,
+        setTimer: (fn, ms) => setTimeout(fn, ms),
+        clearTimer: clearTimeout,
+      },
+      replies: [
+        {
+          text: 'Done.',
+          usage: { cacheRead: 300_000, cacheWrite: 3_000, cacheWrite1h: 0 },
+        },
+        answer,
+        ...Array(5).fill(refresh),
+        failed ? { ...refresh, stopReason: 'error' } : refresh,
+        answer,
+      ],
+    })
+    const minutes = async (n: number) => {
+      for (let i = 0; i < n * 12; i++) {
+        jest.advanceTimersByTime(5_000)
+        for (let j = 0; j < 50; j++) await Promise.resolve()
+      }
+    }
+    try {
+      await ctx.session.prompt('Work.')
+      await minutes(30)
+      expect(ctx.calls.filter(c => c.options?.maxTokens === 1).length).toBe(6)
+      expect(ctx.events.map(e => e.idle_minutes)).toEqual([undefined])
+
+      await minutes(5)
+      expect(ctx.events.map(e => e.idle_minutes)).toEqual(
+        failed ? [undefined] : [undefined, 31],
+      )
+    } finally {
+      ctx.cleanup()
+      jest.useRealTimers()
     }
   })
 
