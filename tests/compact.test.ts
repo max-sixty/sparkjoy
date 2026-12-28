@@ -88,9 +88,10 @@ const DATA = `${HOME}/.claude/plugins/data/sparkjoy-inline`
 // as a parent Claude Code's sparkjoy would, which it refuses to set above
 // `refusesAbove`, by a hook's rejection where `rejects`, an `/autocompact` whose picker saves the window `picks` to the
 // settings (none when undefined), estimating that the next request adds
-// `pending` to the context, on Claude Code `version`, in the desktop app where
-// `isDesktop`, attached to `surfaces`, where a `/compact` the mod runs waits
-// `queueMs` for its turn, and a record of what it was asked.
+// `pending` to the context, on Claude Code `version`, in a terminal or the
+// SDK host `entrypoint` names, run by another Claude Code's model where
+// `isNested`, attached to `surfaces`, where a `/compact` the
+// mod runs waits `queueMs` for its turn, and a record of what it was asked.
 function engine(
   on: On,
   {
@@ -123,7 +124,8 @@ function engine(
     pending = 0,
     isUsageBroken = false,
     version = '2.1.332',
-    isDesktop = false,
+    entrypoint = undefined as string | undefined,
+    isNested = false,
     surfaces = [] as ('terminal' | 'desktop')[],
     queueMs = 0,
   } = {},
@@ -151,7 +153,8 @@ function engine(
   // away, and the value each `/autocompact` found.
   const env: Record<string, string | undefined> = {
     HOME: hasData ? HOME : undefined,
-    CLAUDE_CODE_ENTRYPOINT: isDesktop ? 'claude-desktop' : undefined,
+    CLAUDE_CODE_ENTRYPOINT: entrypoint,
+    CLAUDECODE: isNested ? '1' : undefined,
     CLAUDE_CODE_AUTO_COMPACT_WINDOW: variable ?? inherited,
     SPARKJOY_AUTO_COMPACT_WINDOW: inherited,
   }
@@ -275,7 +278,7 @@ function engine(
   // A plugin's `$.session.compact` reaches here as the plugin made it, with no
   // `trigger`; the engine stamps it `plugin`.
   on('session.compact', async (_, e) => {
-    if (isDesktop && e.trigger === undefined)
+    if (entrypoint !== undefined && e.trigger === undefined)
       throw new Error('not available in a headless (-p / SDK) session yet')
     if (compactMs > 0) await clock.sleep(compactMs)
     if (failures-- > 0) throw new Error('a turn is in flight')
@@ -289,7 +292,7 @@ function engine(
   })
   on('command.run', async (_, e) => {
     commands.push(e.args ? `${e.command} ${e.args}` : e.command)
-    if (e.command === 'compact' && isDesktop) {
+    if (e.command === 'compact' && entrypoint !== undefined) {
       if (queueMs > 0) await clock.sleep(queueMs)
       const { skip } = await host!.session.compact({
         trigger: 'manual',
@@ -455,7 +458,7 @@ test('a finished turn compacts with no instructions and no /compact row', async 
 
 test('in the desktop app a finished turn compacts through /compact', async ($, on) => {
   const { begin, attach, own, commands, logs, turn, records } = engine(on, {
-    isDesktop: true,
+    entrypoint: 'claude-desktop',
   })
   await begin($, false)
   await attach($)
@@ -471,9 +474,27 @@ test('in the desktop app a finished turn compacts through /compact', async ($, o
   expect([skip, error]).toEqual([undefined, undefined])
 })
 
+test('in T3 Code a finished turn compacts through /compact, with nothing attached', async ($, on) => {
+  const { begin, commands, turn } = engine(on, { entrypoint: 't3-code' })
+  await begin($, false)
+
+  await turn($, 't1')
+
+  expect(commands).toEqual(['compact'])
+})
+
+test('a claude -p that the model runs in T3 Code gets no check', async ($, on) => {
+  const { begin, forks, turn } = engine(on, { entrypoint: 't3-code', isNested: true })
+  await begin($, false)
+
+  await turn($, 't1')
+
+  expect(forks).toEqual([])
+})
+
 test('in the desktop app a /compact that waited behind a new turn compacts nothing', async ($, on) => {
   const { begin, attach, clock, own, commands, turn, records } = engine(on, {
-    isDesktop: true,
+    entrypoint: 'claude-desktop',
     queueMs: 1_000,
   })
   await begin($, false)
@@ -494,7 +515,7 @@ test('in the desktop app a /compact that waited behind a new turn compacts nothi
 
 test('in the desktop app a /compact the user types goes ahead', async ($, on) => {
   const { begin, attach, own, type, turn } = engine(on, {
-    isDesktop: true,
+    entrypoint: 'claude-desktop',
     verdict: KEEP,
   })
   await begin($, false)
@@ -507,7 +528,7 @@ test('in the desktop app a /compact the user types goes ahead', async ($, on) =>
 })
 
 test('in the desktop app /sparkjoy off says how to turn sparkjoy off', async ($, on) => {
-  const { begin, attach, type } = engine(on, { isDesktop: true })
+  const { begin, attach, type } = engine(on, { entrypoint: 'claude-desktop' })
   await begin($, false)
   await attach($)
 
@@ -523,7 +544,7 @@ test('in the desktop app /sparkjoy off says how to turn sparkjoy off', async ($,
 test('/sparkjoy as the first message in the desktop app finds sparkjoy on', async ($, on) => {
   // The app attaches only after the command has answered.
   const { begin, attach, type, turn, commands, records } = engine(on, {
-    isDesktop: true,
+    entrypoint: 'claude-desktop',
   })
   await begin($, false)
 
@@ -538,7 +559,10 @@ test('/sparkjoy as the first message in the desktop app finds sparkjoy on', asyn
 
 test('sparkjoy stays on as it reloads in a session the desktop app shows', async ($, on) => {
   // As a change of its settings reloads it, with no new attach.
-  const { begin, type } = engine(on, { isDesktop: true, surfaces: ['desktop'] })
+  const { begin, type } = engine(on, {
+    entrypoint: 'claude-desktop',
+    surfaces: ['desktop'],
+  })
   await begin($, false)
 
   const { text } = await type($, 'sparkjoy')
@@ -3161,7 +3185,7 @@ test('/sparkjoy says sparkjoy is inactive where nobody is at a prompt', async ($
   const { text } = await type($, 'sparkjoy')
 
   expect(text?.split('\n')[0]).toStartWith(
-    'On, but inactive here: sparkjoy runs only in a terminal or the desktop app. Where active,',
+    'On, but inactive here: sparkjoy runs only in a terminal, the desktop app or T3 Code. Where active,',
   )
 })
 
