@@ -5,9 +5,12 @@
 import {
   type Api,
   type AssistantMessage,
+  CACHE_WARMING_MAX_IDLE_AGE_MS,
   calculateCost,
+  evaluateCacheWarming,
   getCacheWarmingDelayMs,
   getPromptCacheTtlMs,
+  isCacheWarmingReplayable,
   type Model,
   type ModelThinkingLevel,
   type SimpleStreamOptions,
@@ -133,14 +136,72 @@ export function idleWaitMs(
   return Math.min(delay, ttlMs - LATE_MS)
 }
 
+// When to ask an idle session, which `idleAt` turns into a time: `wait` after
+// its prompt cache was last used. Where the host keeps the cache warm that is
+// its last refresh, at `warmUntil`, one coming every `refreshMs` until then.
+export type IdlePlan = { wait: number; warmUntil?: number; refreshMs?: number }
+
+// The plan for a session whose last request was sent at `sentAt`, or undefined
+// where it has no prompt cache about to lapse (`idleWaitMs`).
+//
+// Pi and Pi Roam keep an idle session's cache warm unless a setting turns that
+// off (`warms`): just before the cache lapses they send the last request again,
+// for half an hour after it, where pi-ai's policy expects that to save enough.
+// On a five-minute cache that is a refresh every four and a half minutes, the
+// last at 27, so the session is asked at 31 minutes rather than 4, when the
+// cache would live on whatever the answer. On a one-hour cache the first
+// refresh would come past the half hour, so there is none.
+export function idlePlan(
+  sentAt: number,
+  usage: Usage | undefined,
+  model: Model<Api>,
+  streamOptions: SimpleStreamOptions | undefined,
+  thinkingLevel: ModelThinkingLevel | 'off' | undefined,
+  warms: boolean,
+): IdlePlan | undefined {
+  const wait = idleWaitMs(usage, model, streamOptions)
+  if (wait === undefined) return undefined
+  const ttlMs = getPromptCacheTtlMs(model, streamOptions)
+  const refreshMs = ttlMs === undefined ? undefined : getCacheWarmingDelayMs(ttlMs)
+  if (
+    !warms ||
+    !usage ||
+    refreshMs === undefined ||
+    !isCacheWarmingReplayable(
+      model,
+      judgeStreamOptions(model, streamOptions, undefined, thinkingLevel),
+    ) ||
+    evaluateCacheWarming(model, promptTokens(usage), 'idle').action !== 'warm'
+  ) {
+    return { wait }
+  }
+  const refreshes = Math.floor(CACHE_WARMING_MAX_IDLE_AGE_MS / refreshMs)
+  return { wait, warmUntil: sentAt + refreshes * refreshMs, refreshMs }
+}
+
+// When `plan` asks a session idle since `now`, and how many refreshes the host
+// sends before then. Where warming ended early, as when the machine slept or a
+// refresh failed, the cache has lapsed by the time the check is due, and asking
+// would write the whole context to it again, so each adapter first makes sure
+// that the refreshes came.
+export function idleAt({ wait, warmUntil = 0, refreshMs = 1 }: IdlePlan, now: number) {
+  return warmUntil > now
+    ? { due: warmUntil + wait, refreshes: Math.ceil((warmUntil - now) / refreshMs) }
+    : { due: now + wait, refreshes: 0 }
+}
+
+// The prompt a request sent, as the provider counted it.
+export function promptTokens(usage: Usage): number {
+  return usage.input + usage.cacheRead + usage.cacheWrite
+}
+
 // The context a turn's last request leaves, its reply included, as pi-ai
 // counts it, or undefined where the request reported none. Inlined rather than
 // imported from `@earendil-works/pi-ai/utils/estimate`, which Pi's extension
 // loader does not alias or expose in `VIRTUAL_MODULES`.
 export function contextTokensOf(usage: Usage | undefined): number | undefined {
   if (!usage) return undefined
-  const total =
-    usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite
+  const total = usage.totalTokens || promptTokens(usage) + usage.output
   return total > 0 ? total : undefined
 }
 

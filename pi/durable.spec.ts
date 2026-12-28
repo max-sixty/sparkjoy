@@ -30,6 +30,7 @@ import {
   LiveDoc,
   MemoryStorage,
   ProviderDoc,
+  recordUsage,
   UsageDoc,
 } from '@earendil-works/pi-durable'
 import { openNodeJsonlStorage } from '@earendil-works/pi-durable/storage/jsonl/node'
@@ -549,6 +550,55 @@ describe('pi/durable', () => {
         [undefined, 0.08],
         [4, 0.49],
       ])
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT)
+    }
+  })
+
+  test.each([
+    { refreshes: 6, idle: [31], asks: 'once the host stops keeping the cache warm' },
+    { refreshes: 5, idle: [], asks: 'nothing where the host stopped early' },
+  ])('asks an idle conversation $asks', async ({ refreshes, idle }) => {
+    const answer: ScriptReply = {
+      text: '{"compact":false,"reason":"mid-task"}',
+      usage: { input: 200, cacheRead: 303_000 },
+    }
+    const { harness, root, verdicts, clock } = await setupDurable({
+      sparkjoy: { keepsWarm: provider => provider === 'test-provider' },
+      replies: [
+        {
+          text: 'Read the module.',
+          usage: { cacheRead: 300_000, cacheWrite: 3_000, cacheWrite1h: 0 },
+        },
+        answer,
+        answer,
+      ],
+    })
+    try {
+      const sub = await root.submit(
+        { type: 'input', content: 'Read the module.' },
+        BACKGROUND_CONTEXT,
+      )
+      await sub.wait(BACKGROUND_CONTEXT)
+      await root.waitForIdle(BACKGROUND_CONTEXT)
+
+      for (let i = 0; i < refreshes; i++) {
+        await clock.advance(4.5 * 60_000)
+        await harness.commit(
+          tx =>
+            recordUsage(
+              tx,
+              root.id,
+              'models',
+              'test-provider/test-model',
+              makeUsage({ cacheRead: 303_000, output: 1 }),
+            ),
+          BACKGROUND_CONTEXT,
+        )
+      }
+      await clock.advance((31 - 4.5 * refreshes) * 60_000)
+      await settleDueIdleTasks(harness, clock.now())
+      expect(verdicts.map(v => v.idleMinutes)).toEqual([undefined, ...idle])
     } finally {
       await harness.close(BACKGROUND_CONTEXT)
     }
