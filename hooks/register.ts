@@ -276,11 +276,6 @@ const COMMAND = {
 // it runs on, says.
 const BUG = 'That looks like a bug: /sparkjoy bug drafts a report of it.'
 
-// The entrypoint T3 Code (https://github.com/pingdotgg/t3code) names as it runs
-// Claude Code. It is an SDK host with a person at its prompt, and attaches no
-// surface that would say so.
-const T3 = 't3-code'
-
 type Watch = {
   // Whether a person is at the prompt, in a terminal, the desktop app or T3
   // Code, which the log (LOG) needs.
@@ -347,7 +342,7 @@ export const register: Register = (on, options) => {
     if (
       e.isInteractive ||
       (await $.session.surfaces()).includes('desktop') ||
-      (await $.env.get('CLAUDE_CODE_ENTRYPOINT')) === T3
+      (await isT3($))
     )
       attend($, settings, watch)
     await $.command.register(COMMAND)
@@ -523,6 +518,19 @@ function attend($: EngineInterface, settings: Settings, watch: Watch) {
   if (settings.mode === 'on') $.clock.after(0, () => void resume($, watch))
   $.clock.after(0, () => void checkForUpdate($))
   $.clock.after(0, () => void welcome($, settings, watch))
+}
+
+// Whether T3 Code (https://github.com/pingdotgg/t3code) runs the session. It is
+// an SDK host with a person at its prompt, and attaches no surface to say so,
+// only naming itself in the environment. A `claude -p` that the model runs there
+// inherits the name, and has CLAUDECODE too, which Claude Code sets for the
+// commands it runs and T3 Code takes from its own sessions.
+async function isT3($: EngineInterface) {
+  const [entrypoint, parent] = await Promise.all([
+    $.env.get('CLAUDE_CODE_ENTRYPOINT'),
+    $.env.get('CLAUDECODE'),
+  ])
+  return entrypoint === 't3-code' && parent === undefined
 }
 
 // Attends a session of the desktop app as the person runs a sparkjoy command in

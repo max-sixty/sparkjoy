@@ -89,7 +89,8 @@ const DATA = `${HOME}/.claude/plugins/data/sparkjoy-inline`
 // `refusesAbove`, by a hook's rejection where `rejects`, an `/autocompact` whose picker saves the window `picks` to the
 // settings (none when undefined), estimating that the next request adds
 // `pending` to the context, on Claude Code `version`, in a terminal or the
-// SDK host `entrypoint` names, attached to `surfaces`, where a `/compact` the
+// SDK host `entrypoint` names, run by another Claude Code's model where
+// `isNested`, attached to `surfaces`, where a `/compact` the
 // mod runs waits `queueMs` for its turn, and a record of what it was asked.
 function engine(
   on: On,
@@ -124,6 +125,7 @@ function engine(
     isUsageBroken = false,
     version = '2.1.332',
     entrypoint = undefined as string | undefined,
+    isNested = false,
     surfaces = [] as ('terminal' | 'desktop')[],
     queueMs = 0,
   } = {},
@@ -152,6 +154,7 @@ function engine(
   const env: Record<string, string | undefined> = {
     HOME: hasData ? HOME : undefined,
     CLAUDE_CODE_ENTRYPOINT: entrypoint,
+    CLAUDECODE: isNested ? '1' : undefined,
     CLAUDE_CODE_AUTO_COMPACT_WINDOW: variable ?? inherited,
     SPARKJOY_AUTO_COMPACT_WINDOW: inherited,
   }
@@ -478,6 +481,15 @@ test('in T3 Code a finished turn compacts through /compact, with nothing attache
   await turn($, 't1')
 
   expect(commands).toEqual(['compact'])
+})
+
+test('a claude -p that the model runs in T3 Code gets no check', async ($, on) => {
+  const { begin, forks, turn } = engine(on, { entrypoint: 't3-code', isNested: true })
+  await begin($, false)
+
+  await turn($, 't1')
+
+  expect(forks).toEqual([])
 })
 
 test('in the desktop app a /compact that waited behind a new turn compacts nothing', async ($, on) => {
