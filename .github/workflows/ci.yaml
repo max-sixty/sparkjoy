@@ -29,13 +29,17 @@ jobs:
       - run: claude --version && claude plugin validate . && claude plugin test
 
   pi:
-    name: pi (Pi & Pi Durable)
+    name: pi (Pi, Pi Durable & Pi Roam)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3
       - uses: oven-sh/setup-bun@v2
-      - run: bun install && bun run build && bun test pi/
+      # Pi Roam runs on Node 26.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - run: bun install && bun run build && bun run test
 
   lint:
     runs-on: ubuntu-latest
