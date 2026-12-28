@@ -54,7 +54,7 @@
   "scripts": {
     "build": "rm -rf dist roam/dist && tsc -p tsconfig.build.json && node roam/build.mjs && tsc -p roam",
     "prepack": "npm run build",
-    "test": "bun test pi/ && node --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 'roam/test/*.test.ts'"
+    "test": "bun test pi/ && node --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 'roam/test/*.spec.ts'"
   },
   "devDependencies": {
     "@earendil-works/chord": "1.12.0",
