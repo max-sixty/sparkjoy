@@ -88,7 +88,7 @@ Or try it for one session:
 pi -e npm:@max-sixty/sparkjoy
 ```
 
-Use `/sparkjoy` inside Pi to view or change settings (`on`, `classify`, `off`, `compact_bias`, `instructions`, `report`). Settings, logs, and fitted parameters are stored in `~/.pi/agent/sparkjoy/`. Run `/sparkjoy report` (requires [uv](https://docs.astral.sh/uv/)) to open a page of what sparkjoy did in your Pi sessions and what it cost. It also tunes where sparkjoy checks to how your sessions run, and saves the result to `figures.json`. Pi keeps less of the conversation after compacting than Claude Code does, so sparkjoy starts checking sooner: at about 75k tokens at a turn end and 50k in an idle session with Pi's default settings. `/sparkjoy` shows the sizes for the model in use. sparkjoy runs in interactive and RPC sessions, not in `pi -p`.
+Use `/sparkjoy` inside Pi to view or change settings (`on`, `classify`, `off`, `compact_bias`, `instructions`, `report`). Settings, logs, and fitted parameters are stored in `~/.pi/agent/sparkjoy/`. Run `/sparkjoy report` (requires [uv](https://docs.astral.sh/uv/)) to open a page of what sparkjoy did in your Pi sessions and what it cost. It also tunes where sparkjoy checks to how your sessions run, and saves the result to `figures.json`. Pi keeps less of the conversation after compacting than Claude Code does, so sparkjoy starts checking sooner: at about 75k tokens at a turn end and 50k in an idle session with Pi's default settings. `/sparkjoy` shows the sizes for the model in use. When Pi keeps a large idle session's cache warm, sparkjoy waits until Pi stops, about 31 minutes in. sparkjoy runs in interactive and RPC sessions, not in `pi -p`.
 
 #### Pi Roam
 
