@@ -17,6 +17,15 @@ npm install --prefix ~/.config/sparkjoy @max-sixty/sparkjoy
 pi-roam plugin install ~/.config/sparkjoy/node_modules/@max-sixty/sparkjoy
 ```
 
-Turning the plugin off on the Plugins page turns sparkjoy off.
+Each verdict appears in the chat with its reason, and the model never sees it.
 [sparkjoy's README](https://github.com/max-sixty/sparkjoy#readme) explains how it
 decides.
+
+Open **sparkjoy** in Settings to change its mode:
+
+- **On** compacts when the model says to.
+- **Classify** shows each verdict without compacting.
+- **Off** runs no checks.
+
+The mode in Global applies everywhere. A project or session can override it, or
+disable sparkjoy, for itself and everything in it.

@@ -1,0 +1,6 @@
+.verdict {
+  margin: 0;
+  color: var(--semantic-color-text-secondary);
+  font: var(--semantic-typography-ui-tertiary);
+  overflow-wrap: anywhere;
+}
