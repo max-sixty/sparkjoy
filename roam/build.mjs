@@ -1,23 +1,23 @@
-// Builds what the plugin's folder doesn't keep in git: its manifest, at the
-// package's version, and `dist`, the built Pi Durable extension.
+// Builds the Pi Roam plugin in this folder: its worker, bundled from
+// `pi/roam.ts`, and its manifest, at the package's version.
 //
-// The extension is copied with Durable and pi-ai taken from Pi Roam. Pi Roam
-// bundles a plugin from its own folder alone and refuses an import of either
-// package, since a plugin's own copy would sit beside the one its harness runs
-// on; its worker API exports both whole.
+// The bundle takes Durable and pi-ai from Pi Roam, whose worker API exports both
+// whole. Pi Roam refuses a plugin that imports either package, since the
+// plugin's own copy would sit beside the one its harness runs on.
 
-import { cpSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { build } from 'esbuild'
 
 const HOST = '@earendil-works/pi-roam/v1/worker'
 
-for (const file of ['hooks/decision', 'pi/shared', 'pi/durable']) {
-  cpSync(`dist/${file}.d.ts`, `roam/dist/${file}.d.ts`)
-  const code = readFileSync(`dist/${file}.js`, 'utf8')
-  writeFileSync(
-    `roam/dist/${file}.js`,
-    code.replaceAll(/'@earendil-works\/(pi-ai|pi-durable)'/g, `'${HOST}'`),
-  )
-}
+await build({
+  entryPoints: ['pi/roam.ts'],
+  outfile: 'roam/worker.js',
+  bundle: true,
+  format: 'esm',
+  packages: 'external',
+  alias: { '@earendil-works/pi-ai': HOST, '@earendil-works/pi-durable': HOST },
+})
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
 const manifest = {

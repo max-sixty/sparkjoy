@@ -20,10 +20,8 @@
     "dist",
     "pi",
     "!pi/**/*.spec.ts",
-    "roam",
-    "!roam/test",
-    "!roam/build.mjs",
-    "!roam/tsconfig.json",
+    "roam/plugin.json",
+    "roam/worker.js",
     "hooks/decision.ts",
     "model/fit.py",
     "model/harnesses.py",
@@ -52,7 +50,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "rm -rf dist roam/dist && tsc -p tsconfig.build.json && node roam/build.mjs && tsc -p roam",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && tsc -p roam && node roam/build.mjs",
     "prepack": "npm run build",
     "test": "bun test pi/ && node --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 'roam/test/*.spec.ts'"
   },
@@ -64,6 +62,7 @@
     "@earendil-works/pi-roam": "1.12.0",
     "@earendil-works/pi-tui": "1.12.0",
     "@types/node": "26.6.11",
+    "esbuild": "0.28.2",
     "typescript": "7.0.2"
   },
   "peerDependencies": {

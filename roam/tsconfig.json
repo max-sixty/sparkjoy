@@ -1,5 +1,4 @@
 {
   "extends": "@earendil-works/pi-roam/tsconfig.plugin.json",
-  "compilerOptions": { "noEmit": true },
-  "files": ["plugin.ts", "worker.ts"]
+  "files": ["../pi/roam.ts"]
 }
