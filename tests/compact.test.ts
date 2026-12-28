@@ -88,10 +88,9 @@ const DATA = `${HOME}/.claude/plugins/data/sparkjoy-inline`
 // as a parent Claude Code's sparkjoy would, which it refuses to set above
 // `refusesAbove`, by a hook's rejection where `rejects`, an `/autocompact` whose picker saves the window `picks` to the
 // settings (none when undefined), estimating that the next request adds
-// `pending` to the context, on Claude Code `version`, in the desktop app where
-// `isDesktop` or another SDK host by its `entrypoint`, attached to `surfaces`,
-// where a `/compact` the mod runs waits `queueMs` for its turn, and a record of
-// what it was asked.
+// `pending` to the context, on Claude Code `version`, in a terminal or the
+// SDK host `entrypoint` names, attached to `surfaces`, where a `/compact` the
+// mod runs waits `queueMs` for its turn, and a record of what it was asked.
 function engine(
   on: On,
   {
@@ -124,13 +123,11 @@ function engine(
     pending = 0,
     isUsageBroken = false,
     version = '2.1.332',
-    isDesktop = false,
     entrypoint = undefined as string | undefined,
     surfaces = [] as ('terminal' | 'desktop')[],
     queueMs = 0,
   } = {},
 ) {
-  if (isDesktop) entrypoint = 'claude-desktop'
   const clock = mock.clock(on)
   // The test's own engine, which compacts as `/compact` runs.
   let host: Engine | undefined
@@ -458,7 +455,7 @@ test('a finished turn compacts with no instructions and no /compact row', async 
 
 test('in the desktop app a finished turn compacts through /compact', async ($, on) => {
   const { begin, attach, own, commands, logs, turn, records } = engine(on, {
-    isDesktop: true,
+    entrypoint: 'claude-desktop',
   })
   await begin($, false)
   await attach($)
@@ -485,7 +482,7 @@ test('in T3 Code a finished turn compacts through /compact, with nothing attache
 
 test('in the desktop app a /compact that waited behind a new turn compacts nothing', async ($, on) => {
   const { begin, attach, clock, own, commands, turn, records } = engine(on, {
-    isDesktop: true,
+    entrypoint: 'claude-desktop',
     queueMs: 1_000,
   })
   await begin($, false)
@@ -506,7 +503,7 @@ test('in the desktop app a /compact that waited behind a new turn compacts nothi
 
 test('in the desktop app a /compact the user types goes ahead', async ($, on) => {
   const { begin, attach, own, type, turn } = engine(on, {
-    isDesktop: true,
+    entrypoint: 'claude-desktop',
     verdict: KEEP,
   })
   await begin($, false)
@@ -519,7 +516,7 @@ test('in the desktop app a /compact the user types goes ahead', async ($, on) =>
 })
 
 test('in the desktop app /sparkjoy off says how to turn sparkjoy off', async ($, on) => {
-  const { begin, attach, type } = engine(on, { isDesktop: true })
+  const { begin, attach, type } = engine(on, { entrypoint: 'claude-desktop' })
   await begin($, false)
   await attach($)
 
@@ -535,7 +532,7 @@ test('in the desktop app /sparkjoy off says how to turn sparkjoy off', async ($,
 test('/sparkjoy as the first message in the desktop app finds sparkjoy on', async ($, on) => {
   // The app attaches only after the command has answered.
   const { begin, attach, type, turn, commands, records } = engine(on, {
-    isDesktop: true,
+    entrypoint: 'claude-desktop',
   })
   await begin($, false)
 
@@ -550,7 +547,10 @@ test('/sparkjoy as the first message in the desktop app finds sparkjoy on', asyn
 
 test('sparkjoy stays on as it reloads in a session the desktop app shows', async ($, on) => {
   // As a change of its settings reloads it, with no new attach.
-  const { begin, type } = engine(on, { isDesktop: true, surfaces: ['desktop'] })
+  const { begin, type } = engine(on, {
+    entrypoint: 'claude-desktop',
+    surfaces: ['desktop'],
+  })
   await begin($, false)
 
   const { text } = await type($, 'sparkjoy')
