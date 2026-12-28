@@ -3312,6 +3312,57 @@ def pi_compaction(
     }
 
 
+def test_pi_idle_wait_runs_from_the_last_cache_refresh(tmp_path):
+    """Where Pi keeps an idle session's five-minute cache warm, sparkjoy asks four minutes after the
+    last refresh. The first pause ends ten minutes in, before that and with the cache warm; the
+    second outlasts both the check and the cache it refreshed."""
+    warm = lambda time: {
+        "type": "usage",
+        "id": f"w{time}",
+        "timestamp": f"{DAY}{time}",
+        "kind": "cache_warm",
+        "usage": pi_usage(0, 101_000, 0, out=1),
+    }
+    turn = lambda time, read: pi_assistant(
+        time, pi_usage(5, read, 1_000, write1h=0), entry_id=f"a{time}"
+    )
+    path = pi_session_file(
+        tmp_path,
+        "warmed",
+        [
+            pi_user("10:00:00Z", "go"),
+            turn("10:00:10Z", 100_000),
+            warm("10:04:40Z"),
+            warm("10:09:10Z"),
+            pi_user("10:10:00Z", "on"),
+            turn("10:10:10Z", 101_000),
+            warm("10:14:40Z"),
+            pi_user("10:30:00Z", "back"),
+            turn("10:30:10Z", 4_000),
+        ],
+    )
+    code = f"""
+import json, sys
+from datetime import datetime
+from pathlib import Path
+sys.path.insert(0, "model")
+import fit, harnesses
+s = harnesses.pi_transcript(Path({str(path)!r}), None, datetime.fromisoformat("2026-11-01T00:00+00:00"))
+print(json.dumps([
+    [bool(fit.idle_asked(s, j, 300)) for j in (0, 1)],
+    fit.lapsed(s, 300).tolist(),
+]))
+"""
+    run = subprocess.run(
+        ["uv", "run", "-q", "--with", "numpy", "python", "-c", code],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert run.returncode == 0, run.stderr
+    assert json.loads(run.stdout) == [[False, True], [False, False, True]]
+
+
 def test_pi_report_two_arms_misses_bias_and_figures(tmp_path):
     """`--harness pi` renders a 2-arm report (With sparkjoy vs Without sparkjoy), attributes
     sparkjoy/Pi/manual compactions, counts concurrent cache misses, rolls up subagent usage,
