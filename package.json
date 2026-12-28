@@ -1,6 +1,6 @@
 {
   "name": "@max-sixty/sparkjoy",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Lets the model decide when to compact. Works with Claude Code, Pi, Pi Roam, and Pi Durable.",
   "keywords": [
     "compaction",
