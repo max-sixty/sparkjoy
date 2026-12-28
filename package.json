@@ -1,12 +1,13 @@
 {
   "name": "@max-sixty/sparkjoy",
   "version": "0.1.1",
-  "description": "Lets the model decide when to compact. Works with Claude Code, Pi, and Pi Durable.",
+  "description": "Lets the model decide when to compact. Works with Claude Code, Pi, Pi Roam, and Pi Durable.",
   "keywords": [
     "compaction",
     "context",
     "cost",
     "pi-package",
+    "pi-roam-plugin",
     "prompt-cache"
   ],
   "homepage": "https://github.com/max-sixty/sparkjoy",
@@ -19,6 +20,10 @@
     "dist",
     "pi",
     "!pi/**/*.spec.ts",
+    "roam",
+    "!roam/test",
+    "!roam/build.mjs",
+    "!roam/tsconfig.json",
     "hooks/decision.ts",
     "model/fit.py",
     "model/harnesses.py",
@@ -47,15 +52,17 @@
     "access": "public"
   },
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json",
-    "prepack": "npm run build"
+    "build": "rm -rf dist roam/dist && tsc -p tsconfig.build.json && node roam/build.mjs && tsc -p roam",
+    "prepack": "npm run build",
+    "test": "bun test pi/ && node --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 'roam/test/*.test.ts'"
   },
   "devDependencies": {
-    "@earendil-works/chord": "1.8.0",
-    "@earendil-works/pi-ai": "1.8.0",
-    "@earendil-works/pi-coding-agent": "1.8.0",
-    "@earendil-works/pi-durable": "1.8.0",
-    "@earendil-works/pi-tui": "1.8.0",
+    "@earendil-works/chord": "1.12.0",
+    "@earendil-works/pi-ai": "1.12.0",
+    "@earendil-works/pi-coding-agent": "1.12.0",
+    "@earendil-works/pi-durable": "1.12.0",
+    "@earendil-works/pi-roam": "1.12.0",
+    "@earendil-works/pi-tui": "1.12.0",
     "@types/node": "26.6.11",
     "typescript": "7.0.2"
   },
@@ -63,7 +70,8 @@
     "@earendil-works/chord": "*",
     "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-coding-agent": "*",
-    "@earendil-works/pi-durable": "*",
+    "@earendil-works/pi-durable": ">=1.11.0",
+    "@earendil-works/pi-roam": ">=1.12.0",
     "@earendil-works/pi-tui": "*"
   },
   "peerDependenciesMeta": {
@@ -79,9 +87,17 @@
     "@earendil-works/pi-durable": {
       "optional": true
     },
+    "@earendil-works/pi-roam": {
+      "optional": true
+    },
     "@earendil-works/pi-tui": {
       "optional": true
     }
+  },
+  "chord": {
+    "plugins": [
+      "roam"
+    ]
   },
   "pi": {
     "extensions": [
