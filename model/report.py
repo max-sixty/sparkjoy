@@ -3307,7 +3307,7 @@ def compactions_section(
 
     # Pi and Pi Roam keep an idle session's 5-minute cache warm for a while, and sparkjoy asks after
     # (`idlePlan` in pi/shared.ts).
-    kept_warm = "" if h.name == "claude" else ", or 31 where it is kept warm"
+    kept_warm = "" if h.name == "claude" else ", or 31 where Pi keeps it warm"
     wait = (
         f" ({fit.IDLE[3600] // 60} minutes idle, {fit.IDLE[300] // 60} on the 5-minute cache"
         f"{kept_warm})"
