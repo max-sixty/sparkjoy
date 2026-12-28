@@ -7,7 +7,7 @@
 lint = "pre-commit run --all-files"
 pytest = "uvx pytest tests"
 plugin = "claude plugin validate . && claude plugin test"
-pi = "bun install && bun run build && bun test pi/"
+pi = "bun install && bun run build && bun run test"
 
 [aliases]
 # The pre-merge checks, on the worktree as it stands.

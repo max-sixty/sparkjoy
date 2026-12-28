@@ -20,10 +20,10 @@ mkdir -p "$TMPDIR/cc" && npm install --prefix "$TMPDIR/cc" --silent @anthropic-a
 "$TMPDIR/cc/node_modules/.bin/claude" plugin test
 ```
 
-The Pi adapters' tests (`pi/*.spec.ts`) run under bun, as CI's `pi` job runs them. `bun run build` type-checks the published entry points with `tsc`, which `bun test` doesn't, so run it too:
+The Pi adapters' tests run as CI's `pi` job runs them: `pi/*.spec.ts` under bun, and the Pi Roam plugin's (`roam/test/`) under Node 26. `bun run build` type-checks the published entry points with `tsc`, which `bun test` doesn't, so run it too:
 
 ```bash
-bun install && bun run build && bun test pi/
+bun install && bun run build && bun run test
 ```
 
 ## Filing in other repositories

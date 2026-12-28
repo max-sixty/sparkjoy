@@ -74,7 +74,7 @@ compaction back on with `/sparkjoy on`, or hand compaction back to Claude Code
 with `/sparkjoy off`.
 
 <details>
-<summary>Pi and Pi Durable</summary>
+<summary>Pi, Pi Roam and Pi Durable</summary>
 
 #### Pi (`@earendil-works/pi-coding-agent`)
 
@@ -89,6 +89,10 @@ pi -e npm:@max-sixty/sparkjoy
 ```
 
 Use `/sparkjoy` inside Pi to view or change settings (`on`, `classify`, `off`, `compact_bias`, `instructions`, `report`). Settings, logs, and fitted parameters are stored in `~/.pi/agent/sparkjoy/`. Run `/sparkjoy report` (requires [uv](https://docs.astral.sh/uv/)) to open a page of what sparkjoy did in your Pi sessions and what it cost. It also tunes where sparkjoy checks to how your sessions run, and saves the result to `figures.json`. Pi keeps less of the conversation after compacting than Claude Code does, so sparkjoy starts checking sooner: at about 75k tokens at a turn end and 50k in an idle session with Pi's default settings. `/sparkjoy` shows the sizes for the model in use. sparkjoy runs in interactive and RPC sessions, not in `pi -p`.
+
+#### Pi Roam
+
+[Install the plugin](roam/README.md) from npm, or from a folder in the Pi Roam apps.
 
 #### Pi Durable (`@earendil-works/pi-durable`)
 

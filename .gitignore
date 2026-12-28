@@ -5,3 +5,5 @@ bun.lock
 dist/
 node_modules/
 .tmp/
+roam/plugin.json
+roam/worker.js

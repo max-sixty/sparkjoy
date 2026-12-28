@@ -55,7 +55,8 @@ import {
   contextTokensOf,
   effectiveWindow,
   extractText,
-  idleWaitMs,
+  idleAt,
+  idlePlan,
   judgeStreamOptions,
   missedCache,
   modelFigures,
@@ -208,6 +209,15 @@ function latestContentEntryId(ctx: ExtensionContext): string | undefined {
     }
   }
   return undefined
+}
+
+// When Pi last refreshed the prompt cache to keep it warm, which it records in
+// the session, or 0 where it never has.
+function refreshedAt(ctx: ExtensionContext): number {
+  const last = ctx.sessionManager
+    .getBranch()
+    .findLast(entry => entry.type === 'usage' && entry.kind === 'cache_warm')
+  return last ? Date.parse(last.timestamp) : 0
 }
 
 // Mirrors Pi's `convertToLlmWithBlockImages` so `images.blockImages` does not
@@ -613,7 +623,8 @@ export function createSparkjoyExtension(
       model: Model<Api>,
       changes: number,
       tokens: number,
-      due: number,
+      since: number,
+      wait: number,
       minutes: number,
       at: TurnEnd,
       contentEntryId: string | undefined,
@@ -621,7 +632,10 @@ export function createSparkjoyExtension(
     ) => {
       watch.idleTimer = undefined
       const isUntouched = () => isUnchanged(ctx, changes, contentEntryId)
-      if (now() > due + LATE_MS || !isUntouched()) return
+      if (!isUntouched()) return
+      // The cache lapses soon after `wait` from its last use: the turn end, or
+      // Pi's last refresh.
+      if (now() > Math.max(since, refreshedAt(ctx)) + wait + LATE_MS) return
       const settings = currentSettings()
       // The figures as they stand now, priced at the turn end, as where the
       // idle question starts took them.
@@ -689,7 +703,17 @@ export function createSparkjoyExtension(
         tokens,
         usage,
       })
-      const wait = idleWaitMs(usage, model, streamBaseOptions())
+      const plan = idlePlan(
+        last.timestamp,
+        usage,
+        model,
+        streamBaseOptions(),
+        thinkingLevel,
+        // Pi doesn't keep a routed request's cache warm.
+        (pi.getSettings().cacheWarming ?? 'idle') === 'idle' &&
+          model.provider === ctxModel.provider &&
+          model.id === ctxModel.id,
+      )
       let compacted = false
 
       // Pi logs no turn end it asks nothing of.
@@ -733,12 +757,13 @@ export function createSparkjoyExtension(
       if (
         !compacted &&
         isCurrent() &&
-        wait !== undefined &&
+        plan !== undefined &&
         tokens >=
           (idleStart(figures, settings.compact_bias, compactsAt ?? window) ?? Infinity)
       ) {
-        const due = now() + wait
-        const minutes = Math.max(1, Math.round(wait / 60_000))
+        const since = now()
+        const delay = idleAt(plan, since).due - since
+        const minutes = Math.max(1, Math.round(delay / 60_000))
         clearIdle()
         const timer = setTimer(
           () =>
@@ -748,13 +773,14 @@ export function createSparkjoyExtension(
               model,
               changes,
               tokens,
-              due,
+              since,
+              plan.wait,
               minutes,
               { tokens, usage },
               contentEntryId,
               thinkingLevel,
             ),
-          wait,
+          delay,
         )
         ;(timer as { unref?: () => void })?.unref?.()
         watch.idleTimer = timer

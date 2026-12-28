@@ -290,6 +290,7 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, harness="pi")
     models, apis = Counter(), Counter()
     bounds = []  # (t, entry_id, from_hook, before)
     summaries, summary_tokens = [], []
+    refreshes = []  # when Pi refreshed an idle session's prompt cache
     subagent_usd, subagent_unpriced = 0.0, False
     resumed = prompted = None
 
@@ -414,6 +415,8 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, harness="pi")
             bounds.append(
                 (entry_t, eid, bool(e.get("fromHook")), e.get("tokensBefore"))
             )
+        elif etype == "usage" and e.get("kind") == "cache_warm":
+            refreshes.append(entry_t)
         elif etype == "usage" and e.get("kind") == "subagent":
             usd = _subagent_cost(e.get("usage") or {})
             if usd is None:
@@ -478,6 +481,7 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, harness="pi")
         failed,
         prompted=prompted,
         exits=sorted(exits),
+        refreshes=refreshes,
         ttl=explicit_ttl,
         path=path,
         session_id=session_id,
