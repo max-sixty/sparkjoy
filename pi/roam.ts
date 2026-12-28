@@ -22,7 +22,7 @@ export default defineFacet((_host, self) => {
   })
   self.contribute(HarnessPlugins, [
     createSparkjoyDurableExtension({
-      mode: () => (nearest && withTicks(nearest.ref, 'read'))?.mode.value ?? 'off',
+      mode: () => withTicks(nearest?.ref, 'read')?.mode.value ?? 'off',
       verdictEntry: VerdictEntry,
     }),
   ])

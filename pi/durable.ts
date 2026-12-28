@@ -94,7 +94,7 @@ export type SparkjoyVerdictRecord = {
 
 export type SparkjoyDocState = {
   verdicts: SparkjoyVerdictRecord[]
-  mode?: 'on' | 'classify' | 'off'
+  mode?: Mode
   compact_bias?: number
   instructions?: string
 }
@@ -538,11 +538,10 @@ function buildVerdictRecord(
 export function createSparkjoyDurableExtension(
   options: SparkjoyDurableOptions = {},
 ): Extension {
-  const defaultSettings = () =>
-    settingsOf({
-      ...options,
-      mode: typeof options.mode === 'function' ? options.mode() : options.mode,
-    })
+  const { mode } = options
+  const defaults = settingsOf(options as Record<string, unknown>)
+  const defaultSettings = (): Settings =>
+    typeof mode === 'function' ? { ...defaults, mode: mode() } : defaults
   const readSavedFigures = () =>
     typeof options.figures === 'function' ? options.figures() : options.figures
 
@@ -744,11 +743,14 @@ export function createSparkjoyDurableExtension(
             )
           }
 
+          if (stillUntouched) {
+            await appendLine(tx, conversationId, tailEntryId, evaluated.line)
+          }
+
           if (stillUntouched && evaluated.shouldCompact) {
             const usageOutputBefore = totalOutputTokens(
               await tx.doc(UsageDoc, conversationId),
             )
-            await appendLine(tx, conversationId, tailEntryId, evaluated.line)
             const compactionTaskId = await scheduleCompaction(tx, conversationId)
             const pendingRecord = buildVerdictRecord(
               runtime.now(),
@@ -772,9 +774,6 @@ export function createSparkjoyDurableExtension(
             }
           }
 
-          if (stillUntouched) {
-            await appendLine(tx, conversationId, tailEntryId, evaluated.line)
-          }
           record = buildVerdictRecord(runtime.now(), evaluated, tokens, idleMinutes, {
             dropped: !stillUntouched,
             compacted: false,
@@ -1099,15 +1098,14 @@ export function createSparkjoyDurableExtension(
             )
           }
 
+          const tail =
+            evaluated && stillCurrent
+              ? await appendLine(tx, conversationId, anchorEntryId, evaluated.line)
+              : anchorEntryId
+
           if (evaluated && stillCurrent && evaluated.shouldCompact) {
             const usageOutputBefore = totalOutputTokens(
               await tx.doc(UsageDoc, conversationId),
-            )
-            const tail = await appendLine(
-              tx,
-              conversationId,
-              anchorEntryId,
-              evaluated.line,
             )
             const compactionTaskId = await scheduleCompaction(
               tx,
@@ -1152,9 +1150,6 @@ export function createSparkjoyDurableExtension(
           // has a known prompt-cache TTL. `background: true` keeps `waitForIdle()`
           // unblocked while surviving restarts via durable sleep.
           if (stillCurrent) {
-            const tail = evaluated
-              ? await appendLine(tx, conversationId, anchorEntryId, evaluated.line)
-              : anchorEntryId
             await scheduleIdle(tx, conversationId, runtime.now(), tail, pendingIdle)
           }
 

@@ -13,8 +13,6 @@ import {
 import { messages } from './messages.ts'
 import { sparkjoyPlugin } from './plugin.ts'
 
-export { messages } from './messages.ts'
-
 export const MODES = ['on', 'classify', 'off'] as const
 export const Mode = oneOf(...MODES)
 export type Mode = (typeof MODES)[number]

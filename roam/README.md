@@ -17,7 +17,7 @@ npm install --prefix ~/.config/sparkjoy @max-sixty/sparkjoy
 pi-roam plugin install ~/.config/sparkjoy/node_modules/@max-sixty/sparkjoy
 ```
 
-Each verdict shows in the chat with its reason, and the model never sees it.
+Each verdict appears in the chat with its reason, and the model never sees it.
 [sparkjoy's README](https://github.com/max-sixty/sparkjoy#readme) explains how it
 decides.
 

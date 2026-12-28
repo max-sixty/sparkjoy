@@ -1,5 +1,6 @@
 // sparkjoy's settings: its mode, shown to a reader and changed by an editor.
 
+import type { ThingId } from '@earendil-works/pi-roam/v1'
 import {
   ErrorLine,
   type MakeProps,
@@ -10,9 +11,10 @@ import {
   useAction,
   useMakeState,
   useMessages,
+  useOverriddenStart,
 } from '@earendil-works/pi-roam/v1/web'
 import { useState } from 'react'
-import { MODES, type Mode, type SettingsKind } from './contract.ts'
+import { MODES, type Mode, SettingsKind } from './contract.ts'
 import { messages } from './messages.ts'
 
 export const SETTINGS_READ = ['mode'] as const
@@ -32,9 +34,37 @@ export function Settings({
   )
 }
 
-// The form for a workspace's own settings, which override those above it.
-export function Make({ blocked, onState, prefill }: MakeProps<{ mode: Mode }>) {
-  const [mode, setMode] = useState<Mode>(prefill?.mode ?? 'on')
+// The form for a workspace's own settings, starting from the mode they override.
+export function Make({ overrides, ...props }: MakeProps<{ mode: Mode }>) {
+  return overrides === undefined ? (
+    <MakeForm {...props} start="on" />
+  ) : (
+    <Override {...props} thing={overrides} />
+  )
+}
+
+function Override({
+  thing,
+  ...props
+}: MakeProps<{ mode: Mode }> & { readonly thing: ThingId }) {
+  const { start } = useOverriddenStart(
+    SettingsKind,
+    props.workspace,
+    thing,
+    SETTINGS_READ,
+    ({ mode }) => mode,
+    'on',
+  )
+  return start === undefined ? null : <MakeForm {...props} start={start} />
+}
+
+function MakeForm({
+  blocked,
+  onState,
+  prefill,
+  start,
+}: MakeProps<{ mode: Mode }> & { readonly start: Mode }) {
+  const [mode, setMode] = useState<Mode>(prefill?.mode ?? start)
   useMakeState(onState, () => ({ kind: 'ready', input: { mode } }), [mode])
   return <ModeRow mode={mode} onPick={blocked ? undefined : setMode} />
 }
@@ -55,12 +85,12 @@ function ModeRow({
       <RowList>
         <PickRow
           label={t('mode')}
-          description={t(`${mode}Line`)}
           options={MODES.map(value => ({ value, label: t(value) }))}
           value={mode}
           onPick={onPick}
         />
       </RowList>
+      <RowNote>{t('modes')}</RowNote>
       <ErrorLine text={error} />
     </>
   )
