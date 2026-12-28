@@ -47,9 +47,10 @@
 // judge for β, how much the work ahead gains from a larger context, and states
 // the β below which the cost model compacts at the context it holds. Its figures
 // are the user's own once `/sparkjoy report` has fitted them. The mod runs
-// only where a person is at the prompt, in a terminal or the desktop app: a
-// `-p` run or another SDK host keeps the engine's own compaction, so sparkjoy
-// never adds a judge's request to a script's cost or changes its conversation.
+// only where a person is at the prompt, in a terminal, the desktop app or T3
+// Code: a `-p` run or another SDK host keeps the engine's own compaction, so
+// sparkjoy never adds a judge's request to a script's cost or changes its
+// conversation.
 //
 // The user's settings (`userConfig` in the plugin manifest) set the
 // mod's mode, its bias toward compacting, and instructions of their own
@@ -275,9 +276,14 @@ const COMMAND = {
 // it runs on, says.
 const BUG = 'That looks like a bug: /sparkjoy bug drafts a report of it.'
 
+// The entrypoint T3 Code (https://github.com/pingdotgg/t3code) names as it runs
+// Claude Code. It is an SDK host with a person at its prompt, and attaches no
+// surface that would say so.
+const T3 = 't3-code'
+
 type Watch = {
-  // Whether a person is at the prompt, in a terminal or the desktop app, which
-  // the log (LOG) needs.
+  // Whether a person is at the prompt, in a terminal, the desktop app or T3
+  // Code, which the log (LOG) needs.
   isInteractive: boolean
   // Whether that prompt is a terminal's, where `$.session.compact` works
   // (`compact`).
@@ -338,7 +344,11 @@ export const register: Register = (on, options) => {
     await setWindow($, false)
     // A reload of the mod starts it again in a session the desktop app attached
     // to before.
-    if (e.isInteractive || (await $.session.surfaces()).includes('desktop'))
+    if (
+      e.isInteractive ||
+      (await $.session.surfaces()).includes('desktop') ||
+      (await $.env.get('CLAUDE_CODE_ENTRYPOINT')) === T3
+    )
       attend($, settings, watch)
     await $.command.register(COMMAND)
     return result
@@ -1185,7 +1195,7 @@ async function runCompact(
 // `$.session.compact` draws no `/compact` row, so neither the user nor the
 // model reads the compaction as one the user typed. Claude Code refuses it
 // outside a terminal as of 2.1.345 ("not available in a headless (-p / SDK)
-// session yet"), so in the desktop app the mod runs the `/compact` command,
+// session yet"), so elsewhere the mod runs the `/compact` command,
 // which shows as one the user typed. The command waits for a running turn
 // rather than being refused, and then finds a conversation the verdict wasn't
 // about, so the `session.compact` hook holds it off unless the verdict still

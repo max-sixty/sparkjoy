@@ -460,10 +460,10 @@ sparkjoy requires Claude Code 2.1.321 or later (November 9, 2026). The check in
 an idle session needs 2.1.326, the first release that reports how long the prompt
 cache lasts.
 
-It runs in the terminal and in the desktop app's Code tab, where each compaction
-shows as a `/compact` you didn't type: Claude Code offers plugins no other way to
-compact there yet. It stays inactive in the VS Code extension's chat panel,
-`claude -p` runs, and the Agent SDK.
+It runs in the terminal, in T3 Code, and in the desktop app's Code tab, where each
+compaction shows as a `/compact` you didn't type: Claude Code offers plugins no
+other way to compact there yet. It stays inactive in the VS Code extension's chat
+panel, `claude -p` runs, and other Agent SDK hosts.
 
 </details>
 

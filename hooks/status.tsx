@@ -76,7 +76,7 @@ function samplesLines({ settings, asksFrom }: Status) {
 export function inactive(status: Status) {
   const { settings, isInteractive, window, idleFrom, asksFrom } = status
   if (settings.mode === 'off') return
-  if (!isInteractive) return 'runs only in a terminal or the desktop app'
+  if (!isInteractive) return 'runs only in a terminal, the desktop app or T3 Code'
   if (window < WINDOW)
     return `needs a 1M context window, and this session's is ${size(window)}`
   if (idleFrom === undefined && asksFrom === undefined)
