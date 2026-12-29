@@ -1033,8 +1033,11 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     assert (
         "These β come from sparkjoy's defaults, fitted to its author's sessions and moved toward "
         "the β that each session's own model gave across all your sessions (3 mid-turn samples), "
-        "with the defaults weighing as much as 100 more of each." in page_few
+        "with the defaults weighing as much as 100 more of each. The question those samples answer "
+        "tells the model what β averages in the middle of a turn, with examples,"
+        in page_few
     )
+    assert "The question those samples answer" not in page_default
 
     # The lines rest on every sample in the log, as in a session from before the window.
     d_earlier = tmp_path / "earlier"
