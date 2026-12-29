@@ -50,7 +50,7 @@ import warnings
 import webbrowser
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import fit
@@ -359,6 +359,36 @@ def who(by, idle, h=CLAUDE):
     return h.who_label(by)
 
 
+def follows(S):
+    """What came after each compaction sparkjoy made, by its session's next request, for compactions
+    at a turn end and in an idle session: "warm" where, without the compaction, that request would
+    still have found the prompt cache (fit.lapsed, which times the cache from the request before,
+    or for an idle compaction from its question, which refreshed the cache);
+    "lapsed" where it would have found it gone; and "none" where no request has come yet, in the
+    window or since."""
+    out = {"turn end": Counter(), "idle": Counter()}
+    for s in S:
+        lapsed = fit.lapsed(s, s.ttl)
+        asked = asking(s)
+        for t, by, _, _, idle in made_at(s):
+            if by != "sparkjoy":
+                continue
+            n = out["idle" if idle else "turn end"]
+            j = np.searchsorted(s.t, t)
+            nxt = s.t[j] if j < len(s.t) else s.resumed
+            if nxt is None:
+                n["none"] += 1
+            elif idle:
+                # The idle question read the context, so without the compaction the cache would
+                # have lived `ttl` from it.
+                n["lapsed" if nxt - asked[t].t > s.ttl else "warm"] += 1
+            elif j < len(s.t):
+                n["lapsed" if lapsed[j] else "warm"] += 1
+            else:
+                n["lapsed" if nxt - s.t[-1] > s.ttl else "warm"] += 1
+    return out
+
+
 @dataclass
 class Return:
     """A request that took up a context of `returns`' floor or more after RETURN seconds idle."""
@@ -525,7 +555,7 @@ SKIPS = {
 }
 # The sections a thin window's default draft leaves out: they compare costs, or rest on more
 # verdicts and compactions than it has. They stay in bundle.json for an agent to put back.
-THIN_LEAVES_OUT = ("cost", "method", "mix_of_work", "bias", "figures")
+THIN_LEAVES_OUT = ("cost", "daily", "method", "mix_of_work", "bias", "figures")
 
 
 def coverage(S, found):
@@ -1468,6 +1498,85 @@ def split(parts):
     return f'<span class="split" role="img" aria-label="{esc(name)}">{blocks}</span>'
 
 
+def _bar_chart(edges, series, tips, step, tick_every, marks, aria, axis, overflow=True):
+    """Shared SVG bar histogram with optional `+` overflow bin and non-crossing marks."""
+    lo, hi = int(edges[0]), int(edges[-1]) if overflow else int(edges[-1] + step)
+    steps = ticks(max(int(sum(col for _, col in series).max()), 4))
+    W, H, left, bottom, top = 900, 250, 48, 40, 44
+    right = 0 if overflow else 20
+    y_base = H - bottom
+    slot = (W - left - right) / len(edges)
+    width = min(slot - 2, 24)
+    y = lambda v: y_base - v / steps[-1] * (y_base - top)
+    x = lambda tok: left + (tok - lo) / step * slot
+    parts = [
+        f'<line class="grid" x1="{left}" x2="{W - right}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
+        f'<text class="tick" x="{left - 6}" y="{y(v) + 4:.1f}" text-anchor="end">{v:,.0f}</text>'
+        for v in steps
+    ]
+    for i, start in enumerate(edges):
+        base, cx = 0, x(start) + (slot - width) / 2
+        label = (
+            f"{tokens(start)}+"
+            if overflow and start == hi
+            else f"{tokens(start)}–{tokens(start + step)}"
+        )
+        for cls, col in series:
+            if not (k := int(col[i])):
+                continue
+            parts.append(
+                f'<rect class="{cls}" x="{cx:.1f}" y="{y(base + k):.1f}" width="{width:.1f}" '
+                f'height="{y(base) - y(base + k):.1f}" rx="1.5"><title>{label}: {tips[i]}</title></rect>'
+            )
+            base += k
+    tick_y = y_base + 16
+    if overflow:
+        hi_x = x(hi) + slot / 2
+        for start in edges:
+            if start == hi:
+                parts.append(
+                    f'<text class="tick" x="{hi_x:.1f}" y="{tick_y}" text-anchor="middle">{tokens(hi)}+</text>'
+                )
+            elif start % tick_every == 0 and hi_x - x(start) >= 34:
+                parts.append(
+                    f'<text class="tick" x="{x(start):.1f}" y="{tick_y}" text-anchor="middle">{tokens(start)}</text>'
+                )
+    else:
+        for val in range(
+            int(np.ceil(lo / tick_every)) * tick_every, hi + 1, tick_every
+        ):
+            parts.append(
+                f'<text class="tick" x="{x(val):.1f}" y="{tick_y}" text-anchor="middle">{tokens(val)}</text>'
+            )
+    # Left-anchored marks run top-down left-to-right, right-anchored right-to-left, so labels never cross lines.
+    shown = [(at, text, dashed) for at, text, dashed in marks if lo <= at <= hi]
+    ordered = [
+        (False, m)
+        for m in sorted(
+            (m for m in shown if x(m[0]) <= W - right - 160), key=lambda m: m[0]
+        )
+    ] + [
+        (True, m)
+        for m in sorted(
+            (m for m in shown if x(m[0]) > W - right - 160), key=lambda m: -m[0]
+        )
+    ]
+    for row, (flip, (at, text, dashed)) in enumerate(ordered):
+        mx, ly = x(at), top - 30 + 12 * (row % 3)
+        dash = ' stroke-dasharray="3 3"' if dashed else ""
+        parts.append(
+            f'<line class="ref"{dash} x1="{mx:.1f}" x2="{mx:.1f}" y1="{ly + 3}" y2="{y_base}"/>'
+            f'<text class="ref-label" x="{mx - 4 if flip else mx + 4:.1f}" y="{ly:.0f}" '
+            f'text-anchor="{"end" if flip else "start"}">{esc(text)}</text>'
+        )
+    return (
+        f'<div class="chart-box"><svg class="chart" viewBox="0 0 {W} {H}" role="img" '
+        f'aria-label="{aria}">{"".join(parts)}'
+        f'<text class="axis" x="{(left + W - right) / 2:.0f}" y="{H - 4}" text-anchor="middle">'
+        f"{axis}</text></svg></div>"
+    )
+
+
 def histogram(questions, marks, window=fit.WINDOW):
     """Questions by the context they were asked at, each bar split by the answer, as an SVG, with
     the questions from HI on in one bar. `questions` is [(context, kind)]; `marks` is
@@ -1487,68 +1596,90 @@ def histogram(questions, marks, window=fit.WINDOW):
         )[0]
         for g, kinds, _ in ANSWERS
     }
-    steps = ticks(max(int(sum(counts.values()).max()), 4))
-    W, H, left, bottom, top = 900, 250, 48, 40, 44
-    y_base = H - bottom
-    slot = (W - left) / len(edges)
-    width = min(slot - 2, 24)
-    y = lambda v: y_base - v / steps[-1] * (y_base - top)
-    x = lambda tok: left + (tok - lo) / step * slot
-    parts = [
-        f'<line class="grid" x1="{left}" x2="{W}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
-        f'<text class="tick" x="{left - 6}" y="{y(v) + 4:.1f}" text-anchor="end">{v:,.0f}</text>'
-        for v in steps
+    tips = [
+        ", ".join(f"{counts[g][i]:,} {name}" for g, _, name in ANSWERS if counts[g][i])
+        for i in range(len(edges))
     ]
-    for i, start in enumerate(edges):
-        base, cx = 0, x(start) + (slot - width) / 2
-        label = (
-            f"{tokens(start)}+"
-            if start == hi
-            else f"{tokens(start)}–{tokens(start + step)}"
-        )
-        tip = ", ".join(
-            f"{counts[g][i]:,} {name}" for g, _, name in ANSWERS if counts[g][i]
-        )
-        for g, _, _ in ANSWERS:
-            if not (k := int(counts[g][i])):
-                continue
-            parts.append(
-                f'<rect class="{g}" x="{cx:.1f}" y="{y(base + k):.1f}" width="{width:.1f}" '
-                f'height="{y(base) - y(base + k):.1f}" rx="1.5"><title>{label}: {tip}</title></rect>'
-            )
-            base += k
-    hi_x = x(hi) + slot / 2
-    for start in edges:
-        if start == hi:
-            parts.append(
-                f'<text class="tick" x="{hi_x:.1f}" y="{y_base + 16}" text-anchor="middle">{tokens(hi)}+</text>'
-            )
-        elif start % tick_every == 0 and hi_x - x(start) >= 34:
-            parts.append(
-                f'<text class="tick" x="{x(start):.1f}" y="{y_base + 16}" text-anchor="middle">{tokens(start)}</text>'
-            )
-    # Left-anchored marks run top-down left-to-right, right-anchored right-to-left, so labels never cross lines.
-    shown = sorted(m for m in marks if lo <= m[0] <= hi)
-    flips = [x(at) > W - 160 for at, _ in shown]
-    ordered = [m for m, flip in zip(shown, flips, strict=True) if not flip] + [
-        m for m, flip in reversed(list(zip(shown, flips, strict=True))) if flip
-    ]
-    for row, (at, text) in enumerate(ordered):
-        mx, ly, flip = x(at), top - 30 + 12 * (row % 3), x(at) > W - 160
-        parts.append(
-            f'<line class="ref" x1="{mx:.1f}" x2="{mx:.1f}" y1="{ly + 3}" y2="{y_base}"/>'
-            f'<text class="ref-label" x="{mx - 4 if flip else mx + 4:.1f}" y="{ly:.0f}" '
-            f'text-anchor="{"end" if flip else "start"}">{esc(text)}</text>'
-        )
-    return (
-        f'<div class="chart-box"><svg class="chart" viewBox="0 0 {W} {H}" role="img" '
-        f'aria-label="Checks by the context they ran at, split by verdict">{"".join(parts)}'
-        f'<text class="axis" x="{(left + W) / 2:.0f}" y="{H - 4}" text-anchor="middle">'
-        "context when checked</text></svg></div>"
+    return _bar_chart(
+        edges,
+        [(g, counts[g]) for g, _, _ in ANSWERS],
+        tips,
+        step,
+        tick_every,
+        [(at, text, False) for at, text in marks],
+        "Checks by the context they ran at, split by verdict",
+        "context when checked",
+    )
+
+
+def post_compaction_histogram(sizes, marks):
+    """First-request context after each compaction, as an SVG histogram with vertical reference
+    marks `[(tokens, label, dashed)]` above the bars."""
+    arr = np.asarray(sizes, dtype=float)
+    p99 = float(np.percentile(arr, 99))
+    mark_xs = [at for at, _, _ in marks if np.isfinite(at)]
+    lo_raw, upper = min([float(arr.min()), *mark_xs]), max([p99, *mark_xs])
+    # Fold extreme high outliers into a trailing overflow bin so the bulk of compactions stays legible.
+    overflow = float(arr.max()) > upper + max(
+        40_000.0, 0.5 * (upper - float(arr.min()))
+    )
+    hi_raw = upper if overflow else max([float(arr.max()), *mark_xs])
+    span = max(hi_raw - lo_raw, 40_000.0)
+    step = next(
+        (s for s in (2_000, 5_000, 10_000, 20_000, 25_000, 50_000) if span / s <= 32),
+        50_000,
+    )
+    lo = max(0, int(lo_raw // step) * step)
+    hi = max(lo + step * 8, int(np.ceil(hi_raw / step)) * step)
+    edges = np.arange(lo, hi + step if overflow else hi, step)
+    counts = np.histogram(
+        np.minimum(arr, hi + step - 1) if overflow else arr,
+        np.append(edges, edges[-1] + step),
+    )[0]
+    tick_every = next(
+        (
+            t
+            for t in (5_000, 10_000, 20_000, 25_000, 50_000, 100_000, 200_000)
+            if t >= step and (hi - lo) / t <= 8
+        ),
+        200_000,
+    )
+    return _bar_chart(
+        edges,
+        [("compact", counts)],
+        [plural(int(k), "compaction") for k in counts],
+        step,
+        tick_every,
+        marks,
+        "Distribution of context on the first request after a compaction",
+        "first request after a compaction",
+        overflow=overflow,
     )
 
 
 DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+
+def daily(rows, since, until, h=CLAUDE):
+    """Each of `h.arms`' cost in dollars on each local day of the window, by the day of the request
+    it counts at, over the sessions with a price, as [(day, {arm: dollars}, whether the window
+    starts or ends within the day)]."""
+    first, last = since.astimezone(), until.astimezone()
+    out = {
+        first.date() + timedelta(days=k): dict.fromkeys(h.arms, 0.0)
+        for k in range((last.date() - first.date()).days + 1)
+    }
+    for r in rows:
+        if r.ran.paid is None:
+            continue
+        days = [datetime.fromtimestamp(t).astimezone().date() for t in r.s.t]
+        for name in h.arms:
+            for d, x in zip(days, getattr(r, name).paid, strict=True):
+                if d in out:
+                    out[d][name] += x
+    midnight = lambda t: t == t.replace(hour=0, minute=0, second=0, microsecond=0)
+    partial = {t.date() for t in (first, last) if not midnight(t)}
+    return [(d, v, d in partial) for d, v in out.items()]
 
 
 def ticks(top, n=4, *, integer=False):
@@ -1561,6 +1692,50 @@ def ticks(top, n=4, *, integer=False):
         if m * base >= raw and (not integer or float(m * base).is_integer())
     )
     return np.arange(0, top + step, step)
+
+
+def lines(days, h=CLAUDE):
+    """Each of `h.arms`' cost per day, as an SVG line chart."""
+    W, H, left, bottom, top = 900, 210, 56, 26, 12
+    peak = max(max(v.values()) for _, v, _ in days) or 1
+    steps = ticks(peak)
+    y = lambda v: H - bottom - v / steps[-1] * (H - bottom - top)
+    x = lambda i: left + (i + 0.5) * (W - left) / len(days)
+    parts = []
+    for v in steps:
+        parts.append(
+            f'<line class="grid" x1="{left}" x2="{W}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
+            f'<text class="tick" x="{left - 6}" y="{y(v) + 4:.1f}" text-anchor="end">'
+            f"{f'${v:,.0f}' if steps[-1] >= 10 else usd(v)}</text>"
+        )
+    every = max(1, round(len(days) / 8))
+    for i, (d, _, _) in enumerate(days):
+        if i % every == 0:
+            parts.append(
+                f'<text class="tick" x="{x(i):.1f}" y="{H - 6}" text-anchor="middle">{d:%b} {d.day}</text>'
+            )
+    # The arms in reverse, so sparkjoy's line, often within a few dollars of the default's, is
+    # drawn on top.
+    for name, label in reversed(h.arms.items()):
+        points = " ".join(
+            f"{x(i):.1f},{y(v[name]):.1f}" for i, (_, v, _) in enumerate(days)
+        )
+        parts.append(f'<polyline class="l {name}" points="{points}"/>')
+        parts += [
+            f'<circle class="pt {name}{" partial" if part else ""}" cx="{x(i):.1f}" '
+            f'cy="{y(v[name]):.1f}" r="3.5"><title>{d:%b} {d.day}'
+            f"{' (partial day)' if part else ''}: {usd(v[name])}, {label}</title></circle>"
+            for i, (d, v, part) in enumerate(days)
+        ]
+    aria = (
+        "Cost per day with sparkjoy, at the 400k default and at the full window"
+        if h.has_default
+        else "Cost per day with sparkjoy and without sparkjoy"
+    )
+    return (
+        f'<div class="chart-box"><svg class="chart" viewBox="0 0 {W} {H}" role="img" '
+        f'aria-label="{aria}">{"".join(parts)}</svg></div>'
+    )
 
 
 def squeeze(trace, n=180):
@@ -1974,6 +2149,10 @@ td:has(> .split) { width: 170px; }
 .split span { border-radius: 4px; min-width: 1px; }
 .split .compact { background: var(--ran); } .split .keep { background: var(--keep); }
 .split .other { background: var(--other); } .split .bad { background: var(--bad); }
+.chart .l { stroke-width: 2; } .chart .pt { stroke: var(--page); stroke-width: 1.5; }
+.chart .pt.ran { fill: var(--ran); } .chart .pt.default { fill: var(--default); } .chart .pt.full { fill: var(--full); }
+.chart .pt.partial { fill: var(--page); stroke-width: 1.5; } .chart .pt.partial.ran { stroke: var(--ran); }
+.chart .pt.partial.default { stroke: var(--default); } .chart .pt.partial.full { stroke: var(--full); }
 .legend { display: inline-flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; align-items: center; }
 .chart-box + .legend { margin: 8px 0 18px; }
 /* A chart keeps its labels legible on a narrow screen and scrolls sideways within its box, which
@@ -2399,6 +2578,30 @@ def cost_section(comparison, unpriced, h=CLAUDE, *, excluded_sessions=0, simulat
     return section("cost", "Efficiency and cost", note, out)
 
 
+def daily_section(comparison, since, until, h=CLAUDE):
+    """What the sessions cost on each day in each of `h.arms`, or nothing for a single day."""
+    days = daily(comparison.rows, since, until, h)
+    if len(days) < 2:
+        return ""
+    whole = [v for _, v, part in days if not part and any(v.values())] or [
+        v for _, v, _ in days
+    ]
+    ran = [v["ran"] for v in whole]
+    legend = "".join(
+        f'<span><i class="line {name}"></i>{label}</span>'
+        for name, label in h.arms.items()
+    )
+    return fold(
+        "daily",
+        "Cost per day",
+        f"{usd(min(ran))} to {usd(max(ran))} a day",
+        "Main conversations, checks included, subagents left out, each request on the day it was "
+        "made. A hollow point marks a day the window starts or ends within.",
+        lines(days, h),
+        f'<p class="legend">{legend}</p>',
+    )
+
+
 def method_section(comparison, h=CLAUDE):
     """What the comparison in `cost_section` rests on: how the replay prices requests and counts
     work, and which turns the difference from the 400k default came in (`against_default`)."""
@@ -2641,6 +2844,44 @@ def against_default(comparison):
     )
 
 
+def after_compaction(S, fitted, h=CLAUDE, window=fit.WINDOW, default_c=None):
+    """The context on the first request after each compaction, as a histogram that marks the median
+    beside the figure sparkjoy's checks take for it (K); nothing for fewer than two compactions."""
+    sizes = [int(s.size[j]) for s, j in fit.first_after_compaction(S)]
+    if len(sizes) < 2:
+        return ""
+    # Figures that round alike share one mark, named for each of them, rather than labels stacked
+    # over one line. Only the default alone is dashed.
+    named = {}
+    for name, at in (
+        ("median", float(np.median(sizes))),
+        (
+            "fitted",
+            fitted["figures"]["K"] if fitted and "K" in fitted["taken"] else np.nan,
+        ),
+        ("default", fit.defaults(h.name, default_c)[0].K),
+    ):
+        if np.isfinite(at):
+            named.setdefault(tokens(at), (at, []))[1].append(name)
+    marks = [
+        (at, f"{' and '.join(names)}: {key}", names == ["default"])
+        for key, (at, names) in named.items()
+    ]
+    p25, p75 = np.percentile(sizes, [25, 75])
+    spread = (
+        f"; half fell between {tokens(p25)} and {tokens(p75)}"
+        if len(sizes) >= 10
+        else ""
+    )
+    return (
+        '<div class="hist"><h3>Context after a compaction</h3>'
+        f'<p class="small">Context on the first request after each of {len(sizes):,} '
+        f"compactions{spread}. The smaller it is, the more a compaction saves.</p>"
+        + post_compaction_histogram(sizes, marks)
+        + "</div>"
+    )
+
+
 def compactions_section(
     S, verdicts, fitted, h=CLAUDE, window=fit.WINDOW, default_c=None
 ):
@@ -2796,6 +3037,46 @@ def compactions_section(
         else ""
     )
 
+    after = follows(S)
+    after_rows = []
+    groups = [("turn end", "At turn ends"), ("idle", "In idle sessions")]
+    if all(sum(after[key].values()) for key, _ in groups):
+        after["all"] = after["turn end"] + after["idle"]
+        groups.append(("all", "All"))
+    for key, label in groups:
+        k = after[key]
+        n = sum(k.values())
+        if n:
+            counts = [k["lapsed"], k["warm"], k["none"]]
+            after_rows.append(
+                [
+                    label,
+                    f"{n:,}",
+                    *tallies(counts),
+                ]
+            )
+    after_html = (
+        "<h3>What came after sparkjoy's compactions</h3>"
+        + table(
+            [
+                "Compacted",
+                "Compactions",
+                "After the cache expired",
+                "Before it expired",
+                "No request since",
+            ],
+            after_rows[:2] if len(after_rows) == 3 else after_rows,
+            numeric=(1, 2, 3, 4),
+            foot=after_rows[2] if len(after_rows) == 3 else None,
+        )
+        + '<p class="small">Where the next request came after the cache expired, the '
+        "compaction saved writing the whole context to the cache again. Where it came before, the "
+        "compaction cost its summary and the cache write of the smaller context, and each request "
+        "after it read less.</p>"
+        if after_rows
+        else ""
+    )
+
     def checks(turn, idle, wait=""):
         """Where sparkjoy checks at turn ends from `turn` and in idle sessions from `idle`, leaving
         out a kind of check whose size is never, as where an idle check can't pay."""
@@ -2836,7 +3117,15 @@ def compactions_section(
             "compact"
         )
     return fold(
-        "compactions", "Compactions and checks", gist, note, who_table, asked, chart
+        "compactions",
+        "Compactions and checks",
+        gist,
+        note,
+        who_table,
+        after_compaction(S, fitted, h, window, default_c),
+        after_html,
+        asked,
+        chart,
     )
 
 
@@ -3785,6 +4074,7 @@ NAV_SECTIONS = (
     ("problems", "Fell short"),
     ("review", "Turn ends"),
     ("sessions", "Sessions"),
+    ("daily", "By day"),
     ("method", "Method"),
     ("compactions", "Compactions"),
     ("mix-of-work", "β"),
@@ -4385,6 +4675,8 @@ def main():
         )
     # What the page rests on, each closed until the reader opens it.
     if comparison:
+        if by_day := daily_section(comparison, since, until, h):
+            sections_map["daily"] = by_day
         sections_map["method"] = method_section(comparison, h)
     if verdicts or any(s.compactions for s in S):
         comp_sessions, comp_verdicts = (
