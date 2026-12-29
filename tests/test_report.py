@@ -1481,7 +1481,7 @@ def test_counts_unpriced_sessions_but_excludes_their_subagent_costs(tmp_path):
     unpriced = session_with_compactions()
     for entry in unpriced:
         if entry["type"] == "assistant":
-            entry["message"]["model"] = "claude-unpriced-9"
+            entry["message"]["model"] = "unpriced"
     _, facts, _, bundle = draft(tmp_path, session_with_compactions(), others=[unpriced])
     cost = bundle["sections"]["cost"]
     assert "With subagents" not in cost
@@ -1602,6 +1602,47 @@ def test_prices_a_model_by_the_name_bedrock_vertex_or_a_gateway_gives_it(tmp_pat
         ["claude-opus-5-5", True],
         ["team-opus", False],
     ]
+
+
+def test_looks_up_the_price_of_a_claude_model_newer_than_its_own_list(tmp_path):
+    """A session on a Claude model that PRICES lacks takes models.dev's prices, of the long-context
+    tier where the model has one, whatever name its provider gives it. A model that models.dev lacks
+    too has no price, nor does any where the list can't be fetched."""
+    flat = {"input": 6, "output": 30, "cache_read": 0.3, "cache_write": 7.5}
+    tier = {"input": 1, "output": 5, "cache_read": 0.1, "cache_write": 1.25}
+    models = {
+        "claude-opus-9": {"cost": flat},
+        "claude-haiku-9-1": {"cost": {**flat, "tiers": [tier]}},
+    }
+    listed = tmp_path / "models.json"
+    listed.write_text(json.dumps({"anthropic": {"models": models}}))
+    ids = [
+        "claude-opus-9",
+        "us.anthropic.claude-haiku-9-1-v1:0",
+        "claude-opus-9-5",
+        "claude-opus-5-5",
+    ]
+    for n, model in enumerate(ids):
+        transcript(
+            tmp_path,
+            [
+                prompt("10:00:00Z", "start"),
+                request("10:00:10Z", 0, 20_000, model=model),
+                prompt("10:01:00Z", "go on"),
+                request("10:01:10Z", 20_000, 1_000, model=model),
+            ],
+            session=f"s{n}",
+        )
+    rows = "[fit.list_price(s.model) for s in S]"
+    at = lambda url: loaded(tmp_path, f"setattr(fit, 'MODELS_DEV', {url!r}) or {rows}")
+    known = [4, 20, 5, 8, 0.2]
+    assert at(listed.as_uri()) == [
+        [6, 30, 7.5, 12, 0.3],
+        [1, 5, 1.25, 2, 0.1],
+        None,
+        known,
+    ]
+    assert at((tmp_path / "gone.json").as_uri()) == [None, None, None, known]
 
 
 def test_a_compaction_the_log_says_sparkjoy_never_made_is_claude_codes(tmp_path):

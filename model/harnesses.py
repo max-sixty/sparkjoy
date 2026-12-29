@@ -187,7 +187,7 @@ def _infer_ttl(usages, raw_verdicts=()):
 
 
 def derive_prices(usages, model, ttl):
-    """Derive `fit.Prices` from pi-ai `usage.cost` totals, falling back to `fit.PRICES[model]`."""
+    """Derive `fit.Prices` from pi-ai `usage.cost` totals, falling back to `fit.list_price`."""
     tot = dict.fromkeys(("input", "output", "cacheRead", "cacheWrite"), 0.0)
     cost = dict(tot)
     total_usd = 0.0
@@ -201,7 +201,7 @@ def derive_prices(usages, model, ttl):
                 cost[k] += c_k
 
     key = fit.model_key(model)
-    known = fit.prices(key, ttl) if key in fit.PRICES else None
+    known = fit.prices(key, ttl) if fit.list_price(key) else None
     if total_usd <= 0:
         return known
 

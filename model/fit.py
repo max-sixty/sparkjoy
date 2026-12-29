@@ -12,6 +12,7 @@ import json
 import os
 import re
 import time
+import urllib.request
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import suppress
@@ -27,7 +28,7 @@ import numpy as np
 # https://platform.claude.com/docs/en/about-claude/pricing (December 2026), for the models with a
 # 1M context window, where sparkjoy acts. Of these only Claude Haiku 5.5 has a long-context tier,
 # from 100k, and its row is that tier's: the context after a compaction is above 100k, so nearly
-# every request is.
+# every request is. `list_price` looks up a Claude model released since.
 PRICES = {
     "claude-opus-5-6": (4, 20, 5, 8, 0.20),
     "claude-sonnet-5-6": (2, 10, 2.5, 4, 0.10),
@@ -47,6 +48,9 @@ PRICES = {
     "claude-sonnet-4-6": (3, 15, 3.75, 6, 0.30),
     "claude-haiku-5-5": (0.5, 2.5, 0.625, 1, 0.05),  # its long-context tier, above 100k
 }
+# Anthropic publishes its prices only as a page to read. models.dev, which Pi's model list also
+# draws on, publishes them as data, and lists a new model on the day it is released.
+MODELS_DEV = "https://models.dev/api.json"
 CONFIG = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 PROJECTS = CONFIG / "projects"
 # sparkjoy's data folder, where hooks/register.ts keeps its log and /sparkjoy report saves the figures
@@ -264,7 +268,7 @@ class Session:
         ""  # unique identifier within the report (path.stem for Claude Code)
     )
     harness: str = "claude"  # "claude", "pi", or "durable"
-    # Per-session prices derived from logged usage.cost / verdict figures; None falls back to PRICES[model].
+    # Per-session prices derived from logged usage.cost / verdict figures; None falls back to `list_price`.
     prices: "Prices | None" = None
     window: int = WINDOW  # model context window, in tokens
     auto: int = AUTO  # context size at which the harness auto-compacts without sparkjoy
@@ -298,36 +302,63 @@ MODEL = "claude-opus-5-5"  # whose list prices the docs' figures are at
 
 
 def model_key(model):
-    """The model of PRICES whose whole id `model` holds, as the ids providers give hold it: Amazon
-    Bedrock's (`us.anthropic.claude-opus-5-5-v1:0`, or an inference profile's ARN), Google Vertex
-    AI's (`claude-opus-5-5@20261101`) and a gateway's, prefixed and dotted
-    (`anthropic/claude-opus-5.5`). A longer version isn't a match: `claude-opus-5-5` holds
-    `claude-opus-5` but names another model. Any other id, such as a gateway's alias, stays as it
-    is, with no price here."""
+    """The Claude model whose id `model` holds, as the ids providers give hold it: Amazon Bedrock's
+    (`us.anthropic.claude-opus-5-5-v1:0`, or an inference profile's ARN), Google Vertex AI's
+    (`claude-opus-5-5@20261101`) and a gateway's, prefixed and dotted
+    (`anthropic/claude-opus-5.5`). Any other id, such as a gateway's alias, stays as it is, with no
+    price here."""
     if not model:
         return model
     dashed = re.sub(r"(?<=\d)\.(?=\d)", "-", model)
-    held = [
-        k
-        for k in PRICES
-        if re.search(re.escape(k) + r"(?!\d|[-.]\d{1,2}(?!\d))", dashed)
-    ]
-    return max(held, key=len, default=model)
+    held = re.search(r"claude-[a-z]+-\d{1,2}(?!\d)(-\d{1,2}(?!\d))?", dashed)
+    return held[0] if held else model
+
+
+def list_price(model):
+    """`model`'s row of PRICES, or for a Claude model it doesn't hold, one from models.dev; None
+    where neither has it."""
+    if model in PRICES or not (model or "").startswith("claude-"):
+        return PRICES.get(model)
+    return models_dev().get(model)
+
+
+@cache
+def models_dev():
+    """A row like PRICES' for each Anthropic model that models.dev lists, or none where its list
+    can't be fetched or read. Where a model has a long-context tier, the row is that tier's.
+    models.dev gives the price of a 5-minute cache write; a 1-hour one costs twice the input price
+    on every model."""
+    # It refuses Python's own user-agent.
+    request = urllib.request.Request(MODELS_DEV, headers={"User-Agent": "sparkjoy"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as reply:
+            models = json.load(reply)["anthropic"]["models"]
+        costs = {k: m["cost"].get("tiers", [m["cost"]])[-1] for k, m in models.items()}
+        return {
+            k: (
+                c["input"],
+                c["output"],
+                c["cache_write"],
+                2 * c["input"],
+                c["cache_read"],
+            )
+            for k, c in costs.items()
+        }
+    except (OSError, ValueError, KeyError):
+        return {}
 
 
 def prices(model, ttl):
-    i, o, w5, w1, r = PRICES[model]
+    i, o, w5, w1, r = list_price(model)
     return Prices(i / r, o / r, (w5 if ttl == 300 else w1) / r, r * 1e-6)
 
 
 def session_prices(s):
-    """Prices for session `s`: its own derived `Prices` if present, else `PRICES[s.model]` at
+    """Prices for session `s`: its own derived `Prices` if present, else its model's list prices at
     `s.ttl`, else None."""
     if s.prices is not None:
         return s.prices
-    if s.model in PRICES:
-        return prices(s.model, s.ttl)
-    return None
+    return prices(s.model, s.ttl) if list_price(s.model) else None
 
 
 # Every figure the README and docs/cost-model.md quote, by section, as docs.py writes them.
@@ -584,9 +615,9 @@ def subagents(path, since, until):
 def dollars(model, usage):
     """What `usage`, USAGE's counts, costs at `model`'s list prices, or None for a model with no
     price here."""
-    if model not in PRICES:
+    if (price := list_price(model)) is None:
         return None
-    i, o, w5, w1, r = PRICES[model]
+    i, o, w5, w1, r = price
     return float(np.dot(usage, (i, r, w5, w1, o))) / 1e6
 
 
@@ -2207,7 +2238,7 @@ def as_run(s, p, opened=None, model=None, windows=None, idle_compact=None):
     if idle_compact is None:
         idle_compact = s.harness == "claude"
     if model is not None:
-        priced = model in PRICES
+        priced = list_price(model) is not None
         c = prices(model if priced else "claude-opus-5-5", s.ttl)
     else:
         c_own = session_prices(s)
