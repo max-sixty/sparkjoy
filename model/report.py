@@ -170,10 +170,12 @@ def by_model(S, records, fitted, prior):
     """For each model the sessions `S` ran on, what `fitted` (`beta_lines` or `check_pool`) makes of
     `prior` and the checks and samples in sparkjoy's log `records` (`fit.every_logged`) that the
     model answered. Models rate the same kind of work at different β: before a session's first
-    compaction, my mid-turn samples of December averaged 1.35 on Opus 5.5 and 0.86 on Opus 5.6."""
+    compaction, my mid-turn samples of December averaged 1.35 on Opus 5.5 and 0.86 on Opus 5.6.
+    Leaves out the mid-turn samples whose question didn't count the interruption toward β
+    (`interruption` in hooks/register.ts), as those answers run lower."""
     answered = defaultdict(list)
     for r in records:
-        if r.get("model"):
+        if r.get("model") and (not fit.is_sample(r) or r.get("interruption")):
             answered[fit.model_key(r["model"])].append(r)
     return {
         model: fitted(answered[fit.model_key(model)], prior)

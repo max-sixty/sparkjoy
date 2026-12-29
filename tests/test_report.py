@@ -1007,7 +1007,7 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
         "cache_read_input_tokens": 300_000,
         "cache_creation_input_tokens": 0,
     }
-    sample_events = lambda betas, model="claude-opus-5-5": (
+    sample_events = lambda betas, model="claude-opus-5-5", **kw: (
         [turn_end("10:12:00", model=model)]
         + [
             logged(
@@ -1018,6 +1018,7 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
                 tokens=310_000,
                 usage=usage,
                 answer={"beta": b, "compact": False, "reason": "mid-turn work"},
+                **{"interruption": True, **kw},
             )
             for i, b in enumerate(betas, start=4)
         ]
@@ -1061,6 +1062,12 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
         r"counts at the mean β .* A compaction's", page
     )[0]
     assert lines_text(b_other["sections"]["method"]) == lines_text(page_default)
+    # So do samples whose question didn't count the interruption, which answer lower.
+    d_uncounted = tmp_path / "uncounted"
+    d_uncounted.mkdir()
+    log(d_uncounted, sample_events((0.25, 0.3, 0.4), interruption=False))
+    _, _, _, b_uncounted = draft(d_uncounted, entries)
+    assert lines_text(b_uncounted["sections"]["method"]) == lines_text(page_default)
     # With a session on that model too, the page gives each model's figure.
     on_other = [
         {**e, "message": {**e["message"], "model": "claude-opus-5-6"}}
