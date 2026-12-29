@@ -416,10 +416,8 @@ def run(
         if (request := request_of(case)) is None:
             print(f"SKIP {case['id']}: no published request", flush=True)
             return []
-        if request["params"]["model"] not in fit.PRICES:
-            print(
-                f"SKIP {case['id']}: fit.PRICES has no price for its model", flush=True
-            )
+        if fit.list_price(request["params"]["model"]) is None:
+            print(f"SKIP {case['id']}: no list price for its model", flush=True)
             return []
         headers = headers_of(request, auth)
         reply = "\n\n".join(
