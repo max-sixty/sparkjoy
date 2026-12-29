@@ -69,7 +69,8 @@ REPORT_SINCE, REPORT_UNTIL = "2026-11-22T21:30Z", "2026-12-06T21:30Z"
 # December; my setting of 10 samples per 1M tokens adds about 60 a week). Move BETA_UNTIL past
 # them, weigh mid-turn samples in `report.beta_lines` by one over their chance as samples at turn
 # ends are, and compare mid-turn β above and below 259k. The log holds Opus 5.6's answers from 21
-# December, which run lower than Opus 5.5's, so choose which model's the defaults rest on. The
+# December, which run lower than Opus 5.5's, so choose which model's the defaults rest on. Rest the
+# mid-turn default on samples whose question counts the interruption alone (`interruption`). The
 # maintainer decides whether the README's and the essay's figures move.
 BETA_UNTIL = "2026-12-13T21:00Z"
 # A prefix of the id of the session the README's session chart shows.
