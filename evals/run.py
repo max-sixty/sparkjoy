@@ -471,13 +471,12 @@ def run(
 
 def column(row: dict) -> str:
     """The question a row asked, marked where it sent a published request, and
-    the model it asked, which a row from before `--model` leaves out: the one
-    the case's session ran on."""
-    return (
-        row["question"]
-        + (" (published)" if row.get("request") == "published" else "")
-        + (f" on {row['model']}" if "model" in row else "")
-    )
+    the model it asked."""
+    # Rows from before `--model` name no model. They all asked Opus 5.5, which
+    # every case was recorded on.
+    model = row.get("model", "claude-opus-5-5")
+    published = " (published)" if row.get("request") == "published" else ""
+    return f"{row['question']}{published} on {model}"
 
 
 def report(cases: list[dict]) -> None:
