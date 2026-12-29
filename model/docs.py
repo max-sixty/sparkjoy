@@ -502,7 +502,7 @@ def beta_defaults():
         "until": BETA_UNTIL,
         "lines": {kind: asdict(line) for kind, line in lines.items()},
         "logged": logged,
-        "checks": asdict(report.check_pool(records, None)[0]),
+        "checks": asdict(report.check_pool(records, None)),
     }
 
 

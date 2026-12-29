@@ -974,8 +974,9 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     _, _, _, b_few = draft(d_few, entries)
     page_few = b_few["sections"]["method"]
     assert (
-        "These β come from sparkjoy's defaults, fitted to its author's sessions and moved toward the β your 3 mid-turn samples logged across all your sessions, with the defaults "
-        "weighing as much as 100 more of each." in page_few
+        "These β come from sparkjoy's defaults, fitted to its author's sessions and moved toward "
+        "the β that each session's own model gave across all your sessions (3 mid-turn samples), "
+        "with the defaults weighing as much as 100 more of each." in page_few
     )
 
     # The lines rest on every sample in the log, as in a session from before the window.
@@ -991,7 +992,7 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     )
     _, _, _, b_earlier = draft(d_earlier, entries)
     assert (
-        "your 3 mid-turn samples logged across all your sessions"
+        "gave across all your sessions (3 mid-turn samples)"
         in b_earlier["sections"]["method"]
     )
 
@@ -1014,8 +1015,7 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     _, _, _, b_both = draft(d_other, entries, others=[on_other])
     assert re.search(
         r"mid-turn samples gave \(1\.22 on Opus 5\.6, and sparkjoy's default of 1\.25 on the "
-        r"others\), and never .*"
-        r"your 3 mid-turn samples logged .* Each model's β rest on its own answers alone\.",
+        r"others\), and never .* across all your sessions \(3 mid-turn samples\)",
         b_both["sections"]["method"],
     )
 

@@ -186,9 +186,8 @@ def check_pool(records, prior):
     check in sparkjoy's log `records` that logged one, with `prior` counting as BETA_PRIOR more
     (`fit.fit_pool`); with `prior` None, as docs.py fits sparkjoy's default, the log alone. Samples
     at turn ends are left out: they come below where sparkjoy asks, where the answers a check gives
-    don't reach. Returns the pool, and how many logged β it rests on."""
-    checks = logged_checks(records)
-    return fit.fit_pool([v.beta for v in checks], prior, BETA_PRIOR), len(checks)
+    don't reach."""
+    return fit.fit_pool([v.beta for v in logged_checks(records)], prior, BETA_PRIOR)
 
 
 def beta_lines(records, prior):
@@ -742,9 +741,6 @@ class Simulation:
     arms: dict  # each of `h.arms`, an Arm of the means over the simulations, "ran" simulated
     efficiency: dict  # `efficiency(arms)`
     draws: int
-    # The user's checks that logged β, on the sessions' models, which the draws rest on beside the
-    # defaults.
-    logged: int
 
 
 def simulation(rows, p, compacts, betas, checks, h=CLAUDE, draws=SIMULATIONS):
@@ -769,7 +765,7 @@ def simulation(rows, p, compacts, betas, checks, h=CLAUDE, draws=SIMULATIONS):
                 p,
                 fit.session_prices(r.s),
                 betas[r.s.model][0],
-                checks[r.s.model][0],
+                checks[r.s.model],
                 rng,
                 compacts,
                 asks,
@@ -796,8 +792,7 @@ def simulation(rows, p, compacts, betas, checks, h=CLAUDE, draws=SIMULATIONS):
         )
         for name in h.arms
     }
-    logged = sum(checks[model][1] for model in {r.s.model for r in rows})
-    return Simulation(rows, arms, efficiency(arms), draws, logged)
+    return Simulation(rows, arms, efficiency(arms), draws)
 
 
 def thresholds(S, p, model, ttl, c=None, h=CLAUDE, window=fit.WINDOW):
@@ -2615,15 +2610,14 @@ def method_section(comparison, h=CLAUDE):
     source = (
         "These β come from sparkjoy's defaults, fitted to its author's sessions"
         + (
-            f" and moved toward the β your {' and '.join(sources)} logged across all your "
-            f"sessions, with the defaults weighing as much as {BETA_PRIOR} more of each"
+            " and moved toward the β that each session's own model gave across all your sessions "
+            f"({' and '.join(sources)}), with the defaults weighing as much as {BETA_PRIOR} more "
+            "of each"
             if sources
             else ""
         )
         + "."
     )
-    if len(models) > 1:
-        source += " Each model's β rest on its own answers alone."
     mid_at = [
         f"{beta_text(lines['mid_turn'].a)} on {model_name(m)}"
         for m, (lines, logged) in zip(models, betas, strict=True)
@@ -2700,17 +2694,12 @@ def simulation_section(sim, h=CLAUDE):
         f"off. Here {they} {'is' if n == 1 else 'are'} replayed as if sparkjoy had been on, "
         f"against the same {a['ran'].requests:,} requests {against}."
     )
-    source = (
-        f"one of your {plural(sim.logged, 'logged check')}, at random from those the session's own "
-        "model answered, with sparkjoy's defaults, from its author's checks, counting as "
-        f"{BETA_PRIOR} more of them"
-        if sim.logged
-        else "one of sparkjoy's author's logged checks at random"
-    )
     out = arms_table(sim.rows, a, e, labels, h) + (
         f'<p class="small">The model\'s verdicts in {these} are unknown, so the replay '
-        f"draws them. At each check sparkjoy would have made, it takes the β of {source}, and "
-        "compacts where that β is below the check's threshold, as the model's verdicts do. Where "
+        "draws them. At each check sparkjoy would have made, it takes a β at random from "
+        f"sparkjoy's author's checks, which count as {BETA_PRIOR} checks, and any that the "
+        "session's own model answered in your sessions. It compacts where that β is below the "
+        "check's threshold, as the model's verdicts do. Where "
         f"the next request came within {fit.VERDICT_SECONDS} seconds of a turn's end, it drops "
         "the verdict, as sparkjoy does once the conversation has moved on. Work done counts each "
         "turn a verdict judged at its β, and every other turn at the β that a line fitted to the "
