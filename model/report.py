@@ -2880,10 +2880,10 @@ def after_compaction(S, fitted, h=CLAUDE, default_c=None):
         settled = planned = []
     else:
         note += (
-            f" The second chart is the figure sparkjoy plans with. It adds how much more the "
-            f"next {fit.SPAN} requests grew the context than they do after a turn that didn't "
-            f"compact, as when files are read again, for the {len(settled):,} compactions that "
-            "began a turn that long."
+            " The context then grows faster than usual for a while, for example as files are read "
+            "again, and sparkjoy plans for that. The second chart adds the extra growth over "
+            f"{fit.SPAN} requests, for the {len(settled):,} compactions whose next turn ran that "
+            "long."
         )
     bins = compaction_bins([*sizes, *settled], [at for at, _ in first + planned])
     charts = compaction_histogram(
@@ -3751,20 +3751,21 @@ def bias_chart(biases, h=CLAUDE):
         f'<div class="chart-box"><svg class="chart" viewBox="0 0 {W} {H}" role="img" '
         'aria-label="The β below which the model compacts at a turn end, against the context, at '
         f'each bias toward compacting">{"".join(parts)}</svg></div>'
+        + '<p class="legend">'
         + (
-            '<p class="legend"><span><i class="sw compact"></i>to compact</span>'
+            '<span><i class="sw compact"></i>to compact</span>'
             '<span><i class="sw keep"></i>to keep</span>'
             f"<span>the largest dot is {plural(most, 'verdict')}</span>"
-            + (
-                '<span><i class="sw against"></i>went against the threshold it was told: '
-                f"{len(biases['against']):,}</span>"
-                if biases["against"]
-                else ""
-            )
-            + "</p>"
-            if answers
+            if groups
             else ""
         )
+        + (
+            '<span><i class="sw against"></i>went against the threshold it was told: '
+            f"{len(biases['against']):,}</span>"
+            if biases["against"]
+            else ""
+        )
+        + "</p>"
     )
 
 
@@ -3788,7 +3789,8 @@ def bias_section(biases, h=CLAUDE):
     last = beta_text(biases["bias"], "g")
     note = (
         "This is sparkjoy's <code>compact_bias</code> setting, the one dial for compacting more or "
-        "less often: at 2 sparkjoy counts a compaction at half its cost, and at −2 at twice. "
+        "less often. A bias of 2 makes sparkjoy count a compaction at half its cost, and −2 at "
+        "twice its cost. "
         + (
             "Yours was 0, the default, when it last checked. "
             if last == "0"

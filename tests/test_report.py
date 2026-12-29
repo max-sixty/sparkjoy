@@ -534,7 +534,7 @@ def test_charts_the_figure_sparkjoy_plans_with_beside_the_first_request(tmp_path
         r'<text class="tick"[^>]*text-anchor="middle">[^<]*', svg
     )
     assert labels(first) == labels(second)
-    assert "the 2 compactions that began a turn that long" in chart
+    assert "the 2 compactions whose next turn ran that long" in chart
 
 
 def test_names_who_made_each_compaction_by_its_mark_wherever_the_log_puts_it(tmp_path):
