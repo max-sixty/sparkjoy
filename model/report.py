@@ -170,10 +170,12 @@ def by_model(S, records, fitted, prior):
     """For each model the sessions `S` ran on, what `fitted` (`beta_lines` or `check_pool`) makes of
     `prior` and the checks and samples in sparkjoy's log `records` (`fit.every_logged`) that the
     model answered. Models rate the same kind of work at different β: before a session's first
-    compaction, my mid-turn samples of December averaged 1.35 on Opus 5.5 and 0.86 on Opus 5.6."""
+    compaction, my mid-turn samples of December averaged 1.35 on Opus 5.5 and 0.86 on Opus 5.6.
+    Leaves out the mid-turn samples whose question didn't count the interruption toward β
+    (`interruption` in hooks/register.ts), as those answers run lower."""
     answered = defaultdict(list)
     for r in records:
-        if r.get("model"):
+        if r.get("model") and (not fit.is_sample(r) or r.get("interruption")):
             answered[fit.model_key(r["model"])].append(r)
     return {
         model: fitted(answered[fit.model_key(model)], prior)
@@ -2646,6 +2648,13 @@ def method_section(comparison, h=CLAUDE):
         for m, (lines, logged) in zip(models, betas, strict=True)
         if logged["mid_turn"]
     ]
+    # sparkjoy's default comes from samples asked before the question gave the model an average.
+    told = (
+        " The question those samples answer tells the model what β averages in the middle of a "
+        "turn, with examples, so their mean rests partly on what it was told."
+        if mid_at
+        else ""
+    )
     default = beta_text(fit.default_lines()["mid_turn"].a)
     if not mid_at:
         mid_at = [default]
@@ -2663,8 +2672,8 @@ def method_section(comparison, h=CLAUDE):
         "starts at. After a compaction in the middle of a turn, the rest of that turn, until its "
         "context grows back to the size before the compaction, counts at the mean β that mid-turn "
         f"samples gave ({', '.join(mid_at)}), and never above what it would do at the turn's own "
-        f"β. {source} A compaction's summary and the cache write after it count as cost but not "
-        "as work."
+        f"β. {source}{told} A compaction's summary and the cache write after it count as cost but "
+        "not as work."
     )
     cost = (
         "Costs replay each session's logged requests at "

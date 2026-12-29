@@ -300,8 +300,11 @@ export function settingsOf(options: Record<string, unknown> = {}): Settings {
 //
 // Asked `midTurn`, in the middle of a turn (`sampleChance`), it says so where
 // a turn end's says the turn just ended, and that a compaction would pause
-// the work under way, and is otherwise the turn end's, so the β it gets
-// compares with a turn end's.
+// the work under way. It also counts that interruption toward β, and gives a
+// scale for it, since models told only to weigh it put β on scales of their
+// own. The average it states is about the mean β Opus 5.5 gave there without
+// the scale, sparkjoy's default for the mid-turn line (docs/figures.json,
+// `beta`).
 //
 // The wording started from two drafts of the 4 Dec 2026 round (beta-plain's
 // plain words cut toward beta-terse's length, weighing cases rather than
@@ -346,6 +349,12 @@ export function question(
   const delays = midTurn
     ? 'which pauses the work under way'
     : 'which delays the next turn if the user is waiting'
+  const average = midTurn
+    ? 'In the middle of a turn β averages about 1.2'
+    : 'Across sessions β averages about 0.5'
+  const interrupts = midTurn
+    ? "\n- You are in the middle of a turn, so compacting now interrupts the work under way, and that counts toward β: you find your place again and redo half-done steps, while the user waits, and then catches what you get wrong. When unsure, estimate high. For scale, following a written checklist is about 0.8, editing with the plan and the last test output only in context about 1.3, a diagnosis or design whose findings aren't written down about 1.8, and having only the closing report left about 0.1."
+    : ''
   const reloads =
     harness === 'Claude Code'
       ? ' Your system prompt and tools stay, and Claude Code reloads instruction files, skills loaded so far, and up to five recently read or edited files.'
@@ -361,10 +370,10 @@ export function question(
 
 Compacting replaces the conversation with a summary of about 5k tokens. It keeps your last reply and the few messages before it word for word, so a next step written there survives.${reloads} It takes about a minute, ${delays}.
 
-In sparkjoy's cost model, how much a request gets done is proportional to context size raised to the power β, so doubling the context makes a request 2^β times as effective. At β = 0.5, a request with 250k tokens gets half as much done as one with 1M. Across sessions β averages about 0.5; it can be negative when irrelevant context hurts new work, 0 when extra context adds nothing, and up to 2–3 when compacting risks a mistake.
+In sparkjoy's cost model, how much a request gets done is proportional to context size raised to the power β, so doubling the context makes a request 2^β times as effective. At β = 0.5, a request with 250k tokens gets half as much done as one with 1M. ${average}; it can be negative when irrelevant context hurts new work, 0 when extra context adds nothing, and up to 2–3 when compacting risks a mistake.
 
 **Estimate β** for the work you can reasonably foresee from here, weighing these:
-
+${interrupts}
 - A significant chance that compacting now leads to a substantive mistake, because the summary drops something you need: a wrong edit, a missed decision or constraint, heading down the wrong path. That puts β at 2 to 3, since the cost model counts lost context only as slower progress. Watch for it when your last reply hands over a result whose choices aren't written down yet: users often question a choice next, and the reasons behind it are lost if they live only in context.
 - Complex work that depends on detail a summary drops, such as exact output, failed attempts, what the user objected to, or a fix or design still taking shape, puts β at 1 to 2.
 - If the current task needs only a few more requests, estimate β for those. Compacting once it is done means the summary only has to cover finished work.

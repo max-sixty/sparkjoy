@@ -160,8 +160,10 @@ const FIGURES = 'figures.json'
 //   verdict's record carries, its `kind` as in the mode `classify`, whether
 //   it was asked at a turn end (`turn_end`) rather than in the middle of a
 //   turn, the turn (`turn_id`) and the chance that drew it (`chance`). One in
-//   the middle of a turn also carries its request (`step`, from 0) and the
-//   tokens the context gained since the request before (`grew`).
+//   the middle of a turn also carries its request (`step`, from 0), the
+//   tokens the context gained since the request before (`grew`), and that its
+//   question counts the interruption toward β (`interruption`), as the
+//   questions logged without it didn't.
 // - `compaction`: the start and end of each compaction the mod makes, which
 //   model/fit.py tells from another by the time between them. Its end carries
 //   `error` where the engine refused it, or `skip` where a hook held it off.
@@ -982,6 +984,7 @@ async function sample(
   const asked = stamp($)
   const facts = {
     turn_end: false,
+    interruption: true,
     turn_id: step.turnId,
     step: step.index - 1,
     grew,

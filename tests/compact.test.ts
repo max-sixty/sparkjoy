@@ -1144,6 +1144,8 @@ test('a request the turn goes on from is sampled, said as mid-turn, logged with 
     'It takes about a minute, which pauses the work under way.',
   )
   expect(forks[0]).toContain('the cost model says to compact when `β < 0.85`')
+  expect(forks[0]).toContain('In the middle of a turn β averages about 1.2;')
+  expect(forks[0]).toContain('that counts toward β')
   expect(compactions).toEqual([])
   expect(logs).toEqual([])
   expect(records('1970-01-01').filter(r => r.event === 'sample')).toEqual([
@@ -1151,6 +1153,7 @@ test('a request the turn goes on from is sampled, said as mid-turn, logged with 
       kind: 'Would compact',
       reason: 'the PR merged',
       turn_end: false,
+      interruption: true,
       turn_id: 't1',
       step: 1,
       tokens: 1_300_000,
