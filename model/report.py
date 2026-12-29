@@ -2329,10 +2329,17 @@ td:has(> .split) { width: 170px; }
    shades the edge where more of it lies and shows its scrollbar. */
 .chart-box, .detail .big { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--faint) transparent;
   background:
-    linear-gradient(to right, var(--page) 40%, transparent) left / 28px 100% no-repeat local,
-    linear-gradient(to left, var(--page) 40%, transparent) right / 28px 100% no-repeat local,
-    linear-gradient(to right, color-mix(in srgb, var(--ink) 22%, transparent), transparent) left / 16px 100% no-repeat scroll,
-    linear-gradient(to left, color-mix(in srgb, var(--ink) 22%, transparent), transparent) right / 16px 100% no-repeat scroll; }
+    linear-gradient(to right, color-mix(in srgb, var(--ink) 22%, transparent), transparent) left / 0 100% no-repeat,
+    linear-gradient(to left, color-mix(in srgb, var(--ink) 22%, transparent), transparent) right / 0 100% no-repeat;
+  animation: shade-edges linear; animation-timeline: scroll(self x); animation-range: 0% 125%; }
+/* The scroll position sets each shade's width. A chart that fits can't scroll, so both stay at 0.
+   The scroll ends at 80% of the animation: Chrome and Firefox can keep the last frame of one that
+   finishes, which would leave a shade when the window widens and the chart fits. */
+@keyframes shade-edges {
+  0% { background-size: 0 100%, 16px 100%; }
+  8%, 72% { background-size: 16px 100%; }
+  80% { background-size: 16px 100%, 0 100%; }
+}
 :is(.chart-box, .detail .big)::-webkit-scrollbar { height: 6px; }
 :is(.chart-box, .detail .big)::-webkit-scrollbar-thumb { background: var(--faint); border-radius: 3px; }
 .chart-box > .chart:not(.square), .detail .big svg { min-width: 720px; }
