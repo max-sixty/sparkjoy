@@ -29,8 +29,6 @@ import numpy as np
 # from 100k, and its row is that tier's: the context after a compaction is above 100k, so nearly
 # every request is.
 PRICES = {
-    "claude-opus-5-6": (4, 20, 5, 8, 0.20),
-    "claude-sonnet-5-6": (2, 10, 2.5, 4, 0.10),
     "claude-opus-5-5": (4, 20, 5, 8, 0.20),
     "claude-sonnet-5-5": (2, 10, 2.5, 4, 0.10),
     "claude-fable-5-2": (8, 40, 10, 16, 0.20),
