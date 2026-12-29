@@ -86,17 +86,17 @@ Available placeholders (included when the window has data for them):
 - `{{cost}}`: a table of efficiency, work done, cost, cost of checks and compactions, as the sessions ran and in each replay.
 - `{{simulation}}`: for the sessions sparkjoy didn't run in, before it was installed or while it was off, the cost, work done, efficiency and compactions a simulation of it gives, beside the 400k default and the full 1M window.
 - `{{problems}}`: cache misses (misses with no other session losing its cache are worth `/sparkjoy bug`), failed checks, late verdicts, unasked idle returns, and sessions that cost more with sparkjoy.
-- `{{review}}`: the turn-end verdicts nearest to going the other way, with the model's reasons.
+- `{{review}}`: the closest calls, the turn-end verdicts nearest to going the other way, with the model's reasons.
 - `{{sessions}}`: sortable, searchable session list with context traces, checks, and compactions.
 
 These wait closed on the page, each under a one-line summary:
 
 - `{{daily}}`: what the sessions cost on each day, as they ran and in each replay.
-- `{{method}}`: how work done and cost are estimated, and which turns the difference from the 400k default came in.
 - `{{compactions}}`: compactions by origin, the context after each, whether the next request came before the cache expired, checks by trigger and verdict, and checks by context size.
 - `{{mix_of_work}}`: the model's β estimates at turn ends, in idle sessions, and in mid-turn samples.
 - `{{bias}}`: β-threshold curves across biases with turn-end verdicts plotted and recounted.
 - `{{figures}}`: fitted thresholds and each measured figure beside its sample count, default, and blended value.
+- `{{method}}`: how work done and cost are estimated, and which turns the difference from the 400k default came in.
 
 The savings come from replaying each session's logged requests with sparkjoy's
 compactions where it made them and without them, at list prices for the

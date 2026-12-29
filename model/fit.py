@@ -1400,18 +1400,33 @@ def turn_list(s):
     return turns
 
 
+def grown(turns, after):
+    """How much the first SPAN requests grew the context in each of `turns` (`turn_list`) that began
+    after `after` and ran that long."""
+    return [g[1:SPAN].sum() for b, g in turns if b == after and len(g) >= SPAN]
+
+
 def excess(turns):
     """How much more the first SPAN requests of a turn grow when it begins after a
     compaction than when it begins after another turn."""
-    span = {
-        a: [g[1:SPAN].sum() for b, g in turns if b == a and len(g) >= SPAN]
-        for a in ("compaction", "turn")
-    }
-    return (
-        float(np.mean(span["compaction"]) - np.mean(span["turn"]))
-        if all(span.values())
-        else 0.0
-    )
+    compacted, other = grown(turns, "compaction"), grown(turns, "turn")
+    return float(np.mean(compacted) - np.mean(other)) if compacted and other else 0.0
+
+
+def settled(S):
+    """What K measures, for each compaction that began a turn of SPAN requests or more: the context
+    on its first request, plus how much more the turn's first SPAN requests grew it than they do on
+    average after a turn that didn't compact (`excess`). None where no such turn followed another."""
+    turns = [t for s in S for t in turn_list(s)]
+    if not (other := grown(turns, "turn")):
+        return []
+    first = [
+        s.size[end + 1 - len(g)]
+        for s in S
+        for end, (after, g) in zip(np.flatnonzero(s.end), turn_list(s), strict=True)
+        if after == "compaction" and len(g) >= SPAN
+    ]
+    return list(first + np.array(grown(turns, "compaction")) - np.mean(other))
 
 
 def rereads(S):
