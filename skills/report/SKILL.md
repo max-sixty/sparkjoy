@@ -47,10 +47,10 @@ user's permission, and decide what best serves the user:
 - **Answer in chat alone** when `sections_available` is empty or the window has
   no checks, no compactions and no simulation worth opening a page for.
 - **When `thin_data` is true**, the default Markdown already withholds
-  savings claims and drops `{{cost}}`, `{{method}}`, `{{mix_of_work}}`,
-  `{{bias}}` and `{{figures}}`, and its session list gives each session's cost
-  as it ran without comparing it; keep it that way unless the user
-  specifically asks for the replay breakdown, and note any shortfalls
+  savings claims and drops `{{cost}}`, `{{daily}}`, `{{method}}`,
+  `{{mix_of_work}}`, `{{bias}}` and `{{figures}}`, and its session list gives
+  each session's cost as it ran without comparing it; keep it that way unless
+  the user specifically asks for the replay breakdown, and note any shortfalls
   (such as cache misses, failed checks, or an unusual cost-more session) from
   the facts if relevant.
 - **Shape the page when data is rich**: the opening leads with efficiency,
@@ -91,8 +91,9 @@ Available placeholders (included when the window has data for them):
 
 These wait closed on the page, each under a one-line summary:
 
+- `{{daily}}`: what the sessions cost on each day, as they ran and in each replay.
 - `{{method}}`: how work done and cost are estimated, and which turns the difference from the 400k default came in.
-- `{{compactions}}`: compactions by origin, checks by trigger and verdict, and checks by context size.
+- `{{compactions}}`: compactions by origin, the context after each, whether the next request came before the cache expired, checks by trigger and verdict, and checks by context size.
 - `{{mix_of_work}}`: the model's β estimates at turn ends, in idle sessions, and in mid-turn samples.
 - `{{bias}}`: β-threshold curves across biases with turn-end verdicts plotted and recounted.
 - `{{figures}}`: fitted thresholds and each measured figure beside its sample count, default, and blended value.

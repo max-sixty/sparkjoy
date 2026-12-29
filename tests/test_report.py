@@ -429,6 +429,30 @@ def test_a_compaction_after_the_last_request_ends_its_session_and_costs_its_summ
     comp_html = bundle["sections"]["compactions"]
     cost_html = bundle["sections"]["cost"]
     sess_html = bundle["sections"]["sessions"]
+    # The turn end's compactions: one the next request found in the cache's lifetime, and one with
+    # no request after it; the idle one's next request came after the cache would have lapsed.
+    share = lambda n, of: f'{n}<span class="share">({100 * n / of:.1f}%)</span>'
+    assert (
+        f'<tr><td>At turn ends</td><td class="num">2</td><td class="num"></td>'
+        f'<td class="num">{share(1, 2)}</td><td class="num">{share(1, 2)}</td></tr>'
+        in comp_html
+    )
+    assert (
+        f'<tr><td>In idle sessions</td><td class="num">1</td><td class="num">{share(1, 1)}</td>'
+        in comp_html
+    )
+    # Each compaction but the last left a context the next request showed, which the chart counts.
+    assert "Context on the first request after each of 3 compactions" in comp_html
+    assert "default: 139k" in comp_html
+    # The days add up to what the cost table shows.
+    by_day = re.findall(
+        r'<circle class="pt ran[^"]*"[^>]*><title>[^<]*: \$([\d.,]+), ',
+        bundle["sections"]["daily"],
+    )
+    assert len(by_day) > 1
+    assert sum(float(x.replace(",", "")) for x in by_day) == pytest.approx(
+        arms_all["ran"]["usd"], abs=0.02
+    )
     # The cost table, the compactions table and the session list count the same compactions, the
     # one after the last request and the typed /compact among them.
     assert re.search(
@@ -439,6 +463,15 @@ def test_a_compaction_after_the_last_request_ends_its_session_and_costs_its_summ
     assert re.search(
         r'class="list-foot">.*?<span></span><span class="num">4</span>', sess_html
     )
+
+
+def test_folds_an_outlying_context_after_a_compaction_into_the_last_bar(tmp_path):
+    svg = loaded(
+        tmp_path,
+        "report.post_compaction_histogram([120_000] * 100 + [650_000], [(120_000, 'median: 120k', False)])",
+    )
+    assert "136k+" in svg
+    assert "1 compaction</title>" in svg
 
 
 def test_names_who_made_each_compaction_by_its_mark_wherever_the_log_puts_it(tmp_path):
