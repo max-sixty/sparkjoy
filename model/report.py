@@ -1151,7 +1151,15 @@ def lead(
         )
     if comparison and not thin:
         a, e = comparison.arms, comparison.efficiency
-        one = len(comparison.priced) == 1
+        k, total = len(comparison.priced), cov["total"]
+        one = k == 1
+        noun = "main conversation" if one else "main conversations"
+        # The sessions the figures cover, wherever that isn't every one on the page.
+        whose = (
+            f"your {noun}"
+            if k == total
+            else f"the {noun} of {k:,} of your {total:,} sessions"
+        )
         other = "default" if h.has_default else "full"
         ran, full = as_shown(a["ran"].usd), as_shown(a["full"].usd)
 
@@ -1170,7 +1178,7 @@ def lead(
         ).rsplit(" ", 1)[0]
         mid = a["ran"].mid_turn, a[other].mid_turn
         return (
-            f"With sparkjoy, your main {'conversation was' if one else 'conversations were'} "
+            f"With sparkjoy, {whose} {'was' if one else 'were'} "
             + (
                 f"{per('default')} at Claude Code's 400k default and {per('full')} at the full "
                 "1M window"

@@ -4203,7 +4203,7 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
             ],
             session=name,
         )
-    _, tog_json, _, tog_bundle = draft(
+    _, tog_json, tog_md, tog_bundle = draft(
         toggled,
         _rich_session(10),
         others=[_rich_session(14), idle_session, idle_session, idle_session],
@@ -4212,6 +4212,9 @@ def test_per_session_coverage_fresh_install_toggled_off_and_classify(tmp_path):
     assert tog_json["coverage"]["off"] == 3
     assert tog_json["thin_data"] is False
     assert tog_json["arms"]["priced_sessions"] == 2
+    assert tog_md.startswith(
+        "With sparkjoy, the main conversations of 2 of your 5 sessions were "
+    )
     assert tog_json["shortfalls"]["unasked_idle_returns"]["count"] == 0
     # They have a simulation of sparkjoy of their own instead.
     assert (
