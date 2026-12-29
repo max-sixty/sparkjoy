@@ -77,11 +77,12 @@ export interface SparkjoyPiVerdict {
   line?: string
   // Where the session compacts at the end of its context window, its context
   // window, and the β below which the question said to compact; and the model's
-  // whole answer.
+  // whole answer, with the model that gave it.
   compacts_at?: number
   window?: number
   beta_threshold?: number
   answer?: Verdict
+  model?: string
 }
 
 export interface SparkjoyPiOptions {
@@ -539,6 +540,7 @@ export function createSparkjoyExtension(
           usage,
           missed: missed !== '',
           answer: outcome.verdict,
+          model: answer.model,
         })
       }
 

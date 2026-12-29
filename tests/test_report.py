@@ -143,8 +143,15 @@ def log(tmp_path, records, session="session"):
 
 
 def logged(time, **facts):
-    """A record in sparkjoy's log, at `time` on DAY."""
-    return {"t": f"{DAY}{time}.000Z", "session": "session", **facts}
+    """A record in sparkjoy's log, at `time` on DAY, in the turn `t1` for the kinds that name one."""
+    turn = {"turn_id": "t1"} if facts["event"] in ("sample", "turn.complete") else {}
+    return {"t": f"{DAY}{time}.000Z", "session": "session", **turn, **facts}
+
+
+def turn_end(time, turn_id="t1", model="claude-opus-5-5"):
+    """The record of a turn's end, which names the model that ran the turn and so answered the
+    samples in it and the check after it."""
+    return logged(time, event="turn.complete", turn_id=turn_id, usage={"model": model})
 
 
 def _run_report(tmp_path, entries, *args, others=(), env=None):
@@ -911,18 +918,21 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
         "cache_read_input_tokens": 300_000,
         "cache_creation_input_tokens": 0,
     }
-    sample_events = lambda betas: [
-        logged(
-            f"10:0{i}:00",
-            event="sample",
-            kind="Kept",
-            reason="mid-turn work",
-            tokens=310_000,
-            usage=usage,
-            answer={"beta": b, "compact": False, "reason": "mid-turn work"},
-        )
-        for i, b in enumerate(betas, start=4)
-    ]
+    sample_events = lambda betas, model="claude-opus-5-5": (
+        [turn_end("10:12:00", model=model)]
+        + [
+            logged(
+                f"10:0{i}:00",
+                event="sample",
+                kind="Kept",
+                reason="mid-turn work",
+                tokens=310_000,
+                usage=usage,
+                answer={"beta": b, "compact": False, "reason": "mid-turn work"},
+            )
+            for i, b in enumerate(betas, start=4)
+        ]
+    )
 
     # A few low samples pull the line down only partway, as the default counts as 100 more.
     d_few = tmp_path / "few"
@@ -950,6 +960,30 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     assert (
         "your 3 mid-turn samples logged across all your sessions"
         in b_earlier["sections"]["method"]
+    )
+
+    # Samples another model answered leave this session's lines at the defaults.
+    d_other = tmp_path / "other"
+    d_other.mkdir()
+    log(d_other, sample_events((0.25, 0.3, 0.4), "claude-opus-5-6"))
+    _, _, _, b_other = draft(d_other, entries)
+    lines_text = lambda page: re.search(
+        r"counts at the mean β .* A compaction's", page
+    )[0]
+    assert lines_text(b_other["sections"]["method"]) == lines_text(page_default)
+    # With a session on that model too, the page gives each model's figure.
+    on_other = [
+        {**e, "message": {**e["message"], "model": "claude-opus-5-6"}}
+        if e.get("type") == "assistant"
+        else e
+        for e in entries
+    ]
+    _, _, _, b_both = draft(d_other, entries, others=[on_other])
+    assert re.search(
+        r"mid-turn samples gave \(1\.22 on Opus 5\.6, and sparkjoy's default of 1\.25 on the "
+        r"others\), and never .*"
+        r"your 3 mid-turn samples logged .* Each model's β rest on its own answers alone\.",
+        b_both["sections"]["method"],
     )
 
     # High samples, mean 2.20.
@@ -1085,7 +1119,7 @@ def test_a_sample_at_a_turn_end_gives_its_turn_a_beta_and_the_turn_line_a_check(
         f" [v.tokens for v in S[0].turn_end_samples],"
         f" fit.asked(S[0], {prices}).sum() - fit.question(200_000, {prices}),"
         f" fit.judged_betas(S[0], {{'turn': fit.Line(0.3)}}).tolist(),"
-        f" report.beta_lines({log_dir}, None)[1]]",
+        f" report.beta_lines(fit.every_logged({log_dir}), None)[1]]",
     ) == [[], [], [200_000], 0, [0.3, 0.7, 0.3], {"turn": 1, "mid_turn": 0}]
 
 
@@ -1138,10 +1172,60 @@ def test_the_turn_line_counts_a_turn_end_sample_as_one_over_its_chance(tmp_path)
     assert (
         loaded(
             tmp_path,
-            f"round(float(report.beta_lines({log_dir}, None)[0]['turn'].at(200_000)), 6)",
+            f"round(float(report.beta_lines(fit.every_logged({log_dir}), None)[0]['turn'].at(200_000)), 6)",
         )
         == 0.7
     )
+
+
+def test_a_check_counts_for_the_model_of_the_turn_before_it_and_a_sample_for_its_own(
+    tmp_path,
+):
+    """The session switched from Opus 5.5 to 5.6 after its first turn: the check at that turn's end
+    counts for 5.5, the sample inside the next turn for 5.6, and the sample in a turn whose end was
+    never logged, as where the process stopped, for neither."""
+    answer = {"beta": 0.7, "compact": False, "reason": "half done"}
+    asked = {
+        "kind": "Kept",
+        "reason": "half done",
+        "tokens": 300_000,
+        "usage": {
+            "input_tokens": 2,
+            "cache_read_input_tokens": 300_000,
+            "cache_creation_input_tokens": 0,
+        },
+        "answer": answer,
+    }
+    log(
+        tmp_path,
+        [
+            turn_end("10:00:15", "t1"),
+            logged("10:00:20", event="verdict", **asked),
+            logged("10:01:20", event="sample", turn_id="t2", **asked),
+            turn_end("10:01:30", "t2", "claude-opus-5-6"),
+            logged("10:02:20", event="sample", turn_id="t3", **asked),
+        ],
+    )
+    for session, model in (("a", "claude-opus-5-5"), ("b", "claude-opus-5-6")):
+        transcript(
+            tmp_path,
+            [
+                prompt("10:00:00Z", "fix the parser"),
+                request("10:00:10Z", 290_000, 10_000, model=model),
+                prompt("10:01:00Z", "go on"),
+                request("10:01:10Z", 300_000, 10_000, model=model),
+            ],
+            session,
+        )
+    log_dir = f"fit.Path({str(tmp_path / 'plugin-data' / 'log')!r})"
+    assert loaded(
+        tmp_path,
+        f"{{m: n for m, (_, n) in report.by_model("
+        f"S, fit.every_logged({log_dir}), report.beta_lines, fit.default_lines()).items()}}",
+    ) == {
+        "claude-opus-5-5": {"turn": 1, "mid_turn": 0},
+        "claude-opus-5-6": {"turn": 0, "mid_turn": 1},
+    }
 
 
 def test_keeps_claude_codes_own_compactions_where_they_ran(tmp_path):

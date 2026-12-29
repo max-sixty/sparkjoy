@@ -149,6 +149,7 @@ function normalizeVerdict(v: SparkjoyVerdictRecord, session: string) {
     compact_bias: v.compactBias,
     beta_threshold: v.betaThreshold,
     answer: v.answer,
+    model: v.model,
     usage: hasCounts
       ? {
           input: v.input ?? 0,

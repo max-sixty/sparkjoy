@@ -984,24 +984,6 @@
     "sparkjoy_compactions": 1007,
     "judged_beta_turns": 125,
     "filled_beta_turns": 5239,
-    "beta": {
-      "lines": {
-        "turn": {
-          "a": 1.3656127990874443,
-          "b": 0.43353060236647795,
-          "lo": 169008.0
-        },
-        "mid_turn": {
-          "a": 1.247297297297297,
-          "b": 0.0,
-          "lo": 0.0
-        }
-      },
-      "logged": {
-        "turn": 1001,
-        "mid_turn": 222
-      }
-    },
     "without_mid_turn_penalty": {
       "default": -0.0027002700270026825,
       "full_window": 0.10799999999999987

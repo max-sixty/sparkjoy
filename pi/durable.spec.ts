@@ -309,6 +309,7 @@ describe('pi/durable', () => {
       expect(doc?.verdicts.length).toBe(1)
       expect(doc?.verdicts[0]?.compactionTaskId).toBeDefined()
       expect(doc?.verdicts[0]?.answer).toMatchObject({ beta: 0.1 })
+      expect(doc?.verdicts[0]?.model).toBe('test-model')
       expect(doc?.verdicts[0]?.betaThreshold).toEqual(expect.any(Number))
 
       // Judge usage is recorded in the conversation's UsageDoc (`pi.usage`)
