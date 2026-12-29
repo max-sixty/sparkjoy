@@ -2867,21 +2867,16 @@ def after_compaction(S, fitted, h=CLAUDE, default_c=None):
     first = [(median, f"your median: {tokens(median)}")]
     default = fit.defaults(h.name, default_c)[0].K
     own = fitted["figures"]["K"] if fitted and "K" in fitted["taken"] else default
-    planned = (
-        [(own, f"sparkjoy plans on its default: {tokens(own)}")]
-        if tokens(own) == tokens(default)
-        else [
-            (own, f"sparkjoy plans on: {tokens(own)}"),
-            (default, f"its default: {tokens(default)}"),
-        ]
-    )
+    planned = [(default, f"sparkjoy default: {tokens(default)}")]
+    if tokens(own) != tokens(default):
+        planned.insert(0, (own, f"fitted from these sessions: {tokens(own)}"))
     settled = fit.settled(S)
     if len(settled) < 2:
         settled = planned = []
     else:
         note += (
             " The context then grows faster than usual for a while, for example as files are read "
-            "again, and sparkjoy plans for that. The second chart adds the extra growth over "
+            "again, and sparkjoy counts that growth too. The second chart adds the extra growth over "
             f"{fit.SPAN} requests, for the {len(settled):,} compactions whose next turn ran that "
             "long."
         )

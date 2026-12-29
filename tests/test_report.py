@@ -528,8 +528,8 @@ def test_charts_the_figure_sparkjoy_plans_with_beside_the_first_request(tmp_path
     assert extra == 19 * 2_000
     assert settled == [first + extra for first in firsts]
     first, second = chart.split("<svg")[1:]
-    assert "your median: 70k" in first and "plans on" not in first
-    assert "sparkjoy plans on its default: 139k" in second
+    assert "your median: 70k" in first and "sparkjoy default" not in first
+    assert "sparkjoy default: 139k" in second
     labels = lambda svg: re.findall(
         r'<text class="tick"[^>]*text-anchor="middle">[^<]*', svg
     )
