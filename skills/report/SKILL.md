@@ -47,16 +47,18 @@ user's permission, and decide what best serves the user:
 - **Answer in chat alone** when `sections_available` is empty or the window has
   no checks, no compactions and no simulation worth opening a page for.
 - **When `thin_data` is true**, the default Markdown already withholds
-  savings claims and drops `{{glance}}`, `{{cost}}`, `{{mix_of_work}}`,
-  `{{bias}}` and `{{figures}}`, and its session list gives each session's cost
-  as it ran without comparing it; keep it that way unless the user
-  specifically asks for the replay breakdown, and note any shortfalls
+  savings claims and drops `{{cost}}`, `{{daily}}`, `{{method}}`,
+  `{{mix_of_work}}`, `{{bias}}` and `{{figures}}`, and its session list gives
+  each session's cost as it ran without comparing it; keep it that way unless
+  the user specifically asks for the replay breakdown, and note any shortfalls
   (such as cache misses, failed checks, or an unusual cost-more session) from
   the facts if relevant.
-- **Shape the page when data is rich**: tighten the opening takeaway if anything
-  in the facts stands out (partial coverage, a cache-miss cluster, an outlier
-  session, or a shifted threshold), insert short Markdown notes above or between
-  `{{section}}` placeholders where they help, or drop sections that add noise.
+- **Shape the page when data is rich**: the opening leads with efficiency,
+  since that is what sparkjoy aims at, and gives cost beside the work it bought.
+  Keep that order in the page and in your reply, whichever figure is the more
+  striking. The page is short by design, so add a Markdown note only for
+  something in the facts the page doesn't already say (a cache-miss cluster, an
+  outlier session, a shifted threshold), and drop sections that add noise.
 
 In everything the user sees — both the rendered page and your chat reply — write
 `sparkjoy` in lowercase, call each judge request a "check", its answer a
@@ -81,16 +83,20 @@ with the main takeaway and the page's path.
 
 Available placeholders (included when the window has data for them):
 
-- `{{glance}}`: tiles for mid-turn compactions, total compactions, cost of checks, and cache-miss rate.
-- `{{cost}}`: cost, work done, efficiency, mid-turn compactions, cost per day, and sessions that cost more with sparkjoy.
+- `{{cost}}`: a table of efficiency, work done, cost, cost of checks and compactions, as the sessions ran and in each replay.
 - `{{simulation}}`: for the sessions sparkjoy didn't run in, before it was installed or while it was off, the cost, work done, efficiency and compactions a simulation of it gives, beside the 400k default and the full 1M window.
-- `{{compactions}}`: compactions by origin, checks by trigger and verdict, checks by context size, and post-compaction cache survival.
-- `{{problems}}`: cache misses (misses with no other session losing its cache are worth `/sparkjoy bug`), failed checks, late verdicts, and unasked idle returns.
-- `{{mix_of_work}}`: the model's β estimates at turn ends, in idle sessions, and in mid-turn samples.
+- `{{problems}}`: cache misses (misses with no other session losing its cache are worth `/sparkjoy bug`), failed checks, late verdicts, unasked idle returns, and sessions that cost more with sparkjoy.
 - `{{review}}`: the turn-end verdicts nearest to going the other way, with the model's reasons.
+- `{{sessions}}`: sortable, searchable session list with context traces, checks, and compactions.
+
+These wait closed on the page, each under a one-line summary:
+
+- `{{daily}}`: what the sessions cost on each day, as they ran and in each replay.
+- `{{method}}`: how work done and cost are estimated, and which turns the difference from the 400k default came in.
+- `{{compactions}}`: compactions by origin, the context after each, whether the next request came before the cache expired, checks by trigger and verdict, and checks by context size.
+- `{{mix_of_work}}`: the model's β estimates at turn ends, in idle sessions, and in mid-turn samples.
 - `{{bias}}`: β-threshold curves across biases with turn-end verdicts plotted and recounted.
 - `{{figures}}`: fitted thresholds and each measured figure beside its sample count, default, and blended value.
-- `{{sessions}}`: sortable, searchable session list with context traces, checks, and compactions.
 
 The savings come from replaying each session's logged requests with sparkjoy's
 compactions where it made them and without them, at list prices for the
