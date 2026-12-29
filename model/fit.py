@@ -230,9 +230,8 @@ class Session:
     out: np.ndarray  # output tokens
     grew: np.ndarray  # tokens the context gained since the request before
     recent: np.ndarray  # among the SPAN requests after a compaction
-    gap: (
-        np.ndarray
-    )  # seconds since the request before, or since Pi last refreshed the cache after it
+    # Seconds since the request before, or since Pi last refreshed the cache after it.
+    gap: np.ndarray
     # Seconds sparkjoy's idle timer could run after the turn end before this request: from that
     # reply to what started this request's turn, or to the session's end (`exited`) if sooner; or 0.
     idle: np.ndarray
