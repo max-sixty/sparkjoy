@@ -446,7 +446,6 @@ def test_a_compaction_after_the_last_request_ends_its_session_and_costs_its_summ
     # Each compaction but the last left a context the next request showed, which the chart counts.
     assert "Context on the first request after each of 3 compactions" in comp_html
     assert "your median: " in comp_html
-    assert "sparkjoy plans on " in comp_html
     # The days add up to what the cost table shows.
     by_day = re.findall(
         r'<circle class="pt ran[^"]*"[^>]*><title>[^<]*: \$([\d.,]+), ',
@@ -471,10 +470,64 @@ def test_a_compaction_after_the_last_request_ends_its_session_and_costs_its_summ
 def test_folds_an_outlying_context_after_a_compaction_into_the_last_bar(tmp_path):
     svg = loaded(
         tmp_path,
-        "report.post_compaction_histogram([120_000] * 100 + [650_000], [(120_000, 'median: 120k')])",
+        "(lambda v, m: report.compaction_histogram(v, m, report.compaction_bins(v, [120_000]), '', ''))"
+        "([120_000] * 100 + [650_000], [(120_000, 'median: 120k')])",
     )
     assert "136k+" in svg
     assert "1 compaction</title>" in svg
+
+
+def test_charts_the_figure_sparkjoy_plans_with_beside_the_first_request(tmp_path):
+    """Two sessions whose turns run 21 requests: one after a turn that didn't compact, growing 1k a
+    request, and one after a compaction, growing 3k. Each compaction's context after 20 requests
+    counts the extra 2k a request on top of its first request, and their mean is K as the report
+    measures it. The second chart shares the first one's axis."""
+
+    def turn(hour, start, step):
+        return [
+            prompt(f"{hour}:00:00Z", "go on"),
+            *(
+                request(
+                    f"{hour}:{n + 1:02}:00Z",
+                    start + step * n - 500,
+                    500,
+                    stop="end_turn" if n == 20 else "tool_use",
+                )
+                for n in range(21)
+            ),
+        ]
+
+    for name, after in (("a", 60_000), ("b", 80_000)):
+        transcript(
+            tmp_path,
+            [
+                *turn("10", 200_000, 1_000),
+                *turn("11", 221_000, 1_000),
+                line(
+                    "11:21:30Z", "sparkjoy: Compacting at 241k tokens: the fix landed"
+                ),
+                boundary("11:22:00Z"),
+                compact_summary("11:22:00Z"),
+                *turn("12", after, 3_000),
+            ],
+            session=name,
+        )
+    settled, firsts, extra, chart = loaded(
+        tmp_path,
+        "(fit.settled(S), [s.size[j] for s, j in fit.first_after_compaction(S)], "
+        "fit.excess([t for s in S for t in fit.turn_list(s)]), report.after_compaction(S, None))",
+    )
+    assert firsts == [60_002, 80_002]
+    assert extra == 19 * 2_000
+    assert settled == [first + extra for first in firsts]
+    first, second = chart.split("<svg")[1:]
+    assert "your median: 70k" in first and "plans on" not in first
+    assert "sparkjoy plans on its default: 139k" in second
+    labels = lambda svg: re.findall(
+        r'<text class="tick"[^>]*text-anchor="middle">[^<]*', svg
+    )
+    assert labels(first) == labels(second)
+    assert "the 2 compactions that began a turn that long" in chart
 
 
 def test_names_who_made_each_compaction_by_its_mark_wherever_the_log_puts_it(tmp_path):
@@ -2319,7 +2372,7 @@ def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
         ("2", "224k", "2"),
     ]
     assert "<td><b>1 (last used)</b></td>" in section
-    assert "this rule matches what the model decided at 3 of the 3 turn ends" in section
+    assert "the model went against that rule at 0 of the 3 turn ends" in section
     # The chart draws the β threshold from where the table says each bias starts asking, at -2, 0
     # and 2, and at the bias last used, which it draws heavier, and a dot for each group of answers,
     # sized by their count.
@@ -2338,6 +2391,56 @@ def test_recounts_the_turn_end_verdicts_at_each_bias(tmp_path):
         (" mine", "bias 1, last used: checks from 240k"),
         ("", "bias 2: checks from 224k"),
     ]
+
+
+def test_bias_chart_draws_each_answer_against_its_threshold_apart(tmp_path):
+    """Of three turn ends, the model kept one below the threshold its check stated and compacted
+    another at it. Each has a dot of its own naming both numbers and the reason, and the third,
+    which followed its threshold, stays among the grouped ones."""
+
+    def answered(hour, kind, beta, reason):
+        return logged(
+            f"{hour}:00:59",
+            event="verdict",
+            kind=kind,
+            reason=reason,
+            tokens=400_000,
+            figures=AUTHOR,
+            beta_threshold=0.53,
+            window=1_000_000,
+            compact_bias=0,
+            answer={"beta": beta, "compact": kind == "Compacting", "reason": reason},
+        )
+
+    log(
+        tmp_path,
+        [
+            answered("10", "Kept", 0.3, "a <fix> is half done"),
+            answered("11", "Compacting", 0.53, "the fix landed"),
+            answered("12", "Kept", 1.1, "live work"),
+        ],
+    )
+    _, page = full(
+        tmp_path,
+        [
+            entry
+            for hour in ("10", "11", "12")
+            for entry in (
+                prompt(f"{hour}:00:00Z", "go on"),
+                request(f"{hour}:00:10Z", 30_000, 370_000),
+            )
+        ],
+    )
+    section = page.split('id="compact-bias"')[1].split("</section>")[0]
+    assert re.findall(
+        r'<circle class="pt against"[^>]*><title>([^<]*)</title>', section
+    ) == [
+        "Compacted at 400k, though its β of 0.53 wasn't below the threshold of 0.53: the fix landed",
+        "Kept at 400k, though its β of 0.30 was below the threshold of 0.53: a &lt;fix&gt; is half done",
+    ]
+    assert re.findall(r'<circle class="group (\w+)"', section) == ["keep"]
+    assert "went against the threshold it was told: 2" in section
+    assert "went against that rule at 2 of the 3 turn ends" in section
 
 
 def test_bias_chart_handles_negative_beta(tmp_path):
