@@ -123,100 +123,9 @@ def session_chart(traces, checks, made, t, path, theme="light"):
     svg.save(path)
 
 
-WORK_SCATTER_CSS = """
-.square text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; font-variant-numeric: tabular-nums; }
-.square .title { fill: var(--ink); font-size: 13.5px; font-weight: 600; letter-spacing: -0.012em; }
-.square .axis { fill: var(--muted); font-size: 11.5px; } .square .tick { fill: var(--muted); font-size: 11px; }
-.square .grid { stroke: var(--rule); stroke-width: 0.8; }
-.square .axis-line, .square .ref { stroke: var(--axis); stroke-width: 1; stroke-opacity: 1; }
-.square .wash { fill: var(--good); fill-opacity: var(--wash); }
-.square .cue { stroke: var(--good); stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
-.square .cue-text { fill: var(--good); font-size: 9.5px; font-weight: 600; letter-spacing: 0.08em; }
-.square .pt { stroke: var(--page); stroke-width: 1.8; }
-.square .pt.ran { fill: var(--ran); } .square .pt.default { fill: var(--default); } .square .pt.full { fill: var(--full); }
-.square .pt-name { fill: var(--ink); font-size: 11.5px; font-weight: 500; }
-.square .pt-name.ran { font-size: 12.5px; font-weight: 600; } .square .pt-sub { fill: var(--muted); font-size: 11px; }
-""".strip()
-
-
-def work_scatter(points, palette):
-    """The standalone SVG of `work_chart`: work done against cost, each a share of the full window's
-    from 50% to 100%, with the diagonal along which efficiency is the same and an arrow toward more
-    work for less cost. `points` is `[(arm, cost_pct, work_pct, lines, place)]`, `lines` one or two
-    label strings and `place` "above" or "left"; `palette` gives the CSS custom properties."""
-    side, left, top, right, bottom = 376, 56, 44, 28, 50
-    lo, hi, step = 50, 100, 10
-    W, H = left + side + right, top + side + bottom
-    x = lambda v: left + (v - lo) / (hi - lo) * side
-    y = lambda v: top + (hi - v) / (hi - lo) * side
-
-    tokens = ";".join(f"--{k}:{v}" for k, v in palette.items())
-    parts = [
-        f"<style>.square{{{tokens}}}{WORK_SCATTER_CSS}</style>"
-        '<text class="title" x="10" y="22">Work done (% of full window)</text>'
-        f'<polygon class="wash" points="{left},{top} {left + side},{top} {left},{top + side}"/>'
-    ]
-    for v in range(lo, hi + 1, step):
-        if v > lo:
-            parts.append(
-                f'<line class="grid" x1="{left}" x2="{left + side}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
-                f'<line class="grid" x1="{x(v):.1f}" x2="{x(v):.1f}" y1="{top}" y2="{top + side}"/>'
-            )
-        parts.append(
-            f'<text class="tick" x="{left - 8}" y="{y(v) + 3.8:.1f}" text-anchor="end">{v}%</text>'
-            f'<text class="tick" x="{x(v):.1f}" y="{top + side + 18}" text-anchor="middle">{v}%</text>'
-        )
-
-    # Equal-efficiency diagonal labelled in the open lower-right triangle below it.
-    at = lo + 0.69 * (hi - lo)
-    dx, dy = x(at) + 10, y(at) + 10
-    parts.append(
-        f'<line class="ref" x1="{left}" y1="{top + side}" x2="{left + side}" y2="{top}" stroke-dasharray="4 3"/>'
-        f'<text class="tick" x="{dx:.1f}" y="{dy:.1f}" text-anchor="middle" '
-        f'transform="rotate(-45 {dx:.1f} {dy:.1f})">equal efficiency</text>'
-    )
-
-    # Open-chevron arrow toward more work for less cost.
-    tx, ty = x(lo + 0.075 * (hi - lo)), y(lo + 0.935 * (hi - lo))
-    hx, hy = tx - 15, ty - 15
-    parts.append(
-        f'<line class="cue" x1="{tx:.1f}" y1="{ty:.1f}" x2="{hx:.1f}" y2="{hy:.1f}"/>'
-        f'<polyline class="cue" fill="none" '
-        f'points="{hx + 7.1:.1f},{hy + 2.1:.1f} {hx:.1f},{hy:.1f} {hx + 2.1:.1f},{hy + 7.1:.1f}"/>'
-        f'<text class="cue-text" x="{tx + 8:.1f}" y="{ty - 3:.1f}">MORE EFFICIENT</text>'
-    )
-
-    for arm, cost_pct, work_pct, lines, place in points:
-        px, py = x(cost_pct), y(work_pct)
-        r = 6 if arm == "ran" else 5
-        parts.append(f'<circle class="pt {arm}" cx="{px:.1f}" cy="{py:.1f}" r="{r}"/>')
-        if place == "above":
-            lx, ly, anchor = max(px, left + 52), py - 24, "middle"
-        else:
-            lx, ly, anchor = px - (r + 7), py + 4, "end"
-        for i, line in enumerate(lines):
-            cls = f"pt-name {arm}" if i == 0 else "pt-sub"
-            parts.append(
-                f'<text class="{cls}" x="{lx:.1f}" y="{ly + 14 * i:.1f}" text-anchor="{anchor}">'
-                f"{report.esc(line)}</text>"
-            )
-
-    parts.append(
-        f'<line class="axis-line" x1="{left}" x2="{left + side}" y1="{top + side}" y2="{top + side}"/>'
-        f'<text class="axis" x="{left + side / 2:.1f}" y="{H - 8}" text-anchor="middle">'
-        "Cost (% of full window)</text>"
-    )
-    return (
-        f'<svg class="square" xmlns="http://www.w3.org/2000/svg" width="{round(W * charts.SCALE)}" '
-        f'height="{round(H * charts.SCALE)}" viewBox="0 0 {W} {H}" role="img" '
-        'aria-label="Work done against cost with sparkjoy, at the 400k default and at the full window">'
-        f"{''.join(parts)}</svg>"
-    )
-
-
 def work_chart(against, t, path, theme):
     """The work the sessions get done against what they cost as they ran, each a share of the full
-    window's, on square equal-aspect axes (`work_scatter`)."""
+    window's, on square equal-aspect axes (`report.work_scatter`)."""
     per_dollar = {key: v["work"] / v["cost"] for key, v in against.items()}
     gain = per_dollar["sparkjoy"] / per_dollar["default"] - 1
     signed = ("+" if gain > 0 else "") + charts.percent(gain)
@@ -227,6 +136,7 @@ def work_chart(against, t, path, theme):
             100 * against["full_window"]["work"],
             ("Full 1M window",),
             "left",
+            "",
         ),
         (
             "default",
@@ -234,6 +144,7 @@ def work_chart(against, t, path, theme):
             100 * against["default"]["work"],
             ("400k default",),
             "left",
+            "",
         ),
         (
             "ran",
@@ -241,6 +152,7 @@ def work_chart(against, t, path, theme):
             100 * against["sparkjoy"]["work"],
             (PLUGIN, f"{signed} efficiency vs. 400k"),
             "above",
+            "",
         ),
     ]
     palette = {
@@ -251,7 +163,7 @@ def work_chart(against, t, path, theme):
         "good": charts.cost_ink(t, theme),
         "wash": "0.035" if theme == "light" else "0.055",
     }
-    svg = work_scatter(points, palette)
+    svg = report.work_scatter(points, palette=palette, scale=charts.SCALE)
     path.write_text(svg + "\n", encoding="utf-8")
 
 

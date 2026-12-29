@@ -4309,7 +4309,10 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
     assert summary_json["coverage"]["sparkjoy_compactions"] == 6
     assert summary_json["coverage"]["compacted_sessions"] == 2
     assert 0 < summary_json["arms"]["ran"]["work_pct"] <= 100
-    assert "{{cost}}" in md_text and "{{method}}" in md_text
+    # The tiles, the table and its chart lead, and what they rest on comes last.
+    placed = re.findall(r"\{\{(\w+)\}\}", md_text)
+    assert placed[:3] == ["glance", "cost", "work_against_cost"]
+    assert placed[-1] == "method"
     assert not md_text.startswith("---") and "<!--" not in md_text
 
     # --draft writes to a new private temp directory and prints its path. On Windows its folder in
@@ -4322,7 +4325,18 @@ def test_draft_and_render_round_trip_and_agent_edits(tmp_path):
     assert render_run.returncode == 0, render_run.stderr
     rendered_html = Path(render_run.stdout.strip()).read_text()
     assert rendered_html == one_shot_html
-    assert 'id="cost"' in rendered_html
+    assert 'id="cost"' in rendered_html and 'class="tiles"' in rendered_html
+    # The chart plots the shares the table gives, and only the ways the sessions were replayed.
+    shown = re.findall(
+        r"<title>[^<:]+: cost ([\d.]+)%, work done ([\d.]+)%, efficiency ([\d.]+)%</title>",
+        rendered_html,
+    )
+    arms = summary_json["arms"]
+    assert [(work, per) for _, work, per in shown] == [
+        (f"{arms[k]['work_pct']:.1f}", f"{arms[k]['efficiency_pct']:.1f}")
+        for k in ("ran", "default", "full")
+    ]
+    assert shown[-1] == ("100.0", "100.0", "100.0")
 
     # Agent edits: Markdown commentary (including fenced code with placeholder text, parens in
     # links, nested emphasis, safe HTML/link filtering) and dropped sections.
