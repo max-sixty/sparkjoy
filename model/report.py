@@ -1534,7 +1534,7 @@ def _bar_chart(edges, series, tips, step, tick_every, marks, aria, axis, overflo
         for start in edges:
             if start == hi:
                 parts.append(
-                    f'<text class="tick" x="{hi_x:.1f}" y="{tick_y}" text-anchor="middle">{tokens(hi)}+</text>'
+                    f'<text class="tick" x="{min(hi_x, W - 18):.1f}" y="{tick_y}" text-anchor="middle">{tokens(hi)}+</text>'
                 )
             elif start % tick_every == 0 and hi_x - x(start) >= 34:
                 parts.append(
@@ -2903,7 +2903,7 @@ def after_compaction(S, fitted, h=CLAUDE, default_c=None):
         )
     return (
         '<div class="hist"><h3>Context after a compaction</h3>'
-        f'<p class="small">{note} The smaller it is, the more a compaction saves.</p>'
+        f'<p class="small">{note} The smaller the context, the more a compaction saves.</p>'
         f"{charts}</div>"
     )
 
