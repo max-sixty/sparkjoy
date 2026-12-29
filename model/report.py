@@ -543,7 +543,7 @@ SKIPS = {
 }
 # The sections a thin window's default draft leaves out: they compare costs, or rest on more
 # verdicts and compactions than it has. They stay in bundle.json for an agent to put back.
-THIN_LEAVES_OUT = ("cost", "daily", "method", "mix_of_work", "bias", "figures")
+THIN_LEAVES_OUT = ("cost", "daily", "mix_of_work", "bias", "figures", "method")
 
 
 def coverage(S, found):
@@ -1528,7 +1528,7 @@ def _bar_chart(edges, series, tips, step, tick_every, marks, aria, axis, overflo
                 f'<text class="tick" x="{x(val):.1f}" y="{tick_y}" text-anchor="middle">{tokens(val)}</text>'
             )
     # Left-anchored marks run top-down left-to-right, right-anchored right-to-left, so labels never cross lines.
-    shown = [(at, text, dashed) for at, text, dashed in marks if lo <= at <= hi]
+    shown = [(at, text) for at, text in marks if lo <= at <= hi]
     ordered = [
         (False, m)
         for m in sorted(
@@ -1540,11 +1540,10 @@ def _bar_chart(edges, series, tips, step, tick_every, marks, aria, axis, overflo
             (m for m in shown if x(m[0]) > W - right - 160), key=lambda m: -m[0]
         )
     ]
-    for row, (flip, (at, text, dashed)) in enumerate(ordered):
+    for row, (flip, (at, text)) in enumerate(ordered):
         mx, ly = x(at), top - 30 + 12 * (row % 3)
-        dash = ' stroke-dasharray="3 3"' if dashed else ""
         parts.append(
-            f'<line class="ref"{dash} x1="{mx:.1f}" x2="{mx:.1f}" y1="{ly + 3}" y2="{y_base}"/>'
+            f'<line class="ref" x1="{mx:.1f}" x2="{mx:.1f}" y1="{ly + 3}" y2="{y_base}"/>'
             f'<text class="ref-label" x="{mx - 4 if flip else mx + 4:.1f}" y="{ly:.0f}" '
             f'text-anchor="{"end" if flip else "start"}">{esc(text)}</text>'
         )
@@ -1585,7 +1584,7 @@ def histogram(questions, marks, window=fit.WINDOW):
         tips,
         step,
         tick_every,
-        [(at, text, False) for at, text in marks],
+        marks,
         "Checks by the context they ran at, split by verdict",
         "context when checked",
     )
@@ -1593,10 +1592,10 @@ def histogram(questions, marks, window=fit.WINDOW):
 
 def post_compaction_histogram(sizes, marks):
     """First-request context after each compaction, as an SVG histogram with vertical reference
-    marks `[(tokens, label, dashed)]` above the bars."""
+    marks `[(tokens, label)]` above the bars."""
     arr = np.asarray(sizes, dtype=float)
     p99 = float(np.percentile(arr, 99))
-    mark_xs = [at for at, _, _ in marks if np.isfinite(at)]
+    mark_xs = [at for at, _ in marks if np.isfinite(at)]
     lo_raw, upper = min([float(arr.min()), *mark_xs]), max([p99, *mark_xs])
     # Fold extreme high outliers into a trailing overflow bin so the bulk of compactions stays legible.
     overflow = float(arr.max()) > upper + max(
@@ -2128,6 +2127,10 @@ td:has(> .split) { width: 170px; }
 .split span { border-radius: 4px; min-width: 1px; }
 .split .compact { background: var(--ran); } .split .keep { background: var(--keep); }
 .split .other { background: var(--other); } .split .bad { background: var(--bad); }
+.split .none { background: var(--axis); }
+.outcomes { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 14px 20px; margin: 10px 0 12px; }
+.outcomes .split { height: 18px; margin-top: 2px; } .outcomes .legend { margin: 5px 0 0; gap: 2px 14px; }
+@media (max-width: 600px) { .outcomes { grid-template-columns: minmax(0, 1fr); gap: 4px; } .outcomes > :nth-child(2n) { margin-bottom: 12px; } }
 .chart .l { stroke-width: 2; } .chart .pt { stroke: var(--page); stroke-width: 1.5; }
 .chart .pt.ran { fill: var(--ran); } .chart .pt.default { fill: var(--default); } .chart .pt.full { fill: var(--full); }
 .chart .pt.partial { fill: var(--page); stroke-width: 1.5; } .chart .pt.partial.ran { stroke: var(--ran); }
@@ -2150,6 +2153,7 @@ td:has(> .split) { width: 170px; }
 i.ran, i.compact { color: var(--ran); background: var(--ran); }
 i.default { color: var(--default); } i.full { color: var(--full); }
 i.keep { background: var(--keep); } i.other { background: var(--other); } i.bad { background: var(--bad); }
+i.none { background: var(--axis); }
 i.iqr { background: var(--rule); }
 .legend i.bar { display: inline-block; width: 2px; height: 11px; background: var(--ink); vertical-align: -1px; margin-right: 5px; border-radius: 1px; }
 .mark { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--other); }
@@ -2813,41 +2817,61 @@ def against_default(comparison):
     )
 
 
-def after_compaction(S, fitted, h=CLAUDE, window=fit.WINDOW, default_c=None):
-    """The context on the first request after each compaction, as a histogram that marks the median
-    beside the figure sparkjoy's checks take for it (K); nothing for fewer than two compactions."""
+def after_compaction(S, fitted, h=CLAUDE, default_c=None):
+    """The context on the first request after each compaction, as a histogram that marks the median,
+    with the figure sparkjoy's checks take for it (K) in the sentence above, since K counts more
+    than that request (fit.excess); nothing for fewer than two compactions."""
     sizes = [int(s.size[j]) for s, j in fit.first_after_compaction(S)]
     if len(sizes) < 2:
         return ""
-    # Figures that round alike share one mark, named for each of them, rather than labels stacked
-    # over one line. Only the default alone is dashed.
-    named = {}
-    for name, at in (
-        ("your median", float(np.median(sizes))),
-        (
-            "fitted to your sessions",
-            fitted["figures"]["K"] if fitted and "K" in fitted["taken"] else np.nan,
-        ),
-        ("sparkjoy's default", fit.defaults(h.name, default_c)[0].K),
-    ):
-        if np.isfinite(at):
-            named.setdefault(tokens(at), (at, []))[1].append(name)
-    marks = [
-        (at, f"{' and '.join(names)}: {key}", names == ["sparkjoy's default"])
-        for key, (at, names) in named.items()
-    ]
-    p25, p75 = np.percentile(sizes, [25, 75])
+    p25, median, p75 = np.percentile(sizes, [25, 50, 75])
     spread = (
         f"; half fell between {tokens(p25)} and {tokens(p75)}"
         if len(sizes) >= 10
         else ""
     )
+    if fitted and "K" in fitted["taken"]:
+        plans = fitted["figures"]["K"]
+        why = (
+            f", since the context also grows faster than usual over the next {fit.SPAN} requests, "
+            "for example as files are read again"
+            if plans > median
+            else ""
+        )
+    else:
+        plans = fit.defaults(h.name, default_c)[0].K
+        why = ", its default until it has fitted one to your sessions"
     return (
         '<div class="hist"><h3>Context after a compaction</h3>'
         f'<p class="small">Context on the first request after each of {len(sizes):,} '
-        f"compactions{spread}. The smaller it is, the more a compaction saves.</p>"
-        + post_compaction_histogram(sizes, marks)
+        f"compactions{spread}. The smaller it is, the more a compaction saves. sparkjoy plans on "
+        f"{tokens(plans)}{why}.</p>"
+        + post_compaction_histogram(sizes, [(median, f"your median: {tokens(median)}")])
         + "</div>"
+    )
+
+
+# What came after a compaction, by its name in `follows`: its color, and how the page names it.
+OUTCOMES = (
+    ("lapsed", "compact", "cache expired by the next request"),
+    ("warm", "other", "cache still warm at the next request"),
+    ("none", "none", "no request since"),
+)
+
+
+def outcome_row(label, k):
+    """A bar of one kind of sparkjoy's compactions, split by when the next request came (the Counter
+    `k`, from `follows`), with each part's count and share under it."""
+    n = sum(k.values())
+    parts = [(cls, k[key], name) for key, cls, name in OUTCOMES if k[key]]
+    return (
+        f'<div>{label}<span class="hint">{plural(n, "compaction")}</span></div>'
+        f'<div>{split(parts)}<p class="legend">'
+        + "".join(
+            f'<span><i class="sw {cls}"></i>{name}: {v:,} ({v / n:.1%})</span>'
+            for cls, v, name in parts
+        )
+        + "</p></div>"
     )
 
 
@@ -3007,42 +3031,19 @@ def compactions_section(
     )
 
     after = follows(S)
-    after_rows = []
-    groups = [("turn end", "At turn ends"), ("idle", "In idle sessions")]
-    if all(sum(after[key].values()) for key, _ in groups):
-        after["all"] = after["turn end"] + after["idle"]
-        groups.append(("all", "All"))
-    for key, label in groups:
-        k = after[key]
-        n = sum(k.values())
-        if n:
-            counts = [k["lapsed"], k["warm"], k["none"]]
-            after_rows.append(
-                [
-                    label,
-                    f"{n:,}",
-                    *tallies(counts),
-                ]
-            )
+    outcomes = "".join(
+        outcome_row(label, after[key])
+        for key, label in (("turn end", "At turn ends"), ("idle", "In idle sessions"))
+        if sum(after[key].values())
+    )
     after_html = (
         "<h3>What came after sparkjoy's compactions</h3>"
-        + table(
-            [
-                "Compacted",
-                "Compactions",
-                "After the cache expired",
-                "Before it expired",
-                "No request since",
-            ],
-            after_rows[:2] if len(after_rows) == 3 else after_rows,
-            numeric=(1, 2, 3, 4),
-            foot=after_rows[2] if len(after_rows) == 3 else None,
-        )
-        + '<p class="small">Where the next request came after the cache expired, the '
+        f'<div class="outcomes">{outcomes}</div>'
+        '<p class="small">Where the next request came after the cache expired, the '
         "compaction saved writing the whole context to the cache again. Where it came before, the "
         "compaction cost its summary and the cache write of the smaller context, and each request "
         "after it read less.</p>"
-        if after_rows
+        if outcomes
         else ""
     )
 
@@ -3091,7 +3092,7 @@ def compactions_section(
         gist,
         note,
         who_table,
-        after_compaction(S, fitted, h, window, default_c),
+        after_compaction(S, fitted, h, default_c),
         after_html,
         asked,
         chart,
@@ -3696,16 +3697,23 @@ def bias_section(biases, h=CLAUDE):
         ]
         for bias, start, compacted in biases["rows"]
     ]
+    last = beta_text(biases["bias"], "g")
     note = (
-        "The bias toward compacting sets how readily the model compacts at a turn end. Each check asks "
-        "the model for β, how much the work ahead gains from context, and tells it to compact where "
-        "β is below the line for the context the session holds. A higher bias raises the line, so "
-        "the model compacts at more turn ends and sparkjoy starts checking at a smaller context; a "
-        f"lower one does the opposite, and 0 is the default. {h.config_bias_hint}"
+        "This is sparkjoy's <code>compact_bias</code> setting, the one dial for compacting more or "
+        "less often: at 2 sparkjoy counts a compaction at half its cost, and at −2 at twice. "
+        + (
+            "Yours was 0, the default, when it last checked. "
+            if last == "0"
+            else f"Yours was {last} when it last checked, and the default is 0. "
+        )
+        + "Each check asks the model for β, how much the work ahead gains from context, and tells it "
+        "to compact where β is below the line for the context the session holds. A higher bias "
+        "raises the line, so the model compacts at more turn ends and sparkjoy starts checking at a "
+        f"smaller context. {h.config_bias_hint}"
     )
     compacted = {bias: k for bias, _, k in biases["rows"]}
     gist = (
-        f"{beta_text(biases['bias'], 'g')} when last checked; a bias of 2 would have compacted at "
+        f"{last} when last checked; a bias of 2 would have compacted at "
         f"{compacted[2]:,} of {plural(n, 'turn end')}, and −2 at {compacted[-2]:,}"
     )
     return fold(
@@ -3725,9 +3733,7 @@ def bias_section(biases, h=CLAUDE):
         ),
         f'<p class="small">The table replays at each bias the {plural(n, "turn end")} in this '
         "window where the model estimated β for the work ahead, and the conversation waited for its "
-        "verdict. A bias of 2 counts each compaction at half its cost, 4 at a quarter and −2 at "
-        "twice, so every two steps halve or double it, which moves the line. The replay compacts "
-        "where the model's β is below the line at that bias, as the check tells it to; at the "
+        "verdict. It compacts where the model's β is below the line at that bias, as the check tells it to; at the "
         "thresholds those checks stated, this rule matches what the model decided at "
         f"{biases['matched']:,} of the {n:,} turn ends. It holds each β as the model gave it, at any "
         "bias, and a bias that starts checking earlier would also check at turn ends where the model gave "
@@ -3931,7 +3937,7 @@ def review_section(verdicts, h=CLAUDE):
         return ""
     return section(
         "review",
-        "Turn ends to review",
+        "Closest calls",
         "At each check the model estimated β, how much the work ahead gains from context, and the "
         "check asked it to compact where β fell below the threshold the check stated. These are "
         "the turn ends whose verdicts came nearest to going the other way, with the model's "
@@ -4041,14 +4047,14 @@ NAV_SECTIONS = (
     ("cost", "Efficiency"),
     ("simulation", "Simulated"),
     ("problems", "Fell short"),
-    ("review", "Turn ends"),
+    ("review", "Closest calls"),
     ("sessions", "Sessions"),
     ("daily", "By day"),
-    ("method", "Method"),
     ("compactions", "Compactions"),
     ("mix-of-work", "β"),
     ("compact-bias", "Bias"),
     ("figures", "Figures"),
+    ("method", "Method"),
 )
 
 
@@ -4642,10 +4648,8 @@ def main():
             listing,
         )
     # What the page rests on, each closed until the reader opens it.
-    if comparison:
-        if by_day := daily_section(comparison, since, until, h):
-            sections_map["daily"] = by_day
-        sections_map["method"] = method_section(comparison, h)
+    if comparison and (by_day := daily_section(comparison, since, until, h)):
+        sections_map["daily"] = by_day
     if verdicts or any(s.compactions for s in S):
         comp_sessions, comp_verdicts = (
             (
@@ -4671,6 +4675,8 @@ def main():
     # is in its summary.
     if fitted:
         sections_map["figures"] = figures_section(S, p, c, fitted, saved, kept, h)
+    if comparison:
+        sections_map["method"] = method_section(comparison, h)
 
     notes = []
     if (small := len(found) - len(S)) and S:

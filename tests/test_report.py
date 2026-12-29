@@ -1,6 +1,5 @@
 """Runs model/report.py on synthetic transcripts: `uvx pytest tests`. It needs uv."""
 
-import html
 import json
 import math
 import os
@@ -432,19 +431,22 @@ def test_a_compaction_after_the_last_request_ends_its_session_and_costs_its_summ
     sess_html = bundle["sections"]["sessions"]
     # The turn end's compactions: one the next request found in the cache's lifetime, and one with
     # no request after it; the idle one's next request came after the cache would have lapsed.
-    share = lambda n, of: f'{n}<span class="share">({100 * n / of:.1f}%)</span>'
-    assert (
-        f'<tr><td>At turn ends</td><td class="num">2</td><td class="num"></td>'
-        f'<td class="num">{share(1, 2)}</td><td class="num">{share(1, 2)}</td></tr>'
-        in comp_html
+    outcomes = re.sub(
+        r"<[^>]+>",
+        "|",
+        comp_html.split('<div class="outcomes">')[1].split("</p></div>")[0],
     )
-    assert (
-        f'<tr><td>In idle sessions</td><td class="num">1</td><td class="num">{share(1, 1)}</td>'
-        in comp_html
-    )
+    assert re.findall(r"[^|]+", outcomes) == [
+        "At turn ends",
+        "2 compactions",
+        "cache still warm at the next request: 1 (50.0%)",
+        "no request since: 1 (50.0%)",
+    ]
+    assert "cache expired by the next request: 1 (100.0%)" in comp_html
     # Each compaction but the last left a context the next request showed, which the chart counts.
     assert "Context on the first request after each of 3 compactions" in comp_html
-    assert "sparkjoy's default: 139k" in html.unescape(comp_html)
+    assert "your median: " in comp_html
+    assert "sparkjoy plans on " in comp_html
     # The days add up to what the cost table shows.
     by_day = re.findall(
         r'<circle class="pt ran[^"]*"[^>]*><title>[^<]*: \$([\d.,]+), ',
@@ -469,7 +471,7 @@ def test_a_compaction_after_the_last_request_ends_its_session_and_costs_its_summ
 def test_folds_an_outlying_context_after_a_compaction_into_the_last_bar(tmp_path):
     svg = loaded(
         tmp_path,
-        "report.post_compaction_histogram([120_000] * 100 + [650_000], [(120_000, 'median: 120k', False)])",
+        "report.post_compaction_histogram([120_000] * 100 + [650_000], [(120_000, 'median: 120k')])",
     )
     assert "136k+" in svg
     assert "1 compaction</title>" in svg
@@ -3037,7 +3039,7 @@ def test_mix_of_work_shows_streams_and_turn_ends_to_check(tmp_path):
 
 
 def test_turn_ends_to_review_spread_across_sessions(tmp_path):
-    """One session's near cases don't fill Turn ends to review: another session's nearest case
+    """One session's near cases don't fill Closest calls: another session's nearest case
     comes before the first session's second, and a compaction at its threshold, which went
     against the check, stays in whichever session it came from."""
 
