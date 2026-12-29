@@ -623,7 +623,7 @@ def usual_prices(S, model, ttl):
         if s.model == model and s.prices is not None:
             return s.prices
     key = fit.model_key(model)
-    if key in fit.PRICES:
+    if fit.list_price(key):
         return fit.prices(key, ttl)
     return fit.prices("claude-opus-5-5", ttl)
 
