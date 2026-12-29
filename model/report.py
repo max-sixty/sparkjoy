@@ -2665,8 +2665,9 @@ def method_section(comparison, h=CLAUDE):
         "starts at. After a compaction in the middle of a turn, the rest of that turn, until its "
         "context grows back to the size before the compaction, counts at the mean β that mid-turn "
         f"samples gave ({', '.join(mid_at)}), and never above what it would do at the turn's own "
-        f"β. {source} A compaction's summary and the cache write after it count as cost but not "
-        "as work."
+        f"β. {source} The question behind the mid-turn samples gives the model a scale for β there, "
+        "so that figure rests partly on the scale. A compaction's summary and the cache write after "
+        "it count as cost but not as work."
     )
     cost = (
         "Costs replay each session's logged requests at "
