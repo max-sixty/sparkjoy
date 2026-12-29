@@ -2589,8 +2589,9 @@ def daily_section(comparison, since, until, h=CLAUDE):
     return fold(
         "daily",
         "Cost per day",
-        f"{usd(min(ran))} to {usd(max(ran))} a day",
-        "Main conversations, checks included, subagents left out, each request on the day it was "
+        f"{usd(min(ran))} to {usd(max(ran))} a day in the "
+        f"{plural(len(comparison.priced), 'session')} compared above",
+        "Their main conversations, checks included, subagents left out, each request on the day it was "
         "made. A hollow point marks a day the window starts or ends within.",
         lines(days, h),
         f'<p class="legend">{legend}</p>',
@@ -2843,17 +2844,17 @@ def after_compaction(S, fitted, h=CLAUDE, window=fit.WINDOW, default_c=None):
     # over one line. Only the default alone is dashed.
     named = {}
     for name, at in (
-        ("median", float(np.median(sizes))),
+        ("your median", float(np.median(sizes))),
         (
-            "fitted",
+            "fitted to your sessions",
             fitted["figures"]["K"] if fitted and "K" in fitted["taken"] else np.nan,
         ),
-        ("default", fit.defaults(h.name, default_c)[0].K),
+        ("sparkjoy's default", fit.defaults(h.name, default_c)[0].K),
     ):
         if np.isfinite(at):
             named.setdefault(tokens(at), (at, []))[1].append(name)
     marks = [
-        (at, f"{' and '.join(names)}: {key}", names == ["default"])
+        (at, f"{' and '.join(names)}: {key}", names == ["sparkjoy's default"])
         for key, (at, names) in named.items()
     ]
     p25, p75 = np.percentile(sizes, [25, 75])
