@@ -903,7 +903,8 @@ def every_logged(log_dir, hi="~"):
 
 def logged(path, lo, hi="~", *, log_dir):
     """The records sparkjoy logged in [lo, hi), ISO times, in the log at `log_dir` for the session
-    whose transcript is at `path` (or whose session id is `path`), oldest first."""
+    whose transcript is at `path` (or whose session id is `path`), oldest first, each check and
+    sample with the `model` that answered it."""
     found = []
     session_id = path.stem if isinstance(path, Path) else str(path)
     for f in (log_dir / session_id).glob("*.jsonl"):
@@ -912,9 +913,26 @@ def logged(path, lo, hi="~", *, log_dir):
                 r = json.loads(raw)
             except json.JSONDecodeError:
                 continue
-            if lo <= r.get("t", "") < hi:
+            if r.get("t"):
                 found.append(r)
-    return sorted(found, key=lambda r: r["t"])
+    found.sort(key=lambda r: r["t"])
+    # Pi logs the model with each check. Claude Code's log holds it once a turn, in the record of the
+    # turn's end: a sample names its turn, and a check asks about the turn that ended last. A sample
+    # whose turn logged no end, as where the process stopped in it, has none.
+    turns = {
+        r["turn_id"]: (r.get("usage") or {}).get("model")
+        for r in found
+        if r["event"] == "turn.complete"
+    }
+    last = None
+    for r in found:
+        if r["event"] == "turn.complete":
+            last = turns[r["turn_id"]] or last
+        elif r["event"] == "sample":
+            r.setdefault("model", turns.get(r["turn_id"]))
+        elif r["event"] == "verdict":
+            r.setdefault("model", last)
+    return [r for r in found if lo <= r["t"] < hi]
 
 
 def epoch(iso):
@@ -1809,7 +1827,7 @@ def _author_defaults():
 
 def default_lines():
     """The β lines docs.py fitted to my logged checks (docs/figures.json's `fit.beta`), by kind of
-    check (`report.beta_lines`)."""
+    check (`report.beta_lines`), which each model's lines start from."""
     return {kind: Line(**line) for kind, line in _doc_fit()["beta"]["lines"].items()}
 
 
