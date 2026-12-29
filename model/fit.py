@@ -28,7 +28,7 @@ import numpy as np
 # https://platform.claude.com/docs/en/about-claude/pricing (December 2026), for the models with a
 # 1M context window, where sparkjoy acts. Of these only Claude Haiku 5.5 has a long-context tier,
 # from 100k, and its row is that tier's: the context after a compaction is above 100k, so nearly
-# every request is. `list_price` looks up a Claude model released since.
+# every request is. `list_price` looks up any other Claude model.
 PRICES = {
     "claude-opus-5-6": (4, 20, 5, 8, 0.20),
     "claude-sonnet-5-6": (2, 10, 2.5, 4, 0.10),
