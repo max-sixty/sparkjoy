@@ -1292,14 +1292,15 @@ def test_a_check_counts_for_the_model_of_the_turn_before_it_and_a_sample_for_its
         },
         "answer": answer,
     }
+    sampled = asked | {"interruption": True}
     log(
         tmp_path,
         [
             turn_end("10:00:15", "t1"),
             logged("10:00:20", event="verdict", **asked),
-            logged("10:01:20", event="sample", turn_id="t2", **asked),
+            logged("10:01:20", event="sample", turn_id="t2", **sampled),
             turn_end("10:01:30", "t2", "claude-opus-5-6"),
-            logged("10:02:20", event="sample", turn_id="t3", **asked),
+            logged("10:02:20", event="sample", turn_id="t3", **sampled),
         ],
     )
     for session, model in (("a", "claude-opus-5-5"), ("b", "claude-opus-5-6")):
