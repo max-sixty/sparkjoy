@@ -136,13 +136,16 @@ def headers_of(request: dict, auth: dict[str, str]) -> dict[str, str]:
 def cost_of(used: dict, model: str) -> float:
     """What a run's requests cost, in dollars, at `model`'s list prices. A
     run's cache writes last an hour (`body_of`)."""
-    i, o, _, w1, r = fit.PRICES[model]
-    return (
-        used["input_tokens"] * i
-        + used["output_tokens"] * o
-        + used["cache_read_input_tokens"] * r
-        + used["cache_creation_input_tokens"] * w1
-    ) / 1e6
+    return fit.dollars(
+        model,
+        (
+            used["input_tokens"],
+            used["cache_read_input_tokens"],
+            0,
+            used["cache_creation_input_tokens"],
+            used["output_tokens"],
+        ),
+    )
 
 
 def body_of(request: dict, question: str) -> dict:
