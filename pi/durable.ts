@@ -88,13 +88,14 @@ export type SparkjoyVerdictRecord = {
   output?: number
   // Where the conversation compacts at the end of its context window, its
   // context window, the figures and bias used, the β below which the question
-  // said to compact, and the model's whole answer.
+  // said to compact, and the model's whole answer, with the model that gave it.
   compactsAt?: number
   window?: number
   figures?: Figures
   compactBias?: number
   betaThreshold?: number
   answer?: Verdict
+  model?: string
 }
 
 export type SparkjoyDocState = {
@@ -226,6 +227,7 @@ type EvaluatedJudge = {
   compactBias?: number
   betaThreshold?: number
   answer?: Verdict
+  model?: string
 }
 
 async function scheduleCompaction(
@@ -504,6 +506,7 @@ async function evaluateJudgeCall<I, S extends { phase: string }, R, H extends ob
     compactBias: settings.compact_bias,
     betaThreshold: threshold,
     answer: outcome.verdict,
+    model: answer.model,
   }
 }
 
@@ -548,6 +551,7 @@ function buildVerdictRecord(
       ? { betaThreshold: evaluated.betaThreshold }
       : {}),
     ...(evaluated.answer ? { answer: evaluated.answer } : {}),
+    ...(evaluated.model !== undefined ? { model: evaluated.model } : {}),
   }
 }
 

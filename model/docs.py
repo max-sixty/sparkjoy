@@ -68,8 +68,9 @@ REPORT_SINCE, REPORT_UNTIL = "2026-11-22T21:30Z", "2026-12-06T21:30Z"
 # TODO(2027-01-04): refit once the log holds about 120 samples at turn ends below 169k (3 on 14
 # December; my setting of 10 samples per 1M tokens adds about 60 a week). Move BETA_UNTIL past
 # them, weigh mid-turn samples in `report.beta_lines` by one over their chance as samples at turn
-# ends are, and compare mid-turn β above and below 259k. The maintainer decides whether the
-# README's and the essay's figures move.
+# ends are, and compare mid-turn β above and below 259k. The log holds Opus 5.6's answers from 21
+# December, which run lower than Opus 5.5's, so choose which model's the defaults rest on. The
+# maintainer decides whether the README's and the essay's figures move.
 BETA_UNTIL = "2026-12-13T21:00Z"
 # A prefix of the id of the session the README's session chart shows.
 SESSION = "00e0c1c4"
@@ -495,21 +496,13 @@ def beta_defaults():
     """sparkjoy's default β lines (`fit.default_lines`), fitted to the β my checks and samples logged
     before BETA_UNTIL with nothing to start from (`report.beta_lines`), as `(lines, figures)`, the
     figures with the β of those checks, which a simulation draws from (`fit.default_pool`)."""
-    log = fit.DATA / fit.LOG
-    lines, logged = report.beta_lines(log, None, BETA_UNTIL)
-    checks = asdict(report.check_pool(log, None, BETA_UNTIL)[0])
+    records = fit.every_logged(fit.DATA / fit.LOG, BETA_UNTIL)
+    lines, logged = report.beta_lines(records, None)
     return lines, {
         "until": BETA_UNTIL,
-        **lines_figures(lines, logged),
-        "checks": checks,
-    }
-
-
-def lines_figures(lines, logged):
-    """β lines (`report.beta_lines`) and how many logged β each rests on, as figures."""
-    return {
         "lines": {kind: asdict(line) for kind, line in lines.items()},
         "logged": logged,
+        "checks": asdict(report.check_pool(records, None)),
     }
 
 
@@ -520,7 +513,8 @@ def recent_report(projects, prior):
     report starts from them, moved toward every β logged before BETA_UNTIL as a report run then
     would be."""
     S, p, since, until = sessions_between(projects, REPORT_SINCE, REPORT_UNTIL)
-    betas = report.beta_lines(fit.DATA / fit.LOG, prior, BETA_UNTIL)
+    records = fit.every_logged(fit.DATA / fit.LOG, BETA_UNTIL)
+    betas = report.by_model(S, records, report.beta_lines, prior)
 
     def summarize(opened):
         replays, rows = report.replayed(S, p, opened=opened)
@@ -605,7 +599,6 @@ def recent_report(projects, prior):
         "judged_beta_turns": judged_beta_turns,
         # Checks that logged no β and judge a turn, which takes its β from a line instead.
         "filled_beta_turns": comparison.filled,
-        "beta": lines_figures(comparison.lines, comparison.logged),
         "without_mid_turn_penalty": {
             arm: plain["ran"][1] / plain[key][1] - 1
             for arm, key in (("default", "default"), ("full_window", "full"))

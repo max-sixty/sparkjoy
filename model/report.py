@@ -48,7 +48,7 @@ import sys
 import tempfile
 import warnings
 import webbrowser
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -166,27 +166,38 @@ def logged_checks(records, sampled=False):
     ]
 
 
-def check_pool(log_dir, prior, until="~"):
+def by_model(S, records, fitted, prior):
+    """For each model the sessions `S` ran on, what `fitted` (`beta_lines` or `check_pool`) makes of
+    `prior` and the checks and samples in sparkjoy's log `records` (`fit.every_logged`) that the
+    model answered. Models rate the same kind of work at different β: before a session's first
+    compaction, my mid-turn samples of December averaged 1.35 on Opus 5.5 and 0.86 on Opus 5.6."""
+    answered = defaultdict(list)
+    for r in records:
+        if r.get("model"):
+            answered[fit.model_key(r["model"])].append(r)
+    return {
+        model: fitted(answered[fit.model_key(model)], prior)
+        for model in dict.fromkeys(s.model for s in S)
+    }
+
+
+def check_pool(records, prior):
     """The Pool (`fit.Pool`) a simulation draws each check's β from (`simulation`): the β of every
-    check in sparkjoy's log at `log_dir` before the ISO time `until` that logged one, in any
-    session, with `prior` counting as BETA_PRIOR more (`fit.fit_pool`); with `prior` None, as
-    docs.py fits sparkjoy's default, the log alone. Samples at turn ends are left out: they come
-    below where sparkjoy asks, where the answers a check gives don't reach. Returns the pool, and
-    how many logged β it rests on."""
-    checks = logged_checks(fit.every_logged(log_dir, until))
-    return fit.fit_pool([v.beta for v in checks], prior, BETA_PRIOR), len(checks)
+    check in sparkjoy's log `records` that logged one, with `prior` counting as BETA_PRIOR more
+    (`fit.fit_pool`); with `prior` None, as docs.py fits sparkjoy's default, the log alone. Samples
+    at turn ends are left out: they come below where sparkjoy asks, where the answers a check gives
+    don't reach."""
+    return fit.fit_pool([v.beta for v in logged_checks(records)], prior, BETA_PRIOR)
 
 
-def beta_lines(log_dir, prior, until="~"):
+def beta_lines(records, prior):
     """The Lines (`fit.Line`) the replay takes a β from where no check logged one: `turn`, on the
     context of each check and each sample at a turn end that logged β, and `mid_turn`, a constant,
     the mean of each mid-turn sample that did. They rest on every such check and sample in
-    sparkjoy's log at `log_dir` before the ISO time `until`, in any session, so a replay of a short
-    window still rests on all the β logged. Each starts from `prior`'s line of its name, which
-    counts as BETA_PRIOR more (`fit.fit_line`); with `prior` None, as docs.py fits sparkjoy's
-    defaults, the lines rest on the log alone. Returns the lines, and how many logged β each rests
-    on."""
-    records = fit.every_logged(log_dir, until)
+    sparkjoy's log `records` (`fit.every_logged`), in any session, so a replay of a short window
+    still rests on all the β logged. Each starts from `prior`'s line of its name, which counts as
+    BETA_PRIOR more (`fit.fit_line`); with `prior` None, as docs.py fits sparkjoy's defaults, the
+    lines rest on the records alone. Returns the lines, and how many logged β each rests on."""
     checks = logged_checks(records, sampled=True)
     # A sample at a turn end was asked with a chance that grows with the tokens its turn added
     # (`sampleChance` in hooks/decision.ts), so it counts as one over that chance, scaled so that
@@ -249,10 +260,11 @@ def priced_work(r, lines, mid, h=CLAUDE):
 
 class Comparison:
     """One replay comparison. Requests and compactions cover all sessions,
-    work and cost only the sessions with a price."""
+    work and cost only the sessions with a price. `betas` holds each model's β lines and how many
+    logged β they rest on (`by_model`, `beta_lines`), from the whole log rather than these rows."""
 
     def __init__(self, rows, betas, mid_turn=True, h=CLAUDE):
-        self.rows, self.h = rows, h
+        self.rows, self.betas, self.h = rows, betas, h
         self.priced = [r for r in rows if r.ran.usd is not None]
         self.check_usd = sum(r.checks for r in self.priced)
         # What the checks sparkjoy only logs cost, within that.
@@ -261,9 +273,6 @@ class Comparison:
         ]
         self.sample_usd = sum(asked_cost(s, v) for s, v in self.samples)
         self.subagents = [r.subagents for r in self.priced if r.subagents is not None]
-        # The β lines and how many logged β they rest on (`beta_lines`), from the whole log rather
-        # than these rows.
-        self.lines, self.logged = betas
         # Turns no check logged β for, which take their β from the turn line instead.
         self.filled = sum(
             len(
@@ -277,8 +286,11 @@ class Comparison:
             )
             for r in self.priced
         )
-        mid = self.lines["mid_turn"] if mid_turn else None
-        parts = [priced_work(r, self.lines, mid, h) for r in self.priced]
+        parts = []
+        for r in self.priced:
+            lines, _ = betas[r.s.model]
+            mid = lines["mid_turn"] if mid_turn else None
+            parts.append(priced_work(r, lines, mid, h))
         self.masks = [ok for ok, _, _ in parts]
         self.work = {
             name: np.concatenate([w[name] for _, w, _ in parts]) for name in h.arms
@@ -304,8 +316,7 @@ class Comparison:
     def without_mid_turn(self):
         """`efficiency` with each request at its turn's β alone, so that a compaction in the middle
         of a turn sets the work back no more than one at a turn's end."""
-        betas = self.lines, self.logged
-        return Comparison(self.rows, betas, mid_turn=False, h=self.h).efficiency
+        return Comparison(self.rows, self.betas, mid_turn=False, h=self.h).efficiency
 
 
 def moment(v):
@@ -730,29 +741,34 @@ class Simulation:
     arms: dict  # each of `h.arms`, an Arm of the means over the simulations, "ran" simulated
     efficiency: dict  # `efficiency(arms)`
     draws: int
-    logged: int  # the user's checks that logged β, which the draws rest on beside the defaults
 
 
 def simulation(rows, p, compacts, betas, checks, h=CLAUDE, draws=SIMULATIONS):
     """How sparkjoy might have done in the sessions of `rows` it didn't run in, before it was
     installed or while it was off, on a model with a price: each simulated
     `draws` times (`fit.simulated`), with the replay's figures `p`, compacting where `compacts`
-    (`fit.compacts_from`) says, with each check's β drawn from the pool of `checks` (`check_pool`)
-    and every other turn's from the turn line of `betas` (`beta_lines`), against the arms the rows
-    replay, as `Comparison` compares them. Each arm's cost, work done and compactions are the means
-    over the simulations. None where no such session reached where sparkjoy would have asked
-    (`reached`)."""
+    (`fit.compacts_from`) says, with each check's β drawn from its model's pool in `checks`
+    (`check_pool`) and every other turn's from its model's turn line in `betas` (`beta_lines`),
+    against the arms the rows replay, as `Comparison` compares them. Each arm's cost, work done and
+    compactions are the means over the simulations. None where no such session reached where
+    sparkjoy would have asked (`reached`)."""
     rows = [r for r in unrun(rows) if r.ran.usd is not None]
     if not any(reached(r.s, h) for r in rows):
         return None
-    pool, logged = checks
     asks = (compacts[0][0], compacts[1][0])
     rng = np.random.default_rng(0)
     runs = []
     for _ in range(draws):
         drawn = [
             fit.simulated(
-                r.s, p, fit.session_prices(r.s), betas[0], pool, rng, compacts, asks
+                r.s,
+                p,
+                fit.session_prices(r.s),
+                betas[r.s.model][0],
+                checks[r.s.model],
+                rng,
+                compacts,
+                asks,
             )
             for r in rows
         ]
@@ -776,7 +792,7 @@ def simulation(rows, p, compacts, betas, checks, h=CLAUDE, draws=SIMULATIONS):
         )
         for name in h.arms
     }
-    return Simulation(rows, arms, efficiency(arms), draws, logged)
+    return Simulation(rows, arms, efficiency(arms), draws)
 
 
 def thresholds(S, p, model, ttl, c=None, h=CLAUDE, window=fit.WINDOW):
@@ -2600,26 +2616,34 @@ def daily_section(comparison, since, until, h=CLAUDE):
 def method_section(comparison, h=CLAUDE):
     """What the comparison in `cost_section` rests on: how the replay prices requests and counts
     work, and which turns the difference from the 400k default came in (`against_default`)."""
-    logged = comparison.logged
+    models = [m for m, _ in Counter(r.s.model for r in comparison.priced).most_common()]
+    betas = [comparison.betas[m] for m in models]
     sources = [
         plural(n, noun)
-        for n, noun in (
-            (logged["turn"], "check"),
-            (logged["mid_turn"], "mid-turn sample"),
-        )
-        if n
+        for kind, noun in (("turn", "check"), ("mid_turn", "mid-turn sample"))
+        if (n := sum(logged[kind] for _, logged in betas))
     ]
     source = (
         "These β come from sparkjoy's defaults, fitted to its author's sessions"
         + (
-            f" and moved toward the β your {' and '.join(sources)} logged across all your "
-            f"sessions, with the defaults weighing as much as {BETA_PRIOR} more of each"
+            " and moved toward the β that each session's own model gave across all your sessions "
+            f"({' and '.join(sources)}), with the defaults weighing as much as {BETA_PRIOR} more "
+            "of each"
             if sources
             else ""
         )
         + "."
     )
-    mid_at = beta_text(comparison.lines["mid_turn"].a)
+    mid_at = [
+        f"{beta_text(lines['mid_turn'].a)} on {model_name(m)}"
+        for m, (lines, logged) in zip(models, betas, strict=True)
+        if logged["mid_turn"]
+    ]
+    default = beta_text(fit.default_lines()["mid_turn"].a)
+    if not mid_at:
+        mid_at = [default]
+    elif len(mid_at) < len(models):
+        mid_at.append(f"and sparkjoy's default of {default} on the others")
     work = (
         f'Work done is the <a href="{DOC}">cost model</a>\'s estimate of what the requests got '
         "done, as a share of "
@@ -2631,8 +2655,9 @@ def method_section(comparison, h=CLAUDE):
         + " counts at the β that a line fitted to those checks gives at the context the turn "
         "starts at. After a compaction in the middle of a turn, the rest of that turn, until its "
         "context grows back to the size before the compaction, counts at the mean β that mid-turn "
-        f"samples gave ({mid_at}), and never above what it would do at the turn's own β. {source} "
-        "A compaction's summary and the cache write after it count as cost but not as work."
+        f"samples gave ({', '.join(mid_at)}), and never above what it would do at the turn's own "
+        f"β. {source} A compaction's summary and the cache write after it count as cost but not "
+        "as work."
     )
     cost = (
         "Costs replay each session's logged requests at "
@@ -2685,16 +2710,12 @@ def simulation_section(sim, h=CLAUDE):
         f"off. Here {they} {'is' if n == 1 else 'are'} replayed as if sparkjoy had been on, "
         f"against the same {a['ran'].requests:,} requests {against}."
     )
-    source = (
-        f"one of your {plural(sim.logged, 'logged check')} at random, with sparkjoy's defaults, "
-        f"from its author's checks, counting as {BETA_PRIOR} more of them"
-        if sim.logged
-        else "one of sparkjoy's author's logged checks at random"
-    )
     out = arms_table(sim.rows, a, e, labels, h) + (
         f'<p class="small">The model\'s verdicts in {these} are unknown, so the replay '
-        f"draws them. At each check sparkjoy would have made, it takes the β of {source}, and "
-        "compacts where that β is below the check's threshold, as the model's verdicts do. Where "
+        "draws them. At each check sparkjoy would have made, it takes a β at random from "
+        f"sparkjoy's author's checks, which count as {BETA_PRIOR} checks, and any that the "
+        "session's own model answered in your sessions. It compacts where that β is below the "
+        "check's threshold, as the model's verdicts do. Where "
         f"the next request came within {fit.VERDICT_SECONDS} seconds of a turn's end, it drops "
         "the verdict, as sparkjoy does once the conversation has moved on. Work done counts each "
         "turn a verdict judged at its β, and every other turn at the β that a line fitted to the "
@@ -4600,7 +4621,8 @@ def main():
     cost_rows = compared(rows)
     compacted = [r.s for r in cost_rows if (r.s.made == "sparkjoy").any()]
     log = data_dir and data_dir / fit.LOG
-    betas = beta_lines(log, fit.default_lines())
+    records = fit.every_logged(log)
+    betas = by_model(S, records, beta_lines, fit.default_lines())
     comparison = (
         Comparison(cost_rows, betas, h=h)
         if replays and any(fit.session_prices(s) is not None for s in compacted)
@@ -4620,7 +4642,7 @@ def main():
             replay_p,
             fit.compacts_from(*fit.priced(asked_with), window),
             betas,
-            check_pool(log, fit.default_pool()),
+            by_model(S, records, check_pool, fit.default_pool()),
             h,
         )
         if replays
