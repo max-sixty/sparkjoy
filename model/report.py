@@ -15,15 +15,15 @@
 
 The page answers, in this order: how efficient sparkjoy made these sessions, against running without
 it (and on Claude Code against its 400k default), what they cost and how often they compacted in the
-middle of a turn; where sparkjoy fell short, such as checks that missed the prompt cache; which
-verdicts came nearest to going the other way; and each session, which opens into its checks and
-compactions. What those rest on waits closed below them: how the comparison is worked out, the
-compactions and checks, the model's estimates of the value of context, the bias toward compacting,
-and the figures fitted to these sessions beside sparkjoy's defaults. When a window has fewer than 5
-sparkjoy compactions or fewer than 2 compacted sessions, the default draft states coverage and
-activity instead of a savings claim, leaves out the comparison and what it rests on, the value of
-context, the bias and the fitted figures, and lists each session's cost as it ran without comparing
-it, while keeping all sections available in bundle.json.
+middle of a turn, as tiles, a table and a chart; where sparkjoy fell short, such as checks that
+missed the prompt cache; which verdicts came nearest to going the other way; and each session, which
+opens into its checks and compactions. What those rest on waits closed below them: how the
+comparison is worked out, the compactions and checks, the model's estimates of the value of context,
+the bias toward compacting, and the figures fitted to these sessions beside sparkjoy's defaults.
+When a window has fewer than 5 sparkjoy compactions or fewer than 2 compacted sessions, the default
+draft states coverage and activity instead of a savings claim, leaves out the comparison and what it
+rests on, the value of context, the bias and the fitted figures, and lists each session's cost as it
+ran without comparing it, while keeping all sections available in bundle.json.
 
 With --draft it prints structured facts about the window as JSON, for an agent, and the page as a
 short editable Markdown template with {{section}} placeholders, and writes bundle.json
@@ -556,7 +556,16 @@ SKIPS = {
 }
 # The sections a thin window's default draft leaves out: they compare costs, or rest on more
 # verdicts and compactions than it has. They stay in bundle.json for an agent to put back.
-THIN_LEAVES_OUT = ("cost", "daily", "mix_of_work", "bias", "figures", "method")
+THIN_LEAVES_OUT = (
+    "glance",
+    "cost",
+    "work_against_cost",
+    "daily",
+    "mix_of_work",
+    "bias",
+    "figures",
+    "method",
+)
 
 
 def coverage(S, found):
@@ -1499,6 +1508,13 @@ def split(parts):
     return f'<span class="split" role="img" aria-label="{esc(name)}">{blocks}</span>'
 
 
+def tile(value, label, sub=""):
+    return (
+        f'<div class="tile"><span class="label">{label}</span><b>{value}</b>'
+        f'<span class="sub">{sub}</span></div>'
+    )
+
+
 def _bar_chart(edges, series, tips, step, tick_every, marks, aria, axis, overflow=True):
     """Shared SVG bar histogram with optional `+` overflow bin and non-crossing marks."""
     lo, hi = int(edges[0]), int(edges[-1]) if overflow else int(edges[-1] + step)
@@ -1741,6 +1757,178 @@ def lines(days, h=CLAUDE):
     return (
         f'<div class="chart-box"><svg class="chart" viewBox="0 0 {W} {H}" role="img" '
         f'aria-label="{aria}">{"".join(parts)}</svg></div>'
+    )
+
+
+WORK_SCATTER_CSS = """
+.square text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; font-variant-numeric: tabular-nums; }
+.square .title { fill: var(--ink); font-size: 13.5px; font-weight: 600; letter-spacing: -0.012em; }
+.square .axis { fill: var(--muted); font-size: 11.5px; } .square .tick { fill: var(--muted); font-size: 11px; }
+.square .grid { stroke: var(--rule); stroke-width: 0.8; }
+.square .axis-line, .square .ref { stroke: var(--axis); stroke-width: 1; stroke-opacity: 1; }
+.square .wash { fill: var(--good); fill-opacity: var(--wash); }
+.square .cue { stroke: var(--good); stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+.square .cue-text { fill: var(--good); font-size: 9.5px; font-weight: 600; letter-spacing: 0.08em; }
+.square .pt { stroke: var(--page); stroke-width: 1.8; }
+.square .pt.ran { fill: var(--ran); } .square .pt.default { fill: var(--default); } .square .pt.full { fill: var(--full); }
+.square .pt-name { fill: var(--ink); font-size: 11.5px; font-weight: 500; }
+.square .pt-name.ran { font-size: 12.5px; font-weight: 600; } .square .pt-sub { fill: var(--muted); font-size: 11px; }
+""".strip()
+
+
+def work_scatter(
+    points,
+    *,
+    lo=50,
+    hi=100,
+    step=10,
+    base="full window",
+    palette=None,
+    scale=1,
+):
+    """Square work-done-against-cost SVG scatter shared by `/sparkjoy report` and the README's
+    `work.svg`. Each entry in `points` is `(arm, cost_pct, work_pct, lines, place, title)`, where
+    `place` is `"above"`, `"left"`, `"top-left"`, `"bottom-left"`, or `"below-right"` and `lines`
+    is one or two label strings. Passing `palette` (CSS custom-property values) emits a standalone
+    SVG whose declared width and height are scaled by `scale`."""
+    side, left, top, right, bottom = 376, 56, 44, 28, 50
+    W, H = left + side + right, top + side + bottom
+    span = hi - lo
+    x = lambda v: left + (v - lo) / span * side
+    y = lambda v: top + (hi - v) / span * side
+
+    parts = []
+    if palette is not None:
+        tokens = ";".join(f"--{k}:{v}" for k, v in palette.items())
+        parts.append(f"<style>.square{{{tokens}}}{WORK_SCATTER_CSS}</style>")
+    parts.append(
+        f'<text class="title" x="10" y="22">Work done (% of {esc(base)})</text>'
+        f'<polygon class="wash" points="{left},{top} {left + side},{top} {left},{top + side}"/>'
+    )
+
+    first_tick = step * np.ceil(lo / step)
+    for v in np.arange(first_tick, hi + 1e-9, step):
+        if v > lo + 1e-9:
+            parts.append(
+                f'<line class="grid" x1="{left}" x2="{left + side}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
+                f'<line class="grid" x1="{x(v):.1f}" x2="{x(v):.1f}" y1="{top}" y2="{top + side}"/>'
+            )
+        parts.append(
+            f'<text class="tick" x="{left - 8}" y="{y(v) + 3.8:.1f}" text-anchor="end">{v:.0f}%</text>'
+            f'<text class="tick" x="{x(v):.1f}" y="{top + side + 18}" text-anchor="middle">{v:.0f}%</text>'
+        )
+
+    # Equal-efficiency diagonal labelled in the open lower-right triangle below it.
+    at = lo + 0.69 * span
+    dx, dy = x(at) + 10, y(at) + 10
+    parts.append(
+        f'<line class="ref" x1="{left}" y1="{top + side}" x2="{left + side}" y2="{top}" stroke-dasharray="4 3"/>'
+        f'<text class="tick" x="{dx:.1f}" y="{dy:.1f}" text-anchor="middle" '
+        f'transform="rotate(-45 {dx:.1f} {dy:.1f})">equal efficiency</text>'
+    )
+
+    # Open-chevron arrow toward more work for less cost.
+    tx, ty = x(lo + 0.075 * span), y(lo + 0.935 * span)
+    hx, hy = tx - 15, ty - 15
+    parts.append(
+        f'<line class="cue" x1="{tx:.1f}" y1="{ty:.1f}" x2="{hx:.1f}" y2="{hy:.1f}"/>'
+        f'<polyline class="cue" fill="none" '
+        f'points="{hx + 7.1:.1f},{hy + 2.1:.1f} {hx:.1f},{hy:.1f} {hx + 2.1:.1f},{hy + 7.1:.1f}"/>'
+        f'<text class="cue-text" x="{tx + 8:.1f}" y="{ty - 3:.1f}">MORE EFFICIENT</text>'
+    )
+
+    for arm, cost_pct, work_pct, lines, place, title in points:
+        px, py = x(cost_pct), y(work_pct)
+        r = 6 if arm == "ran" else 5
+        parts.append(
+            f'<circle class="pt {arm}" cx="{px:.1f}" cy="{py:.1f}" r="{r}"'
+            + (f"><title>{esc(title)}</title></circle>" if title else "/>")
+        )
+        if place == "above":
+            lx, ly, anchor = max(px, left + 52), py - 24, "middle"
+        elif place == "left":
+            lx, ly, anchor = px - (r + 7), py + 4, "end"
+        elif place == "bottom-left":
+            lx, ly, anchor = px - 10, py + 15, "end"
+        elif place == "below-right":
+            lx, ly, anchor = min(px + 10, left + side - 84), py + 16, "start"
+        else:  # "top-left"
+            lx, ly, anchor = px + 4, py - 22, "end"
+        for i, line in enumerate(lines):
+            cls = f"pt-name {arm}" if i == 0 else "pt-sub"
+            parts.append(
+                f'<text class="{cls}" x="{lx:.1f}" y="{ly + 14 * i:.1f}" text-anchor="{anchor}">'
+                f"{esc(line)}</text>"
+            )
+
+    parts.append(
+        f'<line class="axis-line" x1="{left}" x2="{left + side}" y1="{top + side}" y2="{top + side}"/>'
+        f'<text class="axis" x="{left + side / 2:.1f}" y="{H - 8}" text-anchor="middle">'
+        f"Cost (% of {esc(base)})</text>"
+    )
+    has_default = any(arm == "default" for arm, *_ in points)
+    aria = (
+        "Work done against cost with sparkjoy, at the 400k default and at the full window"
+        if has_default
+        else "Work done against cost with sparkjoy and without sparkjoy"
+    )
+    attrs = (
+        f'class="square" xmlns="http://www.w3.org/2000/svg" '
+        f'width="{round(W * scale)}" height="{round(H * scale)}" viewBox="0 0 {W} {H}"'
+        if palette is not None
+        else f'class="chart square" viewBox="0 0 {W} {H}"'
+    )
+    return f'<svg {attrs} role="img" aria-label="{aria}">{"".join(parts)}</svg>'
+
+
+def work_against_cost(a, e, h=CLAUDE):
+    """Each of `h.arms`' work done against its cost, both in percent of the baseline arm's, as a
+    square SVG scatter, so that the two shares read alike, as the README's chart draws them: the
+    diagonal along which efficiency is the same, and an arrow toward more work for less cost."""
+    full = as_shown(a["full"].usd)
+    point = {
+        name: (100 * as_shown(x.usd) / full, e[name][0], e[name][1])
+        for name, x in a.items()
+    }
+    # The least share stands 13 points or more from the axis, so that a label left of it fits.
+    lo = max(0, 10 * np.floor(min(min(c, w) for c, w, _ in point.values()) / 10 - 1.3))
+    peak = max(max(c, w) for c, w, _ in point.values())
+    hi = 105 if peak <= 105 else 10 * np.ceil(peak / 10 + 0.5)
+    span = hi - lo
+    step = 10 if span <= 80 else 20 if span <= 160 else 50
+    # Place sparkjoy centered above its point when above the diagonal (matching the README) and
+    # below-right when on or below it so the diagonal stays clear; the 400k default sits below-left
+    # and the baseline above-left of (100%, 100%).
+    place_for = {
+        "ran": "above" if point["ran"][1] > point["ran"][0] else "below-right",
+        "default": "bottom-left",
+        "full": "top-left",
+    }
+    points = [
+        (
+            name,
+            c,
+            w,
+            (h.arms[name], f"{per:.1f}% efficiency"),
+            place_for[name],
+            f"{h.arms[name]}: cost {c:.1f}%, work done {w:.1f}%, efficiency {per:.1f}%",
+        )
+        for name, (c, w, per) in point.items()
+    ]
+    svg = work_scatter(
+        points,
+        lo=lo,
+        hi=hi,
+        step=step,
+        base="full window" if h.has_default else "running without sparkjoy",
+    )
+    return section(
+        "work-against-cost",
+        "Work done against cost",
+        "The table's shares as a chart. A point above the diagonal got more done per dollar than "
+        + ("the full window" if h.has_default else "running without sparkjoy")
+        + " did, and one below it less.",
+        f'<div class="chart-box">{svg}</div>',
     )
 
 
@@ -2077,13 +2265,15 @@ def sessions_list(
     )
 
 
-CSS = """
+CSS = (
+    """
 :root { color-scheme: light dark; --page: #ffffff; --ink: #18181b; --muted: #62605a; --faint: #8a8983;
   --rule: #eae8e2; --axis: #b8b5ab; --tile: #f6f5f2; --ran: #bf397a; --default: #3b78b8; --full: #c97452;
-  --keep: #e9b3cc; --other: #a3a9b3; --bad: #d23b3c; --against: #1f6feb; --link: #b0306e; --hover: #faf9f7; }
+  --keep: #e9b3cc; --other: #a3a9b3; --bad: #d23b3c; --against: #1f6feb; --good: #247e63; --wash: 0.035;
+  --link: #b0306e; --hover: #faf9f7; }
 @media (prefers-color-scheme: dark) { :root { --page: #0d1117; --ink: #ecebe6; --muted: #9e9c93;
   --faint: #7d7c74; --rule: #21262d; --axis: #4a4e57; --tile: #161b22; --ran: #e05b9c; --default: #60a0e6;
-  --full: #dc8766; --keep: #f0b8d2; --other: #8d97a6; --bad: #eb6263; --against: #58a6ff;
+  --full: #dc8766; --keep: #f0b8d2; --other: #8d97a6; --bad: #eb6263; --against: #58a6ff; --good: #3cb38d; --wash: 0.055;
   --link: #ec6da9; --hover: #12171e; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink);
@@ -2182,7 +2372,9 @@ td:has(> .split) { width: 170px; }
 }
 :is(.chart-box, .detail .big)::-webkit-scrollbar { height: 6px; }
 :is(.chart-box, .detail .big)::-webkit-scrollbar-thumb { background: var(--faint); border-radius: 3px; }
-.chart-box > .chart, .detail .big svg { min-width: 720px; }
+.chart-box > .chart:not(.square), .detail .big svg { min-width: 720px; }
+.chart.square { max-width: 460px; }
+.chart.square .title { fill: var(--muted); font-size: 11.5px; font-weight: 400; letter-spacing: 0; }
 .legend i.line { display: inline-block; width: 14px; height: 0; border-top: 2px solid; vertical-align: 3px; margin-right: 5px; }
 .legend i.sw, th i.sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
 i.ran, i.compact { color: var(--ran); background: var(--ran); }
@@ -2217,6 +2409,12 @@ details.fold > summary { display: grid; grid-template-columns: 18px 230px minmax
 details.fold > summary:hover { background: var(--hover); }
 details.fold h2 { font-size: 15px; margin: 0; }
 details.fold .gist { color: var(--muted); font-size: 13px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0 0 26px; }
+.tile { background: var(--tile); border-radius: 8px; padding: 12px 16px 14px; display: grid;
+  grid-row: span 3; grid-template-rows: subgrid; row-gap: 2px; align-content: start; }
+.tile .label { color: var(--muted); font-size: 12.5px; }
+.tile b { font-size: 28px; font-weight: 600; margin: 2px 0; letter-spacing: -0.02em; }
+.tile .sub { color: var(--muted); font-size: 12.5px; }
 details.fold > section { padding: 2px 0 28px; scroll-margin-top: 60px; }
 :not(details.fold) + details.fold { margin-top: 44px; border-top: 1px solid var(--rule); }
 @media (max-width: 600px) { details.fold > summary { grid-template-columns: 18px minmax(0, 1fr); }
@@ -2316,6 +2514,9 @@ svg .t { fill: var(--muted); font-size: 11px; }
 footer { margin-top: 48px; border-top: 1px solid var(--rule); padding-top: 12px; color: var(--muted); font-size: 12.5px; }
 footer li { margin: 4px 0; }
 """
+    + WORK_SCATTER_CSS
+    + "\n"
+)
 
 # Draws each session's charts from the data the page embeds, sorts and filters the sessions, and
 # shows the rest of them on request.
@@ -2447,6 +2648,77 @@ def cache_lost(S):
     due = [(s.kind == fit.NORMAL) & (s.size > 50_000) & (s.gap < s.ttl) for s in S]
     lost = sum(int((s.rewrote & d).sum()) for s, d in zip(S, due, strict=True))
     return lost, sum(int(d.sum()) for d in due)
+
+
+def glance(comparison, misses_, verdicts, h=CLAUDE):
+    """Tiles for what these sessions did beside their cost, which the headline gives: how often they
+    compacted in the middle of a turn and at all, what sparkjoy's questions cost, and how often they
+    missed the prompt cache against the main conversations' requests."""
+    a = comparison.arms
+    ran = a["ran"]
+    if h.has_default:
+        default = a["default"]
+        mid_sub = (
+            f"{default.mid_turn:,} at the 400k default, {a['full'].mid_turn:,} at the full window; "
+            "fewer is better"
+        )
+        comp_other = (
+            f"; the 400k default would compact every {default.requests / default.compactions:,.0f}"
+            if default.compactions
+            else ""
+        )
+    else:
+        full = a["full"]
+        mid_sub = f"{full.mid_turn:,} without sparkjoy; fewer is better"
+        comp_other = (
+            f"; without sparkjoy, every {full.requests / full.compactions:,.0f}"
+            if full.compactions
+            else ""
+        )
+    tiles = [
+        tile(f"{ran.mid_turn:,}", "Mid-turn compactions", mid_sub),
+        tile(
+            f"{ran.compactions:,}",
+            "Compactions",
+            f"one every {ran.requests / ran.compactions:,.0f} requests{comp_other}"
+            if ran.compactions
+            else "none",
+        ),
+        tile(
+            usd(comparison.check_usd),
+            "Cost of checks",
+            f"{plural(len(verdicts), 'check')}"
+            + (
+                f", plus {plural(samples, 'sample')} logged but never acted on;"
+                if (
+                    samples := sum(
+                        len(r.s.samples) + len(r.s.turn_end_samples)
+                        for r in comparison.rows
+                    )
+                )
+                else ","
+            )
+            + f" {pct(comparison.check_usd / ran.usd, False)} of the main conversations' cost",
+        ),
+    ]
+    measured = sum(v.measured for _, v in verdicts)
+    if measured:
+        logged = [m for m in misses_ if m.v.measured]
+        shared = sum(1 for m in logged if m.others)
+        tiles.append(
+            tile(
+                pct(len(logged) / measured, sign=False),
+                "Missed the prompt cache",
+                f"{len(logged):,} of the {plural(measured, 'check')} whose cache use was logged"
+                + (
+                    f", {'all' if shared == len(logged) else shared} while other sessions lost "
+                    "their cache too"
+                    if shared
+                    else ""
+                ),
+            )
+        )
+    return f'<div class="tiles">{"".join(tiles)}</div>'
 
 
 def arms_table(rows, a, e, labels, h=CLAUDE, checks=None):
@@ -4697,13 +4969,23 @@ def main():
         headline += " " + simulated_lead(sim, h)
 
     sections_map, data = {}, {}
+    on_only = cov["lifecycle_logged"]
     if comparison:
+        sections_map["glance"] = glance(
+            comparison,
+            [m for m in missed if m.s.mode == "on"] if on_only else missed,
+            [(s, v) for s, v in verdicts if s.mode == "on"] if on_only else verdicts,
+            h,
+        )
         sections_map["cost"] = cost_section(
             comparison,
             Counter(model_name(r.s.model) for r in cost_rows if r.ran.usd is None),
             h,
             excluded_sessions=len(rows) - len(cost_rows),
             simulated=len(sim.rows) if sim else 0,
+        )
+        sections_map["work_against_cost"] = work_against_cost(
+            comparison.arms, comparison.efficiency, h
         )
     if sim:
         sections_map["simulation"] = simulation_section(sim, h)

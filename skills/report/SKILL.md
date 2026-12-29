@@ -47,12 +47,12 @@ user's permission, and decide what best serves the user:
 - **Answer in chat alone** when `sections_available` is empty or the window has
   no checks, no compactions and no simulation worth opening a page for.
 - **When `thin_data` is true**, the default Markdown already withholds
-  savings claims and drops `{{cost}}`, `{{daily}}`, `{{method}}`,
-  `{{mix_of_work}}`, `{{bias}}` and `{{figures}}`, and its session list gives
-  each session's cost as it ran without comparing it; keep it that way unless
-  the user specifically asks for the replay breakdown, and note any shortfalls
-  (such as cache misses, failed checks, or an unusual cost-more session) from
-  the facts if relevant.
+  savings claims and drops `{{glance}}`, `{{cost}}`, `{{work_against_cost}}`,
+  `{{daily}}`, `{{method}}`, `{{mix_of_work}}`, `{{bias}}` and `{{figures}}`, and
+  its session list gives each session's cost as it ran without comparing it;
+  keep it that way unless the user specifically asks for the replay breakdown,
+  and note any shortfalls (such as cache misses, failed checks, or an unusual
+  cost-more session) from the facts if relevant.
 - **Shape the page when data is rich**: the opening leads with efficiency,
   since that is what sparkjoy aims at, and gives cost beside the work it bought.
   Keep that order in the page and in your reply, whichever figure is the more
@@ -83,7 +83,9 @@ with the main takeaway and the page's path.
 
 Available placeholders (included when the window has data for them):
 
+- `{{glance}}`: tiles for mid-turn compactions, total compactions, cost of checks, and cache-miss rate.
 - `{{cost}}`: a table of efficiency, work done, cost, cost of checks and compactions, as the sessions ran and in each replay.
+- `{{work_against_cost}}`: work done against cost, as the sessions ran and in each replay, as a chart.
 - `{{simulation}}`: for the sessions sparkjoy didn't run in, before it was installed or while it was off, the cost, work done, efficiency and compactions a simulation of it gives, beside the 400k default and the full 1M window.
 - `{{problems}}`: cache misses (misses with no other session losing its cache are worth `/sparkjoy bug`), failed checks, late verdicts, unasked idle returns, and sessions that cost more with sparkjoy.
 - `{{review}}`: the closest calls, the turn-end verdicts nearest to going the other way, with the model's reasons.
