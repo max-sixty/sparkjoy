@@ -554,8 +554,9 @@ hours (skipped if Claude Code updates or nonessential traffic are disabled).
 sparkjoy sends your conversation only to the model your session already uses,
 through your Claude Code account or model provider. Outside that, it asks GitHub
 once a day whether a newer version is out, files a bug report there only when
-you approve the draft, and looks up a new Claude model's prices on
-[models.dev](https://models.dev) for `/sparkjoy report`.
+you approve the draft, and looks up a Claude model's prices on
+[models.dev](https://models.dev) where `/sparkjoy report` needs one it doesn't
+have.
 
 <details>
 <summary>Files, commands, and network requests</summary>
@@ -573,10 +574,11 @@ you approve the draft, and looks up a new Claude model's prices on
   an HTML report to your temp folder, and saves `figures.json`. `/sparkjoy
   report` and `/sparkjoy bug` run locally through `uv` (which may download
   Python and `numpy` on first use) and never upload your transcripts; `/sparkjoy
-  bug` files a report only after you approve the draft. Where your sessions ran
-  on a Claude model newer than sparkjoy's own price list, `/sparkjoy report`
-  fetches `https://models.dev/api.json`, a public list of model prices, with
-  only a `sparkjoy` user-agent.
+  bug` files a report only after you approve the draft. Where your sessions or
+  their subagents ran on a Claude model that sparkjoy's own price list lacks,
+  such as Haiku 4.5 or a new release, `/sparkjoy report` fetches
+  `https://models.dev/api.json`, a public list of model prices, with only a
+  `sparkjoy` user-agent.
 - **Commands and settings.** `/sparkjoy on`, `classify`, and `off` update
   sparkjoy's `mode` setting; `/sparkjoy report` and `/sparkjoy bug` ask Claude
   to run that skill (`bug` includes the current `/sparkjoy` settings). sparkjoy
