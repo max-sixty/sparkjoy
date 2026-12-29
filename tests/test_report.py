@@ -1,5 +1,6 @@
 """Runs model/report.py on synthetic transcripts: `uvx pytest tests`. It needs uv."""
 
+import html
 import json
 import math
 import os
@@ -443,7 +444,7 @@ def test_a_compaction_after_the_last_request_ends_its_session_and_costs_its_summ
     )
     # Each compaction but the last left a context the next request showed, which the chart counts.
     assert "Context on the first request after each of 3 compactions" in comp_html
-    assert "default: 139k" in comp_html
+    assert "sparkjoy's default: 139k" in html.unescape(comp_html)
     # The days add up to what the cost table shows.
     by_day = re.findall(
         r'<circle class="pt ran[^"]*"[^>]*><title>[^<]*: \$([\d.,]+), ',
