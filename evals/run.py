@@ -6,7 +6,7 @@
 """Asks a checkout's question at each case, as the plugin's fork asks it,
 and scores the verdicts.
 
-    uv run --script evals/run.py [--question-from CHECKOUT ...] [--case ID ...] [--repeat N] [--told TOKENS]
+    uv run --script evals/run.py [--question-from CHECKOUT ...] [--case ID ...] [--repeat N] [--told TOKENS] [--model ID]
     uv run --script evals/run.py --report
 
 A case's request is the one the turn's reply answered, with the reply after
@@ -36,6 +36,9 @@ writing it again. Cases run `--jobs` at a time.
 `--question-from` takes a checkout, or a file that `question.ts` reads: a
 scratch copy of `hooks/decision.ts`, so a variant of the question can be tried
 before it is committed, or an older checkout's `register.ts`.
+
+`--model` sends each case's request to that model rather than the one its
+session ran on, with everything else as recorded, effort included.
 
 Credentials come from `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` when set,
 or else from the local Claude Code login's access token (never its refresh
@@ -381,6 +384,7 @@ def row_of(case: dict, question: str, request: dict, text: str, used: dict) -> d
         "thinking": used["thinking"],
         "requests": used["requests"],
         "cost": round(cost_of(used, request["params"]["model"]), 4),
+        "model": request["params"]["model"],
         # The Claude Code release that recorded the request.
         "client": request["version"],
         "request": "published",
@@ -401,6 +405,7 @@ def run(
     told: list[int | None],
     repeat: int,
     jobs: int,
+    model: str | None,
 ) -> None:
     labels = [label(source, size) for source in sources for size in told]
     if len(set(labels)) < len(labels):
@@ -416,6 +421,8 @@ def run(
         if (request := request_of(case)) is None:
             print(f"SKIP {case['id']}: no published request", flush=True)
             return []
+        if model:
+            request["params"]["model"] = model
         if request["params"]["model"] not in fit.PRICES:
             print(
                 f"SKIP {case['id']}: fit.PRICES has no price for its model", flush=True
@@ -463,9 +470,13 @@ def run(
 
 
 def column(row: dict) -> str:
-    """The question a row asked, marked where it sent a published request."""
-    return row["question"] + (
-        " (published)" if row.get("request") == "published" else ""
+    """The question a row asked, marked where it sent a published request, and
+    the model it asked, which a row from before `--model` leaves out: the one
+    the case's session ran on."""
+    return (
+        row["question"]
+        + (" (published)" if row.get("request") == "published" else "")
+        + (f" on {row['model']}" if "model" in row else "")
     )
 
 
@@ -563,6 +574,9 @@ def main() -> None:
     )
     parser.add_argument("--jobs", type=int, default=3, help="cases run at once")
     parser.add_argument(
+        "--model", help="model to ask (default: the one each case's session ran on)"
+    )
+    parser.add_argument(
         "--report", action="store_true", help="print the results table and exit"
     )
     args = parser.parse_args()
@@ -576,7 +590,7 @@ def main() -> None:
         return report(cases)
     sources = [p.expanduser().resolve() for p in args.question_from or [HERE.parent]]
     told = [None if t == "recorded" else int(t) for t in args.told or ["recorded"]]
-    run(cases, sources, told, args.repeat, args.jobs)
+    run(cases, sources, told, args.repeat, args.jobs, args.model)
 
 
 if __name__ == "__main__":
