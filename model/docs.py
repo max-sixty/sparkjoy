@@ -651,7 +651,7 @@ def sample_report():
                 color_scheme=scheme,
             )
             tab.goto(page.as_uri())
-            note = tab.locator("p.small", has_text="Work done is").first.bounding_box()
+            cost = tab.locator("#cost").bounding_box()
             shot = Path(shots) / f"report-{scheme}.png"
             tab.screenshot(
                 path=shot,
@@ -659,7 +659,7 @@ def sample_report():
                     "x": 0,
                     "y": 0,
                     "width": 960,
-                    "height": note["y"] + note["height"] + 24,
+                    "height": cost["y"] + cost["height"] + 24,
                 },
                 full_page=True,
             )
