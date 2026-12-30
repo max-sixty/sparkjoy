@@ -1033,11 +1033,11 @@ def test_report_uses_logged_mid_turn_samples_for_work_done(tmp_path):
     assert (
         "These β come from sparkjoy's defaults, fitted to its author's sessions and moved toward "
         "the β that each session's own model gave across all your sessions (3 mid-turn samples), "
-        "with the defaults weighing as much as 100 more of each. The question those samples answer "
+        "with the defaults weighing as much as 100 more of each. The check those samples make "
         "tells the model what β averages in the middle of a turn, with examples,"
         in page_few
     )
-    assert "The question those samples answer" not in page_default
+    assert "The check those samples make" not in page_default
 
     # The lines rest on every sample in the log, as in a session from before the window.
     d_earlier = tmp_path / "earlier"
@@ -3336,6 +3336,44 @@ def test_mix_of_work_renders_with_mid_turn_samples_only(tmp_path):
     assert "Idle" not in mix
     assert "β averaged" not in mix
     assert 'id="review"' not in page
+
+
+def test_saved_figures_summary_says_durable_waits_for_them(tmp_path):
+    """Saved figures take effect at once on Claude Code, so the fitted-figures section's summary
+    says sparkjoy now checks from their sizes. On Pi Durable they take effect only once passed to
+    its extension, so the summary says it would."""
+    transcript(
+        tmp_path,
+        [
+            prompt("10:00:00Z", "hello"),
+            request("10:00:10Z", 290_000, 10_000),
+        ],
+    )
+    expr = """[
+        report.figures_section(
+            S,
+            *fit.defaults(),
+            {
+                "model": "claude-opus-5-5",
+                "ttl": 3600,
+                "figures": report.figures(*fit.defaults()),
+                "taken": set(),
+                "starts": (259_000, 164_000),
+                "cost": {"never": 10.0, "fitted": 10.0, "author": 10.0},
+                "saved": 0.0,
+                "saved_author": 0.0,
+                "compactions": 1,
+            },
+            True,
+            None,
+            report.harnesses.HARNESSES[name],
+        )
+        for name in ("claude", "durable")
+    ]"""
+    claude, durable = loaded(tmp_path, expr)
+    assert "sparkjoy now checks from 259k at turn ends" in claude
+    assert "sparkjoy would check from 259k at turn ends" in durable
+    assert "createSparkjoyDurableExtension" in durable
 
 
 def test_pairs_equal_and_unequal_comparisons_with_as_and_than(tmp_path):
