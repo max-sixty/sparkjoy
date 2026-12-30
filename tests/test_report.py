@@ -1611,7 +1611,8 @@ def test_puts_what_each_sessions_subagents_cost_beside_it(tmp_path):
 
 def test_counts_unpriced_sessions_but_excludes_their_subagent_costs(tmp_path):
     """A session on a model with no price here is left out of the Cost row, so its subagents,
-    priced though their model is, stay out of the With subagents row built on it."""
+    priced though their model is, stay out of the With subagents row built on it, and its checks
+    stay out of the count beside the cost of checks."""
     usage = {
         "input_tokens": 0,
         "cache_read_input_tokens": 1_000_000,
@@ -1642,6 +1643,9 @@ def test_counts_unpriced_sessions_but_excludes_their_subagent_costs(tmp_path):
     assert ran["compactions"] == 6
     assert "The same 12 requests" in cost
     assert '6<span class="hint">one every 2 requests' in cost
+    # The 7 checks of the priced session, not the 14 of both.
+    assert 'Cost of checks, included<span class="hint">7 checks</span>' in cost
+    assert '<span class="sub">7 checks,' in bundle["sections"]["glance"]
 
 
 def test_a_first_run_says_sparkjoy_has_not_checked_and_where_it_starts(tmp_path):
