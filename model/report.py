@@ -2923,7 +2923,7 @@ def method_section(comparison, h=CLAUDE):
     ]
     # sparkjoy's default comes from samples asked before the question gave the model an average.
     told = (
-        " The check those samples make tells the model what β averages in the middle of a "
+        " The check behind those samples tells the model what β averages in the middle of a "
         "turn, with examples, so their mean rests partly on what it was told."
         if mid_at
         else ""
@@ -3219,9 +3219,9 @@ def outcome_row(label, k):
 def compactions_section(
     S, verdicts, fitted, h=CLAUDE, window=fit.WINDOW, default_c=None
 ):
-    """How often the sessions compacted and who compacted them, the context each compaction left
-    and whether the next request came before the cache expired, and what sparkjoy's questions
-    answered, by what prompted them."""
+    """How often the sessions compacted and who compacted them, the median context they compacted,
+    whether the next request after each of sparkjoy's compactions came before the cache expired,
+    and what sparkjoy's questions answered, by what prompted them."""
     made = [m for s in S for m in made_at(s)]
     by = {}
     for _, origin, before, mid, idle in made:
