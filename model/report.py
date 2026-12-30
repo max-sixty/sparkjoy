@@ -17,13 +17,14 @@ The page answers, in this order: how efficient sparkjoy made these sessions, aga
 it (and on Claude Code against its 400k default), what they cost and how often they compacted in the
 middle of a turn, as tiles, a table and a chart; where sparkjoy fell short, such as checks that
 missed the prompt cache; which verdicts came nearest to going the other way; and each session, which
-opens into its checks and compactions. What those rest on waits closed below them: how the
-comparison is worked out, the compactions and checks, the model's estimates of the value of context,
-the bias toward compacting, and the figures fitted to these sessions beside sparkjoy's defaults.
-When a window has fewer than 5 sparkjoy compactions or fewer than 2 compacted sessions, the default
-draft states coverage and activity instead of a savings claim, leaves out the comparison and what it
-rests on, the value of context, the bias and the fitted figures, and lists each session's cost as it
-ran without comparing it, while keeping all sections available in bundle.json.
+opens into its checks and compactions. What those rest on waits closed below them: the cost per
+day, the compactions and checks, the model's estimates of the value of context, the bias toward
+compacting, the figures fitted to these sessions beside sparkjoy's defaults, and how the comparison
+is worked out. When a window has fewer than 5 sparkjoy compactions or fewer than 2 compacted
+sessions, the default draft states coverage and activity instead of a savings claim, leaves out the
+comparison, the cost per day, the value of context, the bias, the fitted figures and how the
+comparison is worked out, and lists each session's cost as it ran without comparing it, while
+keeping all sections available in bundle.json.
 
 With --draft it prints structured facts about the window as JSON, for an agent, and the page as a
 short editable Markdown template with {{section}} placeholders, and writes bundle.json
@@ -2922,7 +2923,7 @@ def method_section(comparison, h=CLAUDE):
     ]
     # sparkjoy's default comes from samples asked before the question gave the model an average.
     told = (
-        " The question those samples answer tells the model what β averages in the middle of a "
+        " The check behind those samples tells the model what β averages in the middle of a "
         "turn, with examples, so their mean rests partly on what it was told."
         if mid_at
         else ""
@@ -3218,8 +3219,9 @@ def outcome_row(label, k):
 def compactions_section(
     S, verdicts, fitted, h=CLAUDE, window=fit.WINDOW, default_c=None
 ):
-    """How often the sessions compacted and who compacted them, what sparkjoy's questions
-    answered, by what prompted them."""
+    """How often the sessions compacted and who compacted them, the median context they compacted,
+    whether the next request after each of sparkjoy's compactions came before the cache expired,
+    and what sparkjoy's questions answered, by what prompted them."""
     made = [m for s in S for m in made_at(s)]
     by = {}
     for _, origin, before, mid, idle in made:
@@ -3885,7 +3887,9 @@ def figures_section(S, p, c, fitted, saved, kept_reason, h=CLAUDE):
     return fold(
         "figures",
         "Fitted figures",
-        f"sparkjoy {'now checks' if saved else 'would check'} from {tokens(turn)} at turn ends "
+        # Pi Durable uses saved figures only once they are passed to it (`status`).
+        f"sparkjoy {'now checks' if saved and h.name != 'durable' else 'would check'} from "
+        f"{tokens(turn)} at turn ends "
         f"(default {tokens(default_turn)}) and {tokens(idle)} in idle sessions (default "
         f"{tokens(default_idle)})",
         note,
