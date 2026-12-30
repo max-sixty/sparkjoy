@@ -417,25 +417,16 @@ export const register: Register = (on, options) => {
   // window as it is, since the turn's requests would otherwise compact on
   // Claude Code's own window while the picker stays open: Claude Code then
   // refuses `/autocompact` and keeps the row locked until the turn ends.
-  on('command.run', { command: 'autocompact' }, async ($, e, next) => {
-    if (watch.turn !== undefined) return next(e)
-    await setWindow($, false)
-    try {
-      return await next(e)
-    } finally {
-      await setWindow($, isSetting())
-    }
-  })
-
-  on('command.run', { command: 'config' }, async ($, e, next) => {
-    if (watch.turn !== undefined) return next(e)
-    await setWindow($, false)
-    try {
-      return await next(e)
-    } finally {
-      await setWindow($, isSetting())
-    }
-  })
+  for (const command of ['autocompact', 'config'])
+    on('command.run', { command }, async ($, e, next) => {
+      if (watch.turn !== undefined) return next(e)
+      await setWindow($, false)
+      try {
+        return await next(e)
+      } finally {
+        await setWindow($, isSetting())
+      }
+    })
 
   // Claude Code's own compactions of the main conversation, before a request
   // (`auto`) or ahead of one (`precompute`). Between turns, Claude Code
