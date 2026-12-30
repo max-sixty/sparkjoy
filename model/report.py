@@ -262,17 +262,19 @@ def priced_work(r, lines, mid, h=CLAUDE):
 
 
 class Comparison:
-    """One replay comparison. Requests and compactions cover all sessions,
-    work and cost only the sessions with a price. `betas` holds each model's β lines and how many
-    logged β they rest on (`by_model`, `beta_lines`), from the whole log rather than these rows."""
+    """One replay comparison. Requests and compactions cover all sessions, work and cost, and the
+    checks counted beside the cost, only the sessions with a price. `betas` holds each model's β
+    lines and how many logged β they rest on (`by_model`, `beta_lines`), from the whole log rather
+    than these rows."""
 
     def __init__(self, rows, betas, mid_turn=True, h=CLAUDE):
         self.rows, self.betas, self.h = rows, betas, h
         self.priced = [r for r in rows if r.ran.usd is not None]
         self.check_usd = sum(r.checks for r in self.priced)
-        # What the checks sparkjoy only logs cost, within that.
+        # The checks that cost covers, and what the ones sparkjoy only logs cost within it.
+        self.n_checks = sum(len(r.s.verdicts) for r in self.priced)
         self.samples = [
-            (r.s, v) for r in rows for v in (*r.s.samples, *r.s.turn_end_samples)
+            (r.s, v) for r in self.priced for v in (*r.s.samples, *r.s.turn_end_samples)
         ]
         self.sample_usd = sum(asked_cost(s, v) for s, v in self.samples)
         self.subagents = [r.subagents for r in self.priced if r.subagents is not None]
@@ -2688,15 +2690,10 @@ def glance(comparison, misses_, verdicts, h=CLAUDE):
         tile(
             usd(comparison.check_usd),
             "Cost of checks",
-            f"{plural(len(verdicts), 'check')}"
+            f"{plural(comparison.n_checks, 'check')}"
             + (
-                f", plus {plural(samples, 'sample')} logged but never acted on;"
-                if (
-                    samples := sum(
-                        len(r.s.samples) + len(r.s.turn_end_samples)
-                        for r in comparison.rows
-                    )
-                )
+                f", plus {plural(len(comparison.samples), 'sample')} logged but never acted on;"
+                if comparison.samples
                 else ","
             )
             + f" {pct(comparison.check_usd / ran.usd, False)} of the main conversations' cost",
@@ -2847,11 +2844,8 @@ def cost_section(comparison, unpriced, h=CLAUDE, *, excluded_sessions=0, simulat
             f" {plural(n, 'session')} on {' and '.join(unpriced)}, which this report has no price "
             f"for, {'counts' if n == 1 else 'count'} only toward the compactions."
         )
-    n_checks, n_samples = (
-        sum(len(r.s.verdicts) for r in rows),
-        len(comparison.samples),
-    )
-    checks = plural(n_checks, "check") + (
+    n_samples = len(comparison.samples)
+    checks = plural(comparison.n_checks, "check") + (
         f", and {usd(comparison.sample_usd)} on {plural(n_samples, 'sample')} it logs without "
         "acting on"
         if n_samples
