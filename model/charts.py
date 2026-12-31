@@ -1146,7 +1146,7 @@ def effectiveness_curve(out):
     """A request's effectiveness against its context, (x / 1M)^β, at the base case and at halved
     and doubled β, with β = 0 for reference."""
     x = np.linspace(0, fit.WINDOW, 200)
-    betas = (0, fit.BASE / 2, fit.BASE, fit.BASE * 2)
+    betas = COST_BETAS
     W, H = WIDTH, 470
     curves = {b: (x, fit.eta(x, b)) for b in betas} | {0: (x, np.ones_like(x))}
     glosses = {
