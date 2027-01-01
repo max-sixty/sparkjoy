@@ -286,7 +286,7 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, harness="pi")
     lo_t = since.timestamp() if since else float("-inf")
     hi_t = until.timestamp() if until else float("inf")
     session_id = version = title = first = fallback_first = None
-    reqs, usages, prompts, said, failed = [], [], [], [], {}
+    reqs, usages, prompts = [], [], []
     models, apis = Counter(), Counter()
     bounds = []  # (t, entry_id, from_hook, before)
     summaries, summary_tokens = [], []
@@ -364,11 +364,6 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, harness="pi")
             role = msg.get("role") if isinstance(msg, dict) else None
             if role == "user":
                 prompts.append(entry_t)
-                if txt := fit.text_of(msg.get("content")).strip():
-                    said.append((entry_t, txt, False))
-            elif role == "toolResult":
-                if msg.get("isError") and msg.get("toolCallId"):
-                    failed[msg["toolCallId"]] = fit.text_of(msg.get("content"))[:200]
             elif role == "assistant" and _has_usage(msg):
                 dur = (msg.get("durationMs") or 0) / 1000.0
                 req_t = entry_t - dur if dur > 0 else entry_t
@@ -382,16 +377,11 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, harness="pi")
                 models[msg.get("model") or ""] += 1
                 apis[msg.get("api") or ""] += 1
                 usages.append(u)
-                reads, calls = set(), {}
+                reads = set()
                 for b in msg.get("content") or []:
                     if isinstance(b, dict) and b.get("type") == "toolCall":
                         args = b.get("arguments") or {}
                         fp = args.get("path") or args.get("file_path")
-                        calls[b.get("id")] = (
-                            b.get("name"),
-                            hash(json.dumps(args, sort_keys=True)),
-                            fp,
-                        )
                         if b.get("name") in ("read", "Read") and fp:
                             reads.add(fp)
                 reqs.append(
@@ -401,7 +391,6 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, harness="pi")
                         msg.get("stopReason") == "stop",
                         reads,
                         entry_t,
-                        calls,
                     ]
                 )
         elif etype == "compaction":
@@ -478,7 +467,6 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, harness="pi")
         reqs,
         comps,
         sorted(prompts),
-        failed,
         prompted=prompted,
         exits=sorted(exits),
         refreshes=refreshes,
@@ -499,7 +487,6 @@ def pi_transcript(path, log_dir, since, until=None, seen_ids=None, harness="pi")
         samples=[],
         turn_end_samples=[],
         lines=[],
-        said=sorted(said),
         summaries=summaries,
         resumed=resumed,
         until=until.timestamp() if until else float("inf"),

@@ -247,9 +247,6 @@ class Session:
     ttl: int  # the cache lifetime the session's writes used, in seconds
     durations: list  # seconds each logged compaction took
     reads: list  # the files each request read with the Read tool
-    calls: list  # each request's tool calls, as (name, digest of the input, the file_path it names or None)
-    failed: list  # each request's tool calls whose result was an error, as the result's opening text
-    said: list  # what the user typed, as (seconds since the epoch, text, whether it came mid-turn)
     compactions: list  # (seconds since the epoch, its origin (`origin`), tokens before)
     summaries: (
         list  # the characters of each compaction's summary, as its request wrote it
@@ -434,6 +431,15 @@ def usual(values):
     return Counter(values).most_common(1)[0][0]
 
 
+def blocks_of(content):
+    """A message's content, a string or a list of blocks, as a list of blocks."""
+    return (
+        [{"type": "text", "text": content}]
+        if isinstance(content, str)
+        else list(content or [])
+    )
+
+
 def text_of(content):
     """The text of a message's content, which is a string or a list of blocks."""
     if isinstance(content, str):
@@ -500,11 +506,7 @@ def request_messages(lines):
             m = e["message"]
             content = m.get("content")
             add({"role": m.get("role"), "content": content})
-            blocks = (
-                [{"type": "text", "text": content}]
-                if isinstance(content, str)
-                else list(content or [])
-            )
+            blocks = blocks_of(content)
             if m.get("role") == "user":
                 run.append(blocks)
                 for start in range(len(run)):
@@ -562,9 +564,9 @@ def present(path, since, until, data):
     between the listing and its reading, as a session in a temporary folder deletes its own when it
     ends."""
     try:
-        return path.stat().st_mtime >= since.timestamp() and transcript(
-            path, since, until, data
-        )
+        if path.stat().st_mtime < since.timestamp():
+            return None
+        return transcript(path, since, until, data)
     except FileNotFoundError:
         return None
 
@@ -646,7 +648,7 @@ def transcript(path, since=None, until=None, data=DATA):
     entry, version, background = None, None, False
     # When each mark of a compaction's origin was logged, and each compaction's boundary.
     marks, bounds = {"sparkjoy": [], "typed": [], "idle": []}, []
-    titles, first, models, said, failed, summaries = {}, None, Counter(), [], {}, []
+    titles, first, models, summaries = {}, None, Counter(), []
     resumed = prompted = None
     for raw in path.open(encoding="utf-8", errors="replace"):
         summary = '"isCompactSummary":true' in raw  # its text may quote a tool result
@@ -654,13 +656,9 @@ def transcript(path, since=None, until=None, data=DATA):
         # logs as the compaction ends, but it starts no turn.
         prompt = '"type":"user"' in raw and not ('"tool_result"' in raw or summary)
         title = raw.startswith(title_lines)
-        error = '"is_error":true' in raw
-        queued = '"queued_command"' in raw  # a message typed while the turn ran
         if not (
             prompt
             or title
-            or error
-            or queued
             or summary
             or '"assistant"' in raw
             or "compact_boundary" in raw
@@ -704,33 +702,9 @@ def transcript(path, since=None, until=None, data=DATA):
             summaries.append((end if end >= 0 else len(text)) - start)
         if prompt and e.get("type") == "user":
             prompts.append(t)
-            if text := typed(e):
-                said.append((t, text, False))
             content = (e.get("message") or {}).get("content")
             if isinstance(content, str) and content.lstrip().startswith(TYPED):
                 marks["typed"].append(t)
-        elif e.get("type") == "attachment":
-            # Plain text typed mid-turn is folded into the turn at its next tool result. Its
-            # timestamp is when it was typed; another agent's message carries isMeta.
-            a = e.get("attachment") or {}
-            if (
-                a.get("type") == "queued_command"
-                and a.get("commandMode") == "prompt"
-                and not a.get("isMeta")
-            ):
-                if text := text_of(a.get("prompt")):
-                    said.append((t, text, True))
-        elif error and e.get("type") == "user":
-            for b in (e.get("message") or {}).get("content") or []:
-                if (
-                    isinstance(b, dict)
-                    and b.get("type") == "tool_result"
-                    and b.get("is_error")
-                ):
-                    c = b.get("content")
-                    failed[b.get("tool_use_id")] = (
-                        c if isinstance(c, str) else text_of(c)
-                    )[:200]
         elif e.get("type") == "assistant":
             if not is_request(e):
                 continue
@@ -751,18 +725,13 @@ def transcript(path, since=None, until=None, data=DATA):
             # each repeating the usage, which streaming grows.
             if m["id"] not in reqs:
                 models[model_key(m.get("model"))] += 1
-            q = reqs.setdefault(m["id"], [t, (0,) * 6, False, set(), t, {}])
+            q = reqs.setdefault(m["id"], [t, (0,) * 6, False, set(), t])
             q[4] = t  # when its last block was logged
             q[1] = tuple(map(max, q[1], v))
             q[2] = q[2] or m.get("stop_reason") == "end_turn"
             for b in m.get("content") or []:
                 if b.get("type") == "tool_use":
                     i = b.get("input") or {}
-                    q[5][b.get("id")] = (
-                        b.get("name"),
-                        hash(json.dumps(i, sort_keys=True)),
-                        i.get("file_path"),
-                    )
                     if b.get("name") == "Read" and "file_path" in i:
                         q[3].add(i["file_path"])
         elif e.get("subtype") == "informational":
@@ -846,7 +815,6 @@ def transcript(path, since=None, until=None, data=DATA):
         sorted(reqs.values(), key=lambda q: q[0]),
         comps,
         sorted(prompts),
-        failed,
         path=path,
         title=" ".join(name.split()),
         model=models.most_common(1)[0][0],
@@ -856,7 +824,6 @@ def transcript(path, since=None, until=None, data=DATA):
         samples=samples,
         turn_end_samples=turn_end_samples,
         lines=lines,
-        said=sorted(said),
         summaries=summaries,
         resumed=resumed,
         prompted=prompted,
@@ -1092,7 +1059,6 @@ def session(
     reqs,
     comps,
     prompts,
-    failed,
     prompted=None,
     exits=(),
     ttl=None,
@@ -1180,8 +1146,6 @@ def session(
         ttl=ttl,
         durations=[took for _, took, _, _ in comps if took],
         reads=[q[3] for q in reqs],
-        calls=[list(q[5].values()) for q in reqs],
-        failed=[[failed[i] for i in q[5] if i in failed] for q in reqs],
         compactions=[(ct, by, before) for ct, _, by, before in comps],
         returned=returned,
         exited=exit_after(reqs[-1][4]),
@@ -1702,7 +1666,7 @@ def stated_above(beta):
     return (max(0, np.floor(round(beta * 100, 6))) + 0.5) / 100
 
 
-BETA_TOP = 3  # the most a question lets β be (BETA_TOP in hooks/decision.ts)
+BETA_TOP = 3  # the most estimates of β usually reach (BETA_TOP in hooks/decision.ts)
 
 
 def beta_below(p, c, x, bias=0, window=WINDOW):
@@ -1720,7 +1684,8 @@ def beta_below(p, c, x, bias=0, window=WINDOW):
 
 def beta_threshold(p, c, x, bias=0, window=WINDOW):
     """The β below which sparkjoy's question says to compact at a turn end with `x` tokens of
-    context: `beta_below` to two decimals, as `betaThreshold` in hooks/decision.ts works it out."""
+    context: `beta_below` to two decimals, as `betaThreshold` in hooks/decision.ts works it out
+    below BETA_TOP, past which `betaThreshold` doubles its search and this stops."""
     return round(beta_below(p, c, x, bias, window), 2)
 
 
@@ -2185,7 +2150,7 @@ def pairs(S, p, c, ttl, turns, idles, betas=(BASE,)):
 
 
 # Where Claude Code compacts an idle session on its own: from 200k, just before a one-hour cache
-# lapses, and only in a session someone is attending, not a background one (hooks/register.ts,
+# lapses, and only in a session someone is attending, not a background one (hooks/decision.ts,
 # `idleStart`'s comment).
 CC_IDLE = 200_000
 
@@ -2643,9 +2608,6 @@ def estimate(
             ttl=ttl,
             durations=[],
             reads=[],
-            calls=[],
-            failed=[],
-            said=[],
             compactions=[],
             summaries=[],
             resumed=None,

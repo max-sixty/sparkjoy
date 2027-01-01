@@ -72,14 +72,6 @@ FILE_HEADER = re.compile(
 )
 
 
-def blocks_of(content):
-    return (
-        [{"type": "text", "text": content}]
-        if isinstance(content, str)
-        else list(content or [])
-    )
-
-
 def result_chars(c):
     """Characters of a tool result's content, a string or a list of blocks."""
     return (
@@ -189,7 +181,7 @@ def read_requests(path, s):
         elif kind in ("user", "assistant"):
             m = e.get("message") or {}
             if m.get("role") != "user":
-                for b in blocks_of(m.get("content")):
+                for b in fit.blocks_of(m.get("content")):
                     if b.get("type") == "tool_use":
                         tools[b.get("id")] = (
                             b.get("name"),
@@ -262,7 +254,7 @@ def read_requests(path, s):
             (k for k, m in enumerate(tail) if m.get("role") == "user"), default=-1
         )
         for k, m in enumerate(tail):
-            for b in blocks_of(m.get("content")):
+            for b in fit.blocks_of(m.get("content")):
                 blocks += 1
                 kind = b.get("type")
                 if kind == "text":
