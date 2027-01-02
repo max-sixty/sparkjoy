@@ -73,7 +73,6 @@ ROWS = 10  # the sessions the list shows until the reader asks for the rest
 # about 165k in my sessions of January to March 2026, and Claude Code's idle compaction starts
 # here.
 SMALL = 200_000
-KINDS = list(dict.fromkeys(fit.KINDS.values()))
 # How the page names each verdict, from `judge` in hooks/register.ts: what the model answered.
 ANSWER = {
     "compacted": "to compact",
@@ -1133,12 +1132,10 @@ def duration(seconds):
 def model_name(model):
     if not model:
         return "an unnamed model"
-    bare = model.removeprefix("anthropic/")
-    if bare.startswith("claude-"):
-        # A dated id names the same model as one without its date.
-        family, *version = re.sub(r"-\d{8}$", "", bare.removeprefix("claude-")).split(
-            "-"
-        )
+    # A provider's or gateway's id, or a dated one, names the same model as its bare id.
+    key = fit.model_key(model)
+    if key.startswith("claude-"):
+        family, *version = key.removeprefix("claude-").split("-")
         return f"{family.title()} {'.'.join(version)}"
     return model
 
@@ -1598,7 +1595,7 @@ def _bar_chart(edges, series, tips, step, tick_every, marks, aria, axis, overflo
 
 def histogram(questions, marks, window=fit.WINDOW):
     """Questions by the context they were asked at, each bar split by the answer, as an SVG, with
-    the questions from HI on in one bar. `questions` is [(context, kind)]; `marks` is
+    the questions past the last bin in one bar. `questions` is [(context, kind)]; `marks` is
     [(tokens, label)], each drawn as a line across."""
     if window >= 800_000:
         step, hi, tick_every = 25_000, 800_000, 100_000
@@ -1951,7 +1948,8 @@ def squeeze(trace, n=180):
     return "".join(DIGITS[v // 36] + DIGITS[v % 36] for v in k)
 
 
-# The dots on a session's chart, by what each marks: a question's answer, or another's compaction.
+# The dots on a session's chart that mark a question's answer, by the answer; `chart_data` marks
+# another's compaction "x".
 CODES = {
     "compacted": "c",
     "would compact": "w",
@@ -2655,8 +2653,8 @@ def cache_lost(S):
 
 def glance(comparison, misses_, verdicts, h=CLAUDE):
     """Tiles for what these sessions did beside their cost, which the headline gives: how often they
-    compacted in the middle of a turn and at all, what sparkjoy's questions cost, and how often they
-    missed the prompt cache against the main conversations' requests."""
+    compacted in the middle of a turn and at all, what sparkjoy's questions cost, and how often those
+    questions whose cache use was logged missed the prompt cache."""
     a = comparison.arms
     ran = a["ran"]
     if h.has_default:
@@ -4319,7 +4317,7 @@ def review_section(verdicts, h=CLAUDE):
     )
 
 
-def work_mix(S, verdicts, h=CLAUDE):
+def work_mix(S, verdicts):
     """The model's β estimates across turn ends, idle sessions and mid-turn samples: a chart of
     every stream with data and the turn-end summary; "" where no answer or sample gave β. Idle checks and mid-turn samples stay out of
     the turn-end summary so turn ends are not double-counted. Verdicts the conversation moved on
@@ -5051,7 +5049,7 @@ def main():
         sections_map["compactions"] = compactions_section(
             comp_sessions, comp_verdicts, None if thin else fitted, h, window, default_c
         )
-    if mix := work_mix(S, verdicts, h):
+    if mix := work_mix(S, verdicts):
         sections_map["mix_of_work"] = mix
     if biases := recount(verdicts):
         sections_map["bias"] = bias_section(biases, h)
