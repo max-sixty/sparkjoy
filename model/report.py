@@ -4219,7 +4219,7 @@ def beta_chart(streams):
     drawn = ", ".join(label.lower() for label, _, _ in streams)
     return (
         f'<div class="chart-box"><svg class="chart" viewBox="0 0 {W} {H}" role="img" '
-        f'aria-label="The model\'s β estimates, split by verdict: {drawn}">'
+        f'aria-label="The model\'s β estimates ({drawn}), split by verdict">'
         f"{''.join(parts)}</svg></div>"
         f'<p class="legend">{"".join(keys)}</p>'
     )

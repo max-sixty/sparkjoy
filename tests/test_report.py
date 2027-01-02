@@ -3354,7 +3354,7 @@ def test_mix_of_work_renders_with_mid_turn_samples_only(tmp_path):
     mix = page.split('<section id="mix-of-work">')[1].split("</section>")[0]
     assert "Mid-turn" in mix
     # A screen reader hears only the rows the chart draws.
-    assert 'β estimates, split by verdict: mid-turn"' in mix
+    assert 'β estimates (mid-turn), split by verdict"' in mix
     assert "Turn ends" not in mix
     assert "Idle" not in mix
     assert "β averaged" not in mix
