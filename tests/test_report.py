@@ -1720,7 +1720,7 @@ def test_sessions_on_a_200k_window_say_what_happened(tmp_path):
 def test_prices_a_model_by_the_name_bedrock_vertex_or_a_gateway_gives_it(tmp_path):
     """Amazon Bedrock, Google Vertex AI and gateways each name a model their own way. The report
     prices a session by the model whose whole id its id holds (a gateway's dotted Opus 5.5, not
-    Opus 5), and leaves an alias it can't read unpriced."""
+    Opus 5), names it by that model, and leaves an alias it can't read unpriced."""
     ids = [
         "us.anthropic.claude-opus-5-5-v1:0",
         "claude-sonnet-5-5@20261101",
@@ -1755,6 +1755,18 @@ def test_prices_a_model_by_the_name_bedrock_vertex_or_a_gateway_gives_it(tmp_pat
         ["claude-haiku-5-5", True],
         ["claude-opus-5-5", True],
         ["team-opus", False],
+    ]
+    # A Pi session keeps the id as its provider gave it, and the page names the model from that.
+    assert loaded(tmp_path, f"[report.model_name(m) for m in {ids!r}]") == [
+        "Opus 5.5",
+        "Sonnet 5.5",
+        "Haiku 5.5",
+        "Opus 5.5",
+        "Opus 4.8",
+        "Opus 5.5",
+        "Haiku 5.5",
+        "Opus 5.5",
+        "team-opus",
     ]
 
 
