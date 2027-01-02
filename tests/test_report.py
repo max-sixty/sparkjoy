@@ -645,6 +645,11 @@ def test_lists_the_returns_to_a_large_context_sparkjoy_never_asked_about(tmp_pat
         r"<span class=\"cost\">\$1\.31</span>",
         page,
     )
+    # The sentence names everything the cost subtracts.
+    assert (
+        "that write, less the idle check, the compaction's summary and the write"
+        in page
+    )
 
 
 def test_where_sparkjoy_compacted_doesnt_change_the_session_without_it(tmp_path):
@@ -3348,6 +3353,8 @@ def test_mix_of_work_renders_with_mid_turn_samples_only(tmp_path):
     )
     mix = page.split('<section id="mix-of-work">')[1].split("</section>")[0]
     assert "Mid-turn" in mix
+    # A screen reader hears only the rows the chart draws.
+    assert 'β estimates, split by verdict: mid-turn"' in mix
     assert "Turn ends" not in mix
     assert "Idle" not in mix
     assert "β averaged" not in mix

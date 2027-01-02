@@ -3602,7 +3602,7 @@ def problems_section(S, verdicts, missed, unasked, floor, h=CLAUDE, worse=()):
                 cents(sum(round(r.usd, 2) for r in unasked)),
                 "<p>Each return wrote its whole context to the cache again. The cost is what "
                 "compacting while the session sat idle would have saved: that write, less the "
-                "compaction's summary and the write of the smaller context after it. "
+                "idle check, the compaction's summary and the write of the smaller context after it. "
                 f"{tokens(floor)} is where sparkjoy checks idle sessions by default. {h.unasked_hint}</p>"
                 + table(
                     ["When", "Session", "Idle", "Left at", "Wrote", "Cost"],
@@ -4216,10 +4216,11 @@ def beta_chart(streams):
     ]
     keys.append('<span><i class="sw iqr"></i>middle 50%</span>')
     keys.append('<span><i class="bar"></i>median</span>')
+    drawn = ", ".join(label.lower() for label, _, _ in streams)
     return (
         f'<div class="chart-box"><svg class="chart" viewBox="0 0 {W} {H}" role="img" '
-        "aria-label=\"The model's β estimates at turn ends, in idle sessions and in mid-turn "
-        f'samples, split by verdict">{"".join(parts)}</svg></div>'
+        f'aria-label="The model\'s β estimates, split by verdict: {drawn}">'
+        f"{''.join(parts)}</svg></div>"
         f'<p class="legend">{"".join(keys)}</p>'
     )
 
